@@ -742,7 +742,8 @@ there and into the table of `src/coduck/CHANGELOG.md`.
     (threads, those on a file as a whole among them, composers, drafts, Post all, and the pieces that `comments.js`
     draws with too:
     the shell of a message and its time, the line of a resolve or a reopen, the lines an outdated thread was written
-    on and the numbers of a thread's messages), `edits.js` (edits, what waits on a file
+    on, the numbers of a thread's messages and the head of a thread that folds, `foldHead`), `edits.js` (edits, what
+    waits on a file
     and the editor of a whole text, which becomes the mending editor of the description where a save met another
     change of the same lines, with git's markers in its text, each conflict's two sides in its preview and Save off
     while a marker line remains, and mends a held change of the description, `mendHeld`), `runs.js` and `picker.js`
@@ -806,8 +807,9 @@ there and into the table of `src/coduck/CHANGELOG.md`.
     reviews from the listing, on its line and its card), `comments.js` (the
     comments on an issue or a project wherever a view shows that thing, on the page of an issue, on the tab Brief of a
     project and in the preview of the inbox: the section of the comments, the threads and composers under the blocks
-    of the text, the fold of a long text, the thread an address names, the words not sent, and the marks of open and
-    waiting threads on rows and cards), and one module per view: `home.js` (Home at `/`, with `home.css`: the
+    of the text, the fold of a resolved thread, kept for the page's life in `unfolded`, and of a long text, the
+    thread an address names, the words not sent, and the marks of open and waiting threads on rows and cards), and
+    one module per view: `home.js` (Home at `/`, with `home.css`: the
     pinned projects as cards, a list for each pinned view and the other open items, each starred first and five at
     a time; a view's list is what `keptBy` of `issues.js` or of `list.js` keeps, the code by which each list keeps
     its own rows, so that the two cannot differ), `issues.js` (every issue outside the inbox, on the list pattern as
@@ -1367,8 +1369,10 @@ Tests enforce these, except where a line says otherwise.
   it. The quote is the selected words either way. `lineAt` in `comments.js` is the code. A change to the rendering
   of Markdown that swallows or adds a line break moves a block from one case to the other.
 - A thread of comments has the same form as one of a review: the shell of a message and its time, the line of a
-  resolve or a reopen and the lines an outdated thread was written on are those of `threads.js`, which both draw
-  with. Change them there, once, and keep no second copy in `comments.js`.
+  resolve or a reopen, the lines an outdated thread was written on and the row a resolved thread folds to
+  (`foldHead`) are those of `threads.js`, which both draw with. Change them there, once, and keep no second copy in
+  `comments.js`. A resolved thread of comments folds unless the reader unfolded it, typed in its reply or opened its
+  address, and never while its reply holds words not sent; Resolve takes it out of `unfolded`, so it folds at once.
 - A new action on many things goes through `commit` in `ui.js` and `POST /api/changes`, one change per row: one
   commit, its message, its Undo and its turn. Never write many things by a loop of single writes.
 - An Undo, and every inverse change, is built from the answer of the write, the results' `wrote`, `was` and `items`

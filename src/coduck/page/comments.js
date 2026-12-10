@@ -1,16 +1,16 @@
 // The comments on an issue or a project, as the page of an issue, the Brief tab of a project and the preview of the
 // inbox show them: the section of the threads that no block of the text holds, with the composer of a new comment;
 // under each block of the text the threads on its lines, the composer of a comment on its words and the marks of
-// what they quote; replies, Resolve and Open again; the fold of a long text; the thread or comment an address names;
-// what is typed and not sent, kept for the tab; and the marks of open threads and of those waiting for the reviewer
-// on rows and cards.
+// what they quote; replies, Resolve and Open again; the fold of a resolved thread and of a long text; the thread or
+// comment an address names; what is typed and not sent, kept for the tab; and the marks of open threads and of those
+// waiting for the reviewer on rows and cards.
 // Takes CoDuck from core.js, esc, plural, lineWords and messagesOf from state.js, the shell of a message, its time,
-// the line of a resolve or a reopen, the lines an outdated thread was written on and the numbers of a thread's
-// messages from threads.js, the requests and FOLDER from things.js and the pieces and behaviours from ui.js. Offers
-// commentsFor, wireComments, threadMarks, readMarks, keptUpload.
+// the line of a resolve or a reopen, the lines an outdated thread was written on, the numbers of a thread's messages
+// and the head of a thread that folds from threads.js, the requests and FOLDER from things.js and the pieces and
+// behaviours from ui.js. Offers commentsFor, wireComments, threadMarks, readMarks, keptUpload.
 import { CoDuck as R } from "./core.js";
 import { esc, plural, lineWords, messagesOf } from "./state.js";
-import { messageShell, messageLink, stateEventHtml, outdatedHtml, messageNumbers } from "./threads.js";
+import { messageShell, messageLink, stateEventHtml, outdatedHtml, messageNumbers, foldHead } from "./threads.js";
 import { comments as readComments, summary, comment, readAgain, href, newest, FOLDER } from "./things.js";
 import { IC, toast, copy, failed, failedLine, failedRead, edited, on, attachButton, uploadingIn } from "./ui.js";
 
@@ -50,8 +50,10 @@ function commentsFor(kind, name) {
 // A composer is known within its thing as "new", "reply ID" or "passage A-B", the lines of the text it is on counted
 // from the text's first line; it holds what is typed in it, the refusal of its last post, and for a passage its
 // quote, and the blob of the thing's file and the line of the file where the text began when it was opened, rule 482.
+// unfolded holds the resolved threads shown unfolded: those the reader unfolded, typed a reply in or opened the
+// address of, until the reader folds or resolves them.
 function made(kind, name, id) {
-  const c = { kind, name, id, got: null, problem: null, failure: null, textAt: undefined, source: null, composers: new Map([["new", { text: "", error: null }]]), whole: false, mark: null, scrolled: false };
+  const c = { kind, name, id, got: null, problem: null, failure: null, textAt: undefined, source: null, composers: new Map([["new", { text: "", error: null }]]), whole: false, mark: null, scrolled: false, unfolded: new Set() };
   restore(c);
   // Each read is numbered as it begins, and take drops the answer of one that began before the read it kept last, so
   // that the read a post makes at once is never undone by an older one that answers after it.
@@ -102,6 +104,7 @@ function made(kind, name, id) {
   c.address = (thread, message) => {
     c.mark = thread ? { thread, message: message == null ? null : message } : null;
     c.scrolled = false;
+    if (thread) c.unfolded.add(thread);
   };
   c.paint = (scope, o) => paint(c, scope, o || {});
   // Words that become the text of a comment on the thing, after what its composer holds.
@@ -180,6 +183,7 @@ function wireComments(redraw) {
     const s = c && c.composers.get(el.dataset.key);
     if (!s) return;
     s.text = el.value;
+    if (s.thread) c.unfolded.add(s.thread);
     store(c, el.dataset.key, s);
     const submit = el.closest("[data-cd=composer]").querySelector("[data-cd=cmp-submit]");
     if (submit) submit.disabled = !!s.sending || uploadingIn(s.text);
@@ -204,8 +208,18 @@ function wireComments(redraw) {
     }),
   );
   on(
+    "thread-fold",
+    click((c, el) => {
+      if (!c.unfolded.delete(el.dataset.thread)) c.unfolded.add(el.dataset.thread);
+      redraw(c);
+    }),
+  );
+  on(
     "thread-resolve",
-    click((c, el) => act(c, { kind: "resolve", thread: el.dataset.thread }).catch(failed)),
+    click((c, el) => {
+      c.unfolded.delete(el.dataset.thread);
+      return act(c, { kind: "resolve", thread: el.dataset.thread }).catch(failed);
+    }),
   );
   on(
     "thread-reopen",
@@ -682,7 +696,18 @@ function threadHtml(c, t, aim) {
   if (t.outdated) labels.push(`<span class="lbl lbl-outdated" data-cd="thread-outdated" title="Its lines have changed since it was written">${t.place ? "outdated: its lines changed" : "outdated: its lines are gone"}</span>`);
   if (resolved) labels.push(`<span class="lbl lbl-resolved" data-cd="thread-resolved">${IC.check}Resolved</span>`);
   if (t.waiting) labels.push('<span class="lbl comments-waiting" data-cd="thread-waiting" title="Its last word is the agent\'s, so it waits on you">waiting for you</span>');
-  const head = `<div class="th-head static">${IC.comment}${where}${labels.join("")}<span class="grow"></span><span class="th-n">${esc(plural(messagesOf(t).length, "comment"))}</span></div>`;
+  const key = `reply ${t.id}`;
+  const rc = c.composers.get(key);
+  const id = esc(t.id);
+  // A resolved thread folds as on a review, but never over words typed in its reply and not sent.
+  const folds = resolved && !(rc && rc.text);
+  const open = !folds || c.unfolded.has(t.id);
+  const count = `<span class="grow"></span><span class="th-n">${esc(plural(messagesOf(t).length, "comment"))}</span>`;
+  const head = folds ? foldHead(t, open, `data-cd="thread-fold" data-do="thread-fold" ${owner(c)} data-thread="${id}"`, `${where}${labels.join("")}${open ? count : ""}`, "comment") : `<div class="th-head static">${IC.comment}${where}${labels.join("")}${count}</div>`;
+  const marked = aim && aim.thread === t && !aim.message && !aim.missing ? " addressed" : "";
+  const attrs = `data-cd="thread" data-thread="${id}" data-state="${esc(t.state)}"${t.outdated ? ' data-outdated="true"' : ""} data-keep="thread:${id}"`;
+  const cls = `thread comments-thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${marked}`;
+  if (!open) return `<div class="${cls}" ${attrs}>${head}</div>`;
   const numbers = messageNumbers(t);
   const events = t.events
     .map((e, i) => {
@@ -690,14 +715,9 @@ function threadHtml(c, t, aim) {
       return e.type === "resolve" || e.type === "reopen" ? stateEventHtml(e) : "";
     })
     .join("");
-  const key = `reply ${t.id}`;
-  const rc = c.composers.get(key);
-  const id = esc(t.id);
   const toggle = resolved ? `<button type="button" class="btn sm" data-cd="thread-reopen" data-do="thread-reopen" ${owner(c)} data-thread="${id}">Open again</button>` : `<button type="button" class="btn sm" data-cd="thread-resolve" data-do="thread-resolve" ${owner(c)} data-thread="${id}">Resolve</button>`;
   const reply = rc ? composerHtml(c, key, rc) : resolved ? '<span class="grow"></span>' : `<button type="button" class="reply-fake" data-cd="thread-reply" data-do="thread-reply" ${owner(c)} data-thread="${id}">Write a reply</button>`;
-  const marked = aim && aim.thread === t && !aim.message && !aim.missing ? " addressed" : "";
-  const attrs = `data-cd="thread" data-thread="${id}" data-state="${esc(t.state)}"${t.outdated ? ' data-outdated="true"' : ""} data-keep="thread:${id}"`;
-  return `<div class="thread comments-thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${marked}" ${attrs}>${head}${t.outdated ? outdatedHtml(t) : ""}<div class="th-msgs">${events}</div><div class="th-foot${rc ? " has-cmp" : resolved ? " end" : ""}">${reply}${toggle}</div></div>`;
+  return `<div class="${cls}" ${attrs}>${head}${t.outdated ? outdatedHtml(t) : ""}<div class="th-msgs">${events}</div><div class="th-foot${rc ? " has-cmp" : resolved ? " end" : ""}">${reply}${toggle}</div></div>`;
 }
 
 // A message in the shell of a review's, its time a link to its address, whose click copies it.

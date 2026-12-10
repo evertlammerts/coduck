@@ -295,9 +295,12 @@ def test_resolve_and_open_again_show_while_every_other_read_and_poll_waits(where
     box.locator(cd("thread-resolve")).click()
 
     expect(box).to_have_attribute("data-state", "resolved")
+    expect(box.locator(cd("thread-fold"))).to_have_attribute("aria-expanded", "false")
+    expect(box.locator(cd("message"))).to_have_count(0)
     expect(pf.toast(tab)).to_have_text(f"the comments ref of issue {place.name}: thread resolved")
     held.release()
     held = others_wait(tab, place)
+    box.locator(cd("thread-fold")).click()
 
     box.locator(cd("thread-reopen")).click()
 
@@ -558,6 +561,7 @@ def test_the_times_of_messages_read_now_after_a_refresh_that_draws_nothing(where
     server.comment(place.folder, place.name, "resolve", thread=tid).expect_ok()
     ready(tab, server, place, "comment")
     box = tab.locator(cd("thread", thread=tid))
+    box.locator(cd("thread-fold")).click()
     said = box.locator(cd("message", number="1")).locator(cd("message-link")).locator("time")
     resolved = box.locator(".th-event time")
     expect(said).to_have_text("5m ago")

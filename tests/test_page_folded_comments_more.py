@@ -1,0 +1,392 @@
+"""A resolved thread of the comments on an issue or a project folds to one row, as a resolved thread of a review
+does, wherever it shows: under a passage of the text, in the comments section, in the inbox's preview and on the tab
+Brief. A click on the row, or Enter or Space on it, unfolds it in place and folds it again, and what the reader
+unfolded stays so while the page shows the thing, through every read of the comments. Resolve folds a thread at once
+and Open again shows it; the address of a thread or of a comment in it shows it unfolded; a resolve by another writer
+folds only a thread the reader neither unfolded nor typed in, and hides nothing typed; and the counts, what the
+command prints, what is stored and a review's own folded row stay as they were."""
+
+import re
+from dataclasses import dataclass
+
+import pytest
+from playwright.sync_api import expect
+
+import gitfixtures as g
+import pagefixtures as pf
+import reviewpage as rp
+import statefixtures as sf
+from pagefixtures import cd
+
+ISSUE = "71-the-export-drops-empty-rows"
+ISSUE_FIRST = "The export to a spreadsheet leaves out every row whose cells are all empty."
+ISSUE_LAST = "Keep the empty rows, or say in the header how many were left out."
+INBOXED = "72-a-sheet-loses-its-header"
+INBOXED_FIRST = "A sheet exported twice loses the row of its header."
+INBOXED_LAST = "The second export starts at the first row of data."
+PROJECT = "6-exports-that-keep-everything"
+BRIEF_FIRST = "Every export keeps what the table holds, empty rows among it."
+BRIEF_LAST = "The header of an export names the table and when it was taken."
+FILES = sf.PRODUCTS | {
+    f"issues/{ISSUE}.md": sf.issue("The export drops empty rows", state="todo", text=f"{ISSUE_FIRST}\n\n{ISSUE_LAST}"),
+    f"issues/{INBOXED}.md": sf.issue("A sheet loses its header", text=f"{INBOXED_FIRST}\n\n{INBOXED_LAST}"),
+    f"projects/{PROJECT}.md": sf.project("Exports that keep everything", text=f"{BRIEF_FIRST}\n\n{BRIEF_LAST}"),
+}
+ASKED = "Which tables have empty rows at all?"
+ANSWERED = "The tables of a survey, where a person skipped a page."
+COLLAPSED = re.compile(r"\bcollapsed\b")
+
+
+@dataclass(frozen=True)
+class Place:
+    address: str
+    folder: str
+    name: str
+    # The words of the paragraph a thread on lines quotes, or None for a thread on the whole thing.
+    words: str | None = None
+
+    @property
+    def kind(self) -> str:
+        return "issue" if self.folder == "issues" else "project"
+
+
+ON_ISSUE = Place(f"/issues/{ISSUE}", "issues", ISSUE)
+IN_INBOX = Place(f"/inbox?group=off&issue={INBOXED}", "issues", INBOXED)
+ON_BRIEF = Place(f"/projects/{PROJECT}?tab=brief", "projects", PROJECT)
+WHERE = {
+    "the comments section of an issue": ON_ISSUE,
+    "under a passage of an issue": Place(ON_ISSUE.address, "issues", ISSUE, ISSUE_FIRST),
+    "the comments section of the inbox's preview": IN_INBOX,
+    "under a passage of the inbox's preview": Place(IN_INBOX.address, "issues", INBOXED, INBOXED_FIRST),
+    "the conversation of the tab Brief": ON_BRIEF,
+    "under a passage of the tab Brief": Place(ON_BRIEF.address, "projects", PROJECT, BRIEF_FIRST),
+}
+PAGES = {"an issue's page": ON_ISSUE, "the inbox's preview": IN_INBOX, "the tab Brief": ON_BRIEF}
+
+# The form of an element as drawn: its tag, its classes, the styles that make how it looks, and the same of each
+# element in it. Left out are the room the row keeps at its right, which a review's row keeps for Copy link, and the
+# gap inside a label, which the comments drew a pixel narrower before their threads folded.
+DRAWN = r"""(el) => {
+  const looks = ["display", "align-items", "gap", "padding-top", "padding-bottom", "padding-left", "border-radius", "border-bottom-width", "background-color", "color", "font-size", "font-weight", "cursor", "white-space", "text-overflow"];
+  const form = (n, inner) => {
+    const style = getComputedStyle(n);
+    return [n.tagName, [...n.classList].sort().join(" "), looks.filter((p) => !inner || p !== "gap").map((p) => style.getPropertyValue(p)), [...n.children].map((c) => form(c, true))];
+  };
+  return form(el, false);
+}"""
+
+
+@pytest.fixture
+def state(isolated) -> pf.State:
+    """An issue with a text of two paragraphs, an issue in the inbox with one too, and a project with a brief of two
+    paragraphs, in one commit on main."""
+    return pf.State(sf.state_path(isolated), [sf.seed(isolated, FILES)])
+
+
+def thread(page, tid: str):
+    return page.locator(cd("thread", thread=tid))
+
+
+def fold_of(page, tid: str):
+    """The row of a resolved thread, the control that folds and unfolds it."""
+    return thread(page, tid).locator(cd("thread-fold"))
+
+
+def comments(page, place: Place):
+    return page.locator(cd("comments", kind=place.kind, name=place.name))
+
+
+def expect_folded(page, tid: str) -> None:
+    expect(thread(page, tid)).to_have_attribute("data-state", "resolved")
+    expect(thread(page, tid)).to_have_class(COLLAPSED)
+    expect(fold_of(page, tid)).to_have_attribute("aria-expanded", "false")
+    expect(thread(page, tid).locator(cd("message"))).to_have_count(0)
+    expect(thread(page, tid).locator(cd("thread-reopen"))).to_have_count(0)
+
+
+def expect_unfolded(page, tid: str, messages: int) -> None:
+    expect(thread(page, tid)).to_have_attribute("data-state", "resolved")
+    expect(thread(page, tid)).not_to_have_class(COLLAPSED)
+    expect(fold_of(page, tid)).to_have_attribute("aria-expanded", "true")
+    expect(thread(page, tid).locator(cd("message"))).to_have_count(messages)
+    expect(thread(page, tid).locator(cd("thread-reopen"))).to_be_visible()
+
+
+def line_of(place: Place, words: str) -> int:
+    lines = FILES[f"{place.folder}/{place.name}.md"].split("\n")
+    return next(n for n, line in enumerate(lines, start=1) if words in line)
+
+
+def asked(state: pf.State, server, coduck, note, tmp_path, place: Place, resolved: bool = True) -> str:
+    """A thread of two comments on the place, the reviewer's question and the agent's answer, on the paragraph of the
+    place's words when it names some, resolved by the reviewer unless told otherwise; answers its id."""
+    on = {}
+    if place.words is not None:
+        line = line_of(place, place.words)
+        blob = g.git(state.path, "rev-parse", f"{state.version}:{place.folder}/{place.name}.md").strip()
+        on = {"lines": (line, line), "blob": blob, "quote": " ".join(place.words.split()[:4])}
+    tid = server.new_comment(place.folder, place.name, ASKED, **on)
+    coduck.ok(tmp_path, place.kind, "reply", place.name, tid, note(ANSWERED))
+    if resolved:
+        server.comment(place.folder, place.name, "resolve", thread=tid).expect_ok()
+    return tid
+
+
+def opened(page, server, place: Place) -> None:
+    page.goto(server.url(place.address))
+    expect(comments(page, place).locator(cd("comments-head"))).not_to_contain_text("none yet")
+
+
+def read_again(server, place: Place, words: str) -> str:
+    """A comment another writer starts on the thing, which makes the page read the comments again; answers its id."""
+    return server.new_comment(place.folder, place.name, words)
+
+
+@pytest.mark.parametrize("where", WHERE)
+def test_a_resolved_thread_shows_folded_to_one_row(where, state, server, coduck, note, tmp_path, tab):
+    place = WHERE[where]
+    tid = asked(state, server, coduck, note, tmp_path, place)
+    still = asked(state, server, coduck, note, tmp_path, Place(place.address, place.folder, place.name), resolved=False)
+    opened(tab, server, place)
+
+    expect_folded(tab, tid)
+    row = fold_of(tab, tid)
+    for words in ("Resolved", pf.REVIEWER, ASKED, "2 comments"):
+        expect(row).to_contain_text(words)
+    expect(row).not_to_contain_text(ANSWERED)
+    on_the_whole = thread(tab, tid).locator("xpath=ancestor::*[@data-cd='comments']")
+    expect(on_the_whole).to_have_count(0 if place.words else 1)
+    if place.words:
+        expect(row.locator(cd("thread-quote"))).to_contain_text(" ".join(place.words.split()[:4]))
+    expect(thread(tab, still)).to_have_attribute("data-state", "open")
+    expect(thread(tab, still).locator(cd("message"))).to_have_count(2)
+    expect(fold_of(tab, still)).to_have_count(0)
+
+
+def test_the_folded_row_is_drawn_as_on_a_review(repo, coduck, server, state, tab, note, tmp_path):
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-p", sf.REVIEWED_PRODUCT, note(g.DESCRIPTION)))
+    # A thread of the reviewer alone, so that no message of the agent is new on the review and marks its row.
+    on_file = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body=ASKED)
+    server.act_ok(name, "direct", "resolve", thread=on_file)
+    tid = asked(state, server, coduck, note, tmp_path, ON_ISSUE)
+    on_review = rp.thread(tab, on_file)
+    review_row = on_review.locator("button.th-head")
+    tab.goto(rp.address(server, name))
+    rp.tab_button(tab, "files").click()
+    expect(on_review).to_have_class(COLLAPSED)
+    expect(review_row).to_have_attribute("aria-expanded", "false")
+    drawn = review_row.evaluate(DRAWN)
+    arrow = review_row.locator("svg").first.evaluate("(el) => el.outerHTML")
+
+    opened(tab, server, ON_ISSUE)
+
+    expect_folded(tab, tid)
+    assert fold_of(tab, tid).evaluate(DRAWN) == drawn
+    assert fold_of(tab, tid).locator("svg").first.evaluate("(el) => el.outerHTML") == arrow
+    assert sorted(thread(tab, tid).evaluate("(el) => [...el.classList]")) == sorted(["thread", "comments-thread", "resolved", "collapsed"])
+
+
+@pytest.mark.parametrize("where", ["the comments section of an issue", "under a passage of an issue", "the comments section of the inbox's preview", "the conversation of the tab Brief"])
+def test_a_click_enter_and_space_unfold_in_place_and_fold_again(where, state, server, coduck, note, tmp_path, tab):
+    place = WHERE[where]
+    tid = asked(state, server, coduck, note, tmp_path, place)
+    row = fold_of(tab, tid)
+    opened(tab, server, place)
+    expect_folded(tab, tid)
+    top = thread(tab, tid).bounding_box()
+    assert top is not None
+
+    row.click()
+
+    expect_unfolded(tab, tid, 2)
+    expect(thread(tab, tid).locator(cd("message", number="2"))).to_contain_text(ANSWERED)
+    assert (thread(tab, tid).bounding_box() or {})["y"] == top["y"]
+    expect(row).to_be_focused()
+
+    row.click()
+
+    expect_folded(tab, tid)
+    expect(row).to_be_focused()
+
+    row.press("Enter")
+
+    expect_unfolded(tab, tid, 2)
+    expect(row).to_be_focused()
+
+    row.press("Enter")
+
+    expect_folded(tab, tid)
+
+    row.press(" ")
+
+    expect_unfolded(tab, tid, 2)
+
+    row.press(" ")
+
+    expect_folded(tab, tid)
+    row.click()
+    expect_unfolded(tab, tid, 2)
+
+    later = read_again(server, place, "Does an empty column stay as well?")
+
+    expect(thread(tab, later)).to_be_visible()
+    expect_unfolded(tab, tid, 2)
+
+
+@pytest.mark.parametrize("where", PAGES)
+def test_resolve_folds_at_once_and_open_again_shows_the_thread(where, state, server, coduck, note, tmp_path, tab):
+    place = PAGES[where]
+    tid = asked(state, server, coduck, note, tmp_path, place, resolved=False)
+    opened(tab, server, place)
+    expect(thread(tab, tid).locator(cd("message"))).to_have_count(2)
+    expect(fold_of(tab, tid)).to_have_count(0)
+
+    thread(tab, tid).locator(cd("thread-resolve")).click()
+
+    expect_folded(tab, tid)
+    expect(pf.toast(tab)).to_have_text(f"the comments ref of {place.kind} {place.name}: thread resolved")
+
+    fold_of(tab, tid).click()
+    expect_unfolded(tab, tid, 2)
+    thread(tab, tid).locator(cd("thread-reopen")).click()
+
+    expect(thread(tab, tid)).to_have_attribute("data-state", "open")
+    expect(pf.toast(tab)).to_have_text(f"the comments ref of {place.kind} {place.name}: thread opened again")
+    expect(thread(tab, tid).locator(cd("message"))).to_have_count(2)
+    expect(thread(tab, tid).locator(cd("thread-resolve"))).to_be_visible()
+    expect(fold_of(tab, tid)).to_have_count(0)
+
+    thread(tab, tid).locator(cd("thread-resolve")).click()
+
+    expect_folded(tab, tid)
+
+
+def test_the_address_of_a_resolved_thread_or_of_a_comment_in_it_shows_it_unfolded(state, server, coduck, note, tmp_path, tab):
+    tid = asked(state, server, coduck, note, tmp_path, ON_ISSUE)
+    other = asked(state, server, coduck, note, tmp_path, ON_ISSUE)
+    on_brief = asked(state, server, coduck, note, tmp_path, ON_BRIEF)
+
+    for address, number in ((f"/issues/{ISSUE}/thread/{tid}", None), (f"/issues/{ISSUE}/thread/{tid}/2", 2)):
+        tab.goto(server.url(address))
+
+        expect_unfolded(tab, tid, 2)
+        marked = thread(tab, tid) if number is None else thread(tab, tid).locator(cd("message", number=str(number)))
+        expect(marked).to_have_class(re.compile(r"\baddressed\b"))
+        expect_folded(tab, other)
+
+    tab.keyboard.press("Shift")
+    expect(tab.locator(".addressed")).to_have_count(0)
+    later = read_again(server, ON_ISSUE, "Does an empty column stay as well?")
+
+    expect(thread(tab, later)).to_be_visible()
+    expect_unfolded(tab, tid, 2)
+    expect_folded(tab, other)
+
+    fold_of(tab, tid).click()
+
+    expect_folded(tab, tid)
+
+    tab.goto(server.url(f"/projects/{PROJECT}/thread/{on_brief}/1"))
+
+    expect(tab.locator(cd("project-tab", tab="brief"))).to_have_attribute("aria-selected", "true")
+    expect_unfolded(tab, on_brief, 2)
+    expect(thread(tab, on_brief).locator(cd("message", number="1"))).to_have_class(re.compile(r"\baddressed\b"))
+
+
+@pytest.mark.parametrize("where", PAGES)
+def test_a_resolve_by_another_writer_folds_only_what_the_reader_left_alone(where, state, server, coduck, note, tmp_path, tab):
+    place = PAGES[where]
+    left = asked(state, server, coduck, note, tmp_path, place, resolved=False)
+    unfolded = asked(state, server, coduck, note, tmp_path, place)
+    typed = asked(state, server, coduck, note, tmp_path, place, resolved=False)
+    reply = thread(tab, typed).locator(cd("composer", thread=typed)).locator(cd("cmp-text"))
+    opened(tab, server, place)
+    expect_folded(tab, unfolded)
+    fold_of(tab, unfolded).click()
+    expect_unfolded(tab, unfolded, 2)
+    coduck.ok(tmp_path, place.kind, "reopen", place.name, unfolded)
+    expect(thread(tab, unfolded)).to_have_attribute("data-state", "open")
+    thread(tab, typed).locator(cd("thread-reply")).click()
+    reply.press_sequentially("Both, as long as the table holds them")
+    reply.evaluate("(el) => el.setSelectionRange(5, 9)")
+
+    for tid in (left, unfolded, typed):
+        coduck.ok(tmp_path, place.kind, "resolve", place.name, tid)
+
+    expect_folded(tab, left)
+    expect_unfolded(tab, unfolded, 2)
+    expect(thread(tab, typed)).to_have_attribute("data-state", "resolved")
+    expect(thread(tab, typed)).not_to_have_class(COLLAPSED)
+    expect(thread(tab, typed).locator(cd("message"))).to_have_count(2)
+    expect(reply).to_have_value("Both, as long as the table holds them")
+    expect(reply).to_be_focused()
+    assert reply.evaluate("(el) => [el.selectionStart, el.selectionEnd]") == [5, 9]
+
+    reply.press_sequentially(".")
+    thread(tab, typed).locator(cd("composer", thread=typed)).locator(cd("cmp-submit")).click()
+
+    expect(thread(tab, typed).locator(cd("message"))).to_have_count(3)
+    expect_unfolded(tab, typed, 3)
+    later = read_again(server, place, "Does an empty column stay as well?")
+    expect(thread(tab, later)).to_be_visible()
+    expect_folded(tab, left)
+    expect_unfolded(tab, unfolded, 2)
+    expect_unfolded(tab, typed, 3)
+
+
+def test_after_a_reload_a_thread_resolved_meanwhile_folds_unless_a_reply_kept_for_the_tab_holds_words(state, server, coduck, note, tmp_path, tab):
+    bare = asked(state, server, coduck, note, tmp_path, ON_ISSUE, resolved=False)
+    tid = asked(state, server, coduck, note, tmp_path, ON_ISSUE, resolved=False)
+    reply = thread(tab, tid).locator(cd("composer", thread=tid)).locator(cd("cmp-text"))
+    opened(tab, server, ON_ISSUE)
+    thread(tab, tid).locator(cd("thread-reply")).click()
+    reply.fill("Half a reply, kept for the tab.")
+    for which in (bare, tid):
+        coduck.ok(tmp_path, "issue", "resolve", ISSUE, which)
+
+    tab.reload()
+
+    expect_folded(tab, bare)
+    expect(thread(tab, tid)).to_have_attribute("data-state", "resolved")
+    expect(thread(tab, tid)).not_to_have_class(COLLAPSED)
+    expect(reply).to_have_value("Half a reply, kept for the tab.")
+    expect(thread(tab, tid).locator(cd("message"))).to_have_count(2)
+
+
+def test_folding_changes_no_count_nothing_the_command_prints_and_nothing_stored(state, server, coduck, note, tmp_path, tab):
+    shown = {}
+    for place in (ON_ISSUE, ON_BRIEF):
+        asked(state, server, coduck, note, tmp_path, place, resolved=False)
+        shown[place.name] = asked(state, server, coduck, note, tmp_path, place)
+    printed = {place.name: coduck.ok(tmp_path, place.kind, "comments", place.name).out for place in (ON_ISSUE, ON_BRIEF)}
+    tips = {place.name: sf.comment_tip(state.path, place.folder, place.name) for place in (ON_ISSUE, ON_BRIEF)}
+    main = state.version
+    writes: list[str] = []
+    tab.on("request", lambda request: writes.append(request.url) if request.method != "GET" else None)
+
+    for place in (ON_ISSUE, ON_BRIEF):
+        tid = shown[place.name]
+        opened(tab, server, place)
+        head = comments(tab, place).locator(cd("comments-head"))
+        expect(head).to_contain_text("1 open thread, 1 resolved")
+        before = head.inner_text()
+        brief = tab.locator(cd("project-tab", tab="brief"))
+        if place is ON_BRIEF:
+            expect(brief).to_have_attribute("data-n", "1")
+
+        fold_of(tab, tid).click()
+        expect_unfolded(tab, tid, 2)
+        assert head.inner_text() == before
+        fold_of(tab, tid).click()
+        expect_folded(tab, tid)
+
+        assert head.inner_text() == before
+        if place is ON_BRIEF:
+            expect(brief).to_have_attribute("data-n", "1")
+    tab.wait_for_timeout(600)
+
+    assert writes == []
+    assert state.version == main
+    assert {place.name: sf.comment_tip(state.path, place.folder, place.name) for place in (ON_ISSUE, ON_BRIEF)} == tips
+    assert {place.name: coduck.ok(tmp_path, place.kind, "comments", place.name).out for place in (ON_ISSUE, ON_BRIEF)} == printed
+    assert all(ASKED in out and ANSWERED in out for out in printed.values())

@@ -67,6 +67,11 @@
   flex: none;
 }
 
+/* The row of a resolved thread is a review's, but a thread of comments has no Copy link to keep room for. */
+.comments-thread > button.th-head {
+  padding-right: 12px;
+}
+
 .comments-waiting {
   border: 1px solid #f5c08a;
   background: #fff1e5;

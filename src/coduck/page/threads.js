@@ -5,7 +5,7 @@ import { canSave, saveEditor, heldHtml } from "./edits.js";
 import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
 import { IC, attachButton, uploadingIn } from "./ui.js";
 
-export { itemsFor, wholeHtml, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll, tookUpload };
+export { itemsFor, wholeHtml, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, foldHead, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll, tookUpload };
 
 // An item's at is where it sits at the head the page shows, or null when it sits nowhere there. A thread on a file
 // as a whole sits on no lines, and stands apart, at the top of its file (wholeHtml).
@@ -260,6 +260,15 @@ function freshIn(t) {
 const newDot = '<span class="tdot" data-cd="thread-new" title="New since you last looked"></span>';
 const newSince = () => (S.seenBefore ? "New since you last looked" : "New: you have not opened this review here before");
 
+// The head of a thread that folds, on a review and in the comments of an issue or a project: a button whose arrow
+// says whether the thread is unfolded, before inner, which says where it is and its labels; folded, it adds the
+// author and the words of the first message and how many messages it holds, each called noun. attrs dispatch it.
+function foldHead(t, open, attrs, inner, noun = "message") {
+  const first = messagesOf(t)[0];
+  const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${throughTag(first)} ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, noun)}</span>`;
+  return `<button type="button" class="th-head" ${attrs} aria-expanded="${open}">${open ? I.down : I.right}${inner}${sum}</button>`;
+}
+
 function threadHtml(t, bare = false) {
   const resolved = t.state === "resolved";
   const fresh = freshIn(t);
@@ -274,10 +283,8 @@ function threadHtml(t, bare = false) {
   if (replies.length) labels.push(`<span class="lbl lbl-draft">${plural(replies.length, "draft reply", "draft replies")}</span>`);
   for (const d of pendingState) labels.push(`<span class="lbl lbl-draft">${{ resolve: "Resolve", reopen: "Reopen", apply: "Apply" }[d.kind]} drafted</span>`);
   if (t.events.some((e) => e.type === "apply")) labels.push(`<span class="lbl lbl-applied">${I.check}Suggestion applied</span>`);
-  const first = messagesOf(t)[0];
-  const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${throughTag(first)} ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
   const whole = isWhole(t.anchor);
-  const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-cd="thread-lines">${placeLabel(t.anchor, at)}</span>${labels.join("")}${sum}</button>`;
+  const head = foldHead(t, open, `data-act="toggle-thread" data-id="${t.id}"`, `${fresh.size ? newDot : ""}<span class="th-loc" data-cd="thread-lines">${placeLabel(t.anchor, at)}</span>${labels.join("")}`);
   const attrs = `data-cd="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${whole ? ' data-whole="true"' : ""}${t.outdated ? ' data-outdated="true"' : ""}${staysOpen(t) ? " data-nav-thread" : ""} id="thread-${t.id}"`;
   const cls = `thread${whole ? " whole" : ""}${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}${addressed(t.id, null)}`;
   if (!open) return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}</div>`;

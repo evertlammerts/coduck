@@ -1470,9 +1470,18 @@ was last active.
   lines that only moved it is taken, and sits where they are now. While you edit the text or the brief, the threads
   on its lines stand in the comments section, and go back under their blocks after.
 - **Reply, Resolve and Open again.** Write a reply opens a field in the thread, Reply posts it, and Cancel closes it
-  and writes nothing. Resolve marks the thread "Resolved" and keeps its messages shown, with Open again in place of
-  Write a reply and Resolve; the thread shows each as a line, "NAME resolved the thread" or "NAME reopened the
-  thread". Ctrl or Cmd with Enter in a field posts it, and every one of these acts once for each press. A comment of
+  and writes nothing. Resolve marks the thread "Resolved" and folds it at once to one row, as a resolved thread on
+  lines of a review folds: the row says where the thread is and "Resolved", the author and the first words of its
+  first comment, and how many comments it holds. A click on the row, or Enter or Space while it has the focus,
+  unfolds the thread in place, with Open again in place of Write a reply and Resolve, and the same folds it again;
+  what you unfold stays unfolded while the page shows the issue or the project, also when the page reads the
+  comments again. Open again shows the thread unfolded. Every resolved thread shows folded so, under a passage of
+  the text, in the comments section, in the inbox's preview and on the tab Brief. A thread another writer resolves
+  while you look at it folds only when you had not unfolded it or typed in its reply, and a thread whose reply
+  holds words you have not sent shows unfolded with them and offers no fold. The thread shows a resolve and a reopen
+  each as a line, "NAME resolved the thread" or "NAME reopened the thread". Ctrl or Cmd with Enter in a field posts
+  it, and every one of these acts once for each press. Folding writes nothing: the counts of the head, what
+  `coduck issue comments` and `coduck project comments` print and the comments ref stay as they are. A comment of
   white space alone sends nothing. A reply whose thread is gone stays, with its words, in the comments section under
   "Your reply in thread ID": its post is refused with the server's words, and Cancel takes it away.
 - **What you type and do not send** is kept for this tab, for each composer, until you post it or cancel it:
@@ -1507,7 +1516,8 @@ was last active.
   message in it one of its own, with `/K` after it for the k-th, counted from 1. The time of a message is a link to
   its address: a plain click copies the address, and the page says "Copied" with it, as on a review; with Ctrl or
   Cmd it opens as a link. Opening an address shows the issue, or the project on its tab Brief, at the thread or the
-  message, and marks it until your next click or key; a long text unfolds when the thread sits in it. When the thing
+  message, and marks it until your next click or key; a resolved thread shows unfolded, and a long text unfolds when
+  the thread sits in it. When the thing
   holds no such thread or message, the page says so, as "This issue holds no thread 5be07d21.", and shows the thing.
 
 A post, a Resolve and an Open again show in their place once the server has answered the write and the page has read

@@ -2,8 +2,9 @@
 // whether it is blocked, its head with its star, its text edited as Markdown beside a preview, the header as written,
 // the comments, and beside them what it names and what names it. Taking a name out of a section goes through a menu on its row,
 // never one click.
-// Takes esc and plural from state.js, the requests and names from things.js, the pieces and behaviours from ui.js
-// and the comments from comments.js. Offers mount, refresh and keys.
+// Takes CoDuck from core.js, esc and plural from state.js, the requests and names from things.js, the pieces and
+// behaviours from ui.js and the comments from comments.js. Offers mount, refresh and keys.
+import { CoDuck as R } from "./core.js";
 import { esc, plural } from "./state.js";
 import { viewAt, rows, stars, loops, text, add, remove, move, create, href, pathOf, idOf, newest } from "./things.js";
 import { wrote, failed, IC, isOpen, pill, dot, chip, num, head, star, starClicked, facts, sideHead, problemBox, renderText, keepPlace, timeless, timesNow, failedRead, readWorked, nameHint, formError, productField, on, pick, dialog, editText, menu, closeMenu, closesOwn } from "./ui.js";
@@ -251,7 +252,7 @@ function sidesHtml() {
     const prs = v.pullRequests.map((pr) => {
       const m = PULL.exec(pr);
       return m
-        ? sideRow("prs", pr, IC.ext, `<a class="issue-r-t mono" href="https://github.com/${esc(m[1])}/${esc(m[2])}/pull/${esc(m[3])}" target="_blank" rel="noopener" title="Opens the pull request on GitHub">${esc(pr)}</a>`, "")
+        ? sideRow("prs", pr, IC.ext, `<a class="issue-r-t mono" href="${esc(R.forgeAddress(R.defaultForge(), "pull", m[1], m[2], { number: m[3] }))}" target="_blank" rel="noopener" title="Opens the pull request on GitHub">${esc(pr)}</a>`, "")
         : sideRow("prs", pr, IC.alert, `<span class="ck-mark bad">${esc(pr)}: not of the form owner/repo#N</span>`, "");
     });
     out.push(section("prs", "Pull requests", prs.length, "Names in the <code>pull-requests</code> field. CoDuck reads nothing of their state or their checks.", prs, "None in its pull-requests field.", ""));

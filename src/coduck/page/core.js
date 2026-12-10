@@ -164,22 +164,55 @@ function linkFiles(href, things) {
 }
 
 const SCHEME = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
-// Rule 155, as links.github_file reads it in the server, so that the two change together. The address is read as
+// The forges whose addresses CoDuck reads and makes, the entries of links.FORGES in the server, as
+// tests/test_forges_more.py checks: a host and four templates, each variable in braces one whole path segment, the
+// variables of the file template but {rest} naming the repository, and {rest}, the ref and the path, ending it.
+const FORGES = [
+  {
+    host: "github.com",
+    file: "https://github.com/{owner}/{repo}/blob/{rest}",
+    issue: "https://github.com/{owner}/{repo}/issues/{number}",
+    pull: "https://github.com/{owner}/{repo}/pull/{number}",
+    remote: "github.com/{owner}/{repo}",
+  },
+];
+// A repository named without a host, as OWNER/REPO#N, is on the first forge, as links.default_forge says too.
+const defaultForge = () => FORGES[0];
+const VARIABLES = /\{([a-z]+)\}/g;
+const VARIABLE = /^\{([a-z]+)\}$/;
+const repoNames = (forge) => [...forge.file.matchAll(VARIABLES)].map((v) => v[1]).filter((v) => v !== "rest");
+// The address of a template of the forge, file, issue, pull or remote, for the repository OWNER/REPO, with each
+// value written in place as it is.
+function forgeAddress(forge, kind, owner, repo, values = {}) {
+  const [first, second] = repoNames(forge);
+  const all = { ...values, [first]: owner, [second]: repo };
+  return forge[kind].replace(VARIABLES, (_, v) => all[v]);
+}
+
+// Rule 155, as links.github_file reads it in the server, by the same table of forges. The address is read as
 // Python's urlsplit reads it, which drops white space and control characters before it and every tab and line end
-// in it: https and the host github.com in any case, with no user, password or port; OWNER/REPO/blob/REF/PATH split
-// at its slashes before each segment is decoded, as unquote decodes, so that %2F stays inside its segment; and no
-// segment that is empty, a dot or two dots, or holds a control character once decoded. raw holds the segments as the
-// address writes them.
+// in it: https and the host of a forge in any case, with no user, password or port; the path split at its slashes
+// before each segment is decoded, as unquote decodes, so that %2F stays inside its segment, each literal segment of
+// the forge's file template as written and two segments at least for {rest}; and no segment that is empty, a dot or
+// two dots, or holds a control character once decoded. raw holds the segments as the address writes them.
 const ADDRESS = /^([a-z][a-z\d+.-]*):\/\/([^/?#]*)([^?#]*)/i;
 const CONTROL = /[\x00-\x1f\x7f]/;
 function githubFile(href) {
   const m = ADDRESS.exec((href || "").replace(/^[\x00-\x20]+/, "").replace(/[\t\r\n]/g, ""));
-  if (!m || m[1].toLowerCase() !== "https" || m[2].toLowerCase() !== "github.com") return null;
+  const forges = m ? FORGES.filter((forge) => m[2].toLowerCase() === forge.host) : [];
+  if (!forges.length || m[1].toLowerCase() !== "https") return null;
   const raw = m[3].split("/").slice(1);
-  if (raw.length < 5 || raw[2] !== "blob" || !raw.every(Boolean)) return null;
+  if (!raw.every(Boolean)) return null;
   const parts = raw.map(unquote);
   if (parts.some((x) => x === "" || x === "." || x === ".." || CONTROL.test(x))) return null;
-  return { owner: parts[0], repo: parts[1], segments: parts.slice(3), raw };
+  for (const forge of forges) {
+    const fixed = forge.file.split("://")[1].split("/").slice(1, -1);
+    if (raw.length < fixed.length + 2 || fixed.some((s, i) => !VARIABLE.test(s) && s !== raw[i])) continue;
+    const values = Object.fromEntries(fixed.flatMap((s, i) => (VARIABLE.test(s) ? [[VARIABLE.exec(s)[1], parts[i]]] : [])));
+    const [owner, repo] = repoNames(forge).map((name) => values[name]);
+    return { owner, repo, segments: parts.slice(fixed.length), raw, forge };
+  }
+  return null;
 }
 
 // Rule 275, as the server reads the address of a download (assets.served): a path from the root of exactly four
@@ -400,7 +433,7 @@ function headerBlock(state, startLine, endLine, silent) {
 }
 
 // GitHub forwards the issue address of a number to the pull request when the number is one.
-const referenceUrl = (repo, n) => `https://github.com/${repo}/issues/${n}`;
+const referenceUrl = (repo, n) => forgeAddress(defaultForge(), "issue", ...repo.split("/"), { number: n });
 const referenced = (text) => escapeHtml(text).replace(REFERENCE, (ref, repo, n) => `<a href="${referenceUrl(repo, n)}" target="_blank" rel="noopener noreferrer">${ref}</a>`);
 
 function headerHtml(token, where) {
@@ -553,7 +586,7 @@ function assetImages(state, kids) {
   });
 }
 
-// Rule 162, in the view of a file of github.com whose folder is hosted, as https://github.com/OWNER/REPO/blob/REF: a
+// Rule 162, in the view of a file of a forge whose folder is hosted, as https://github.com/OWNER/REPO/blob/REF: a
 // relative link is the address of its target at that ref, an anchor alone a heading of the file, and a link that
 // leaves the repo no link.
 function hostedLink(t, doc, link, anchor, hosted) {
@@ -1050,6 +1083,9 @@ const CoDuck = {
   decoded,
   idOf,
   threadAddress,
+  FORGES,
+  defaultForge,
+  forgeAddress,
   githubFile,
   assetOf,
   showReview,

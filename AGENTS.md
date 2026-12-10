@@ -620,10 +620,11 @@ there, with the version it went in as `since`, and into the table of that versio
   version, the state of a review and what is new for the reviewer, the state as the ref records it, which the
   watch reads (`recorded_status`), the resolved threads answered after a caller's last write (`answered`), and the
   views the command and the server show, one level of the tree of a head (`tree_view`) among them.
-- `src/coduck/links.py`: links to files of other repositories on github.com: the shape of such an address
-  (`github_file`), the clones that reviews name whose remotes name its repository (`known`), the ref and the path a
-  clone reads it as (`resolved`), the view of the file the page shows (`linked_view`), and the address that
-  `coduck link` prints (`address`).
+- `src/coduck/links.py`: links to files of other repositories on a forge: the table of forges (`FORGES`, whose one
+  entry is github.com) and the rules its templates keep (`broken`), the shape of such an address (`github_file`), the
+  clones that reviews name whose remotes name its repository (`known`), the ref and the path a clone reads it as
+  (`resolved`), the view of the file the page shows (`linked_view`), the repository of a remote's URL
+  (`remote_repository`), and the address that `coduck link` prints (`address`).
 - `src/coduck/migrations.py`: the steps of formats 1 to 7, which run in a clone, the step to format 8 (`to_8`), the step
   to format 9 inside the state repository (`in_store`, with `to_9` for a review's record and `pinned` for the pins file
   of before 1.5.0), and `coduck state migrate`: the clones of the list of registered repos of before 1.0.0, the map
@@ -740,8 +741,9 @@ there, with the version it went in as `since`, and into the table of that versio
     nothing before the review is read, since it also runs when the stars answer. Every other view draws into
     `main#ck-main` inside `#app`. On the page of an issue and of a review, `way.js` puts the line of the way back,
     `nav#ck-way`, between the notices under the top bar and `#app`, outside both.
-  - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, those to a file of
-    github.com among them, read by `githubFile` and marked `gh-link`, with the env field `hosted` for the relative
+  - `core.js` holds logic without page state (the table of forges, `FORGES`, diff rows, highlighting, Markdown and
+    its links, those to a file of a forge among them, read by `githubFile` and marked `gh-link`, with the env field
+    `hosted` for the relative
     links of a linked file, those to a file attached, read by `assetOf` under the env field `assets`, and those to the
     address of the page of a product, a project or an issue, read by `thingPage` before the path and marked
     `thing-link`, which open in a tab of their own from a review's text, headers and
@@ -1280,11 +1282,22 @@ Tests enforce these, except where a line says otherwise.
 - The tree route, `GET /api/reviews/NAME/tree`, reads one tree object of the head it names, in the clone, without
   asking whether the review had that head, as `/file` reads the span it is given, and writes nothing. It reads no
   blob, so it cannot tell a binary file; the card a file opened from the tree gets is a card of rule 88.
-- An address of a file on github.com is read in two places, `links.github_file` and `githubFile` in the page's
-  `core.js`: change the two together. Its path is split at its slashes before each segment is decoded, so that `%2F`
-  stays inside its segment, and which leading segments are the ref is the clone's to say, the longest ref it holds
-  winning. A repository is known only through the remotes of the clones of the registry, read as their configuration
-  holds them at each read; nothing caches them, and a remote that is a path of this machine names no repository there.
+- The forges whose addresses CoDuck reads and makes, github.com alone, are one table kept twice, each a literal in
+  the code, `links.FORGES` and `FORGES` in the page's `core.js`: a host and four templates, of a file, an issue, a
+  pull request and the repository a remote names, each variable in braces a whole path segment and `{rest}`, the ref
+  and the path, last of the file template. No reader or builder of these addresses names a host of its own, and the
+  page imports no file and asks no route for the table, so that it loads in every browser and no table that cannot be
+  read stops the command or the page. `tests/test_forges_more.py` holds the two tables equal, checks every forge with
+  `links.broken` rather than at import, and reads the addresses of an invented second forge on both sides alike;
+  change the two tables together. A repository named without a host, as in `owner/repo#N` and an issue's pull
+  requests, is on the first forge, `links.default_forge` and `defaultForge`. The refusals that name the hosts and the
+  shape are built from the table, and say what they said before it only while it has one entry.
+- An address of a file on a forge is read in two places, `links.github_file` and `githubFile` in the page's
+  `core.js`, by the file templates of the table. Its path is split at its slashes before each segment is decoded, so
+  that `%2F` stays inside its segment, and which leading segments are the ref is the clone's to say, the longest ref it
+  holds winning. A repository is known only through the remotes of the clones of the registry, read as their
+  configuration holds them at each read; nothing caches them, and a remote that is a path of this machine names no
+  repository there.
 - The address of a file attached is read in two places, `assets.served` behind the download and `assetOf` in the
   page's `core.js`, and the suffixes shown as pictures are kept twice, `assets.IMAGES` and `IMAGE_SUFFIXES` in
   `core.js`: change them together. `tests/test_page_assets_more.py` holds the two to every row of the tables of

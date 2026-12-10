@@ -1657,7 +1657,8 @@ a Markdown file, a link whose address is a file on github.com, `https://github.c
 query and `#` part, keeps that address. A plain click on it opens CoDuck's view of the file in a new tab, at
 `/linked?url=ADDRESS`; a click with a modifier key, a middle click and Copy link give the address on github.com
 itself. Every other address, as the `tree` and `raw` addresses of github.com and one with a user, a password or a
-port, stays an ordinary link.
+port, stays an ordinary link. github.com is the one host whose addresses CoDuck reads and makes, of files here and
+in `coduck link`, of issues and pull requests for `owner/repo#N`, and no setting names another.
 
 CoDuck reads such a file from a clone on this machine that a review names, open or finished, one of whose remotes,
 as its configuration holds them now, is that repository on github.com, compared as a product's origin is. The ref

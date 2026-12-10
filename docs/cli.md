@@ -215,7 +215,8 @@ agent uses it when it needs you again after you approved, as when a check fails 
 
 Some commands work with a program beside CoDuck and are named after it: `coduck gh` runs gh, GitHub's command
 line program, and `coduck herdr` works with herdr, a terminal workspace for coding agents. CoDuck needs neither:
-without the program these commands say so, and everything else works as before.
+without the program, a command that runs it says so, and everything else works as before. `coduck gh pr link` and
+`coduck herdr marks line` run no program and need none.
 
 - **gh.** `coduck gh pr checkout` checks a pull request out and opens its review. `coduck gh pr link` prints the
   address that opens GitHub's form for a new pull request, filled in, so that you open it with one click.

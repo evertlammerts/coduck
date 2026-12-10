@@ -539,7 +539,7 @@ def worktree_arguments(sub: argparse.ArgumentParser) -> None:
 
 
 def gh_checkout_arguments(sub: argparse.ArgumentParser) -> None:
-    sub.description = "Run gh pr checkout with every ARGUMENT, as given and in its order, then gh pr view of the branch gh checked out, and open its review: against the pull request's base, the branch of the remote of this clone that is the pull request's repository as the clone last fetched it, never a local branch, with its title and text as the description and its address as a note; the remote it names for the ready signal is the upstream gh set, where that is the branch of its own name. CoDuck's options stand right after checkout, each letter with its value as the next argument or joined to it; the first argument that is none of them and no value of one is gh's first, and from there on every argument is gh's, which CoDuck reads none of, its letters among them, so -h right after checkout prints this help and after gh's first argument gh's own. With no ARGUMENT, gh lets you choose the pull request. It needs gh, GitHub's command line program, on the PATH, and refuses before anything else without it. When gh fails nothing is opened and the command exits with gh's code; a branch with an open review already is only checked out."
+    sub.description = "Run gh pr checkout with every ARGUMENT, as given and in its order, then gh pr view of the branch gh checked out, and open its review: against the pull request's base, the branch of the remote of this clone that is the pull request's repository as the clone last fetched it, never a local branch, with its title and text as the description and its address as a note; the remote it names for the ready signal is the upstream gh set, where that is the branch of its own name. CoDuck's options stand right after checkout, each letter with its value as the next argument or joined to it; the first argument that is none of them and no value of one is gh's first, and from there on every argument is gh's, which CoDuck reads none of, its letters among them, so -h right after checkout prints this help and after gh's first argument gh's own. With no ARGUMENT, gh lets you choose the pull request. It needs gh, GitHub's command line program, on the PATH, and without it refuses before it reads a review, a product or a clone, after a usage error of its own options. When gh fails nothing is opened and the command exits with gh's code; a branch with an open review already is only checked out."
     sub.usage = "%(prog)s [-h] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] ARGUMENT ..."
     opening_options(sub, False)
     sub.add_argument("passed", nargs="*", metavar="ARGUMENT", help="an argument of gh pr checkout, passed to it as given, as the number of the pull request")
@@ -556,7 +556,7 @@ def gh_link_arguments(sub: argparse.ArgumentParser) -> None:
 
 
 def gh_watch_arguments(sub: argparse.ArgumentParser) -> None:
-    sub.description = "Say how the pull request of OWNER:BRANCH in OWNER/NAME stands, as gh reads it with the credentials you gave it: the open pull request of that head with the highest number, else the one with the highest number. It prints whether it is open, merged or closed, with its address, its head, its checks, each counted by its run that started last, the failed ones by name, its reviews and how many comments it has, or that the branch has no pull request; the last line is state: STATE, which stands for what of these is news. Without -s it prints that at once. With -s, it looks every two minutes and prints at the first look whose state is another: a pull request that appeared, was merged or closed, another head, another set of failed checks, its checks all finished, a review or a comment; a check that passes while others still run is no news. Run it again with the state it printed, so that nothing between two runs is missed. Exit 0 when it printed, 1 when -t ran out without news, and 2 when the pull request cannot be read: at once without -s, and with -s after five looks in a row failed or when -t ran out before any look worked. It needs gh, GitHub's command line program, on the PATH, reads no state repository and writes nothing."
+    sub.description = "Say how the pull request of OWNER:BRANCH in OWNER/NAME stands, as gh reads it with the credentials you gave it: the open pull request of that head with the highest number, else the one with the highest number. It prints whether it is open, merged or closed, with its address, its head, its checks, each counted by its run that started last, the failed ones by name, its reviews and how many comments it has, or that the branch has no pull request; the last line is state: STATE, which stands for what of these is news. Without -s it prints that at once. With -s, it looks every two minutes and prints at the first look whose state is another: a pull request that appeared, was merged or closed, another head, another set of failed checks, its checks all finished, a review or a comment; a check that passes while others still run is no news. Each look is compared with the state given alone, so a change undone between two looks, as a pull request closed and opened again, is no news; run it again with the state it printed, so that what changed after that run is told. It starts no look once -t ran out, but finishes the one under way. Exit 0 when it printed, 1 when -t ran out without news, and 2 when the pull request cannot be read: at once without -s, and with -s after five looks in a row failed or when -t ran out before any look worked. It needs gh, GitHub's command line program, on the PATH, reads no state repository and writes nothing."
     sub.add_argument("-R", dest="repository", required=True, metavar="OWNER/NAME", help="the repository the pull request goes to")
     sub.add_argument("-H", dest="head", required=True, metavar="OWNER:BRANCH", help="the branch, after the owner of the repository it was pushed to")
     sub.add_argument("-s", dest="state", metavar="STATE", help="the state an earlier run printed last, the value or the whole line: wait until the pull request's is another")
@@ -2006,16 +2006,21 @@ def gh_checkout_command(args: argparse.Namespace, caller: Caller) -> int:
 
 
 def gh_link_usage(args: argparse.Namespace) -> None:
-    """Rule 527: the first value that cannot make the address, refused before anything is read but the
-    description, which is read here."""
+    """Rule 527: the first value that cannot make the address, refused before anything is read."""
     try:
-        args.body = gh.description(args.repository, args.base, args.head, args.title, args.labels or (), args.file)
+        gh.link_values(args.repository, args.base, args.head, args.title, args.labels or ())
     except gh.Misused as error:
         args.parser.error(str(error))
 
 
 def gh_link_command(args: argparse.Namespace) -> int:
-    print(gh.pr_link(args.repository, args.base, args.head, args.title, args.labels or (), args.body))
+    """Rule 527: the address, with the description read in the folder the command runs in, the one -C names, a FILE
+    that cannot be read or holds only blanks being a usage error too."""
+    try:
+        body = gh.description(args.file)
+    except gh.Misused as error:
+        args.parser.error(str(error))
+    print(gh.pr_link(args.repository, args.base, args.head, args.title, args.labels or (), body))
     return 0
 
 
@@ -2027,7 +2032,7 @@ def gh_watch_usage(args: argparse.Namespace) -> None:
 
 
 def gh_watch_command(args: argparse.Namespace) -> int:
-    return gh.pr_watch(args.repository, args.head, args.state, args.timeout)
+    return gh.watched(args.repository, args.head, args.state, args.timeout)
 
 
 def herdr_watch_command(args: argparse.Namespace) -> int:
@@ -2046,8 +2051,7 @@ def herdr_line_command(args: argparse.Namespace) -> int:
 def herdr_discuss_command(args: argparse.Namespace, caller: Caller) -> int:
     """Rules 539 to 543: the discussion of a thread, which reads the review as review show does, the caller's name
     among what it reads."""
-    print(herdr.discuss(args.address, args.kind))
-    return 0
+    return herdr.open_discussion(args.address, args.kind)
 
 
 def clone_command(args: argparse.Namespace, caller: Caller) -> int:
@@ -2409,7 +2413,7 @@ COMMANDS = (
     Command(("link",), "print the address on github.com of a file", link_arguments, link_command, names=False),
     Command(("changes",), "print what changed in this version, or since another", changes_arguments, changes_command, names=False),
     Command(("skill",), "print the skill for agents", skill_arguments, skill_command, names=False),
-    Command(("docs",), "print a page of the documentation, or list the pages", docs_arguments, docs_command, names=False),
+    Command(("docs",), "print a page of the documentation, or list the pages", docs_arguments, docs_command, names=False, recovers=False),
     Command(("version",), "print the version", version_arguments, version_command, names=False),
     # Rules 547 to 551: the integrations. A command that reads no state repository runs no recovery of its log, so
     # that one a status line runs at each refresh never takes the log's lock.

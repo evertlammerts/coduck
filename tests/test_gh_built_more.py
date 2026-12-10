@@ -1,25 +1,30 @@
 """What the build of coduck gh and coduck docs decides that the tests of rules 521 to 529 leave open. CoDuck's options
 of gh pr checkout joined to their letters are CoDuck's, -h among them is CoDuck's while no argument of gh came yet, and
 one without its value is a usage error before gh runs; a usage error of CoDuck's own comes before the refusal without
-gh. A watch whose look worked once ends with exit 1 when its time
-runs out among looks that fail, since the time ran out after a look worked; a field gh answers as a value of another
-kind fails a look as a missing one does; a gh that does not end is stopped after GH_SECONDS and fails the look; a
-watch splits its head at the first colon; and a pull request whose head has no owner is nobody's. A description that
-is not UTF-8 is one that cannot be read. A page is named by its name or its file's name alone. The gh of every test is
-the stand-in of tests/ghfixtures.py."""
+gh, and the helps say so and what a watch sees. A watch whose look worked once ends with exit 1 when its time runs out
+among looks that fail, since the time ran out after a look worked, and starts no look once its time is out; a field gh
+answers as a value of another kind fails a look as a missing one does, down to each check and each review; a gh that
+does not end is stopped after GH_SECONDS and fails the look; an interrupt or SIGTERM stops the gh of the look under
+way with its group; a watch splits its head at the first colon; and a pull request whose head has no owner is
+nobody's. gh pr link reads its FILE in the folder -C names, refuses . and .. as names, and a description that is not
+UTF-8 is one that cannot be read. A page is named by its name or its file's name alone, and coduck docs runs no
+recovery of the log. The gh of every test is the stand-in of tests/ghfixtures.py."""
 
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 import pytest
 
 import ghfixtures as gh
 import gitfixtures as g
+import logfixtures as lf
 import statefixtures as sf
 from conftest import PRODUCT
 
@@ -209,3 +214,131 @@ def test_a_page_is_named_by_its_name_or_its_files_name_alone(coduck, tmp_path, p
     refused = coduck(tmp_path, "docs", page)
 
     assert sf.outcome(refused) == (1, "", f"coduck: there is no page {page}; coduck docs lists them\n")
+
+
+def test_docs_runs_no_recovery_of_the_log(coduck, isolated, note, tmp_path):
+    """Rule 522: coduck docs reads no state repository, so a log that ends in a record cut short, which any other
+    command cuts back, stays as it is after it."""
+    sf.seed(isolated, lf.FILES)
+    coduck.ok(tmp_path, "issue", "comment", lf.ISSUE, note("Pending in the log."))
+    log = lf.log_file()
+    frame = lf.framed({"kind": "entry", "format": lf.FORMAT, "entry": lf.entries(log)[-1] | {"id": "f" * 32}})
+    log.write_bytes(log.read_bytes() + frame[: len(frame) - 1])
+    torn = log.read_bytes()
+
+    printed = [coduck(tmp_path, "docs", *page) for page in ((), ("index",))]
+    kept = log.read_bytes() == torn
+    recovered = coduck(tmp_path, "issue", "list")
+
+    assert [ran.status for ran in printed] == [0, 0]
+    assert kept
+    assert recovered.status == 0, recovered.err
+    assert log.read_bytes() != torn, "the log was one that recovery cuts back"
+
+
+def help_of(coduck, cwd: Path, *words: str) -> str:
+    return " ".join(coduck.ok(cwd, *words, "-h").out.split())
+
+
+def test_the_helps_of_checkout_and_watch_say_what_holds(coduck, tmp_path):
+    """The refusal without gh comes after a usage error of CoDuck's own, and a watch compares each look with the state
+    it was given alone, so a change undone between two looks is no news."""
+    checkout, watch = help_of(coduck, tmp_path, "gh", "pr", "checkout"), help_of(coduck, tmp_path, "gh", "pr", "watch")
+
+    assert ("refuses before anything else" in checkout, "after a usage error of its own" in checkout) == (False, True)
+    assert ("nothing between two runs is missed" in watch, "undone between two looks" in watch) == (False, True)
+
+
+def test_link_reads_its_file_in_the_folder_that_c_names(coduck, stand_in, tmp_path):
+    started, named = tmp_path / "started", tmp_path / "named"
+    for folder, said in ((started, "From where it started.\n"), (named, "From the folder -C names.\n")):
+        folder.mkdir()
+        (folder / "description.md").write_text(said)
+
+    done = coduck(started, "-C", str(named), "gh", "pr", "link", "-R", REPO, "-b", "main", "-H", HEAD, "-t", "Split", "description.md", env=stand_in.env())
+
+    assert done.status == 0, done.err
+    assert urllib.parse.parse_qs(done.out.strip().partition("?")[2])["body"] == ["From the folder -C names.\n"]
+
+
+@pytest.mark.parametrize(
+    ("given", "word"),
+    [(("-R", "../x"), "owner/name"), (("-R", "./x"), "owner/name"), (("-R", "x/.."), "owner/name"), (("-R", "x/."), "owner/name"), (("-H", "..:split"), "owner:branch"), (("-H", ".:split"), "owner:branch")],
+)
+def test_link_refuses_a_dot_or_two_as_a_name(coduck, stand_in, tmp_path, given, word):
+    values = dict(zip(("-R", "-b", "-H", "-t"), (REPO, "main", HEAD, "Split"), strict=True)) | dict([given])
+
+    done = coduck(tmp_path, "gh", "pr", "link", *(part for pair in values.items() for part in pair), "-", input="Splits.\n", env=stand_in.env())
+
+    assert (done.status, done.out, word in done.err) == (2, "", True), done.err
+
+
+def run_of(name: object, **changed: object) -> dict:
+    return {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": "SUCCESS"} | changed
+
+
+@pytest.mark.parametrize(
+    ("owner", "view"),
+    [
+        ({"login": OWNER}, viewed(412, statusCheckRollup=[run_of("Unit", conclusion=["FAILURE"])])),
+        ({"login": OWNER}, viewed(412, statusCheckRollup=[run_of("Unit"), None])),
+        ({"login": OWNER}, viewed(412, statusCheckRollup=[run_of(7)])),
+        ({"login": OWNER}, viewed(412, statusCheckRollup=[run_of("Unit", startedAt=5)])),
+        ({"login": OWNER}, viewed(412, reviews=[None])),
+        ({"login": OWNER}, viewed(412, reviews=[{"author": {"login": 7}, "state": "APPROVED"}])),
+        ({"login": OWNER}, viewed(412, reviews=[{"author": {"login": "mallard"}, "state": ["APPROVED"]}])),
+        ({"login": 7}, viewed(412)),
+    ],
+    ids=["a conclusion as a list", "a check that is null", "a name as a number", "a start as a number", "a review that is null", "an author as a number", "a review's state as a list", "an owner as a number"],
+)
+def test_malformed_data_inside_an_answer_fails_the_look(coduck, isolated, stand_in, tmp_path, owner, view):
+    """Rule 528: what gh answers is read down to each check and each review, and anything of another kind fails the look,
+    which is said and never a traceback, and drops no entry silently."""
+    stand_in.lists(listed(412, owner))
+    stand_in.views(412, gh.Reply(view))
+
+    done = watched(coduck, stand_in, tmp_path)
+
+    assert (done.status, done.out, done.err.startswith(UNREAD), "Traceback" in done.err) == (2, "", True, False), done.err
+
+
+def test_a_watch_starts_no_look_once_its_time_is_out(coduck, isolated, stand_in, tmp_path):
+    """Rule 528: a look under way is finished, but none starts at or after the limit: with a look a second and two
+    seconds, the looks are at the start and a second later."""
+    stand_in.lists(gh.Reply([]))
+
+    done = subprocess.run(gh.watching("gh", "pr", "watch", "-R", REPO, "-H", HEAD, "-s", "none", "-t", "2"), cwd=tmp_path, env=os.environ | stand_in.env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
+
+    assert (done.returncode, done.stdout) == (1, ""), done.stderr
+    assert 1 <= len(stand_in.starts()) <= 2
+
+
+@pytest.mark.parametrize(("sent", "code"), [(signal.SIGINT, 130), (signal.SIGTERM, -signal.SIGTERM)], ids=["an interrupt", "SIGTERM"])
+def test_a_signal_stops_the_gh_of_the_look_under_way_with_its_group(coduck, isolated, stand_in, tmp_path, sent, code):
+    """Rule 528: gh runs in a group of its own, which a signal to the command does not reach; the command stops it
+    before it ends, with 130 on an interrupt and by the signal itself on SIGTERM, and says no traceback."""
+    stand_in.listed.unlink(missing_ok=True)
+    os.mkfifo(stand_in.listed)
+    watching = subprocess.Popen(gh.watching("gh", "pr", "watch", "-R", REPO, "-H", HEAD), cwd=tmp_path, env=os.environ | stand_in.env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        for _ in range(300):
+            if stand_in.starts():
+                break
+            time.sleep(0.05)
+        time.sleep(0.3)
+        watching.send_signal(sent)
+        _, err = watching.communicate(timeout=30)
+        try:
+            held = os.open(stand_in.listed, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError:
+            left = False
+        else:
+            os.close(held)
+            left = True
+    finally:
+        if watching.poll() is None:
+            watching.kill()
+            watching.communicate(timeout=10)
+
+    assert stand_in.starts(), "the watch started gh"
+    assert (watching.returncode, "Traceback" in err, left) == (code, False, False), err

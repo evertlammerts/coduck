@@ -17,8 +17,8 @@ the server changed. One spelling is refused now: `coduck pr checkout` is `coduck
   prints one, as `coduck docs concepts`; `-j` prints them as JSON.
 - An integration is a group of commands named after its program, which works with that program where it is
   installed, and `coduck -h` lists them under the heading "Integrations". CoDuck needs neither program: a command
-  that runs one refuses without it, before anything else, with exit 1 and words that say where to install it, and
-  everything else works as before.
+  that runs one refuses without it, with exit 1 and words that say where to install it, once its own words are
+  taken, and everything else works as before.
 - `coduck gh` runs gh, GitHub's command line program, with the credentials you gave it. `coduck gh pr checkout` is
   what `coduck pr checkout` was, but for one thing: CoDuck's options, which stood between `pr` and `checkout`, now
   follow `checkout`, and the first word that is none of them starts gh's words, as in
@@ -32,7 +32,7 @@ the server changed. One spelling is refused now: `coduck pr checkout` is `coduck
   marks of each session's open reviews in herdr's sidebar current, and runs as a user service of systemd from
   `deploy/coduck-herdr-marks.service`, as "The marks in herdr" in `deploy/install.md` says; `coduck herdr marks once`
   sets them once; and `coduck herdr marks line NAME COLUMNS USED` prints a session's reviews for its status line,
-  and needs no herdr.
+  each by the short form of its name, as `split-height` or `split-height:2`, and needs no herdr.
 - `coduck herdr discuss ADDRESS` takes one thread of a review into a discussion with the reviewer in a new tab of
   herdr, in a fork of the review's own Claude Code session; `coduck herdr discuss -k KIND ADDRESS` starts a fresh
   session of that kind of agent instead, as `-k codex`. The skill holds the rules of such a discussion.

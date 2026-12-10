@@ -392,8 +392,9 @@ there, with the version it went in as `since`, and into the table of that versio
   that runs that program, with the standard library and CoDuck's own modules and no dependency: it runs its program
   for the user and reads CoDuck as the page and the command do, so nothing the server, the stored state or any other
   command does depends on whether that program is installed. No module the server imports reaches either (rule 548,
-  `tests/test_seam.py`). A command that runs its program refuses without it, before anything else, exit 1 (rule
-  549); `gh pr link` and `herdr marks line` run none and need none. `gh pr link`, `gh pr watch` and the three commands
+  `tests/test_seam.py`). A command that runs its program refuses without it, exit 1, after its own usage errors,
+  exit 2, and before anything else (rule 549); `gh pr link` and `herdr marks line` run none and need none.
+  `gh pr link`, `gh pr watch` and the three commands
   of `herdr marks` read no state repository and no screen name and run with `recovers=False`, so that a status line
   that runs `herdr marks line` at each refresh never takes the lock of the log (rule 550). What the integration with
   herdr keeps lives in `herdr/` of the state folder (`marks.json`, `discussions/FORK.json`, `owners.json`, rule 531),

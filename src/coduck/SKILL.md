@@ -352,8 +352,9 @@ reviewer in the same review.
 ### From an approved review to a merged pull request
 
 A pull request and its checks belong to the branch, and CoDuck knows nothing of them, so you carry what happens there
-into the review. The commands below run gh with the credentials the user gave it. They need gh, GitHub's command line
-program, where they run; without it they say so, and the rest of CoDuck works as before.
+into the review. `coduck gh pr link` below runs no gh and needs none. The watch below runs gh, GitHub's command line
+program, with the credentials the user gave it, and without gh it refuses and says so; the rest of CoDuck works as
+before without it.
 
 - After the reviewer approves, finish what you have in flight and push the branch where your rules say: to the
   repository itself, or to a fork of it. Open no pull request yourself unless your rules say you may. Write the pull
@@ -365,8 +366,9 @@ program, where they run; without it they say so, and the rest of CoDuck works as
 - While the review is ready, run `coduck gh pr watch -R OWNER/REPO -H HEAD_OWNER:BRANCH` in the background, beside
   `coduck -n NAME review wait`. It prints at once how the pull request stands, and last `state: STATE`. Run it again
   with `-s STATE`, which returns when something that matters changed, and so again after each time it returns, so
-  that nothing between two runs is missed. When the pull request exists, change your note so that it names it, as
-  `OWNER/REPO#N`.
+  that a change made between two runs is seen at the next look. It sees the pull request as it stands at each look,
+  every two minutes, so a change that came and went between two looks is not seen. When the pull request exists,
+  change your note so that it names it, as `OWNER/REPO#N`.
 - A failed check or a review on the pull request is a change of the review, never a note: commit the fix on the
   branch and push it, or write a message with `-i` in the review, which takes it back to needs input. Say in plain
   words what happened, for a reader who has not seen the pull request: which check or which reviewer, what failed or
@@ -560,9 +562,10 @@ format this version does not read, tell the user so, and run `coduck state migra
 
 ## A discussion of one thread, with herdr
 
-`coduck herdr` works with herdr, the terminal workspace for coding agents, where it is installed; without herdr its
-commands say so, and the rest of CoDuck works as before. `coduck herdr marks` keeps the reviewer's marks in herdr; you
-never run it.
+`coduck herdr` works with herdr, the terminal workspace for coding agents, where it is installed. Without herdr,
+`coduck herdr discuss` and the commands of `coduck herdr marks` that run it refuse and say so, `coduck herdr marks
+line` runs no herdr and needs none, and the rest of CoDuck works as before. `coduck herdr marks` keeps the reviewer's
+marks in herdr; you never run it.
 
 ### When the reviewer asks for a discussion
 

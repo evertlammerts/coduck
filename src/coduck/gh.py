@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -37,11 +38,14 @@ GH_SECONDS = 120
 LOOK_SECONDS = 120
 # Looks in a row that may fail before a wait gives up.
 FAILURES = 5
+INTERRUPTED = 130
 LISTED = 200
 # The fields a look asks of gh pr list and gh pr view, each with the kinds of value it may hold.
 NOTHING = type(None)
 LIST_FIELDS = {"number": int, "state": str, "headRepositoryOwner": (dict, NOTHING)}
 PULL_FIELDS = {"number": int, "state": str, "url": str, "headRefOid": (str, NOTHING), "statusCheckRollup": (list, NOTHING), "reviews": (list, NOTHING), "comments": (list, NOTHING)}
+# The fields of a check that a look reads, each a text or nothing.
+CHECK_TEXTS = ("name", "context", "workflowName", "startedAt", "status", "conclusion", "state")
 FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
 PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REVIEWED = {"APPROVED": "approved", "CHANGES_REQUESTED": "asked for changes", "COMMENTED": "commented", "DISMISSED": "was dismissed"}
@@ -156,21 +160,32 @@ def misshapen(head: str) -> str:
     return f"the head is not owner:branch, the owner of the repository the branch is on and the branch: {head}"
 
 
-def description(repository: str, base: str, head: str, title: str, labels: Sequence[str], file: str) -> str:
-    """Rule 527: the description of a new pull request, read from FILE or standard input for -, after the other
-    values are checked; refused as a usage error by the first problem, in the order the rule gives them."""
+def is_name(text: str) -> bool:
+    """Whether a text is an owner or a repository's name on github.com, which a dot or two alone never is, since
+    either would stand for a folder in the address."""
+    return OWNER.fullmatch(text) is not None and text not in (".", "..")
+
+
+def link_values(repository: str, base: str, head: str, title: str, labels: Sequence[str]) -> None:
+    """Rule 527: the values of a new pull request but its description, refused as a usage error by the first problem,
+    in the order the rule gives them."""
     owner, slash, name = repository.partition("/")
-    if not slash or OWNER.fullmatch(owner) is None or OWNER.fullmatch(name) is None:
+    if not slash or not is_name(owner) or not is_name(name):
         raise Misused(f"the repository is not owner/name: {repository}")
     if not names.is_branch(base):
         raise Misused(f"the base is no branch name: {base}")
     owner, colon, branch = head.partition(":")
-    if not colon or OWNER.fullmatch(owner) is None or not names.is_branch(branch):
+    if not colon or not is_name(owner) or not names.is_branch(branch):
         raise Misused(misshapen(head))
     if not title.strip():
         raise Misused("the title is empty")
     if any(not label.strip() or "," in label for label in labels):
         raise Misused("a label is empty or holds a comma, which GitHub reads as the end of a label")
+
+
+def description(file: str) -> str:
+    """Rule 527: the description of a new pull request, read from FILE in the folder the command runs in, or standard
+    input for -, refused as a usage error where it cannot be read or holds only blanks."""
     source = "standard input" if file == "-" else file
     try:
         text = sys.stdin.read() if file == "-" else Path(file).read_text(encoding="utf-8")
@@ -222,18 +237,31 @@ def fields_of(found: object, kinds: Mapping[str, type | tuple[type, ...]], named
     return found
 
 
-def login_of(owner: object) -> str:
-    return str(owner.get("login") or "") if isinstance(owner, dict) else ""
+def entries_of(found: list, texts: Sequence[str], owners: Sequence[str], named: str, what: str) -> list[dict]:
+    """The entries of a list gh answered, each an object whose fields of texts hold a text or nothing and whose fields
+    of an owner an object whose login is a text or nothing; any other entry fails the look, since passing it over
+    would drop what it says."""
+    for entry in found:
+        readable = isinstance(entry, dict) and all(isinstance(entry.get(key), str | None) for key in texts) and all(is_owner(entry.get(key)) for key in owners)
+        if not readable:
+            raise Unread(f"the answer of gh {named} holds {what} that cannot be read: {json.dumps(entry)[:200]}")
+    return found
 
 
-def latest(rollup: list) -> list[dict]:
+def is_owner(value: object) -> bool:
+    return value is None or (isinstance(value, dict) and isinstance(value.get("login"), str | None))
+
+
+def login_of(owner: dict | None) -> str:
+    return (owner or {}).get("login") or ""
+
+
+def latest(rollup: list[dict]) -> list[dict]:
     """Rule 528: each check once, by its run that started last: a run not started yet, with no start time, after any
     that started, and of two alike the one listed last; a status context and a check run of one name are two checks,
     and runs of one name in two workflows two checks too."""
     kept: dict[tuple, dict] = {}
     for check in rollup:
-        if not isinstance(check, dict):
-            continue
         key = ("context" in check, check.get("workflowName"), check.get("name") or check.get("context"))
         if key not in kept or started(check) >= started(kept[key]):
             kept[key] = check
@@ -260,14 +288,15 @@ def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:
     listed = answer_of(["pr", "list", "-R", repository, "--head", branch, "--state", "all", "--limit", str(LISTED), "--json", ",".join(LIST_FIELDS)], "pr list")
     if not isinstance(listed, list):
         raise Unread("gh pr list printed no JSON list")
-    pulls = [fields_of(found, LIST_FIELDS, "pr list") for found in listed]
+    pulls = entries_of([fields_of(found, LIST_FIELDS, "pr list") for found in listed], ("state",), ("headRepositoryOwner",), "pr list", "a pull request")
     ours = [pull for pull in pulls if login_of(pull["headRepositoryOwner"]).casefold() == owner.casefold()]
     if not ours:
         return [f"no pull request for {owner}:{branch} in {repository}"], "none"
     number = max(ours, key=lambda pull: (pull["state"] == "OPEN", pull["number"]))["number"]
     pull = fields_of(answer_of(["pr", "view", str(number), "-R", repository, "--json", ",".join(PULL_FIELDS)], "pr view"), PULL_FIELDS, "pr view")
     failed, running, passed = [], 0, 0
-    for check in latest(pull["statusCheckRollup"] or []):
+    checks = entries_of(pull["statusCheckRollup"] or [], CHECK_TEXTS, (), "pr view", "a check")
+    for check in latest(checks):
         came = outcome(check)
         if came in FAILED:
             failed.append(str(check.get("name") or check.get("context") or "a check"))
@@ -276,7 +305,8 @@ def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:
         else:
             running += 1
     failed.sort()
-    reviews = [f"{login_of(one.get('author')) or 'someone'} {REVIEWED[one['state']]}" for one in pull["reviews"] or [] if isinstance(one, dict) and one.get("state") in REVIEWED]
+    given = entries_of(pull["reviews"] or [], ("state",), ("author",), "pr view", "a review")
+    reviews = [f"{login_of(one.get('author')) or 'someone'} {REVIEWED[one['state']]}" for one in given if one.get("state") in REVIEWED]
     comments = len(pull["comments"] or [])
     head = pull["headRefOid"] or ""
     lines = [
@@ -294,11 +324,12 @@ def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:
 def pr_watch(repository: str, head: str, given: str | None, limit: int | None) -> int:
     """Rule 528: without a state given, how the pull request stands at the first look, exit 0; with one, a look every
     LOOK_SECONDS until the state is another, which it prints, exit 0; after limit seconds without news exit 1, a look
-    under way finished first and no sleep past the limit. A look that fails ends it with exit 2 at once without a state,
-    and with one after FAILURES looks in a row failed or once the limit ran out before any look worked."""
+    under way finished first, no sleep past the limit and no look started once it is reached. A look that fails ends it
+    with exit 2 at once without a state, and with one after FAILURES looks in a row failed or once the limit ran out
+    before any look worked."""
     owner, branch = head_of(head)
     since = None if given is None else given.removeprefix("state:").strip()
-    begun = time.monotonic()
+    deadline = None if limit is None else time.monotonic() + limit
     failures, worked = 0, False
     error: Unread | None = None
     while True:
@@ -313,13 +344,46 @@ def pr_watch(repository: str, head: str, given: str | None, limit: int | None) -
             if since is None or now != since:
                 print("\n".join([*lines, f"state: {now}"]))
                 return 0
-        left = None if limit is None else limit - (time.monotonic() - begun)
-        if left is not None and left <= 0:
-            if not worked and error is not None:
-                return unread(error)
-            print(f"coduck: no news on the pull request of {head} since {since}", file=sys.stderr)
-            return 1
-        time.sleep(LOOK_SECONDS if left is None else min(LOOK_SECONDS, left))
+        if deadline is None:
+            time.sleep(LOOK_SECONDS)
+            continue
+        left = deadline - time.monotonic()
+        if left > 0:
+            time.sleep(min(LOOK_SECONDS, left))
+        if time.monotonic() >= deadline:
+            break
+    if not worked and error is not None:
+        return unread(error)
+    print(f"coduck: no news on the pull request of {head} since {since}", file=sys.stderr)
+    return 1
+
+
+class Ended(BaseException):
+    """SIGTERM, raised in the main thread while a watch runs, so that the gh of the look under way is stopped with its
+    group, as an interrupt stops it, before the command ends by that signal."""
+
+
+def ending(number: int, frame: object) -> None:
+    # A second SIGTERM must not break off the stop of the gh that the first one began.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Ended(number)
+
+
+def watched(repository: str, head: str, given: str | None, limit: int | None) -> int:
+    """Rule 528 as the command runs it: an interrupt ends the watch with 130, and SIGTERM ends it by that signal, each
+    once the gh of the look under way, which runs in a group of its own that no signal to the command reaches, was
+    stopped with its group."""
+    before = signal.signal(signal.SIGTERM, ending)
+    try:
+        return pr_watch(repository, head, given, limit)
+    except KeyboardInterrupt:
+        return INTERRUPTED
+    except Ended:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return 128 + signal.SIGTERM
+    finally:
+        signal.signal(signal.SIGTERM, before)
 
 
 def unread(error: Unread) -> int:

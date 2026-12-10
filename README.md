@@ -2563,7 +2563,8 @@ so. A VERSION that is no version, three numbers joined by dots, is refused. `-j`
 
 Two groups of commands work with a program beside CoDuck and are named after it: `coduck gh` runs gh, GitHub's
 command line program, and `coduck herdr` works with herdr, the terminal workspace for coding agents. CoDuck needs
-neither. A command that runs its program refuses without it, before anything else, with exit 1 and the words
+neither. A command that runs its program checks its own words first, a usage error exiting 2, and then refuses
+without its program, before it does anything else, with exit 1 and the words
 `coduck WORDS runs PROGRAM, WHAT IT IS, which is not on the PATH; install it from ADDRESS`, and everything else works
 as before; `coduck gh pr link` and `coduck herdr marks line` run no program and need none. Only you or an agent run
 these commands, and the server never reaches them. `gh pr link`, `gh pr watch` and the three commands of
@@ -2630,8 +2631,10 @@ gh auth login`, with their own words in front.
   news: a pull request that appeared, was merged or closed, another head, another set of failed checks, its checks
   all finished, a review or a comment; a check that passes while others still run is none. Without `-s` it prints
   how the pull request stands and exits 0. With `-s STATE`, the value of a last line or the line itself, it looks
-  every two minutes and prints and exits 0 at the first look whose state is not STATE, so that nothing between two
-  runs is missed. `-t SECONDS` ends the wait after that many seconds without news, with exit 1 and
+  every two minutes and prints and exits 0 at the first look whose state is not STATE, so that a change made between
+  two runs is seen at the next look. Each look sees the pull request as it stands then, so a change that came and
+  went between two looks, as a check that failed and passed again on its next run, is not seen. `-t SECONDS` ends
+  the wait after that many seconds without news, with exit 1 and
   `coduck: no news on the pull request of OWNER:BRANCH since STATE`, a look under way finished first. A look fails
   when gh exits with another code than 0, prints no JSON or leaves out a field: then it exits 2 with
   `coduck: the pull request cannot be read: WHY`, at once without `-s`, and with `-s` after five looks in a row
@@ -2689,17 +2692,19 @@ status line that runs `coduck herdr marks line` only for a session with somethin
   example of herdr's sidebar shows the slots `$rv` and `$rq`, and `$of`, which `discuss` sets.
 - `coduck herdr marks line NAME COLUMNS USED` prints the review part of the status line of the session called NAME,
   for a status line that calls it at each refresh, COLUMNS the width of its line and USED the columns taken already.
-  It prints the thread the session discusses, `↳ ID thread` in dim grey, when `discuss` opened the session for one;
-  then the session's open reviews, those new for the reviewer first, the one new the longest first, in peach with
-  the word of their first reason (`new`, `message`, `commits`, `updated`, `ready` or `drafts`, and `new` for a reason
-  it does not know), then the others, the oldest opened first, in grey; each by its id, the part of its name before
-  the first hyphen, as a terminal link to its page. It folds what does not fit, the grey reviews first, then the
-  peach ones, then the thread, and ends four columns before the edge of the line, two more left free after the
-  columns USED takes where USED is not 0. It reads `marks.json` and the session's discussion file and nothing else,
-  runs no herdr and needs none, and prints nothing where nothing fits or there is nothing to show; it shows no
-  reviews from a `marks.json` that is stale or of another shape, and no thread from a discussion file it cannot
-  read. It exits 0, also then; COLUMNS and USED that are no whole numbers are a usage error, exit 2. A NAME that
-  starts with a hyphen goes after the marker that ends the options, two hyphens.
+  It prints the thread the session discusses, `↳ REVIEW thread` in dim grey, REVIEW the short form of the review's
+  name, when `discuss` opened the session for one; then the session's open reviews, those new for the reviewer
+  first, the one new the longest first, in peach with the word of their first reason (`new`, `message`, `commits`,
+  `updated`, `ready` or `drafts`, and `new` for a reason it does not know), then the others, the oldest opened
+  first, in grey; each as a terminal link to its page, by the short form of its name, as the page shows it: for a
+  review named by its product and branch the branch, with its round where it has one, as `split-height` or
+  `split-height:2`, and for a review named before 1.5.0 its id, as `12`. It folds what does not fit, the grey
+  reviews first, then the peach ones, then the thread, and ends four columns before the edge of the line, two more
+  left free after the columns USED takes where USED is not 0. It reads `marks.json` and the session's discussion
+  file and nothing else, runs no herdr and needs none, and prints nothing where nothing fits or there is nothing to
+  show; it shows no reviews from a `marks.json` that is stale or of another shape, and no thread from a discussion
+  file it cannot read. It exits 0, also then; COLUMNS and USED that are no whole numbers are a usage error, exit 2.
+  A NAME that starts with a hyphen goes after the marker that ends the options, two hyphens.
 - `coduck herdr discuss [-k KIND] ADDRESS` takes one thread of a review into a discussion with the reviewer in a
   new tab of herdr. ADDRESS is the thread's address in the page, `ORIGIN/reviews/REVIEW/thread/ID`, with `/K` after
   it or not, a query and a fragment left out, or its path, which stands for the origin `http://localhost:8090`; ID

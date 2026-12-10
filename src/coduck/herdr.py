@@ -18,13 +18,15 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import sys
 import time
 import unicodedata
 import urllib.parse
 import urllib.request
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
+from typing import Any, NamedTuple
 
 from coduck import common, git, issues, names, review, state
 
@@ -100,6 +102,15 @@ def start_of(text: str) -> str:
     return " ".join(one_line(text).split())[:120] or "nothing"
 
 
+def parsed(text: str | bytes) -> Any:
+    """The JSON of an answer or a file, every reader's: ValueError where it holds none that CoDuck can read, one nested
+    deeper than Python's reader goes among them."""
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise ValueError("it is nested deeper than CoDuck reads") from None
+
+
 def called(args: Sequence[str], seconds: float | None = None) -> str:
     """Rule 530: what herdr prints for the arguments, run with standard input empty and stopped with its group after
     CALL_SECONDS or the seconds given; a refusal names the step and herdr's words on one line, from standard error,
@@ -161,7 +172,7 @@ def owners() -> dict[str, str]:
     where it cannot be read or is no object of names."""
     path = folder() / "owners.json"
     try:
-        found = json.loads(path.read_text(encoding="utf-8"))
+        found = parsed(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as error:
@@ -198,56 +209,71 @@ def fetched(port: int, path: str) -> object:
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with direct.open(urllib.request.Request(url, headers={"X-Coduck": "1"}), timeout=LISTING_SECONDS) as answer:
-            return json.load(answer)
+            return parsed(answer.read())
     except (OSError, ValueError, http.client.HTTPException) as error:
         raise Unanswered(f"the review server did not answer at {url}: {error}") from None
 
 
-def listing(port: int) -> list[dict]:
-    """Rule 532: the entries of the server's listing of reviews that the marks show, each an object with the fields
-    they read: an entry that is a refusal and a name that holds a control character are passed over, since the name is
-    written to terminals. An answer of another shape is one the round cannot read, as no answer is."""
+class Listed(NamedTuple):
+    """An entry of the server's listing as the marks read it, the one place each of its fields is read."""
+
+    name: str
+    author: str
+    state: str
+    status: str | None
+    new: list[str]
+    since: str | None
+    opened: str
+
+
+def listing(port: int) -> list[Listed]:
+    """Rule 532: the entries of the server's listing of reviews that the marks show: an entry that is a refusal and a
+    name that holds a control character are passed over, since the name is written to terminals. An answer of another
+    shape, one entry of another shape among them, is one the round cannot read, as no answer is."""
     found = fetched(port, "/api/reviews")
     entries = found.get("reviews") if isinstance(found, dict) else None
     if not isinstance(entries, list) or not all(isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in entries):
         raise Unanswered(f"the review server at 127.0.0.1:{port} answered a listing of another shape than this version reads")
-    shown = [entry for entry in entries if "refused" not in entry and entry["name"].isprintable()]
-    odd = next((entry["name"] for entry in shown if not listed_entry(entry)), None)
-    if odd is not None:
-        raise Unanswered(f"the review server at 127.0.0.1:{port} listed review {odd} in another shape than this version reads")
+    shown = []
+    for entry in entries:
+        if "refused" in entry or not entry["name"].isprintable():
+            continue
+        read = listed_entry(entry)
+        if read is None:
+            raise Unanswered(f"the review server at 127.0.0.1:{port} listed review {entry['name']} in another shape than this version reads")
+        shown.append(read)
     return shown
 
 
-def listed_entry(entry: dict) -> bool:
-    """Whether a listing entry that is no refusal has the fields the marks read, each of its kind."""
-    new, since = entry.get("new"), entry.get("newSince")
-    return (
-        all(isinstance(entry.get(key), str) for key in ("author", "state", "opened"))
-        and isinstance(entry.get("status"), str | None)
-        and isinstance(new, list)
-        and all(isinstance(reason, str) for reason in new)
-        and isinstance(since, str | None)
-    )
+def listed_entry(entry: dict) -> Listed | None:
+    """The entry as the marks read it, or None where a field they read is missing or of another kind; the status may
+    be null, and the time it became new for the reviewer null or missing."""
+    author, state, status, new, since, opened = (entry.get(key) for key in ("author", "state", "status", "new", "newSince", "opened"))
+    if "status" not in entry or not (isinstance(author, str) and isinstance(state, str) and isinstance(opened, str)):
+        return None
+    if not (isinstance(status, str | None) and isinstance(since, str | None) and isinstance(new, list) and all(isinstance(reason, str) for reason in new)):
+        return None
+    return Listed(entry["name"], author, state, status, new, since, opened)
 
 
-def ordered(entries: list[dict], link: str, named: Mapping[str, str]) -> list[tuple[str, dict]]:
+def ordered(entries: list[Listed], link: str, named: Mapping[str, str]) -> list[tuple[str, dict]]:
     """Rules 533 and 536: each open review with its session, in the order of the line: those new for the reviewer
     first, the one new the longest first, by when it was opened where the listing says not since when it is new; then
     the others, the oldest opened first."""
     found = []
     for entry in entries:
-        if entry["state"] != "open":
+        if entry.state != "open":
             continue
-        name, new = entry["name"], bool(entry["new"])
+        new = bool(entry.new)
         shown = {
             "slot": WAITING if new else QUIET,
-            "glyph": READY_GLYPH if entry["status"] == "ready" else OPEN_GLYPH,
-            "label": id_of(name),
-            "word": WORDS.get(entry["new"][0], WORDS["unreviewed"]) if new else None,
-            "url": f"{link}/reviews/{segment(name)}",
+            "glyph": READY_GLYPH if entry.status == "ready" else OPEN_GLYPH,
+            "label": id_of(entry.name),
+            "word": WORDS.get(entry.new[0], WORDS["unreviewed"]) if new else None,
+            "url": f"{link}/reviews/{segment(entry.name)}",
         }
-        since = entry.get("newSince") if new else None
-        found.append(((not new, since or entry["opened"], name), named.get(name, entry["author"]), shown))
+        since = entry.since if new else None
+        found.append(((not new, since or entry.opened, entry.name), named.get(entry.name, entry.author), shown))
     return [(session, shown) for _, session, shown in sorted(found, key=lambda item: item[0])]
 
 
@@ -265,7 +291,7 @@ def panes() -> dict[str, tuple[str, str]]:
     out = called(["pane", "list"])
     found: dict[str, tuple[str, str]] = {}
     with reading("pane list", out):
-        for pane in json.loads(out)["result"]["panes"]:
+        for pane in parsed(out)["result"]["panes"]:
             title = pane.get("terminal_title_stripped") or ""
             texts(pane["pane_id"], pane["workspace_id"], title)
             found[pane["pane_id"]] = (title, pane["workspace_id"])
@@ -299,13 +325,13 @@ def is_marks(kept: object) -> bool:
 def read_marks() -> dict:
     """What the last round found, or nothing where marks.json is missing or of another shape."""
     try:
-        kept = json.loads(marks_file().read_text(encoding="utf-8"))
+        kept = parsed(marks_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return kept if is_marks(kept) else {}
 
 
-def marked(port: int, entries: list[dict], listed: Mapping[str, tuple[str, str]]) -> bool:
+def marked(port: int, entries: list[Listed], listed: Mapping[str, tuple[str, str]]) -> bool:
     """Rule 534: one round on the listing and the panes herdr listed: sets the slots of every pane and workspace that
     hold glyphs for EXPIRY_SECONDS, clears those that emptied since the last round, forgets without a call a pane or a
     workspace herdr no longer lists, keeps a slot herdr refused to clear for the next round, and writes marks.json.
@@ -352,25 +378,59 @@ def marked(port: int, entries: list[dict], listed: Mapping[str, tuple[str, str]]
     return fine
 
 
+class Terminated(BaseException):
+    """SIGTERM, raised where a command of herdr runs, so that a call of herdr under way is stopped with its group as an
+    interrupt stops it."""
+
+
+def terminated(number: int, frame: object) -> None:
+    # A second SIGTERM while the call's group is being stopped would cut that stop short.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Terminated
+
+
+def stopped_as_asked(run: Callable[[], int]) -> int:
+    """A command that runs herdr, ended by an interrupt with 130 and by SIGTERM as that signal ends a process, each once
+    the call of herdr under way was stopped with its group, which outlives no stop of the command."""
+    before = signal.signal(signal.SIGTERM, terminated)
+    try:
+        return run()
+    except KeyboardInterrupt:
+        return INTERRUPTED
+    except Terminated:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return 128 + signal.SIGTERM
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
 def marks_once(port: int) -> int:
     """Rule 534: one round, which makes no call of herdr and leaves marks.json as it is while the server does not
     answer; exit 0 when the server answered and herdr refused nothing, else 1, with a line for each refusal."""
-    try:
-        entries = listing(port)
-        listed = panes()
-    except common.Refused as error:
-        complain(error)
-        return 1
-    return 0 if marked(port, entries, listed) else 1
+
+    def round_once() -> int:
+        try:
+            entries = listing(port)
+            listed = panes()
+        except common.Refused as error:
+            complain(error)
+            return 1
+        return 0 if marked(port, entries, listed) else 1
+
+    return stopped_as_asked(round_once)
 
 
 def marks_watch(port: int) -> int:
     """Rule 535: until it is stopped, every POLL_SECONDS a look at the version of the server's listing and at herdr's
     panes, and a round where either changed or RENEW_SECONDS passed since the last; whatever fails is said on standard
     error, and the slots and marks.json fade by their own age meanwhile. Exit 130 on an interrupt."""
-    seen: tuple[object, dict[str, tuple[str, str]]] | None = None
-    renewed = -math.inf
-    try:
+
+    def watched() -> int:
+        seen: tuple[object, dict[str, tuple[str, str]]] | None = None
+        renewed = -math.inf
         while True:
             try:
                 now = (fetched(port, "/api/version"), panes())
@@ -380,9 +440,13 @@ def marks_watch(port: int) -> int:
             except (common.Refused, OSError) as error:
                 complain(error)
                 seen = None
+            except Exception as error:  # noqa: BLE001
+                # Rule 535 asks the service to outlive whatever fails, also what no reader here foresaw.
+                complain(f"{type(error).__name__}: {error}")
+                seen = None
             time.sleep(POLL_SECONDS)
-    except KeyboardInterrupt:
-        return INTERRUPTED
+
+    return stopped_as_asked(watched)
 
 
 # Rule 536: the status line.
@@ -398,7 +462,7 @@ def discussed(name: str) -> list[tuple[str, str]]:
     if not fits_a_file(name):
         return []
     try:
-        found = json.loads(discussion_file(name).read_text(encoding="utf-8"))
+        found = parsed(discussion_file(name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     if not (isinstance(found, dict) and isinstance(found.get("review"), str) and isinstance(found.get("url"), str) and (found["review"] + found["url"]).isprintable()):
@@ -520,17 +584,23 @@ def forked(agents: list[dict], session: str, name: str) -> dict:
     return found[0]
 
 
-def earlier(name: str, ident: str) -> list[tuple[Path, object]]:
-    """Rule 542: the discussion files of the thread, each with the name herdr knows its agent by."""
-    found = []
+def recorded() -> list[tuple[Path, dict | None]]:
+    """Rules 531 and 542: the record of every discussion, None for one that cannot be read or is no object."""
+    found: list[tuple[Path, dict | None]] = []
     for path in sorted((folder() / "discussions").glob("*.json")):
         try:
-            known = json.loads(path.read_text(encoding="utf-8"))
+            known = parsed(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
-        if isinstance(known, dict) and known.get("review") == name and known.get("thread") == ident:
-            found.append((path, known.get("agent")))
+            known = None
+        found.append((path, known if isinstance(known, dict) else None))
     return found
+
+
+def agent_of(record: dict | None) -> str | None:
+    """The name herdr knows a discussion's agent by, as its record keeps it, which a record of the tool before 1.7.0
+    lacks."""
+    agent = None if record is None else record.get("agent")
+    return agent if isinstance(agent, str) else None
 
 
 def opening_prompt(fork: str, session: str, name: str, title: str, thread: dict, url: str, fresh: bool) -> str:
@@ -610,14 +680,24 @@ def discuss(address: str, kind: str | None) -> str:
     session = owners().get(name, about["author"])
     listed = called(["agent", "list"])
     with reading("agent list", listed):
-        agents = json.loads(listed)["result"]["agents"]
+        agents = parsed(listed)["result"]["agents"]
         if not isinstance(agents, list) or not all(isinstance(agent, dict) for agent in agents):
             raise TypeError("no list of agents")
-        fork = free_name(f"{session}-discussion", {agent.get("terminal_title_stripped") for agent in agents})
-        if not fits_a_file(fork):
-            raise common.Refused(f"the fork's name {fork!r} cannot name its discussion file, as it holds a / or a control character or starts with a dot")
+        titles = {agent.get("terminal_title_stripped") for agent in agents}
         running = {agent.get("name") for agent in agents} - {None}
-        herdr_name = agent_name(fork, running)
+    records = recorded()
+    stale = [path for path, record in records if record is not None and record.get("review") == name and record.get("thread") == ident]
+    for path, record in records:
+        if path in stale and agent_of(record) in running:
+            raise common.Refused(f"thread {ident} of review {name} is discussed already in {path.stem}, which still runs")
+    # A record whose agent herdr lists, of any kind, or that cannot be read, is never written over; only Claude Code
+    # gives its agent the fork's name as its title.
+    held = {path.stem for path, record in records if record is None or agent_of(record) in running}
+    fork = free_name(f"{session}-discussion", titles | held)
+    if not fits_a_file(fork):
+        raise common.Refused(f"the fork's name {fork!r} cannot name its discussion file, as it holds a / or a control character or starts with a dot")
+    herdr_name = agent_name(fork, running)
+    with reading("agent list", listed):
         if kind is None:
             source = forked(agents, session, name)
             workspace, cwd, of = source["workspace_id"], source["cwd"], session
@@ -626,17 +706,13 @@ def discuss(address: str, kind: str | None) -> str:
         else:
             cwd, of = os.getcwd(), name
             passed = ["--name", fork] if kind == CLAUDE else []
-    stale = earlier(name, ident)
-    for path, agent in stale:
-        if agent in running:
-            raise common.Refused(f"thread {ident} of review {name} is discussed already in {path.stem}, which still runs")
     prompt = opening_prompt(fork, session, name, about["title"], thread, url, kind is not None)
     size = len(prompt.encode())
     if size > LARGEST_PROMPT:
         raise common.Refused(f"the opening prompt would be {size} bytes, more than {LARGEST_PROMPT}: the thread is too long for a fresh session")
     created = called(["tab", "create", "--workspace", workspace, "--cwd", cwd, "--label", "discussion", "--focus"])
     with reading("tab create", created):
-        pane = json.loads(created)["result"]["root_pane"]["pane_id"]
+        pane = parsed(created)["result"]["root_pane"]["pane_id"]
         texts(pane)
     try:
         started(herdr_name, pane, kind or CLAUDE, passed)
@@ -650,9 +726,20 @@ def discuss(address: str, kind: str | None) -> str:
         raise common.Refused(f"{refusal}; {runs} its label and the link under its chat") from None
     path = discussion_file(fork)
     try:
-        for old, _ in stale:
+        for old in stale:
             old.unlink(missing_ok=True)
         written(path, {"review": name, "thread": ident, "url": url, "agent": herdr_name})
     except OSError as error:
         raise common.Refused(f"cannot write {path}: {error}; {runs} the link under its chat") from None
     return f"opened {fork} for {url}"
+
+
+def open_discussion(address: str, kind: str | None) -> int:
+    """coduck herdr discuss: the line discuss answers, printed, exit 0; an interrupt and SIGTERM end it as they end
+    the marks, a call of herdr under way stopped with its group."""
+
+    def opened() -> int:
+        print(discuss(address, kind))
+        return 0
+
+    return stopped_as_asked(opened)

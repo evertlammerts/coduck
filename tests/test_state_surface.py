@@ -13,7 +13,7 @@ import pytest
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
-from conftest import AGENT, CLIUSER, git_config
+from conftest import AGENT, CLIUSER, VERSION, git_config
 
 F = cases.F
 NO_STATE = f"{F}\nproduct: 1-coduck\n{F}\n# Issue without state\n"
@@ -290,7 +290,7 @@ def test_a_file_that_is_no_text_is_shown_as_one_that_cannot_be_read(coduck, isol
 def test_the_state_of_a_repository_that_is_not_there_yet(server, isolated):
     answer = server.get("/api/state")
 
-    assert (answer.status, answer.json) == (200, {"version": None, "name": "default", "path": str(sf.state_path(isolated)), "format": 1, "problems": 0})
+    assert (answer.status, answer.json) == (200, {"version": None, "name": "default", "path": str(sf.state_path(isolated)), "format": 1, "problems": 0, "release": VERSION})
     assert not sf.state_path(isolated).exists()
 
 

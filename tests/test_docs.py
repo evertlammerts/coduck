@@ -6,7 +6,8 @@ docs/ for GitHub Pages and the build follows a link to a file into the wheel and
 title, which coduck docs lists; a picture, which does not ship, says what it shows in its alt text; and the page on the
 command names coduck docs and has a section on the integrations. The README keeps its opening, the quickstart and a
 section that names every page, and the reference holds the sections that moved from it word for word, but for the
-edits listed."""
+edits listed. Rule 575: the page upgrading opens with the line to type from each version, and the installation
+guide, the reference, the changelog, the skill and the README say what coduck upgrade does."""
 
 import os
 import re
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 
 import commandcases as cc
+import hyphens
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -166,9 +168,12 @@ def test_a_link_to_a_page_leads_to_it_and_to_its_heading(page):
 
 @pytest.mark.parametrize("page", PAGES, ids=named)
 def test_a_page_has_no_double_hyphen_and_no_dash(page):
+    """Rule 575: a double hyphen stands only as another program's long option in an sh block under a paragraph that
+    says "long option", as in deploy/."""
     text = page.read_text()
 
-    assert [mark for mark in ("-" * 2, "\u2014", "\u2013") if mark in text] == []
+    assert [mark for mark in ("\u2014", "\u2013") if mark in text] == []
+    assert hyphens.violations(page) == []
 
 
 def headings(text: str) -> list[tuple[int, int, str]]:
@@ -286,3 +291,130 @@ def test_the_readme_keeps_its_opening_and_quickstart_and_names_every_page():
     paths = [address.removeprefix(ADDRESS) for address in named_there]
     assert (paths[:1], paths[-1:]) == (["docs/index.md"], ["docs/reference.md"])
     assert sorted(paths) == sorted(f"docs/{named(page)}" for page in PAGES)
+
+
+UPGRADING = DOCS / "upgrading.md"
+INSTALL = ROOT / "deploy" / "install.md"
+REFERENCE = DOCS / "reference.md"
+CHANGELOG = ROOT / "src" / "coduck" / "CHANGELOG.md"
+DOUBLE = "-" * 2
+# Rules 561 and 575: the line to type from 1.7.1 on, from a version before the command installed from PyPI, and
+# from one installed from a tag of a clone, which passes uv's long option.
+FROM_THE_COMMAND = "coduck upgrade"
+FROM_PYPI = "uvx coduck@latest upgrade"
+FROM_A_CLONE = re.compile("uvx " + DOUBLE + r'from "git\+file://CLONE@v\d+\.\d+\.\d+" coduck upgrade')
+SKILLPATH_FOR_THE_USER = f"git config {DOUBLE}global {DOUBLE}add coduck.skillpath "
+BEFORE_THE_COMMAND = ("1.6.0", "1.6.1", "1.7.0")
+UPGRADING_SECTIONS = ("The line to type", "What it does", "When it refuses", "Running it again", "The skill", "Going back", "While it runs", "Several machines on one remote", "Upgrading by hand")
+# The steps of rules 563 to 571 in their order, as the page leads each item of its list.
+STEPS = ("checks", "stops", "backs up", "installs", "migrates", "starts", "writes the skill")
+NUMBERS = {"five": 5, "six": 6, "seven": 7}
+
+
+def sh_lines(text: str) -> list[str]:
+    return [line.strip() for block in FENCE.finditer(text) if block["kind"] == "sh" for line in block["body"].splitlines() if line.strip()]
+
+
+def lines_to_type(text: str) -> list[str]:
+    return [line for line in sh_lines(text) if line.startswith(("coduck upgrade", "uvx "))]
+
+
+def test_the_page_on_upgrading_shows_the_line_for_each_start_before_any_explanation():
+    """Rule 575: under its title the page opens with the lines to type, coduck upgrade first, then from 1.6.0, 1.6.1
+    and 1.7.0 uvx with coduck@latest, so that uv decides the newest (rule 561), and for one installed from a tag of a
+    clone uvx with the tag as its source; its sections then say, in this order, what the upgrade does, what it
+    refuses, a run again, the skill, going back, what runs meanwhile, other machines and the steps by hand."""
+    text = UPGRADING.read_text()
+    first = sections(text).get("The line to type", "")
+    blocks = [block["body"].split() for block in FENCE.finditer(first) if block["kind"] == "sh"]
+
+    assert text.split("\n## ", 1)[0].strip() == "# Upgrading"
+    assert [title for _, level, title in headings(text) if level == 2] == list(UPGRADING_SECTIONS)
+    assert blocks[:1] == [FROM_THE_COMMAND.split()]
+    assert FROM_PYPI in lines_to_type(first)
+    assert [version for version in BEFORE_THE_COMMAND if version not in first] == []
+    assert [line for line in lines_to_type(first) if FROM_A_CLONE.fullmatch(line)] != []
+
+
+def test_the_page_on_upgrading_says_its_steps_in_their_order_and_how_to_go_back():
+    """Rules 563 to 571 as the page tells them: a numbered list of one item per step, each led by what the upgrade
+    does, in the order it takes them, with the lines that bring along the machine's other state repositories, which
+    the upgrade leaves (rule 566); the line of rule 571 that sets coduck.skillpath for the user; and going back
+    restores from the backup the upgrade took, as the installation guide's restore from the backup says."""
+    found = sections(UPGRADING.read_text())
+    leads = re.findall(r"^\d+\. \*\*(.+?)\*\*", found["What it does"], re.MULTILINE)
+    others = sh_lines(found["What it does"])
+    back = found["Going back"]
+
+    assert [next((step for step in STEPS if lead.startswith(f"It {step}")), lead) for lead in leads] == list(STEPS)
+    assert (others[:1], others[1:2]) == (["coduck state switch team"], ["coduck state migrate"])
+    assert [line for line in sh_lines(found["The skill"]) if line.startswith(SKILLPATH_FOR_THE_USER)] != []
+    assert "backups/before-" in back
+    assert "../deploy/install.md#restoring-the-state-repository-from-the-backup" in LINK.findall(back)
+
+
+# Each case of rule 575's exception for a page: its lines, and the indexes of those refused.
+LONG_OPTION_CASES = [
+    ("in an sh block under a paragraph that says why", ["git config sets it with a long option, which has no short form:", "", "```sh", f"git config {DOUBLE}global a.b c", "```"], []),
+    ("in a block of another kind", ["git config sets it with a long option, which has no short form:", "", "```text", f"git config {DOUBLE}global a.b c", "```"], [3]),
+    ("under a paragraph that does not say why", ["git config sets it so:", "", "```sh", f"git config {DOUBLE}global a.b c", "```"], [3]),
+    ("in the prose", [f"git config takes the long option {DOUBLE}global, which has no short form."], [0]),
+    ("as no option", ["A long option, which has no short form:", "", "```sh", f"seq 3 {DOUBLE} 5", "```"], [3]),
+]
+
+
+@pytest.mark.parametrize(("lines", "refused"), [case[1:] for case in LONG_OPTION_CASES], ids=[case[0] for case in LONG_OPTION_CASES])
+def test_a_page_holds_a_long_option_only_in_an_sh_block_that_says_why(lines, refused):
+    """Rule 575: a page keeps to the exception of deploy/, by the one check both share."""
+    assert hyphens.refused(lines, markdown=True) == refused
+
+
+def test_the_install_guide_opens_upgrading_with_the_command_and_keeps_the_steps_by_hand():
+    """Rule 575: the section Upgrading of deploy/install.md opens with the command, coduck upgrade first; before its
+    first step by hand it gives every line the page gives, the line from a tag of a clone and the line of rule 571
+    that sets coduck.skillpath for the user; and the steps by hand stay, the stop of the service, the migration and
+    the start."""
+    section = sections(INSTALL.read_text())["Upgrading"]
+    first_step = section.index("\n1. ")
+    opening = sh_lines(section[:first_step])
+    page = lines_to_type(sections(UPGRADING.read_text())["The line to type"])
+
+    assert opening[:1] == [FROM_THE_COMMAND]
+    assert [line for line in page if line not in opening] == []
+    assert [line for line in opening if FROM_A_CLONE.fullmatch(line)] != []
+    assert [line for line in opening if line.startswith(SKILLPATH_FOR_THE_USER)] != []
+    assert {f"systemctl {DOUBLE}user stop coduck.service", "coduck state migrate", f"systemctl {DOUBLE}user start coduck.service"} <= set(sh_lines(section[first_step:]))
+
+
+def test_the_reference_has_the_command_the_setting_and_the_release():
+    """Rules 562, 570, 571 and 575 in the reference: its section Upgrading opens with the usage of coduck upgrade as
+    the tree spells it, and links the page; the settings it counts are those it lists, coduck.skillpath among them;
+    and GET /api/state answers release."""
+    text = REFERENCE.read_text()
+    found = sections(text)
+    usages = [one.usage for one in cc.TREE if one.words == ("upgrade",)]
+    counted = re.search(r"CoDuck has (\w+) settings", found["Settings"])
+    listed = re.findall(r"^- `(coduck\.[a-z]+)`:", found["Settings"], re.MULTILINE)
+    answered = re.search(r"^- `GET /api/state` answers `\{([^}]*)\}`", text, re.MULTILINE)
+
+    assert len(usages) == 1, "the tree holds coduck upgrade"
+    assert spans(found.get("Upgrading", ""))[:1] == usages
+    assert "upgrading.md" in LINK.findall(found["Upgrading"])
+    assert counted is not None and NUMBERS.get(counted[1]) == len(listed)
+    assert "coduck.skillpath" in listed
+    assert answered is not None and '"release"' in answered[1].split(", ")
+
+
+def test_the_changelog_the_skill_and_the_readme_name_the_upgrade():
+    """Rule 575: the section of 1.7.1 of the changelog gives the lines to type, the skill says that an agent never
+    runs coduck upgrade unless its user asks, and the README's quickstart names the command and the page."""
+    changelog = CHANGELOG.read_text()
+    section = changelog.partition("\n## 1.7.1, ")[2].split("\n## ", 1)[0]
+    never = sections(SKILL.read_text()).get("What you never do", "")
+    items = [" ".join(item.split()) for item in ("\n" + never).split("\n- ")[1:]]
+    quickstart = sections(README.read_text()).get("Quickstart", "")
+
+    assert {FROM_THE_COMMAND, FROM_PYPI} <= set(spans(section))
+    assert [item for item in items if item.startswith("Run `coduck upgrade`,") and item.endswith("unless the user asks you to.")] != []
+    assert FROM_THE_COMMAND in spans(quickstart)
+    assert f"{ADDRESS}docs/upgrading.md" in LINK.findall(quickstart)

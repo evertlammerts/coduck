@@ -3,6 +3,41 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.7.1, 2026-12-11
+
+`coduck upgrade` upgrades CoDuck on this machine in one command. Nothing stored changed: 1.7.0 and 1.7.1 read and
+write the same state, and no command is refused that was taken before.
+
+- From 1.6.0, 1.6.1 or 1.7.0, installed from PyPI, type `uvx coduck@latest upgrade`; installed from a tag of a clone,
+  or from a wheel file or a folder, the line that "Upgrading" in `deploy/install.md` gives. From 1.7.1 on, type
+  `coduck upgrade`, or `coduck upgrade VERSION` for a version other than the newest; installed from a file, the line
+  for a file still. `coduck docs upgrading` prints the page on it.
+- The version you upgrade to does the upgrade, the steps of "Upgrading" in `deploy/install.md` in their order: it
+  stops the server's service where it runs, backs up the current state repository into `backups/before-VERSION/` of
+  the state folder, installs the new version with uv, migrates the current state repository, starts the service and
+  waits until the server answers as the new version, and writes the skill of the new version to each file that the
+  git setting `coduck.skillpath` names. It installs from the source that the line you type names, which for
+  `coduck upgrade` is where the installed version came from; a line with `uvx` names its own, so a line for PyPI
+  typed where CoDuck came from a clone moves it to PyPI. It names the machine's other state repositories, for you to
+  bring along with `coduck state switch NAME` and `coduck state migrate`. It never writes the unit of the service or
+  the file of the launch agent of CoDuck's server. One upgrade runs at a time.
+- It refuses, before it changes anything, without uv, run from a checkout under development, while another upgrade
+  runs, for CoDuck not installed as a uv tool, for a version before 1.6.0 or one newer than the one that upgrades, for
+  a server on the port while no service of CoDuck's runs, as one you started yourself, while an action is held back
+  or waits to be pushed, and where the folder its migration runs in would lie inside the working tree of a git
+  repository. After the stop command it refuses where the service still runs 10 seconds later, or something still
+  answers on the port, leaving things as they were. Stop a server you started yourself before the upgrade, and start
+  it again after.
+- A backup or an install that fails leaves the older version installed and starts its server again, where it ran;
+  where an install leaves no usable command, or another version than the one that upgrades, the server stays
+  stopped, and the words say what to do.
+- Run again, it does what a run that stopped left undone: typed again with the version installed, a line finishes
+  what is left, or says that nothing is left to do; `coduck upgrade` without a version looks for the newest again.
+- `GET /api/state` answers `release` too, the version of CoDuck the server runs.
+- The skill says that an agent never runs `coduck upgrade` unless its user asks. Write the skill of 1.7.1 where your
+  agents read it, as after every upgrade, and name those files in `coduck.skillpath`, so that the next upgrade writes
+  it for you.
+
 ## 1.7.0, 2026-12-11
 
 The page was redesigned around the paths people take through it, two integrations with programs beside CoDuck came

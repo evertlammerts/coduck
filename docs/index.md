@@ -33,6 +33,11 @@ And what works the same everywhere:
 - [Finding things](finding-things.md): the top bar, Home and its pins, the stars, the search, the lists and the way
   back.
 
+For the machine CoDuck runs on:
+
+- [Upgrading](upgrading.md): the line that upgrades CoDuck, what the upgrade does in order, what it refuses and how
+  to go back.
+
 For looking things up:
 
 - [Reference](reference.md): the exact description of every part of the page, every command, every format and

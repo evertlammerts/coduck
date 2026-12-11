@@ -1,10 +1,9 @@
 """The files under deploy/: the backup script, run as a timer runs it, the unit as the install guide shows it, and
 rule 14's check applied to them with the exceptions the plan states. Also the package as it is installed, with the
-pages of the documentation."""
+pages of the documentation, and the checkout of the workflow of the tests, rule 577."""
 
 import os
 import plistlib
-import re
 import shutil
 import subprocess
 import sys
@@ -18,12 +17,12 @@ import pytest
 import gitfixtures as g
 import remotefixtures as rf
 import statefixtures as sf
+from hyphens import fenced, violations
 from runfixtures import REAL_UV
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 DOUBLE = "-" * 2
-LONG_OPTION = re.compile(r"(?<!\S)" + DOUBLE + r"[a-z][a-z-]*")
 
 
 def executable(path: Path, text: str) -> None:
@@ -288,45 +287,6 @@ def test_the_unit_of_the_marks_runs_the_installed_command():
     assert (helped.returncode, helped.stdout.split("\n", 1)[0].startswith("usage: coduck herdr marks watch")) == (0, True), helped.stderr
 
 
-def fenced(lines: list[str]) -> dict[int, int]:
-    """Each line inside a fenced block of a Markdown file, with the line of the fence that opens its block."""
-    inside: dict[int, int] = {}
-    opened = None
-    for n, line in enumerate(lines):
-        if line.strip().startswith("```"):
-            opened = n if opened is None else None
-        elif opened is not None:
-            inside[n] = opened
-    return inside
-
-
-def reason_before(lines: list[str], n: int, comment: bool) -> str:
-    """The paragraph just above line n, or for a shell line the comment lines just above it."""
-    found: list[str] = []
-    n -= 1
-    while n >= 0 and not lines[n].strip() and not comment:
-        n -= 1
-    while n >= 0 and lines[n].strip() and (not comment or lines[n].lstrip().startswith("#")):
-        found.insert(0, lines[n])
-        n -= 1
-    return " ".join(" ".join(found).split())
-
-
-def violations(path: Path) -> list[str]:
-    lines = path.read_text().splitlines()
-    inside = fenced(lines) if path.suffix == ".md" else {}
-    found = []
-    for n, line in enumerate(lines):
-        if DOUBLE not in line:
-            continue
-        command = n in inside if path.suffix == ".md" else not line.lstrip().startswith("#")
-        options_only = LONG_OPTION.sub("", line).count(DOUBLE) == 0
-        reason = reason_before(lines, inside[n], False) if n in inside else reason_before(lines, n, True)
-        if not (command and options_only and "long option" in reason):
-            found.append(f"{path.relative_to(ROOT)}:{n + 1}")
-    return found
-
-
 RESTORING = "## Restoring the state repository from"
 
 
@@ -492,3 +452,27 @@ def test_the_package_names_macos_among_its_systems():
     classifiers = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["classifiers"]
 
     assert {"Operating System :: MacOS", "Operating System :: POSIX :: Linux"} <= set(classifiers)
+
+
+def step_settings(lines: list[str], at: int) -> dict[str, str]:
+    """The settings under `with:` of the step of a workflow whose line is at, as text, comments left out."""
+    depth = len(lines[at]) - len(lines[at].lstrip(" -"))
+    found: dict[str, str] = {}
+    for line in lines[at + 1 :]:
+        if line.strip() and len(line) - len(line.lstrip(" -")) <= depth and line.lstrip().startswith("-"):
+            break
+        key, colon, value = line.split("#", 1)[0].strip().partition(":")
+        if colon and value.strip():
+            found[key] = value.strip()
+    return found
+
+
+def test_the_test_workflow_checks_out_the_whole_history_and_its_tags_on_both_platforms():
+    """Rule 577: the tests of the upgrade install every released version from its tag, so the one job of the tests,
+    which runs on Linux and on macOS, checks the repository out with its whole history and its tags."""
+    lines = (ROOT / ".github" / "workflows" / "tests.yml").read_text().splitlines()
+    checkouts = [n for n, line in enumerate(lines) if line.lstrip(" -").startswith("uses: actions/checkout@")]
+
+    assert len(checkouts) == 1
+    assert {key: step_settings(lines, checkouts[0]).get(key) for key in ("fetch-depth", "fetch-tags")} == {"fetch-depth": "0", "fetch-tags": "true"}
+    assert [line.strip() for line in lines if line.strip().startswith(("os:", "runs-on:"))] == ["os: [ubuntu-latest, macos-latest]", "runs-on: ${{ matrix.os }}"]

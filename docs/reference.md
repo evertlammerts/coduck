@@ -1674,8 +1674,8 @@ Every command names a thing first and what it does to it second, `coduck THING V
 below in that order, and the same action has the same verb on every thing that has it: `new`, `list`, `show`,
 `text`, `set`, `unset`, `add`, `remove`, `move`, `attach`, `comments`, `comment`, `reply`, `resolve`, `reopen` and
 `wait`. Two commands run git and then do what CoDuck adds, `worktree add` and `clone` (see [Starting from a worktree
-or a clone](#starting-from-a-worktree-or-a-clone)), seven cut across things, `watch`, `held`, `link`, `changes`,
-`skill`, `docs` and `version` (see [Across things](#across-things)), and two groups work with a program beside
+or a clone](#starting-from-a-worktree-or-a-clone)), eight cut across things, `watch`, `held`, `link`, `changes`,
+`skill`, `docs`, `version` and `upgrade` (see [Across things](#across-things)), and two groups work with a program beside
 CoDuck and are named after it, `gh` and `herdr` (see [Integrations](#integrations)).
 `coduck -h` lists the commands in these four groups, `coduck THING -h` the verbs of a thing in the order of its
 section below, and `coduck THING` with no verb prints that help on standard error and exits 2. What a command does
@@ -2474,6 +2474,156 @@ so. A VERSION that is no version, three numbers joined by dots, is refused. `-j`
   no setting and writes nothing.
 - `coduck version` prints the version of CoDuck that is installed, as `coduck X.Y.Z`. Like `skill`, it reads
   no repo and no setting. Run from its source without an installed package, it is refused and says so.
+
+#### Upgrading
+
+`coduck upgrade [-p PORT] [VERSION]` brings CoDuck on this machine to a newer version, the newest or VERSION, three
+numbers joined by dots; [Upgrading](upgrading.md) gives the line to type from each version. The version that upgrades
+is the one it upgrades to, T below, and holds what it must know of an older one, so that no older version needs to
+know anything of upgrading: every version from 1.6.0 on can be upgraded from, those before the command among them.
+It takes no `-n`, since it writes nothing under a name. A VERSION that is not three numbers joined by dots, and a
+PORT that is no port, as `65536`, exit 2.
+
+Before either role, in this order, the command refuses with exit 1 and changes nothing where one does not hold: it
+runs from an installed package; its own version is three numbers joined by dots, as a release's is; its record of
+where it came from, the `direct_url.json` of its distribution, can be read; `uv` is on the PATH; and uv names its
+folder of tools. Then it tells its role.
+
+**Two roles**, told by where the command runs. It is the installed command when it runs in the environment of the
+tool that uv installed, `coduck` in uv's folder of tools; run any other way it is the driver. uvx runs the installed
+tool itself where that tool fits what it was asked for, as the same wheel file or the version installed, so a line
+with `uvx` typed again after the install reaches the installed command.
+
+The installed command takes the driver's steps itself, without the install, where the version asked for is its own,
+which finishes an upgrade that stopped after the install; else it hands the upgrade over to a driver of that version,
+or refuses. By VERSION and by where it came from:
+
+- VERSION is its own: itself.
+- VERSION is newer: it hands over, from PyPI to `coduck==VERSION`, from a tag of a clone to the tag `vVERSION` of that
+  clone. Installed from a wheel file or a folder, it refuses, with words that say it was installed from a file, which
+  names no other version, and that the newer one runs from its own file, as [Upgrading](upgrading.md) shows.
+- VERSION is older: refused, since CoDuck does not go back; the words name both versions and the page `upgrading`.
+- No VERSION, from PyPI: it hands over to `coduck@latest`, so that uv decides which is the newest; the driver that
+  finds its own version installed takes the steps without the install.
+- No VERSION, from a tag of a clone: the newest is the highest tag of the form `vX.Y.Z` that the clone lists,
+  compared as three numbers. Where it is newer than its own version, the command goes on as for that VERSION;
+  where it is not, as for an install from a commit past that tag, itself. A clone with no such tag is refused.
+- No VERSION, from a wheel file or a folder: itself, since a file names no newer version.
+
+A hand-over runs the driver with uvx and passes uv a long option that runs it outside every installed tool, so that
+the child is a driver whatever is installed, with `-p PORT` after `upgrade` where it was given and the version it
+resolved; the installed command exits with that command's status. Where the PATH holds no `uvx`, a hand-over is
+refused in words that say so:
+
+```sh
+uvx --isolated coduck@latest upgrade
+uvx --isolated --from coduck==VERSION coduck upgrade VERSION
+uvx --isolated --from git+URL@vVERSION coduck upgrade VERSION
+```
+
+The driver takes no VERSION but its own, T: another exits 2, with words that name both.
+
+**The driver's steps.** I below is the version installed. Each step is decided from what is there, the version
+installed, the formats in the state repository, the release the server answers with and the files of the skill, and
+none from a record of an earlier run, so that a run after one that stopped does what is left. One upgrade runs at a
+time: the driver holds `upgrade.lock` of the state folder for its whole run, and another upgrade meanwhile is refused.
+
+1. It checks, in this order, and refuses with exit 1, changing nothing of its own steps, where one does not hold: it
+   is no editable install, which runs from a checkout under development and is no release to install, else the
+   words say to run the upgrade of a release; it takes no VERSION but its own, else exit 2; no other upgrade runs;
+   the folder where uv links the commands of its tools holds `coduck`, and a tool of this uv owns it, its folder
+   holding uv's receipt, else the words give the Quickstart's line and name the steps by hand; what that command's
+   `coduck version` prints after `coduck ` is a version, I, else the words show what it printed or why it could not
+   be run; I is 1.6.0 or later, else the words say that `deploy/install.md` leads to 1.6.0 by hand; and I is not
+   newer than T. The installed command, asked for its version, may finish a write that its log of actions left
+   undone, as any command does at its start.
+2. It finds the service by its file, not by the platform: the unit `systemd/user/coduck.service` of
+   `$XDG_CONFIG_HOME`, or of `~/.config`, else the launch agent of CoDuck's server, the one file in
+   `~/Library/LaunchAgents/` whose `ProgramArguments` run a program named `coduck` with `server` and `run` next, as
+   [deploy/install.md](../deploy/install.md) writes it, its label being the file's own `Label`. More than one such
+   file is refused, with words that name each. The unit wins where both kinds are there. The port is `-p PORT`, else
+   the last `-p` of the unit's `ExecStart` line or of the launch agent's `ProgramArguments`, else 8090. It asks the
+   service's manager whether the service runs, systemd by `is-active` and launchd by `print`. A server that answers
+   `GET /api/state` on the port while no service runs, as one started by hand, is refused with nothing stopped and
+   nothing started, in words that say that no service of CoDuck's runs it, and that give what the manager answered
+   where a service file is there: stop it, run the upgrade again, and start it yourself after. With no service file
+   and nothing on the port, the upgrade stops and starts nothing and says in its last lines that it started no
+   server. It never writes the unit or the launch agent's file.
+3. Where a state repository exists, it reads its log of actions: an entry held back, or one not yet pushed to a
+   remote that is set, is refused, with their count and what to do, `coduck held list`, or wait for the server's next
+   push, and run the upgrade again. It makes the empty folder its migration runs in, which must lie inside the
+   working tree of no git repository; one that does, as where `TMPDIR` names a folder in a clone, is refused with the
+   repository named and the words to set `TMPDIR` outside it. A machine with no state repository yet has nothing to
+   check, back up or migrate. Any other failure up to here, of uv, of git or of the state folder, is refused in the
+   words of what failed, with nothing changed.
+4. Where its manager said the service runs, it stops it, the unit with systemctl, the launch agent with launchctl,
+   and asks the manager again until it says the service runs no more, for at most 10 seconds, whatever the stop
+   command answered. Still running, it is refused with the manager's words, and nothing has changed. Then it asks the
+   port until nothing answers, for at most 10 seconds; when something still answers, it starts the service again and
+   refuses in the words of step 2, which leaves things as they were. Where I is T, the server answers as T and the
+   state repository holds nothing in an older format, it stops nothing, and steps 7 and 8 have nothing to do either:
+   the server runs on. Wherever the upgrade starts the service again after a refusal, it does so only where the
+   service ran before the stop, and the words say whether that start went through, with the manager's words where
+   it did not.
+5. While I is not T, it backs up the current state repository as `coduck state backup` does, into `backups/before-T/`
+   of the state folder: written beside that folder and put in its place once it is whole, so that it replaces a
+   backup an earlier run left there only then. A backup that fails, as for want of room or of permission, starts the
+   service again and is refused with its reason: I is still installed, an earlier backup is as it was, and nothing
+   else changed. When I is T already, the backup there is from before an earlier run's migration, and it is left
+   alone.
+6. While I is not T, it installs T in place of the installed command with `uv tool install`, without uv's option
+   that forces, with the Python that the tool's receipt names, where it names one, from where the driver came, the
+   source of the line typed: `coduck==T` from PyPI, a clone at the revision it was asked for, else at its commit, or
+   the wheel file or the folder. A line with `uvx` names that source itself, so the tool follows it: a line for PyPI
+   on a tool installed from a clone moves it to PyPI. After an install that uv reports done, the installed command
+   must print T; where it prints another version, as from a folder or a branch that moved on, the server stays
+   stopped and the words name that version and say that `coduck upgrade X.Y.Z`, with it, finishes the upgrade; where
+   no usable command is left, the words are those of a failed install that left none. When the install fails, it
+   shows uv's last ten lines, reads the installed command again and exits 1. Where that is still I, it starts the
+   service again and says that I is still installed and names the backup it took, the one thing that changed.
+   Where it is gone, cannot be run or prints another version, the service stays stopped, and the words say that no
+   usable command of CoDuck is installed, that the server is stopped and where the backup is, and that the page
+   `upgrading` says how to install a version again.
+7. It runs its own migration of the current state repository, the one `coduck state migrate` runs, in that empty
+   folder, and prints its lines. Where the migration moved a ref and the state repository has a remote, the next
+   line says that every other machine that shares the remote must be upgraded to T before it can read what this one
+   writes from now on, also when the migration then refused, and always before the start, so that a start not
+   confirmed does not lose it. When the migration refuses, or fails otherwise, as on a file it cannot read, the
+   server stays stopped, and the last lines say so, name the backup and give the two ways on: mend what the
+   migration named and run `coduck upgrade T` again, or go back by the page `upgrading`. Exit 1.
+8. It starts the service and asks `GET /api/state` until its `release` is T, for at most 30 seconds; a server that
+   gives no `release`, as one before 1.7.1, counts as an older one. Not confirmed, it exits 1, with words that give
+   what the start command said where it failed and the command that shows the service's log, and takes no later
+   step; the next run starts the service again and goes on. Confirmed, where the unit `coduck-herdr-marks.service`
+   is beside the server's, it restarts that unit when it was running, with this start alone: a restart that fails is
+   one line with the manager's words, and the upgrade goes on. A run that ended between the start and the marks, or
+   one that finds everything in place already, does not restart them, and the page `upgrading` gives the line that
+   restarts them by hand.
+9. For each value of the setting `coduck.skillpath` (see [Settings](#settings)), it writes the skill of T to that file
+   where the file's content differs, a `~` at its start being the home folder and missing folders made, through a
+   link to the file the link names, and says for each whether it wrote it or it was current; with no value set, one
+   line says how to set one for your user. A file it cannot write, a link it cannot follow among them, and a value
+   that is no absolute path once its `~` is read, is named, the other files are still written, and the upgrade ends
+   with exit 1 after its other steps.
+
+It prints one line for each step as it is done, in the past tense, as `stopped the server`, `backed up the state
+repository into DIR`, `installed coduck T`, the migration's own lines, `started the server, which answers as T` and
+`wrote the skill to FILE`, and last the first of these lines, or, when I is T already, as in a run after the install,
+the second:
+
+```
+coduck is now T, from I; coduck changes -s I prints what changed
+coduck is now T
+```
+
+When every step found nothing to do on a machine with a service, it prints one line that says that CoDuck T is
+installed, the state is in its format, the server runs it and the skill is current, or, where no skill file is set,
+that no skill file is set, and exits 0; on a machine with no service it says again that it started no server, and
+ends with the second line above. Where the machine has other state repositories than the current one, one line more
+after these names them and says that each is brought along with `coduck state switch NAME` and
+`coduck state migrate`. Beside its own lock it holds none that other commands take, so a command run meanwhile may
+fail, and works again once the upgrade ended. It changes this machine alone: the machines that share the remote of
+the state repository are upgraded one at a time, each by a run of its own.
 
 ### Integrations
 
@@ -3508,7 +3658,7 @@ every run it has.
 
 ## Settings
 
-CoDuck has five settings, all git configuration keys, and reads them in one place: the git configuration of the
+CoDuck has six settings, all git configuration keys, and reads them in one place: the git configuration of the
 state repository, with git's own layering, so that each can be set in the state repository, for a user or for a
 machine, the state repository's own configuration winning over the user's and the user's over the machine's, and a
 setting in git's environment winning over all of them. The configuration of a clone, or of the folder a command runs
@@ -3528,6 +3678,9 @@ its own.
 - `coduck.rundisk`: how much a run may write into its folder, in the form of `coduck.runmemory` and `4G` by default.
   The run is stopped when the blocks allocated to what it wrote pass it, and its header says `disk limit` and the
   limit in force, as `disk limit 4 GB`.
+- `coduck.skillpath`: a file that `coduck upgrade` writes the skill of the new version to, a `~` at its start being
+  the home folder. It may be set more than once, one file each, and has no default: with none set, the upgrade
+  writes no skill and says how to set one (see [Upgrading](#upgrading)).
 
 The server reads the three limits at each run, the same for every review, and refuses a run, naming the setting,
 while any of them holds something else than it takes.
@@ -3541,7 +3694,7 @@ A name is one line that git stores as given: not empty, no `<` or `>`, and no wh
 command but `review list`, `issue list`, `issue inbox`, `issue show`, `issue comments`, `project list`, `project show`,
 `project comments`, `product list`, `product show`, `server key`, `state list`, `state switch`, `state join`, `state
 remote show`, `state remote set`, `state remote remove`, `state backup`, `state migrate`, `state problems`, `held list`,
-`held retry`, `held drop`, `link`, `changes`, `skill`, `docs`, `version`, `gh pr link`, `gh pr watch`,
+`held retry`, `held drop`, `link`, `changes`, `skill`, `docs`, `version`, `upgrade`, `gh pr link`, `gh pr watch`,
 `herdr marks watch`, `herdr marks once` and `herdr marks line`, which read no names (`issue show` and `project
 show` read them with `-u`, and `state migrate` for a review in format 1 alone), refuse to run when they are equal, since
 one thread could then show the same name on both sides. For the same reason a command refuses a name from `-n` that is
@@ -3872,7 +4025,10 @@ holds.
   those few seconds. These are the files of the state repository `default`, which the state folder itself is; every
   other state repository that `coduck state join` brings to this machine has its own `state.git`, drafts, registry, log
   of actions, lock, letter and signal in `repositories/NAME/` there, while the key, the folders of runs, `repos` and
-  `current`, the one line that names the current state repository, are the machine's. A `pins.json` that a version
+  `current`, the one line that names the current state repository, are the machine's, and so is `backups/`, where
+  `backups/before-VERSION/` holds the backup of the current state repository that `coduck upgrade` took before it
+  installed VERSION, as `coduck state backup` writes one, and which nothing reads, and `upgrade.lock`, which an
+  upgrade holds for its whole run so that one runs at a time (see [Upgrading](#upgrading)). A `pins.json` that a version
   before 1.5.0 left there stays as it was, and nothing reads it but `coduck state migrate`, which brings its pins into
   the state repository while nothing but the migration wrote the pins, and reads it no more once a person changed them.
 - **For the integration with herdr**, in `herdr/` of that folder, the machine's too and of no state repository:
@@ -4143,8 +4299,10 @@ repository CoDuck cannot read as a whole, also for `/api/state/version`, and a s
 names no web user, 409.
 
 - `GET /api/state/version` answers `{"version"}`, cheap enough to ask again and again.
-- `GET /api/state` answers `{"version", "path", "format", "problems"}`: the path of the state repository, its format,
-  1, and how many problems it holds.
+- `GET /api/state` answers `{"version", "name", "path", "format", "problems", "release"}`: the name of the state
+  repository the server serves, the path of it, its format, 1, how many problems it holds, and the version of CoDuck
+  the server runs, as `coduck version` prints it without the word, as `1.7.1`. A server before 1.7.1 gives no
+  `release`.
 - `GET /api/problems` answers `{"version", "problems"}`, each problem `{"path", "line", "words", "group", "kind",
   "name"}` in the order of `coduck state problems`: `line` is null where there is none, `group` is the kind of problem,
   as under [The commands of the state repository](#the-commands-of-the-state-repository), and `kind` and `name` are
@@ -4429,7 +4587,8 @@ bundles no clone, since a clone holds no review, and it takes nothing else of th
 `current`. Written while the remote cannot be reached, a write is in the log of actions until the remote takes it, so a
 backup of the log keeps it too. [deploy/install.md](../deploy/install.md)
 describes the script and its timer, and how to restore a state repository from its bundle or from the remote, with its
-reviews.
+reviews. `coduck upgrade` takes a backup of its own before it installs a new version, into `backups/before-VERSION/`
+of the state folder, from which the same restore brings the state repository back (see [Upgrading](#upgrading)).
 
 The restore of `deploy/install.md` makes a new state repository in an empty place, `default` or a named one, fetches
 every ref into it, so that the pins and the stars come back with the pins ref, and puts its files back beside it, the

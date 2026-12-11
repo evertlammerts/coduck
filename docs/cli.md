@@ -29,8 +29,9 @@ A command names a thing and then what to do with it:
 
 Two commands start work with git or gh and open the review in the same step, `coduck worktree add` and
 `coduck gh pr checkout`, and `coduck clone` clones a repository and remembers the clone for its product. A few cut
-across things: `coduck watch`, `coduck held`, `coduck changes`, `coduck skill`, `coduck docs`, `coduck link` and
-`coduck version`. Two groups work with a program beside CoDuck, `coduck gh` and `coduck herdr`, as
+across things: `coduck watch`, `coduck held`, `coduck changes`, `coduck skill`, `coduck docs`, `coduck link`,
+`coduck version` and `coduck upgrade`, which a person runs and an agent never does unless asked, as
+[Upgrading](upgrading.md) says. Two groups work with a program beside CoDuck, `coduck gh` and `coduck herdr`, as
 [Integrations](#integrations) says.
 
 Every level has `-h`: `coduck -h` lists the things, `coduck issue -h` the verbs of an issue, and

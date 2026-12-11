@@ -144,6 +144,7 @@ TREE = tuple(
             "coduck skill",
             "coduck docs [-j] [PAGE]",
             "coduck version",
+            "coduck upgrade [-p PORT] [VERSION]",
             "coduck gh pr checkout [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] ARGUMENT ...",
             "coduck gh pr link -R OWNER/NAME -b BASE -H OWNER:BRANCH -t TITLE [-l LABEL] FILE",
             "coduck gh pr watch -R OWNER/NAME -H OWNER:BRANCH [-s STATE] [-t SECONDS]",

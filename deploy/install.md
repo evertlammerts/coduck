@@ -186,6 +186,55 @@ Home.
 
 ## Upgrading
 
+From 1.6.0 on, CoDuck installed as a uv tool upgrades with one command, run by the version you upgrade to. It takes
+the steps below, in their order, with a backup of the state repository after the stop: it stops the service, backs
+up, installs the new version, migrates, starts the service again and writes the skill. It installs from the source
+that the line you type names, which for `coduck upgrade` is where the installed version came from; a line with
+`uvx` names its own, so a line for PyPI typed where CoDuck came from a clone moves it to PyPI. It never writes the
+unit or the launch agent's file; where the new version's differs from yours, write it again as step 4 says. From
+1.7.1 on, installed from PyPI or from a tag of a clone, once a fetch in the clone brought the new tag:
+
+```sh
+coduck upgrade
+```
+
+From 1.6.0, 1.6.1 or 1.7.0, installed from PyPI:
+
+```sh
+uvx coduck@latest upgrade
+```
+
+From 1.6.0, 1.6.1 or 1.7.0, installed from a tag of a clone, once a fetch in the clone brought the new tag, with the
+clone's full path in place of `CLONE` and the newest tag in place of `v1.7.1`. uv names the source of the command it
+runs with a long option, which has no short form:
+
+```sh
+uvx --from "git+file://CLONE@v1.7.1" coduck upgrade
+```
+
+From 1.6.0 on, installed from a wheel file or a folder, from the new file or folder, with its path in place of
+`FILE`, by the same long option of uv:
+
+```sh
+uvx --from FILE coduck upgrade
+```
+
+Typed again after the install, each of these lines finishes what is left, or says that nothing is left to do, while
+the version it goes to is the one installed; a newer one that came out meanwhile it upgrades to. Stop a server you
+started yourself, not as the service, before the upgrade, and start it again after. The upgrade
+writes the skill of the new version to each file that the git setting `coduck.skillpath` names, which may be set more
+than once. `git config` sets it for your user, and adds each file beside the others, with long options, which have no
+short form; here for Claude Code and for Codex:
+
+```sh
+git config --global --add coduck.skillpath ~/.claude/skills/coduck/SKILL.md
+git config --global --add coduck.skillpath ~/.agents/skills/coduck/SKILL.md
+```
+
+`coduck docs upgrading` prints the page of the documentation on the upgrade: what it does, what it refuses and what
+to do then, and how to go back. The steps by hand below are for CoDuck installed with pip or pipx, or without uv, and
+for an upgrade from a version before 1.6.0.
+
 The upgrade to 1.0.0 from an earlier version has a section of its own below; follow that one for it.
 
 The upgrade to 1.6.0 from an earlier version changes the words of the command: each command names its thing first and
@@ -406,12 +455,13 @@ reached CoDuck's diffs.
 
 ## Names and settings
 
-CoDuck has five settings, all git configuration keys, and reads them in one place: the git configuration of the state
+CoDuck has six settings, all git configuration keys, and reads them in one place: the git configuration of the state
 repository, with git's own layering, so that the state repository's own configuration wins over the user's, and the
 user's over the machine's, and a setting in git's environment wins over all of them. The configuration of a clone, or of
 the folder a command runs in, is never read. Before the state repository exists, only the user's and the machine's are
-read. Two of the settings are names, below; the other three, `coduck.runseconds`, `coduck.runmemory` and
-`coduck.rundisk`, are the limits of a run, under "Running code blocks". `coduck.webuser` is the name the server writes
+read. Two of the settings are names, below; three, `coduck.runseconds`, `coduck.runmemory` and `coduck.rundisk`, are
+the limits of a run, under "Running code blocks"; and `coduck.skillpath`, which may be set more than once, names the
+files that `coduck upgrade` writes the skill to, under "Upgrading". `coduck.webuser` is the name the server writes
 as, the name of whoever acts in the page; it defaults to git's `user.name`, read the same way, and the server refuses to
 start when neither is set. `coduck.cliuser` is the name a `coduck` command writes as when its `-n NAME` gives none; it
 defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores as a commit's
@@ -420,7 +470,7 @@ characters git trims from a name (it keeps a `.`). The server and every command 
 inbox`, `issue show`, `issue comments`, `project list`, `project show`, `project comments`, `product list`, `product
 show`, `server key`, `state list`, `state switch`, `state join`, `state remote show`, `state remote set`, `state remote
 remove`, `state backup`, `state migrate`, `state problems`, `held list`, `held retry`, `held drop`, `link`, `changes`,
-`skill`, `docs`, `version`, `gh pr link`, `gh pr watch`, `herdr marks watch`, `herdr marks once` and
+`skill`, `docs`, `version`, `upgrade`, `gh pr link`, `gh pr watch`, `herdr marks watch`, `herdr marks once` and
 `herdr marks line`, which read no names (`issue show` and `project show` read them with `-u`, and `state migrate` for
 a review in format 1 alone), refuse to run when the two names are equal, ignoring case, so `agent` and `AGENT` clash; a
 command refuses the same way a name from `-n` that is the web user's. CoDuck reads no environment variables of its own.

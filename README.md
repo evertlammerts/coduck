@@ -37,6 +37,9 @@ process groups it uses.
    uv tool install -p 3.12 "git+file://$PWD/coduck@v1.7.0"
    ```
 
+   To upgrade later, run `coduck upgrade`; [Upgrading](https://github.com/evertlammerts/coduck/blob/main/docs/upgrading.md)
+   says what it does, and what to type from a version before 1.7.1.
+
 2. **Give the reviewer a name.** The server writes what you do in the page under a name, and refuses to start while
    git has neither `coduck.webuser` nor `user.name` set. `git config` sets a name for your user only with a long
    option, which has no short form:
@@ -184,6 +187,8 @@ The pages of CoDuck's documentation are in `docs/` and ship with the package: `c
   and what an agent sees of them.
 - [Finding things](https://github.com/evertlammerts/coduck/blob/main/docs/finding-things.md): the top bar, Home and its
   pins, the stars, the search, the lists and the way back.
+- [Upgrading](https://github.com/evertlammerts/coduck/blob/main/docs/upgrading.md): the line that upgrades CoDuck, what
+  the upgrade does in order, what it refuses and how to go back.
 - [Reference](https://github.com/evertlammerts/coduck/blob/main/docs/reference.md): the exact description of every part
   of the page, every command, every format and every route, for looking things up.
 

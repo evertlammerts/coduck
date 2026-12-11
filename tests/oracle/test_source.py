@@ -1,4 +1,5 @@
-"""Rules 14 and 469: double hyphens only where git and gh need them; and the commands the command offers, those of the
+"""Rules 14 and 469: double hyphens only where git and gh need them, and in a page of the documentation where another
+program's long option stands as deploy/ lets it stand (rule 575); and the commands the command offers, those of the
 tree of rule 501 as `tests/commandcases.py` holds it, `check` not among them (rule 110), nor from 1.0.0 `bundle` and
 `push`, with `product register` putting the clone it runs in in the registry of a product (rule 436), and `worktree`,
 `clone`, `pr` and `review head` (rule 467)."""
@@ -11,17 +12,19 @@ from pathlib import Path
 
 import commandcases as cc
 import gitfixtures as g
+import hyphens
 from coduck import cli
 
 ROOT = Path(__file__).resolve().parents[2]
 DOUBLE = "-" * 2
-# Rules 469 and 547: the files whose string literals hold the arguments passed to git, gh and herdr, long options
-# among them.
+# Rules 469, 547 and 576: the files whose string literals hold the arguments passed to git, gh, herdr, uv and
+# systemctl, long options among them.
 PASSED_ARGUMENT_FILES = {
     ROOT / "src" / "coduck" / "git.py",
     ROOT / "src" / "coduck" / "wrappers.py",
     ROOT / "src" / "coduck" / "gh.py",
     ROOT / "src" / "coduck" / "herdr.py",
+    ROOT / "src" / "coduck" / "upgrade.py",
     ROOT / "tests" / "gitfixtures.py",
     ROOT / "tests" / "ghfixtures.py",
     ROOT / "tests" / "herdrfixtures.py",
@@ -134,7 +137,9 @@ def outside_front_matter(path: Path) -> list[str]:
     return [f"{path.relative_to(ROOT)}:{n + 1}" for n, line in enumerate(lines) if DOUBLE in line and n not in fences]
 
 
-CHECKS = dict.fromkeys(PASSED_ARGUMENT_FILES, outside_string_literals) | {SKILL: outside_front_matter}
+# Rule 575: the pages of the documentation, by the links the package holds them by.
+PAGES = sorted((ROOT / "src" / "coduck" / "docs").glob("*.md"))
+CHECKS = dict.fromkeys(PASSED_ARGUMENT_FILES, outside_string_literals) | {SKILL: outside_front_matter} | dict.fromkeys(PAGES, hyphens.violations)
 
 
 def test_no_double_hyphens_outside_git_arguments():

@@ -614,6 +614,8 @@ one thread. These rules stand for as long as the discussion runs:
   take away the remote the server backs the state repository up to, unless the user asks you to.
 - Run `coduck state migrate`, which moves the reviews that clones still keep from before version 1.0.0 into the
   state repository, unless the user asks you to.
+- Run `coduck upgrade`, which stops the server, installs another version of CoDuck and migrates the state repository,
+  unless the user asks you to.
 - Make a product, with `coduck product new` or with a `coduck clone` of an origin no product has, unless the user
   asks you to; when a clone fits no product, ask the user which product it is.
 - Run `coduck state join` or `coduck state switch`, which add or change the state repository this machine works on,

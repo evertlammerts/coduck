@@ -35,6 +35,7 @@ from coduck import (
     runs,
     server,
     state,
+    upgrade,
     watch,
     wrappers,
 )
@@ -653,6 +654,17 @@ def skill_arguments(sub: argparse.ArgumentParser) -> None:
 
 def version_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = "Print the version of CoDuck that is installed."
+
+
+def version_given(value: str) -> str:
+    version_of(value)
+    return value
+
+
+def upgrade_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Bring CoDuck on this machine to this version, the one that runs the command, in the order of the steps by hand of the page upgrading: read what the upgrade needs, then, where its manager says it runs, stop the server's service, the systemd user unit coduck.service or else the launch agent of CoDuck's server in ~/Library/LaunchAgents, each found by its file, and wait up to 10 seconds each for the manager to say it runs no more and for the port to fall silent; where the version installed is another, back up the current state repository into backups/before-VERSION of the state folder and install this version as the uv tool, from where this version came from and with the Python the tool had, and check that the installed command is this version; run its migration of the current state repository from a new empty folder outside every repository, and say there where other machines on its remote must follow; start the service and wait up to 30 seconds for the server to answer as this version, then restart the marks of herdr where their unit runs, saying in one line where that fails; and write the skill to each file the git setting coduck.skillpath names, through a link to the file it names, where its content differs. One upgrade runs at a time, holding upgrade.lock in the state folder. It prints a line for each step it took and then the version it came from, or one line where every step found nothing to do, and last the other state repositories of the machine, each to be brought along with coduck state switch NAME and coduck state migrate. Each step is decided from what is there, so a run after one that stopped does what is left, and coduck upgrade VERSION, VERSION being the version installed, finishes an upgrade that stopped after the install. The installed command, the uv tool's own, takes these steps itself, with no install, for its own version; for a newer one it hands over to the upgrade of VERSION, by default the newest, run through uvx outside every tool's environment from where it was installed, an index such as PyPI or a git repository, whose highest tag vX.Y.Z is the newest. One installed from a wheel file or a folder names no other version, so without VERSION it takes the steps itself, and a newer VERSION is refused. It refuses, changing nothing, where its version is not three numbers or its record of where it came from cannot be read, where it runs from a checkout under development, an editable install and no release, without uv on the PATH, and for a hand-over without uvx there, while another upgrade runs, where CoDuck is no uv tool here or the command in uv's folder of commands belongs to no tool of this uv, where the version installed is older than 1.6.0 or newer than this one, where VERSION is older than the installed command's or, for any other run, not its own version, while a server answers on the port that no service runs, the service's manager saying it does not run, where more than one launch agent runs CoDuck's server, while an action of this machine is held back or not pushed to its remote yet, where the migration's empty folder would lie inside a git repository, as TMPDIR may put it, and where the service still runs 10 seconds after its stop. A backup or an install that fails starts the service again where it ran and the older version is still installed, saying whether that start went through; an install that leaves no usable command or another version than this one, and a migration that refuses, leave it stopped; each ends with exit 1, and so does a server that does not answer as this version; a skill file it cannot write, a skill path that is no absolute path among them, is named and ends the upgrade with exit 1 once the rest is done. It reads no screen names and writes nothing under a name."
+    sub.add_argument("-p", dest="port", type=port, metavar="PORT", help="the port the server answers on, which the upgrade asks before the stop and after the start (default: the -p of the service's command, else 8090)")
+    sub.add_argument("version", nargs="?", type=version_given, metavar="VERSION", help="the version to upgrade to, as X.Y.Z: the one the installed command hands over to (default: the newest), and for any other run its own alone")
 
 
 def line_span(value: str) -> tuple[int, int]:
@@ -1423,16 +1435,24 @@ def held_drop(args: argparse.Namespace) -> int:
 
 
 def backup_command(folder: Path) -> int:
+    where = backed_up(folder)
+    if where is None:
+        print(f"nothing to back up: there is no state repository at {state.path()}")
+    else:
+        print(f"backed up the state repository {where} into {folder.resolve()}")
+    return 0
+
+
+def backed_up(folder: Path) -> Path | None:
     """Rule 412: backs up the state repository the command works on, the one NAME names or else the current one, as
     one moment's state, under the write lock for the whole run: a bundle of main, every ref under refs/coduck/ and the
     copies under refs/fetched/, the files of its folder that git does not hold, each copied whole by a new file and a
     rename, and the remote's URL. Each of those files the state repository lacks is taken out of the folder, where an
     earlier backup, of it or of another state repository, left one, so that the folder holds one state repository of
-    one moment."""
+    one moment. Answers the state repository, None where there is none, and then writes nothing."""
     where = state.repository()
     if where is None:
-        print(f"nothing to back up: there is no state repository at {state.path()}")
-        return 0
+        return None
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
     home = common.repository_dir()
@@ -1460,8 +1480,7 @@ def backup_command(folder: Path) -> int:
         url = git.own_config(where, remote.KEY)
         (folder / ".remote.new").write_text("" if url is None else f"{url}\n", encoding="utf-8")
         os.replace(folder / ".remote.new", folder / "remote")
-    print(f"backed up the state repository {where} into {folder}")
-    return 0
+    return where
 
 
 def copied(source: Path, target: Path) -> None:
@@ -2129,6 +2148,16 @@ def version_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def upgrade_command(args: argparse.Namespace) -> int:
+    """Rules 560 to 572: the upgrade, which backs up as state backup does; a VERSION the driver cannot take is a
+    usage error."""
+    parser: argparse.ArgumentParser = args.parser
+    try:
+        return upgrade.upgrade(args.port, args.version, backed_up)
+    except upgrade.Misused as error:
+        parser.error(str(error))
+
+
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 SECTION = re.compile(rf"## ({VERSION.pattern}), ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})")
 
@@ -2267,7 +2296,7 @@ def split_wrapped(argv: list[str]) -> tuple[list[str], list[str] | None]:
 SECTIONS = (
     ("Things", ("review", "issue", "project", "product", "server", "state")),
     ("Starting work with git", ("worktree", "clone")),
-    ("Across things", ("watch", "held", "link", "changes", "skill", "docs", "version")),
+    ("Across things", ("watch", "held", "link", "changes", "skill", "docs", "version", "upgrade")),
     ("Integrations", ("gh", "herdr")),
 )
 # Rule 510: the commands that hold verbs, each with its one line and what it is.
@@ -2415,6 +2444,7 @@ COMMANDS = (
     Command(("skill",), "print the skill for agents", skill_arguments, skill_command, names=False),
     Command(("docs",), "print a page of the documentation, or list the pages", docs_arguments, docs_command, names=False, recovers=False),
     Command(("version",), "print the version", version_arguments, version_command, names=False),
+    Command(("upgrade",), "upgrade CoDuck on this machine to this version", upgrade_arguments, upgrade_command, names=False, loop=True, recovers=False),
     # Rules 547 to 551: the integrations. A command that reads no state repository runs no recovery of its log, so
     # that one a status line runs at each refresh never takes the log's lock.
     Command(

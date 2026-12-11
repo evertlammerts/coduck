@@ -342,11 +342,11 @@ def test_the_version_moves_with_each_write(server, isolated):
 
     assert before_any == {"version": None}
     assert made["version"] == after_making["version"] == g.version_of(path, sf.log(path)[2].sha)
-    assert state == {"version": made["version"], "name": "default", "path": str(path), "format": 1, "problems": 0}
+    assert state == {"version": made["version"], "name": "default", "path": str(path), "format": 1, "problems": 0, "release": VERSION}
     assert issue["version"] == after_the_issue["version"] == g.version_of(path, sf.log(path)[1].sha)
     assert nothing == {"version": issue["version"], "value": "inbox"}
     assert after_nothing == after_the_issue
-    assert after_the_hand == {"version": by_hand, "name": "default", "path": str(path), "format": 1, "problems": 1}
+    assert after_the_hand == {"version": by_hand, "name": "default", "path": str(path), "format": 1, "problems": 1, "release": VERSION}
 
 
 def test_malformed_bodies(server, isolated):

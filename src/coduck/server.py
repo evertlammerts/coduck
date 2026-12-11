@@ -641,9 +641,10 @@ def view_reply(kind: str, name: str) -> tuple[str, bytes]:
 
 def state_view() -> dict:
     """Rules 96 and 407: the state repository as a whole: the commit main points at, its name on this machine, the one
-    the server serves for its life, where it is, its format and how many problems it holds."""
+    the server serves for its life, where it is, its format and how many problems it holds; and rule 570, the release
+    of CoDuck the server runs, as coduck version prints it without the word, null where it runs from its source."""
     cat = issues.current()
-    return {"version": cat.main_version, "name": common.current(), "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems)}
+    return {"version": cat.main_version, "name": common.current(), "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems), "release": common.package_version()}
 
 
 def search_query(query: str) -> str:

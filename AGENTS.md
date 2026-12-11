@@ -20,7 +20,8 @@ A change to how CoDuck behaves is not done until all of these say what CoDuck no
 - **`src/coduck/SKILL.md`**, the instructions for agents that use CoDuck, printed by `coduck skill`.
 - **`src/coduck/CHANGELOG.md`**, what changed for someone who runs the command, printed by `coduck changes`: the
   section of the version being made says what to type now where a command changed, what is new and what is refused.
-- **`deploy/install.md`**, when the change touches installing, upgrading, the settings, the backup or the archive.
+- **`deploy/install.md`**, when the change touches installing, upgrading, the settings, the backup or the archive;
+  for upgrading also **`docs/upgrading.md`**, whose steps are those of the section "Upgrading", in the same order.
 - **The pages of `docs/`**, which `coduck docs` prints: `docs/cli.md` for a change of a command, and every page
   whose words the change makes untrue. A new page gets its link in the package, `src/coduck/docs/NAME.md` to
   `../../../docs/NAME.md`, or it does not ship.
@@ -477,8 +478,9 @@ there, with the version it went in as `since`, and into the table of that versio
   files in `src/coduck/page/vendor/` are copied unchanged from their projects, each library with its licence
   beside it, which `pyproject.toml` names so that the package carries them.
 - CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`,
-  `coduck.runmemory` and `coduck.rundisk`, with git's `user.name` for the reviewer's name where `coduck.webuser` is not
-  set. They are read in one place, `common.settings`: the git configuration of the state repository, with git's own
+  `coduck.runmemory`, `coduck.rundisk` and `coduck.skillpath`, which may repeat and which `coduck upgrade` alone
+  reads, with git's `user.name` for the reviewer's name where `coduck.webuser` is not set. They are read in one place,
+  `common.settings`: the git configuration of the state repository, with git's own
   layers (its own configuration, the user's, the machine's, and git's environment over all of them), never the
   configuration of a clone or of the folder a command runs in, by the server, the commands and the runs alike. Within
   one operation, a command or one request of the server, git reads that configuration once, so that a change of any
@@ -545,6 +547,68 @@ there, with the version it went in as `since`, and into the table of that versio
   former ref and state folder), in the help of `state migrate` in `cli.py`, in `tests/gitfixtures.py`, in the schemas of
   formats 1 to 5, and where `docs/reference.md` and `deploy/install.md` tell how to move. A test names those files and
   counts the lines in the code.
+- `coduck upgrade` brings this machine to T, the version of the command that runs it, and T holds all it must know of
+  an older version, so that no older version needs to know anything of upgrading: every version from 1.6.0 on is a
+  start, those released before the command among them (rule 560). Before its role, in this order, the command
+  refuses where it runs from no installed package, where its own version is not three numbers, where its record of
+  where it came from cannot be read or names no source, where `uv` is not on the PATH, and where uv names no folder
+  of tools (rule 563). It has two roles, told by where it runs (rule 561). Where its `sys.prefix`, resolved, is
+  `TOOLDIR/coduck` of `uv tool dir` and that folder holds uv's receipt, it is the installed command; run anywhere
+  else it is the driver, which takes no VERSION but its own. The installed command takes the driver's steps itself,
+  without the install, where the version asked for is its own: VERSION is its own, or without VERSION the highest
+  tag `vX.Y.Z` of its git source is not newer than it, as for an install from a commit past that tag, or it came from
+  a wheel file or a folder, which names no other version. A newer VERSION, or none from an index, it hands over to a
+  driver, from its own source as its `direct_url.json` names it (`coduck==VERSION`, or `coduck@latest` without
+  VERSION; the tag `vVERSION` for git), always through uvx with its isolated option, since uvx runs the installed
+  tool itself wherever that tool fits the request and a hand-over must never reach the installed command again; it
+  passes its options on and exits with that status, and without `uvx` on the PATH it is refused. An older VERSION is
+  refused, and so is a newer one for a wheel file or a folder. The driver then refuses, before anything of its own
+  changes, an editable install, a checkout under development, which is no release to install; holds `upgrade.lock`
+  of the state folder for its whole run, so that one upgrade runs at a time, though other commands do not wait for
+  it; and counts the command in uv's folder of commands as installed only where a tool of this uv owns it, its tool
+  folder holding uv's receipt. The installed command's `version`, which the driver runs, may finish at its start a
+  write its log of actions left undone, as any command does; that is its own, not the upgrade's (rule 563). The
+  service is found by its file, never by the platform: the systemd user unit under the config folder first, else
+  the one launch agent in `~/Library/LaunchAgents/` whose `ProgramArguments` run `coduck` with `server` and `run`,
+  more than one being a refusal, its label the plist's own, so that the source, the help and the pages name no
+  label; the port from `-p`, else the last `-p` of the service's command line, else 8090. Whether the service runs is
+  its manager's word, systemd's `is-active` or launchd's `print`, read before the stop: a server that answers on the
+  port while the service does not run is refused with nothing stopped and nothing started, with what the manager
+  answered; a service that runs is stopped, and after the stop command the manager is asked until it says the
+  service runs no more, then the port until it falls silent, each for at most 10 seconds, a service still running
+  being a refusal that changed nothing and a port still answered one after which the service is started again,
+  either leaving things as they were. The service is started again only where it ran before the stop, and the words
+  say whether that start went through; the unit and the launch agent's file are never written (rule 564). Any other
+  failure before the stop, of uv, of git or of the state folder, is refused in the words of what failed. The
+  driver's steps go in the order of the steps by hand of "Upgrading" in `deploy/install.md`, each decided from what
+  is there and none from a record of an earlier run, so that a run after one that stopped does what is left (rule
+  573): the stop and, only while I is not T, the backup of the current state repository into `backups/before-T/` of
+  the state folder as `coduck state backup` makes it, written beside its place and moved there once whole, which a
+  later run after the install leaves alone and whose failure starts the service again with an earlier backup as it
+  was and nothing else changed (rule 566); while I is not T, the install of the driver's own source, the one the line
+  typed names, with `uv tool install`, never with uv's option that forces, since a failed install then leaves the
+  older command as it was, and with the Python of the tool's receipt, after which the installed command must print
+  T: another version leaves the server stopped and names the upgrade that finishes, and after a failure, which shows
+  uv's last ten lines, still I starts the service again and names the backup taken, while a command gone, one that
+  cannot be run or another version leaves it stopped with the backup named (rule 567); the driver's own migration of
+  the current state repository, in an empty folder made before anything changes, which must lie inside the working
+  tree of no git repository, after whose refusal or other failure the server stays stopped and the words name the
+  backup and the two ways on (rule 568), and the line for the other machines on the remote whenever the migration
+  moved a ref, also when it then refused, before the start (rule 574); the start, confirmed once `GET /api/state`
+  answers `release` T within 30 seconds, a start not confirmed ending the run with what the start command said where
+  it failed, and with a start alone the unit of the marks restarted where it ran, a restart that fails being one
+  line, so that a run stopped between the two, or one that finds everything in place, leaves the marks to a restart
+  by hand, which the page `upgrading` gives (rules 569 and 570); and the skill of T written to each value of
+  `coduck.skillpath` whose file differs, through a link to the file the link names, a link that cannot be followed
+  and a value that is no absolute path once its `~` is read being named as files it cannot write while the others
+  are written (rule 571). Where I is T, the server answers as T and nothing in the state repository is in an older
+  format, it stops, migrates and starts nothing. It prints a line per step as it is done, its last line naming T
+  alone where I was T already, and one line alone where every step found nothing to do on a machine with a service,
+  which says where no skill file is set; on a machine with no service it says again that it started no server. A
+  last line names the machine's other state repositories, each to be brought along with `coduck state switch NAME`
+  and `coduck state migrate` (rules 566 and 572). The pages say only what the code does: a restore after going back
+  is needed where the migration's own lines of that run said it brought anything to a newer format, never by the
+  version (rule 575).
 
 ## Layout
 
@@ -572,7 +636,7 @@ there, with the version it went in as `since`, and into the table of that versio
   `git`, `common`, `names`, `model`, `tasks`, `actions`, `state`, `clones`, `assets`, `pins`, `issues`, `review`,
   `links`,
   `comments`,
-  `watch`, `remote`, `migrations`, `runs`, `server`, `wrappers`, `gh`, `herdr`, `cli`.
+  `watch`, `remote`, `migrations`, `runs`, `server`, `wrappers`, `gh`, `herdr`, `upgrade`, `cli`.
 - `src/coduck/names.py`: the names of reviews named by their branch, `PRODUCT:BRANCH` for the first round and
   `PRODUCT:BRANCH:N` for a later one: a name made and read back (`name_for`, `parts`), git's rules for a branch name,
   held here with no git run (`is_branch`), whether a text is a review's name of either form (`is_review_name`), the
@@ -720,6 +784,12 @@ there, with the version it went in as `since`, and into the table of that versio
   its usage errors.
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`) and the answer of a
   write (`written`).
+- `src/coduck/upgrade.py`: `coduck upgrade` (rules 560 to 574): the two roles (`upgrade`, `handed_over`), where a
+  distribution came from (`source_of`), the service found by its file (`service_of`, `servers_agents`), one upgrade
+  at a time (`alone`), the migration's empty folder (`empty_folder`), the checks before anything changes and the
+  steps in their order (`driven`, `Run`, `steps`), the lines of the steps (`Said`), and `STOPPED_SECONDS` and
+  `CONFIRM_SECONDS`, read at each use. It passes uv, git, systemctl and launchctl their own long options. No module
+  of the server imports it (rule 576).
 - `src/coduck/runs.py`: what a block can run on, the key, the limits, read from the settings, the folders of runs,
   and the runs themselves: SQL through DuckDB's command line program, Python through the driver.
 - `src/coduck/driver.py`: the program that runs a Python script's parts inside the interpreter of the run. It
@@ -1097,7 +1167,9 @@ The suite runs on Linux and on macOS, and CI runs it on both, every night on `ma
 The tests that need systemd's user manager or a DuckDB release are skipped where the machine has none, as on macOS.
 Chromium needs system libraries on a fresh Linux machine, which `uv run playwright install-deps chromium` installs; on
 macOS `uv run playwright install chromium` is enough. The tests that build the package offline find the build backend
-only if uv's cache holds it: one `uv build -o SOMEFOLDER` outside the tree fetches it.
+only if uv's cache holds it: one `uv build -o SOMEFOLDER` outside the tree fetches it. The tests of `coduck upgrade`
+install each released version from its tag `vX.Y.Z` of this repository, from `v1.6.0` on, so a clone without its
+tags fails them, and the workflow checks the repository out with its whole history and its tags (rule 577).
 
 The suite keeps what every test wrote until it ends. With ten workers it took 1.5 GB of temporary space on macOS and
 3 GB on Linux, and about 24 minutes on a MacBook with an M3 Max and 6 minutes on a 12 core Linux machine, where the
@@ -1132,12 +1204,14 @@ Tests enforce these, except where a line says otherwise.
 
 - **No double hyphen** anywhere in `src/` and `tests/`, in code, comments, CSS, JavaScript or text. The exceptions:
   string literals that are no docstrings in `src/coduck/git.py`, `src/coduck/wrappers.py`, `src/coduck/gh.py`,
-  `src/coduck/herdr.py`, `tests/gitfixtures.py`, `tests/ghfixtures.py` and `tests/herdrfixtures.py`, which hold the
-  arguments passed to git, gh and herdr (`PASSED_ARGUMENT_FILES`, rule 547); the two lines of three hyphens around the
-  front matter of `SKILL.md`; and the vendored
-  libraries. In `deploy/`, another tool's long option may stand in a command line inside a fenced block, or in a
-  line of a shell file that is no comment, when the paragraph just above the block, or the comment just above the
-  line, holds the words "long option" and says why. Build such a string in a test as `"-" * 3`.
+  `src/coduck/herdr.py`, `src/coduck/upgrade.py`, `tests/gitfixtures.py`, `tests/ghfixtures.py` and
+  `tests/herdrfixtures.py`, which hold the arguments passed to git, gh, herdr, uv, systemctl and launchctl
+  (`PASSED_ARGUMENT_FILES`, rules 547 and 576); the two lines of three hyphens around the front matter of `SKILL.md`;
+  and the vendored
+  libraries. In `deploy/` and in the pages of `docs/`, another tool's long option may stand in a command line inside
+  a fenced `sh` block, and in `deploy/` in a line of a shell file that is no comment, when the paragraph just above
+  the block, or the comment just above the line, holds the words "long option" and says why; `tests/hyphens.py` holds
+  that one check for both (rule 575). Build such a string in a test as `"-" * 3`.
 - **`README.md` and this file** are checked for double hyphens by no test: hold them to the same rule by hand.
   Write Markdown lists where a table would need a row of hyphens, and describe a header's lines of three hyphens in
   words.

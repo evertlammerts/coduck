@@ -331,6 +331,7 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         ("skill",): (repo.worktree, ()),
         ("docs",): (repo.worktree, ()),
         ("version",): (repo.worktree, ()),
+        ("upgrade",): (repo.worktree, ("-p", "0")),
         ("gh", "pr", "link"): (repo.worktree, ("-R", "owner/lantern", "-b", "main", "-H", "owner:feature", "-t", "Read the record once", note("Read the record once.\n"))),
         ("gh", "pr", "watch"): (repo.worktree, ("-R", "owner/lantern", "-H", "owner:feature")),
         ("herdr", "marks", "watch"): (repo.worktree, ("-p", "0")),

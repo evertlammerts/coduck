@@ -48,7 +48,7 @@ ISSUE, PROJECT = lf.ISSUE, rf.PROJECT
 HEADINGS = {
     "Things": ("review", "issue", "project", "product", "server", "state"),
     "Starting work with git": ("worktree", "clone"),
-    "Across things": ("watch", "held", "link", "changes", "skill", "docs", "version"),
+    "Across things": ("watch", "held", "link", "changes", "skill", "docs", "version", "upgrade"),
     "Integrations": ("gh", "herdr"),
 }
 # Every part of the tree that has verbs of its own, by its words: the things, held, review note and state remote.

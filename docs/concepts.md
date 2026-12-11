@@ -89,7 +89,8 @@ issue lists its reviews, and the project lists those it holds and those of the i
 - **A name.** A product, a project and an issue are named by an id and the words of their first title, as
   `5-search-misses-notes-with-accents`. The name never changes. Where a command takes a name, the id alone, `5`, or
   the words alone will do.
-- **Text in Markdown**, with pictures and files you attach, diagrams, and blocks of SQL and Python that run.
+- **Text in Markdown**, with pictures and files you attach. In a review, the description and the Markdown files of
+  the branch also draw diagrams and hold blocks of SQL and Python that run.
 - **Comments.** An issue, a project and a review take comments in threads: on the whole of it, or on a passage of its
   text, and in a review also on lines of the code.
 - **Labels.**

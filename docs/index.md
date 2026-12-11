@@ -15,5 +15,23 @@ account. A remote of that repository, when you set one, carries the same work to
 - [The CoDuck CLI, for agents and humans](cli.md): the `coduck` command, and the ways of working with agents it
   supports.
 
+## The page, part by part
+
+What the page of each kind of thing lets you do:
+
+- [A product](product.md): its page, its origin, the labels it offers and its counts.
+- [A project](project.md): the brief, the board in its two layouts and its order, and the reviews of the work.
+- [An issue](issue.md): its text, its states and relations, the star, and the inbox where new issues are triaged.
+- [A review](review.md): reading a branch's change, commenting, suggesting, editing and approving it.
+
+And what works the same everywhere:
+
+- [Writing](writing.md): Markdown, diagrams, the files you attach, and links to issues and to files.
+- [Running code](running-code.md): blocks of SQL and Python that run from a review, on a version of DuckDB or a
+  Python environment you choose.
+- [Comments](comments.md): threads on reviews, issues and briefs, and what an agent sees of them.
+- [Finding things](finding-things.md): the top bar, Home and its pins, the stars, the search, the lists and the way
+  back.
+
 To install CoDuck and open its page, follow the [Quickstart](../README.md#quickstart). The [README](../README.md) is
 the reference: it says exactly what every part of the page and every command does.

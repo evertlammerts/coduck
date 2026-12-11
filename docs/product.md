@@ -3,8 +3,8 @@
 A product stands for one piece of software, as [Concepts](concepts.md#product) says: the application Lantern, or
 Lantern sync, the service that carries its notes between devices. In the page a product has a card on the tab
 Products and a page of its own. Both show what there is of the product, its inbox, its projects, its issues and its
-reviews, each as a count that opens the list. This page shows what you do there; the README's
-[Products](../README.md#products) says exactly what each control does.
+reviews, each as a count that opens the list. This page shows what you do there; the reference's
+[Products](reference.md#products) says exactly what each control does.
 
 ## The tab Products
 
@@ -13,7 +13,7 @@ many labels it offers, and four counts. Each count is a link to a list narrowed 
 
 - **in the inbox**, the issues of the product nobody has triaged yet;
 - **open projects**;
-- **in no project**, its open issues that no board holds;
+- **in no project**, its open issues that no board holds and that are not in the inbox;
 - **open reviews**, which opens the Reviews list at that product.
 
 ![The tab Products with two cards, Lantern and Lantern sync. Each card shows the product's origin, how many labels it
@@ -44,7 +44,7 @@ From the top:
   changed the product.
 - **The origin**, the address of the repository that holds the code, a link when it is a web address.
 - **Four tiles**, Inbox, Projects, Issues and Reviews, the same counts as the card, and under them how many of its
-  issues are open, of all of them. Issues counts the open issues in no project and opens Issues at those; Reviews
+  issues are open, of all of them. Issues counts the open issues in no project and not in the inbox, and opens Issues at those; Reviews
   counts the open reviews, "open, of 3", and opens the Reviews list at the product.
 - **The text**, what the product is, in Markdown, with Edit. It takes what every text takes, as
   [Writing](writing.md) shows.
@@ -58,14 +58,15 @@ The origin is how a review finds its product. A review is opened in a clone of t
 whose origin is a remote of that clone, so an agent never names the product when it opens a review. Change, beside
 the origin, edits it or takes it away with Remove the origin; a product with no origin has Set the origin instead.
 
-A clone whose remotes do not hold the origin, as a fork or a clone made from a path, needs telling once:
+A clone whose remotes do not hold the origin, as a fork or a clone made from a path, needs telling once, with the
+product named:
 
 ```sh
-coduck product register
+coduck product register lantern
 ```
 
 ```
-clone /tmp/ada/src/lantern/.git is a clone of product 1-lantern on this machine
+clone /tmp/ada/src/lantern-copy/.git is a clone of product 1-lantern on this machine
 ```
 
 It writes nothing into the clone: CoDuck keeps on this machine which clones belong to which product.

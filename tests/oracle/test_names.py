@@ -541,7 +541,7 @@ def without_the_repository_address(text: str) -> str:
 
 def test_shipped_texts_name_no_person_and_no_machine(coduck, tmp_path):
     helps = {"coduck -h": coduck(tmp_path, "-h")} | {f"coduck {' '.join(words)} -h": coduck(tmp_path, *words, "-h") for words in sorted(cc.PREFIXES)}
-    texts = {name: (ROOT / "src" / "coduck" / name).read_text() for name in ("SKILL.md", "CHANGELOG.md")} | {"README.md": (ROOT / "README.md").read_text()}
+    texts = {name: (ROOT / "src" / "coduck" / name).read_text() for name in ("SKILL.md", "CHANGELOG.md")} | {name: (ROOT / name).read_text() for name in ("README.md", "docs/reference.md")}
 
     assert {name: r.status for name, r in helps.items() if r.status != 0} == {}
     found = {name: personal_words(without_the_repository_address(text)) for name, text in (texts | {name: r.out for name, r in helps.items()}).items()}

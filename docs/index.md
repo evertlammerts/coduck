@@ -33,5 +33,9 @@ And what works the same everywhere:
 - [Finding things](finding-things.md): the top bar, Home and its pins, the stars, the search, the lists and the way
   back.
 
-To install CoDuck and open its page, follow the [Quickstart](../README.md#quickstart). The [README](../README.md) is
-the reference: it says exactly what every part of the page and every command does.
+For looking things up:
+
+- [Reference](reference.md): the exact description of every part of the page, every command, every format and
+  every route.
+
+To install CoDuck and open its page, follow the [Quickstart](../README.md#quickstart).

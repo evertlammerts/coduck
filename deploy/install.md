@@ -5,8 +5,8 @@ server, which the reviewer reaches in a browser, beside the `coduck` command tha
 clones. The steps below are for Linux; "On macOS" below gives the agent in their place. These are the steps for the
 first install, for an upgrade, for the upgrade to 1.0.0 and its undo, for the upgrade from the version named
 redline, for the marks of the reviews in herdr, and for the backup and restore of the state repository, which holds
-the reviews, the products, projects and issues and the comments on them, with its remote. `README.md` describes what
-CoDuck does.
+the reviews, the products, projects and issues and the comments on them, with its remote. `docs/reference.md` describes
+what CoDuck does.
 
 ## What it needs
 
@@ -451,7 +451,7 @@ The server runs a `sql run` or `python run` block when someone presses Run on it
 A run has the permissions of the user the service runs as, and the network as it is. CoDuck itself reaches the
 network only through uv, which fetches what a run needs while it prepares; what a block's script does on the
 network, as a SQL block's `INSTALL` of an extension, is the script's own. What it needs on the machine, each for
-what it runs (README's "What a block runs on" has the whole list):
+what it runs ("What a block runs on" in `docs/reference.md` has the whole list):
 
 - DuckDB's command line programs installed as `~/.duckdb/cli/VERSION/duckdb`, as DuckDB's install script puts
   them. They run at once.
@@ -520,8 +520,8 @@ runs `coduck gh pr link` and `coduck gh pr watch`, and the second needs gh where
 ## The marks in herdr
 
 `coduck herdr marks watch` shows in herdr's sidebar which agent sessions have open reviews and which of those wait on
-the reviewer, as `README.md` says under "herdr". It runs as a second user service of systemd beside the server. Write
-its unit as `~/.config/systemd/user/coduck-herdr-marks.service`. These are the lines of
+the reviewer, as `docs/reference.md` says under "herdr". It runs as a second user service of systemd beside the
+server. Write its unit as `~/.config/systemd/user/coduck-herdr-marks.service`. These are the lines of
 `deploy/coduck-herdr-marks.service` in CoDuck's repository; from a clone, copy that file:
 
 ```ini
@@ -578,8 +578,8 @@ rows = [
 ```
 
 For a session's status line, `coduck herdr marks line NAME COLUMNS USED` prints the links to its reviews, as
-`README.md` says. On a Mac, run `coduck herdr marks watch` in a terminal of its own, or from a launch agent of your
-own made as the server's is.
+`docs/reference.md` says. On a Mac, run `coduck herdr marks watch` in a terminal of its own, or from a launch agent
+of your own made as the server's is.
 
 ## The remote of the state repository
 
@@ -667,7 +667,7 @@ coduck-backup FOLDER
   leaves the one before it. It is a copy beside the remote, as the state repository was at the hour it ran, also of what
   a failing push has not sent. It holds the files attached to things, which are on `main`, and is written whole each
   run, so it grows with every file attached: nothing attached is ever deleted, and nothing shrinks the history of `main`
-  (see "Attached files" in CoDuck's README).
+  (see "Attached files" in `docs/reference.md`).
 - A state repository it cannot bundle is a failure: it says so on standard error, backs up the others all the same,
   and exits 1. While there is no state repository, as before the first change, it says that there is nothing to back
   up and exits 0.

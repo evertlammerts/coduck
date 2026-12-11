@@ -237,5 +237,5 @@ without the program, a command that runs it says so, and everything else works a
 - **After an upgrade**, `coduck changes -s VERSION` prints what changed in the command since the version an agent
   knew.
 
-For what every verb takes and prints, ask the command with `-h`, or read [The command](../README.md#the-command) in
-the README.
+For what every verb takes and prints, ask the command with `-h`, or read [The command](reference.md#the-command) in
+the reference.

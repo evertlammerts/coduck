@@ -3,7 +3,7 @@
 Every text in CoDuck is Markdown: the text of a product, a project and an issue, every comment and reply, and in a
 review its description, its notes and the summary of Post all. They all take the same things: pictures and files you
 attach, links to issues, links to files of a repository, and in a review diagrams and blocks of code that run. This
-page shows what a text can hold and where each shows; the README says exactly how each is read, in the sections
+page shows what a text can hold and where each shows; the reference says exactly how each is read, in the sections
 linked below.
 
 ## Markdown
@@ -26,7 +26,7 @@ The page draws it in a review's description, in a Markdown file's views Rendered
 only, with the comments that stand inside them. A click on a drawn diagram opens it large, where the wheel zooms, a drag
 moves it and Fit shows it whole again. Elsewhere, in the conversation of a review, a note, a preview, and the texts of
 products, projects and issues and their comments, a Mermaid block shows as its source. [Markdown
-views](../README.md#markdown-views) has the rest.
+views](reference.md#markdown-views) has the rest.
 
 ## Pictures and files you attach
 
@@ -57,7 +57,7 @@ opens it whole. Every other file, an SVG among them, is a link that downloads it
 
 Nothing attached is ever deleted. A file stays in the history of CoDuck's repository, of its remote and of every
 backup for good, also once its link is taken out of the text. So attach no secret and no large data.
-[Attaching a file](../README.md#attaching-a-file) in the README has the rest, and its section Attached files the
+[Attaching a file](reference.md#attaching-a-file) in the reference has the rest, and its section Attached files the
 names and the limit.
 
 ## Links to issues with `#`
@@ -97,7 +97,7 @@ https://github.com/OWNER/lantern/blob/main/README.md#searching
 Write such an address to point at a file of another repository, never a path of your machine, which nobody else can
 follow. Within a review, a relative link to a file of the branch opens that file's card or the file read only, and
 `owner/repo#12` links to number 12 of that repository on GitHub. [Links to files of other
-repositories](../README.md#links-to-files-of-other-repositories) has the rest.
+repositories](reference.md#links-to-files-of-other-repositories) has the rest.
 
 ## Blocks of code that run
 

@@ -2,8 +2,8 @@
 
 The page has many addresses, one for each list and each thing, and every one of them has the same bar at its top.
 This page shows how you find your way: the top bar and its four tabs, Home with what you pinned, the stars, the
-search, the lists and their filters, the inbox, the way back, and the keys. The README's
-[The page](../README.md#the-page) says exactly what each control does.
+search, the lists and their filters, the inbox, the way back, and the keys. The reference's
+[The page](reference.md#the-page) says exactly what each control does.
 
 ## The top bar
 
@@ -36,8 +36,9 @@ messages; under Everything else a Ready review marked Said ready and one marked 
 yet.](pictures/reviews-new-for-you.png)
 
 Each row says why the review is new for you, with how long it has waited, as "New messages, 2m", and its state,
-Needs input, Approved or Ready. The mark stays until you write in the review: reading writes nothing. New for you is
-the first of the list's states, before Open, Done and All.
+Needs input, Approved or Ready. Reading writes nothing, so the mark stays until you write in the review: a comment,
+a reply, a resolve, an edit or a verdict takes it away, while a note and a change of the product or of the labels do
+not. New for you is the first of the list's states, before Open, Done and All.
 
 ## Home
 

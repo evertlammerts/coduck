@@ -3,7 +3,7 @@
 A review is a branch offered for review against its base, as [Concepts](concepts.md#review) says. Its page is where
 you read the change, comment on it, edit it and approve it, while the agent that wrote it answers with the command.
 This page shows what the page of a review lets you do, with the review `1-lantern:accent-search` as the example, a
-branch that makes search fold accents; the README's [A review](../README.md#a-review) and the sections after it say
+branch that makes search fold accents; the reference's [A review](reference.md#a-review) and the sections after it say
 exactly what each control does.
 
 ![The Overview of the review Fold accents in search: the bar with Needs input, the title, Starred, the comment mode
@@ -172,7 +172,8 @@ as `1-lantern:accent-search:2`. CoDuck does not merge: how the branch lands is g
 
 A review is new for you when something happened in it since you last wrote in it. Its row says why, with how long it
 has waited: Not reviewed yet, New messages, New commits, New description or base, Said ready, or Your drafts. Reading
-writes nothing, so the mark stays until you write: a reply, a resolve or a verdict takes it away.
+writes nothing, so the mark stays until you write: a comment, a reply, a resolve, an edit or a verdict takes it away,
+while a note and a change of the product or of the labels do not.
 
 In the review, the agent's newest messages carry a mark New, and the list of commits marks those you have not seen
 in this browser. The count on the tab Reviews of the top bar counts the reviews new for you, and opens the list at

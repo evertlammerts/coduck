@@ -4,13 +4,15 @@ CoDuck is a local code review tool: the author of a branch, usually an agent, op
 command, and the reviewer reads and answers it in a web page served on localhost. Each review lives in CoDuck's own
 git repository, the state repository, as the ref `refs/coduck/branches/PRODUCT/BRANCH/@N`, or
 `refs/coduck/reviews/NAME` for one opened before 1.5.0, and the clones of its branch hold nothing of it. `README.md` is
-the user documentation; read it first for what CoDuck does and the words it uses.
+the opening and the quickstart of the user documentation, and `docs/reference.md` the description of every feature;
+read the reference first for what CoDuck does and the words it uses.
 
 ## Keep the documentation current
 
 A change to how CoDuck behaves is not done until all of these say what CoDuck now does:
 
-- **`README.md`**, the user documentation: the quickstart and the description of every feature.
+- **`README.md`**, for the opening and the quickstart, and **`docs/reference.md`**, for the description of every
+  feature, with the other pages of `docs/` beside it.
 - **The help output**, `coduck -h`, `coduck THING -h` and the `-h` of each command, all built in
   `src/coduck/cli.py`: the one line of each command in its row of `COMMANDS`, the one line and the description of
   each thing and each group of verbs in `GROUPS`, and each command's description and argument help in the function of
@@ -25,7 +27,7 @@ A change to how CoDuck behaves is not done until all of these say what CoDuck no
 
 Check them for every change of a command, an option, an exit code, a default, a page control or label, a file
 format or a setting, and after the change run `uv run coduck -h` and the `-h` of each command you touched and
-read the output against `README.md`. A command names its thing first and its verb second, `coduck THING VERB`, and
+read the output against the reference. A command names its thing first and its verb second, `coduck THING VERB`, and
 the same action has the same verb on every thing. A new command is one row of `COMMANDS` in `src/coduck/cli.py`,
 from which the parser, the help, the refusal of a word that is no command and every rule keyed on a command are
 built; it also goes into `TREE` in `tests/commandcases.py`,
@@ -541,7 +543,7 @@ there, with the version it went in as `since`, and into the table of that versio
   version in the trailer `Redline`, and the state folder was `~/.local/state/redline/`. A review still under that
   ref is in an older format; only a migration reads it, and moves it. The old name stands in `migrations.py` (the
   former ref and state folder), in the help of `state migrate` in `cli.py`, in `tests/gitfixtures.py`, in the schemas of
-  formats 1 to 5, and where `README.md` and `deploy/install.md` tell how to move. A test names those files and
+  formats 1 to 5, and where `docs/reference.md` and `deploy/install.md` tell how to move. A test names those files and
   counts the lines in the code.
 
 ## Layout
@@ -1395,7 +1397,7 @@ Tests enforce these, except where a line says otherwise.
 - Every command reads the screen names, and the server and the runs every setting, through `common.settings`,
   never in the clone or the folder they run in; the commands of the state repository that write nothing leave `-n`
   unread. Whether a command reads the screen names at all, and so refuses to run while they are equal, is `names` of
-  its row in `cli.COMMANDS`: `README.md` and `deploy/install.md` name the commands that read none, and
+  its row in `cli.COMMANDS`: `docs/reference.md` and `deploy/install.md` name the commands that read none, and
   `tests/test_command_line_more.py` holds both lists and the commands themselves to the rows.
 - No top level value of a view, or of any module of the top bar and the other pages, reads another module: their
   tables are literals, and `IC`, the lists of states and the like are read inside functions. `app.js` imports

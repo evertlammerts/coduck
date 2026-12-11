@@ -202,11 +202,11 @@ def no_names_named(text: str) -> set[tuple[str, ...]]:
 
 
 def test_the_documents_name_the_commands_that_read_no_names_as_the_table_marks_them():
-    """Rule 511: README.md and deploy/install.md name the commands that run whatever the screen names are, exactly
-    those whose row reads no names, so that the sentence follows the table."""
+    """Rule 511: docs/reference.md and deploy/install.md name the commands that run whatever the screen names are,
+    exactly those whose row reads no names, so that the sentence follows the table."""
     reading_none = {command.words for command in cli.COMMANDS if not command.names}
 
-    assert no_names_named((ROOT / "README.md").read_text()) == reading_none
+    assert no_names_named((ROOT / "docs" / "reference.md").read_text()) == reading_none
     assert no_names_named((ROOT / "deploy" / "install.md").read_text()) == reading_none
     assert [command.words for command in cli.COMMANDS if command.caller and not command.names] == []
 

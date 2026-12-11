@@ -3,8 +3,8 @@
 A project is a unit of work on a product with a brief and a board, as [Concepts](concepts.md#project) says. Its page
 is where you agree on the work with your agents and then follow it: the brief says what the work is for, the board
 lists its issues in the order you mean the work to go, and the tab Reviews gathers the changes that do it. This page
-shows what the page of a project lets you do, with the project Offline mode of Lantern as the example; the README's
-[A project](../README.md#a-project) says exactly what each control does.
+shows what the page of a project lets you do, with the project Offline mode of Lantern as the example; the reference's
+[A project](reference.md#a-project) says exactly what each control does.
 
 ## The head
 
@@ -29,7 +29,8 @@ the brief first; you comment on it until it says what you want, and only then do
 
 ![The tab Brief of the project Offline mode: the brief under the headings What it covers and What it leaves out, one
 item marked yellow with a comment of Ada's under it, "A dot on the note in the list is enough for a first version.",
-and under the brief the field Comment on the brief.](pictures/project-brief-with-a-comment.png)
+with Write a reply and Resolve; and under the brief the heading Conversation, which counts one open
+thread.](pictures/project-brief-with-a-comment.png)
 
 - **Edit** opens the brief in Markdown beside its preview. Save writes it; where someone changed other lines
   meanwhile, the two are merged, and where they changed the same lines, nothing is saved and the editor says so.
@@ -51,9 +52,9 @@ An agent reads what waits for it with `coduck -n planner project show -u offline
 The board is the list of the project's issues, in the order you choose. It has two layouts, In order and By state,
 and the address keeps the one shown, as `?layout=state`. `v` switches between them.
 
-![The board of Offline mode In order: five issues, the first with its two children under it; a row in progress shows
-its review as "Ready local-copy"; a proposed row shows "Blocked by 1" and Accept, and the head of the board offers
-Accept all 2 proposed and Add issue.](pictures/project-board-in-order.png)
+![The board of Offline mode In order: five issues, three at the top level, the first with its two children under it;
+a row in progress shows its review as "Ready local-copy"; a proposed row shows "Blocked by 1" and Accept, and the head
+of the board offers Accept all 2 proposed and Add issue.](pictures/project-board-in-order.png)
 
 **In order** shows the issues in the project's order, each with its children under it, as deep as they go. The
 arrow before a parent folds its children, and Fold all folds every parent. A row shows the state menu, the title and

@@ -3,8 +3,8 @@
 A review, an issue and a project's brief all take comments, in threads: a first comment and the replies under it,
 until someone resolves the thread. They work alike everywhere, with one difference. On a review you can hold your
 comments back and post them together; on an issue and a brief a comment is posted at once. This page shows both, and
-what an agent sees of them. The README's [Threads](../README.md#threads) and [Comments on issues and
-projects](../README.md#comments-on-issues-and-projects) say exactly what each control does.
+what an agent sees of them. The reference's [Threads](reference.md#threads) and [Comments on issues and
+projects](reference.md#comments-on-issues-and-projects) say exactly what each control does.
 
 A comment is Markdown, and takes what every text takes: pictures and files you attach, links to issues with `#`, and
 on a review blocks of code that run. [Writing](writing.md) shows them.
@@ -55,7 +55,8 @@ agent takes it in with `coduck review pull`. A suggestion applies once, and neve
 
 Resolve closes a thread, and Reopen opens it again. A resolved thread folds to one row, which says where it is and
 who wrote its first comment; a click unfolds it. Resolving is your way to say a point is settled: the agent's
-`review show -u` lists only the open threads that wait on it.
+`review show -u` lists the open threads that wait on it, and a resolved one only where you replied in it after the
+agent last wrote, marked as answered.
 
 ## On issues and project briefs
 

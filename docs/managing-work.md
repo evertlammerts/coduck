@@ -38,10 +38,18 @@ coduck product new -t "Lantern" -o https://example.test/lantern/lantern
 created product 1-lantern
 ```
 
-In the page, the cog of the top bar leads to Products, with Add a product.
+In the page, the tab Products of the top bar has Add a product.
 
 A review finds its product by itself, from the remotes of the clone it is opened in. Only a clone with no remote that
-is the product's origin needs telling, once, with `coduck product register` run in it.
+is the product's origin needs telling, once, with the product named, run in it:
+
+```sh
+coduck product register lantern
+```
+
+```
+clone /tmp/ada/src/lantern-copy/.git is a clone of product 1-lantern on this machine
+```
 
 A product is not a unit of work, so do not make one for a feature or a release: that is a project.
 

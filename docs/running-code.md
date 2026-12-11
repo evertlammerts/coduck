@@ -3,8 +3,8 @@
 A block of SQL or Python in a review can run from the page: in the description, a comment, a note or a Markdown file
 of the branch. What it printed is kept under it, with what it ran on, so that a review can show a result and not only
 claim it, and a question about DuckDB can be answered on two versions of it side by side. This page shows how; the
-README's [Runnable blocks and their outputs](../README.md#runnable-blocks-and-their-outputs) and
-[Running code blocks](../README.md#running-code-blocks) say exactly what each part does.
+reference's [Runnable blocks and their outputs](reference.md#runnable-blocks-and-their-outputs) and
+[Running code blocks](reference.md#running-code-blocks) say exactly what each part does.
 
 Nothing runs unless a person asks for it: a block runs only when you press Run on it in the page. Reading a review
 runs nothing, in the page or with a command, and no command runs a block.
@@ -28,7 +28,7 @@ file or the description, Run this code copies the block into your comment, to ru
 The file does not change.
 
 Blocks run in the texts of a review alone. In the text of an issue, a project or a product, a block shows with its
-outputs and does not run.
+outputs, Run and the control beside it, but a click on either does nothing.
 
 ## The output block
 
@@ -62,7 +62,7 @@ follow it. DuckDB's tables show as tables, NULL set apart and numbers to the rig
 printed. Two outputs or more are compared with the first: a line says whether they are the same, and they stand Side by
 side, One under another, or as a Diff of their lines, with what differs marked.
 
-![A block of SQL in the rendered file docs/search.md, with the chips 1.5.6 and 2.0.1 and Run on 2; under it the
+![A block of SQL, rendered, with the chips 1.5.6 and 2.0.1 and Run on 2; under it the
 line "The same output on 1.5.6 and 2.0.1", and the two outputs side by side as tables of the columns title and
 folded.](pictures/sql-block-with-two-outputs.png)
 
@@ -131,9 +131,12 @@ A run has the permissions of the user the server runs as, and reaches the networ
 limits guard against an accident, not against a block written to do harm:
 
 - 60 seconds of time, 4 GB of memory and 4 GB written to its folder, set by the settings `coduck.runseconds`,
-  `coduck.runmemory` and `coduck.rundisk` (see [Settings](../README.md#settings));
+  `coduck.runmemory` and `coduck.rundisk` (see [Settings](reference.md#settings));
 - at most 256 processes and threads, and 64 KiB of output kept for each part;
 - at most two runs at once, of all reviews; a third waits for its turn.
+
+The limits of memory and of processes hold where systemd runs a manager for the user, which puts each run in a scope
+of its own. Elsewhere DuckDB's own memory setting is the limit of its memory, and the picker says so.
 
 While a block runs it shows what it is doing, how long it has taken and the last lines printed, with Cancel, which
 stops the run with every process of it. A run that a limit stopped says which one, as `stopped: time limit 60 s`.

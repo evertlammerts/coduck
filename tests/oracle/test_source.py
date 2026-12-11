@@ -73,7 +73,7 @@ FORMATS_UNDER_THE_OLD_NAME = [ROOT / "src" / "coduck" / "schema" / str(number) f
 # The code that names what the versions through format 5 left behind, with its number of lines that do, and the
 # documents that tell how to move from them.
 OLD_NAME_IN_CODE = {"src/coduck/migrations.py": 2, "src/coduck/cli.py": 1, "tests/gitfixtures.py": 3}
-OLD_NAME_IN_TEXT = {"README.md", "AGENTS.md", "deploy/install.md", "src/coduck/SKILL.md"}
+OLD_NAME_IN_TEXT = {"src/coduck/docs/reference.md", "AGENTS.md", "deploy/install.md", "src/coduck/SKILL.md"}
 STRING_TOKENS = {tokenize.STRING, tokenize.FSTRING_MIDDLE}
 
 

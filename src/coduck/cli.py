@@ -744,7 +744,7 @@ class Command:
     the thing first; its one line in the help; what gives its parser its description and its arguments; what runs
     it, given the parse and, where it reads the caller's name, the Caller, read before anything else; whether it
     reads the screen names at all, and so refuses to run while the two are equal, given none of its options that read
-    them, as -u of show does, which README.md and deploy/install.md list from this field; whether it is a loop, which reads its refs and settings anew each time and is no one operation; the argument that names the
+    them, as -u of show does, which docs/reference.md and deploy/install.md list from this field; whether it is a loop, which reads its refs and settings anew each time and is no one operation; the argument that names the
     state repository it works on in the place of the current one; whether it first finishes what the log of actions
     of the current state repository left unfinished, as every command but one that makes another state repository
     does; what it checks before anything is read, given its words, as that the program an integration runs is there

@@ -3,8 +3,8 @@
 An issue is something to do or decide about a product, as [Concepts](concepts.md#issue) says. Its page holds its text
 and the conversation about it, and a column of how it relates to the rest of the work: what it is a part of, its
 children, its reviews, what it waits for and what waits for it. This page shows what the page of an issue lets you do,
-and the inbox, where new issues are triaged; the README's [An issue](../README.md#an-issue) and
-[The inbox](../README.md#the-inbox) say exactly what each control does.
+and the inbox, where new issues are triaged; the reference's [An issue](reference.md#an-issue) and
+[The inbox](reference.md#the-inbox) say exactly what each control does.
 
 ![The page of the issue Keep a local copy of every note: its state todo, its title and Star; its text, with one
 passage marked and a thread under it waiting for you, and a resolved thread folded to one row; at the right the
@@ -120,15 +120,17 @@ children:
   2-choose-where-the-copies-are-stored  todo  Choose where the copies are stored
   3-write-a-note-to-the-local-copy-first  in progress  Write a note to the local copy first
 blocks: 4-send-local-changes-when-the-connection-is-back
+pull requests: owner/repo#12
 ```
 
 Who made and last changed it, its text and its version follow, left out here.
 
 ## The star
 
-The star, Star or Starred after the title, is your own mark on the issue. A starred issue stands first, under
-Starred, on Issues and in the lists of Home that hold it, also once it is closed. A star changes nothing of the
-issue, and every browser shows the same stars. [Finding things](finding-things.md#stars) says more.
+The star, Star or Starred after the title, is your own mark on the issue. On Issues a starred issue stands under
+Starred, also once it is closed; the lists of Home, which hold open issues alone, show their starred rows first. A
+star changes nothing of the issue, and every browser shows the same stars. [Finding things](finding-things.md#stars)
+says more.
 
 ## The inbox and triage
 
@@ -138,7 +140,7 @@ triage the issues one after the other.
 
 ![The inbox with four issues, grouped by product: the facets Product, Label, Reported by and Projects at the left,
 the list in the middle, and at the right the issue shown, with Accept, Cancel, Add label, Add to a project and Add
-to an issue, its product, labels and text, and the field Comment on the issue.](pictures/inbox.png)
+to an issue, its name, product, labels, who reported it, and its text.](pictures/inbox.png)
 
 - **The facets** at the left narrow the list: by product, by label, by who reported it, and by whether a project
   holds it. The field above the list narrows by words.

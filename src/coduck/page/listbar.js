@@ -14,7 +14,7 @@
 // productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction,
 // labelAction, projectAction, parentAction.
 import { esc, plural, cssEsc } from "./state.js";
-import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, formError, failed, commit, pending, inTurn } from "./ui.js";
+import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, dialogOpen, formError, failed, commit, pending, inTurn } from "./ui.js";
 import { change, below, views, viewHref, pinView, renameView, unpinView, drawn } from "./things.js";
 
 export { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
@@ -537,13 +537,14 @@ function pinnedOf(page, held, f, read) {
 }
 
 // The end of the bar of Issues and of the Reviews list. While the filters are those of a view of its own page the
-// control reads Pinned, and a click unpins it; with a pins file CoDuck cannot read it is disabled, its title the
-// refusal. hit is that view, as pinnedOf gives it.
+// control reads Pinned, and a click unpins it; with a pins file CoDuck cannot read, and while a read of the views
+// fails, rule 7.7, it is disabled, its title why. hit is that view, as pinnedOf gives it.
 function viewPin(held, hit) {
   const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.viewPin}${words}</button>`;
+  const off = held.off ? " disabled" : "";
   if (held.problem) return button(false, " disabled", held.problem.message, "Pin this view");
-  if (hit) return button(true, ` data-name="${esc(hit.name)}"${held.off ? " disabled" : ""}`, held.off ? viewsOff(held) : `Pinned as ${hit.name}; a click unpins it`, "Pinned");
-  return button(false, "", "Pin the view as the address holds it: it gets a list of its own on Home", "Pin this view");
+  if (hit) return button(true, ` data-name="${esc(hit.name)}"${off}`, held.off ? viewsOff(held) : `Pinned as ${hit.name}; a click unpins it`, "Pinned");
+  return button(false, off, held.off ? viewsOff(held) : "Pin the view as the address holds it: it gets a list of its own on Home", "Pin this view");
 }
 
 // A view is pinned under a name, as the address holds it now; a refusal keeps the dialog with what was typed. Gives
@@ -606,13 +607,15 @@ function viewUnpin(v, focus) {
 const viewPencil = (name, off) => `<button type="button" class="icon-btn ck-view-rename" data-do="view-rename" data-cd="view-rename" data-name="${esc(name)}" title="${esc(off || "Rename the view")}" aria-label="Rename the view ${esc(name)}"${off ? " disabled" : ""}>${IC.pencil}</button>`;
 
 // Rules 7.3 and 8.8: the dialog that renames a view, its name selected in the field; a refusal keeps the dialog with
-// the server's words and what was typed. The focus goes back to the pencil that opened it, which a rename draws anew
-// under the new name.
+// the server's words and what was typed, and the name it has already writes nothing. An answer that comes once the
+// dialog is gone closes no other. However the dialog closes, the focus goes back to the pencil of the view as the
+// page draws it then, under its new name after a rename, unless another dialog took its place.
 function viewRenameClicked(b, e) {
   if (e.type !== "click") return;
   const name = b.dataset.name;
+  let now = name;
   b.focus();
-  dialog({
+  const box = dialog({
     id: "view-rename",
     title: "Rename the view",
     ok: "Rename the view",
@@ -624,19 +627,28 @@ function viewRenameClicked(b, e) {
     },
     async onOk(box) {
       const to = box.querySelector("[data-field=name]").value.trim();
+      if (to === name) return true;
       try {
         await renameView(name, to);
       } catch (err) {
-        return formError(box, err.message);
+        return box.isConnected ? formError(box, err.message) : failed(err);
       }
+      now = to;
       await drawn();
-      closeDialog();
-      const pencil = document.querySelector(`[data-cd=view-rename][data-name="${cssEsc(to)}"]`);
-      if (pencil) pencil.focus();
+      if (box.isConnected) closeDialog();
       toast(`Renamed the view ${esc(name)} to ${esc(to)}.`);
       return true;
     },
   });
+  const back = box.parentElement;
+  const closed = new MutationObserver(() => {
+    if (back.isConnected) return;
+    closed.disconnect();
+    if (dialogOpen()) return;
+    const pencil = document.querySelector(`[data-cd=view-rename][data-name="${cssEsc(now)}"]`);
+    if (pencil) pencil.focus();
+  });
+  closed.observe(back.parentElement, { childList: true });
 }
 
 // Whether a row passes every filter but the one skipped; tests holds one test per filter, (row, f) => boolean.

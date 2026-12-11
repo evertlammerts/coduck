@@ -305,10 +305,6 @@ kbd {
   flex: none;
 }
 
-.menu-btn {
-  color: #1f2328;
-}
-
 .top-t {
   max-width: 32ch;
   overflow: hidden;
@@ -374,119 +370,6 @@ kbd {
   gap: 10px;
   color: #6a737d;
   font-size: 12.5px;
-}
-
-.menu.reviews-menu {
-  position: fixed;
-  top: 56px;
-  bottom: 0;
-  left: 0;
-  z-index: 55;
-  width: min(460px, 100vw);
-  min-width: 0;
-  padding: 6px 8px 16px;
-  border-width: 0 1px 0 0;
-  border-radius: 0;
-  overflow: hidden auto;
-  box-shadow: 8px 0 24px rgba(31, 35, 40, 0.12);
-}
-
-.rv-group + .rv-group {
-  margin-top: 6px;
-}
-
-.rv-gh {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 10px 4px;
-  color: #59636e;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.rv-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 7px;
-  color: inherit;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-a.rv-row:hover {
-  background: #f3f6f9;
-}
-
-.rv-row[aria-current] {
-  background: #eaf3ff;
-}
-
-.rv-row .wait,
-.rv-row .state {
-  flex: none;
-  font-size: 11.5px;
-}
-
-.rv-row .state {
-  padding: 0 8px;
-  line-height: 19px;
-}
-
-.rv-row .state .ic {
-  width: 11px;
-  height: 11px;
-}
-
-.rv-t {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-
-.rv-where {
-  flex: none;
-  max-width: 30%;
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #6a737d;
-  font-size: 12px;
-}
-
-.rv-ph {
-  margin: 6px 10px 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #6a737d;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.rv-project .rv-row {
-  margin-left: 14px;
-}
-
-.rv-note {
-  margin: 4px 10px 8px;
-  color: #6a737d;
-}
-
-.rv-all {
-  display: block;
-  margin: 10px 10px 0;
-  padding-top: 10px;
-  border-top: 1px solid #eef0f3;
-  color: #0969da;
-  text-decoration: none;
-}
-
-.rv-all:hover {
-  text-decoration: underline;
 }
 
 .ref {
@@ -942,6 +825,12 @@ a.rv-row:hover {
 
 .rv-wprod {
   display: inline-flex;
+}
+
+.rv-prod-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rv-belongs > .rv-entry {

@@ -2,10 +2,11 @@
 // counts that open the lists it narrows, and Add a product; one product with its head, its origin, its text, the
 // labels it offers and those in use that it does not offer, and the tiles of its inbox, projects, issues and
 // reviews.
-// Takes esc and plural from state.js, the requests from things.js, the product a review counts under from
-// listbar.js and the pieces from ui.js. Offers mount, refresh and keys.
-import { esc, plural } from "./state.js";
+// Takes S, esc and plural from state.js, the requests from things.js, the listing of reviews from list.js, the
+// product a review counts under from listbar.js and the pieces from ui.js. Offers mount, refresh and keys.
+import { S, esc, plural } from "./state.js";
 import { rows, view, problems, create, set, text, add, remove, href, idOf, newest } from "./things.js";
+import { loadListing } from "./list.js";
 import { productKey } from "./listbar.js";
 import { wrote, failed, closesOwn, IC, num, help, chip, head, facts, problemBox, renderText, empty, dialog, pick, keepPlace, editText, failedRead, readWorked, nameHint, formError, on } from "./ui.js";
 
@@ -66,8 +67,15 @@ function redraw() {
 }
 
 async function load() {
-  const [products, issues, reviews, troubles, product] = await Promise.all([rows("product"), rows("issue"), rows("review"), one ? [] : problems(), one ? view("product", one) : null]);
+  const [products, issues, reviews, troubles, product] = await Promise.all([rows("product"), rows("issue"), listingNow(), one ? [] : problems(), one ? view("product", one) : null]);
   return { products, troubles, product, tally: tally(issues, reviews) };
+}
+
+// The counts of reviews are the listing's, the one the Reviews list and its tab count from, waited for until it was
+// read once and read again with it, so that Products reads no listing of its own; a refresh follows it once it moved.
+async function listingNow() {
+  if (!S.listing) await loadListing();
+  return S.listing ? S.listing.reviews : [];
 }
 
 const failure = () => (one ? { kind: "product", name: one } : { title: "Products" });
@@ -229,7 +237,8 @@ function originPart(v) {
 
 function tiles(v) {
   const c = countsOf(v.name);
-  const to = (id) => href(LIST_OF[id], null, id === "issues" ? { product: v.name, project: "none" } : { product: v.name });  const tile = (id, icon, label, n, words) => `<a class="products-view${id === "inbox" && n ? " inbox" : ""}" href="${esc(to(id))}" data-cd="view-tile" data-view="${id}" data-n="${n}"><span class="products-view-l">${icon}${esc(label)}</span><span class="products-view-n">${n}</span><span class="products-view-h">${esc(words)}</span></a>`;
+  const to = (id) => href(LIST_OF[id], null, id === "issues" ? { product: v.name, project: "none" } : { product: v.name });
+  const tile = (id, icon, label, n, words) => `<a class="products-view${id === "inbox" && n ? " inbox" : ""}" href="${esc(to(id))}" data-cd="view-tile" data-view="${id}" data-n="${n}"><span class="products-view-l">${icon}${esc(label)}</span><span class="products-view-n">${n}</span><span class="products-view-h">${esc(words)}</span></a>`;
   const shown = [
     tile("inbox", IC.inbox, "Inbox", c.inbox, c.inbox === 1 ? "issue that nobody has triaged yet" : "issues that nobody has triaged yet"),
     tile("projects", IC.project, "Projects", v.projects.open, `open, and ${v.projects.closed} closed`),

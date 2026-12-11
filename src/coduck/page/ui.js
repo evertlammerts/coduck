@@ -199,12 +199,14 @@ const chip = {
     return `<a class="ck-product" href="${esc(to)}" data-cd="product-pill" data-name="${esc(p.name)}" title="Open the product ${esc(p.title)}">${IC.product}${esc(p.title)}</a>`;
   },
   // p is {name, title}; a title of null is a name that leads to no project. o.cut gives the whole title a span of its
-  // own, which the stylesheet of its place cuts with an ellipsis; o.title is its tooltip.
+  // own, which the stylesheet of its place cuts with an ellipsis; o.title is its tooltip; o.of names the issue whose
+  // board the chip shows, so that two chips of one project beside two issues are told apart.
   project(p, o) {
     const opts = o || {};
     if (p.title == null) return `<span class="nochip ck-bad" data-cd="project-ref" data-name="${esc(p.name)}">${esc(p.name)}: no such project</span>`;
     const words = opts.cut ? `<span class="pchip-t" data-cd="chip-title">${esc(p.title)}</span>` : esc(trim(p.title, 40));
-    return `<a class="pchip${opts.cut ? " cut" : ""}" href="${esc(href("project", p.name))}" data-cd="project-ref" data-name="${esc(p.name)}" title="${esc(opts.title || p.title)}">${IC.project}${words}</a>`;
+    const of = opts.of ? ` data-of="${esc(opts.of)}"` : "";
+    return `<a class="pchip${opts.cut ? " cut" : ""}" href="${esc(href("project", p.name))}" data-cd="project-ref" data-name="${esc(p.name)}"${of} title="${esc(opts.title || p.title)}">${IC.project}${words}</a>`;
   },
   // r is a reference as the views give it, {name, title, state, missing, unreadable}. o.max cuts the title, and o.cut
   // gives it whole, for the stylesheet of its place to cut with an ellipsis; o.title is its tooltip and o.label its

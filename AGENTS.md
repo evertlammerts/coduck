@@ -727,7 +727,9 @@ there and into the table of `src/coduck/CHANGELOG.md`.
     relation and no id, the tab row with its steps and the words of the last one, its head of two lines: where the
     review belongs, the product and the entries of what names it (`whereEntries`), the first two and "+N", and where it
     lands, the repository, the branch and the base, with who opened it and the commits, each line fitted to its width in
-    the order of its rules, the titles cut by widths it sets (`fitWhere`, `fitLands`); the sentence of the relation on a
+    the order of its rules, the titles cut by widths it sets (`fitWhere`, `fitLands`), the focus on a control of the
+    head or of Part of kept through a redraw and a fit, or given to the next control (`holdFocus`); the sentence of the
+    relation on a
     line of its own with Record this head, the line of no clone here, the words beside Done while the view says it would
     be refused, a change of the description held back, on its card, the line of its own held actions, read from
     `S.held`, every held entry as the page read it last, read again when the watch's `held` moves, and the notice of
@@ -764,7 +766,9 @@ there and into the table of `src/coduck/CHANGELOG.md`.
     watch, the pinned views of Issues and of the Reviews list and the stars of issues and reviews (`stars` and `star`),
     which follow the pins, and `viewHref`, the address a view opens, `drawn`, which resolves once every view has drawn
     what the page read after the last write, and the addresses of things; a review is a kind there, whose rows are the
-    listing and whose product and labels are written as a thing's fields are), `router.js` (the table of addresses, `/`
+    listing, each read of the reviews numbered as it is sent, so that one sent before a read kept already is dropped
+    and an older listing never replaces a newer one (`listing`, `listed`), and whose product and labels are written as
+    a thing's fields are), `router.js` (the table of addresses, `/`
     Home, `/reviews` the Reviews list (and `/` with a query of 1.2.0, which it replaces with `/reviews` and that query),
     `/reviews/NAME` and its threads and files and `/linked` among them, and a name given by its id or its words turned
     into the full name, or the notice that none or several fit), `shell.js` (the top bar with the mark, the tabs
@@ -1156,8 +1160,9 @@ Tests enforce these, except where a line says otherwise.
   clone is found when it is first asked for (`review.Found`), so that what needs no code reads no clone.
 - The repository the page names for a review's branch (`review.branch_repository`) comes from the record first, its
   `remote.url`, its `origin` and its `found.url`, and only where the record names none of them from the clone's
-  configuration, the remote of the branch's upstream as `upstream_of` reads it and then its remote `origin`, else
-  the clone's folder. That configuration is read once in the operation, so the view of such a review starts at most
+  configuration, the remote of the branch's upstream whatever branch it tracks there (`review.upstream_remote`, where
+  the ready signal's `upstream_of` takes only a branch of the same name) and then its remote `origin`, else the
+  clone's folder. That configuration is read once in the operation, so the view of such a review starts at most
   one more git than a review whose record names an address, and it keeps nothing between requests. A URL of the
   clone is given without its credentials; those of the record were stored so.
 - What a command stores never comes from the word typed. The five writes to a review that go through `review.act`,

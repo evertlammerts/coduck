@@ -11,7 +11,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, S, I, plural, baseRef, reviewUrl, apiUrl, cssEsc, fmtDate, getJson, readSeen, seenQuery } from "./state.js";
 import { drawNewCount, searchAgain } from "./shell.js";
 import { keysLine, step, listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, NO_PRODUCT, NO_PROJECT, productKey } from "./listbar.js";
-import { rows, stars, listed, watch, idOf, newest } from "./things.js";
+import { rows, stars, listing, listed, watch, idOf, newest } from "./things.js";
 import { IC, chip, num, help, pill, star, starClicked, keepPlace, matchesWords, on, listen } from "./ui.js";
 import { record, opens, taken } from "./way.js";
 
@@ -29,12 +29,13 @@ function choiceOf(el) {
 
 // The digest is read before the listing, so a change landing between the two shows on the next poll.
 // One listing read runs at a time; a caller that changed something asks for a fresh read, which starts once the
-// read in flight is done, since that one may have been answered before the change.
+// read in flight is done, since that one may have been answered before the change. A read with none before it
+// starts at once, so that a view that waits for the listing, as Products does, waits for the read under way.
 let listingRead = null;
 function loadListing(fresh) {
   if (listingRead && !fresh) return listingRead;
-  const after = listingRead ? listingRead.catch(() => {}) : Promise.resolve();
-  const mine = after.then(() => readListing()).finally(() => {
+  const begun = listingRead ? listingRead.catch(() => {}).then(() => readListing()) : readListing();
+  const mine = begun.finally(() => {
     if (listingRead === mine) listingRead = null;
   });
   listingRead = mine;
@@ -43,9 +44,13 @@ function loadListing(fresh) {
 
 async function readListing() {
   const now = await getJson("/api/version");
-  S.listing = await getJson("/api/reviews");
+  const asked = listing();
+  const answer = await getJson("/api/reviews");
+  // The listing's own reads run one at a time, so each is newer than the one kept before; only the reviews that the
+  // views read keep a newer read of their own over it (listed).
+  listed(answer, now.version, asked);
+  S.listing = answer;
   S.listVersion = now.version;
-  listed(S.listing, now.version);
   S.listNotice = null;
   news.clear();
   newsRead += 1;

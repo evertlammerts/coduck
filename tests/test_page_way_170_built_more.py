@@ -10,6 +10,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
+import pytest
 from playwright.sync_api import Locator, Page, expect
 
 import listcases as cases
@@ -241,3 +242,123 @@ def test_undo_of_an_unpin_on_home_puts_the_view_back_with_no_toast_of_its_own(se
     expect(tab.locator(cd("home-list", list="view", name="Core issues"))).to_have_count(1)
     expect(pf.toast(tab)).not_to_have_class(re.compile(r"\bshow\b"))
     assert pf.views_of(server) == [{"name": "Core issues", "page": "issues", "query": "label=core"}]
+
+
+# ==== the outside round: the rename dialog, the mark of the way back and Pin this view while the views fail
+
+
+def two_views_on_home(isolated, server, tab) -> None:
+    cases.seed(isolated)
+    pf.pin_view(server, "issues", "Core issues", "label=core")
+    pf.pin_view(server, "issues", "Paused work", "q=pause")
+    tab.goto(server.url("/"))
+    expect(tab.locator(cd("home-list", list="view"))).to_have_count(2)
+
+
+def pencil_on_home(tab: Page, name: str) -> Locator:
+    return tab.locator(cd("home-list", list="view", name=name)).locator(cd("list-head")).locator(cd("view-rename"))
+
+
+def pencil_selector(name: str) -> str:
+    return f'[data-cd="home-list"][data-name="{name}"] [data-cd="list-head"] [data-cd="view-rename"][data-name="{name}"]'
+
+
+def test_a_rename_that_answers_late_closes_no_other_dialog(server, isolated, tab):
+    two_views_on_home(isolated, server, tab)
+    renames = pf.hold(tab, lambda method, url: method == "PUT" and urlsplit(url).path.startswith("/api/pins/views/"))
+    dialog = pf.dialog(tab, "view-rename")
+    field = dialog.locator(cd("field", field="name"))
+    pencil_on_home(tab, "Core issues").click()
+    field.fill("Core work")
+    dialog.locator(cd("dialog-ok")).click()
+    rp.pumped(tab, lambda: renames.seen == 1, what="the rename sent")
+    dialog.locator(cd("dialog-cancel")).click()
+    expect(dialog).to_have_count(0)
+    pencil_on_home(tab, "Paused work").click()
+    field.fill("Paused things, typed")
+
+    renames.release()
+
+    expect(pencil_on_home(tab, "Core work")).to_have_count(1)
+    tab.wait_for_timeout(500)
+    expect(dialog).to_be_visible()
+    expect(field).to_have_value("Paused things, typed")
+    pf.until(lambda: tab.evaluate(FOCUSED, '[data-cd="ck-dialog"] [data-field="name"]'), what="the focus kept in the open dialog")
+
+
+@pytest.mark.parametrize("close", ["cancel", "escape", "rename"])
+def test_the_focus_goes_back_to_the_pencil_drawn_anew_after_cancel_escape_and_a_rename(server, isolated, tab, close):
+    two_views_on_home(isolated, server, tab)
+    dialog = pf.dialog(tab, "view-rename")
+    pencil_on_home(tab, "Paused work").click()
+    expect(dialog).to_be_visible()
+    drawn = pencil_on_home(tab, "Paused work").element_handle()
+    pf.star(server, "issues", cases.H)
+    pf.until(lambda: tab.evaluate("(el) => !el.isConnected", drawn), what="Home drawn again under the dialog")
+
+    if close == "cancel":
+        dialog.locator(cd("dialog-cancel")).click()
+    elif close == "escape":
+        tab.keyboard.press("Escape")
+    else:
+        dialog.locator(cd("field", field="name")).fill("Paused things")
+        dialog.locator(cd("dialog-ok")).click()
+
+    expect(dialog).to_have_count(0)
+    now = "Paused things" if close == "rename" else "Paused work"
+    pf.until(lambda: tab.evaluate(FOCUSED, pencil_selector(now)), what=f"the focus on the pencil drawn anew after {close}")
+
+
+def test_a_rename_to_the_same_name_writes_and_says_nothing(server, isolated, tab):
+    two_views_on_home(isolated, server, tab)
+    sent = rp.writes(tab)
+    dialog = pf.dialog(tab, "view-rename")
+    pencil_on_home(tab, "Core issues").click()
+
+    dialog.locator(cd("field", field="name")).press("Enter")
+
+    expect(dialog).to_have_count(0)
+    tab.wait_for_timeout(500)
+    assert sent == []
+    expect(pf.toast(tab)).not_to_have_class(re.compile(r"\bshow\b"))
+    pf.until(lambda: tab.evaluate(FOCUSED, pencil_selector("Core issues")), what="the focus back on the pencil")
+
+
+SHARED = "1-work"
+OWNED = "2-the-part"
+
+
+def test_the_way_back_marks_the_one_row_of_the_thing_it_left(server, isolated, tab):
+    sf.seed(isolated, rp.PRODUCTS | {
+        f"projects/{SHARED}.md": sf.project("Work as a project", issues=[OWNED]),
+        f"issues/{SHARED}.md": sf.issue("Work as an issue", state="todo", children=[OWNED]),
+        f"issues/{OWNED}.md": sf.issue("The part", state="todo"),
+    })
+    tab.goto(server.url(f"/issues/{OWNED}"))
+    part = tab.locator(cd("side", side="part"))
+    expect(part.locator(cd("side-row", name=SHARED))).to_have_count(2)
+
+    part.locator(f'a[href="/issues/{SHARED}"]').click()
+
+    tab.wait_for_url(server.url(f"/issues/{SHARED}"))
+    expect_walk(tab, "Issue 2: part of", 1, 1)
+
+    back(tab).click()
+
+    tab.wait_for_url(server.url(f"/issues/{OWNED}"))
+    marked = part.locator('[data-cd=side-row][aria-current="true"]')
+    expect(marked).to_have_count(1)
+    expect(marked.locator(f'a[href="/issues/{SHARED}"]')).to_have_count(1)
+
+
+def test_while_a_first_read_of_the_views_fails_pin_this_view_is_off_and_says_why(server, isolated, tab):
+    cases.seed(isolated)
+    switch = views_failing(tab)
+    switch["on"] = True
+
+    tab.goto(server.url("/issues?label=p1"))
+
+    pin = pf.view_pin(tab)
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", OFF)

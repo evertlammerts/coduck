@@ -164,7 +164,7 @@ function originOf(link, thing) {
   return { label: labelOf(side), href: href("issue", name), kind: thing.kind, rows: sideNames(side) };
 }
 
-const isMarked = (side, n) => !!marked && marked.side === side && marked.name === n;
+const isMarked = (side, n, kind) => !!marked && marked.side === side && marked.name === n && marked.kind === kind;
 
 // ==== the head, the notices, the text and the header
 
@@ -232,7 +232,8 @@ function fieldValue(key, value) {
 // listing.
 const reviewState = (r) => (listed.has(r.name) ? pill.review(r.state, listed.get(r.name).status, listed.get(r.name).relation, listed.get(r.name).head, (listed.get(r.name).recorded || {}).head) : pill.review(r.state, null));
 const titled = (to, r, meta) => `<div class="ck-tl"><a class="issue-r-t" href="${esc(to)}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}</div>${meta ? `<div class="issue-r-m">${meta}</div>` : ""}`;
-const sideRow = (side, n, lead, body, tools) => `<div class="issue-r" data-cd="side-row" data-name="${esc(n)}" data-keep="row:${esc(side)}:${esc(n)}"${isMarked(side, n) ? ' aria-current="true"' : ""}><span class="issue-r-lead">${lead}</span><div class="issue-r-b">${body}</div><span class="issue-r-tools">${tools || ""}</span></div>`;
+// kind is the kind of thing the row stands for, since a project and an issue of one name may share Part of.
+const sideRow = (side, n, lead, body, tools, kind) => `<div class="issue-r" data-cd="side-row" data-name="${esc(n)}" data-keep="row:${esc(side)}:${esc(n)}"${isMarked(side, n, kind) ? ' aria-current="true"' : ""}><span class="issue-r-lead">${lead}</span><div class="issue-r-b">${body}</div><span class="issue-r-tools">${tools || ""}</span></div>`;
 const adder = (hook, label, title) => `<button type="button" class="btn xs" data-do="${hook}" data-cd="${hook}" title="${esc(title)}">${IC.plus}${esc(label)}</button>`;
 const tool = (hook, n, glyph, title, off) => `<button type="button" class="issue-tb" data-do="${hook}" data-cd="${hook}" data-name="${esc(n)}" title="${esc(title)}"${off ? " disabled" : ""}>${glyph}</button>`;
 const remover = (hook, n) => `<button type="button" class="issue-tb issue-rm" data-do="row-menu" data-cd="row-menu" data-remove="${hook}" data-name="${esc(n)}" title="More" aria-haspopup="menu">${IC.more}</button>`;
@@ -245,11 +246,11 @@ function section(id, title, count, note, list, none, adds) {
 function issueLine(side, r, o) {
   const opts = o || {};
   const more = opts.extra ? `<div class="issue-r-m">${opts.extra}</div>` : "";
-  if (r.missing) return sideRow(side, r.name, "", `${chip.issue(r)}${more}`, opts.tools);
-  if (r.unreadable) return sideRow(side, r.name, pill.issue(null, { name: r.name }), `${chip.issue(r)}${more}`, opts.tools);
+  if (r.missing) return sideRow(side, r.name, "", `${chip.issue(r)}${more}`, opts.tools, "issue");
+  if (r.unreadable) return sideRow(side, r.name, pill.issue(null, { name: r.name }), `${chip.issue(r)}${more}`, opts.tools, "issue");
   const other = r.product && v.product && r.product.name !== v.product.name ? chip.product(r.product, { link: false }) : "";
   const lead = opts.menu ? pill.issue(r.state, { menu: r.name }) : pill.issue(r.state, { name: r.name });
-  return sideRow(side, r.name, lead, titled(href("issue", r.name), r, `${other}${opts.extra || ""}`), opts.tools);
+  return sideRow(side, r.name, lead, titled(href("issue", r.name), r, `${other}${opts.extra || ""}`), opts.tools, "issue");
 }
 
 // Rule 237: the labels open the column, before Part of.
@@ -262,7 +263,7 @@ function labelsHtml() {
 function sidesHtml() {
   const out = [labelsHtml()];
   const parts = [
-    ...v.partOf.projects.map((p) => sideRow("part", p.name, pill.project(p.state, { name: p.name }), titled(href("project", p.name), p, `${IC.project}<span>project</span>`), remover("unpart-project", p.name))),
+    ...v.partOf.projects.map((p) => sideRow("part", p.name, pill.project(p.state, { name: p.name }), titled(href("project", p.name), p, `${IC.project}<span>project</span>`), remover("unpart-project", p.name), "project")),
     ...v.partOf.issues.map((i) => issueLine("part", i, { extra: "<span>has it as a child</span>", tools: remover("unpart-issue", i.name) })),
   ];
   out.push(
@@ -279,7 +280,7 @@ function sidesHtml() {
     });
     out.push(section("children", "Children", kids.length, "In the order its board shows them. A new child is created as proposed.", kidRows, "No children.", adder("add-child", "Add issue", "Add an existing issue as a child, at the end") + adder("new-child", "New issue", "Create a new issue as a child, in the state proposed")));
 
-    const reviews = v.reviews.map((r) => (r.here ? sideRow("reviews", r.name, reviewState(r), titled(href("review", r.name), r, chip.product(r.product, { link: false })), remover("review-remove", r.name)) : sideRow("reviews", r.name, "", chip.review(r.name), remover("review-remove", r.name))));
+    const reviews = v.reviews.map((r) => (r.here ? sideRow("reviews", r.name, reviewState(r), titled(href("review", r.name), r, chip.product(r.product, { link: false })), remover("review-remove", r.name), "review") : sideRow("reviews", r.name, "", chip.review(r.name), remover("review-remove", r.name), "review")));
     out.push(section("reviews", "Reviews", reviews.length, "The <code>reviews</code> field of its file names these, in this order. A review can be of any product, and shows its own; a name that is no review in this copy shows as not here and stays in the file as written.", reviews, "No review is added to it.", adder("add-review", "Add review", "Name a review of any product in the issue's reviews, at the end")));
 
     const why = (b) => (b.missing ? "does not block" : b.unreadable ? "does not block: CoDuck cannot read it" : b.open ? "blocks it" : `no longer blocks: ${b.state}`);

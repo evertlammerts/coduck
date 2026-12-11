@@ -253,8 +253,10 @@ Every page has the same bar at its top. From left to right:
   number. While there is no state repository yet, the remote counts for nothing. The cog is marked on Problems and
   on Held back.
 
-The bar holds all of it on one line in a window 1024 pixels wide or wider. In a narrower one the search field gives
-way first, from 220 pixels down to 160; the tabs never wrap and keep their words. The keyboard's Tab goes through
+The bar holds all of it on one line in a window 1024 pixels wide or wider. In a narrower one the tabs drop their
+icons and keep their words, "Not following changes" shows its icon alone, its words in its tooltip, the bar's spaces
+narrow, and the search field gives way as room runs out, from 220 pixels down to 90, so that the bar stays on one line
+in a window 700 pixels wide or wider; the tabs never wrap. The keyboard's Tab goes through
 the bar in its order, the mark first, then Reviews, its count while it shows, Projects, Issues, Products, the
 search, the inbox and the cog.
 
@@ -505,8 +507,9 @@ that are there only now and then:
   on it. A review that nothing names reads "in no project and no issue". A name that leads nowhere, or an issue
   CoDuck cannot read, is no entry; a closed issue is one, drawn closed. The line never wraps: an issue's title shows
   34 characters at most, and as room runs out the issue titles are cut first, down to 18 characters, then the
-  project titles, down to 12, and then the second entry folds into "+N"; every chip keeps its id and its dot, and its
-  tooltip holds its title whole.
+  project titles, down to 12, then the second entry folds into "+N", and last the product's title is cut, down to
+  12, so that the first entry and "+N" always show; every chip keeps its id and its dot, and its tooltip holds its
+  title whole.
 - **Where it lands and who opened it**: the repository, by the last two parts of its path, owner and name, whatever
   its host, so that `git@example.test-alias:acme/widgets.git` reads acme/widgets; the branch; "into"; the base's
   repository, where it is another one than the branch's; and the base, by the branch name the review keeps, as
@@ -515,7 +518,8 @@ that are there only now and then:
   lists them, with "2 new" where some are new for you; and on a finished review how and when it finished, as "done 8
   days ago". The repository is the first that is known of: the remote the ready signal checked, the origin of the
   clone the review was opened in, the remote its product was found by, and in the clone of this machine the remote
-  of the branch's upstream, then its remote origin; else the folder of that clone, its tooltip "A clone of this
+  of the branch's upstream, whatever the upstream branch is called there, then its remote origin; else the folder of
+  that clone, its tooltip "A clone of this
   machine with no remote: PATH"; and else a muted "no repository recorded". The tooltip of the repository says which
   it is and holds the address whole, without a password or a token. When the line has too little room,
   the branch is cut at its end first, down to 10 characters, then who opened the review takes a line of its own, and
@@ -579,7 +583,10 @@ machine"; and a row of buttons:
 
 The column is about 290 px wide in a window of 1024 px and 330 px from about 1200 px up, and no chip or button runs
 past it: a title is cut with an ellipsis, its id and its dot stay, and the cross and the words "through 67" stand
-inside the chip.
+inside the chip. A project reached through more than two issues names the first two and how many more, as "through
+31, 32 and 3 more", every one of them in the tooltip. A control of the head or of Part of keeps the focus when the
+page draws them again, as when another browser changes Part of or the window folds an entry into "+N"; where it is
+gone, the focus goes to the next control, else to the heading of Part of.
 
 A card's head, its bar, holds the arrow that folds the file, the letter of its status, its path, the counts of added
 and removed lines, the open threads and the edits waiting, and at the right the switches of the view, Edit, Comment

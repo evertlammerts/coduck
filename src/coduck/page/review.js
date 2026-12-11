@@ -9,7 +9,7 @@ import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
 import { rows, stars, set, add, remove, watch, idOf, href, newest, held as heldEntries } from "./things.js";
-import { IC, RELATION_WORDS, relationWords, pill, chip, help, time, star, starClicked, sideHead, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
+import { IC, RELATION_WORDS, relationWords, pill, chip, help, time, star, starClicked, sideHead, labelsEditor, on, pick, closesOwn, controlOf, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
 
 export { TABS, wireReview, whereEntries, topHtml, cloneMissing, baseShown, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
@@ -114,7 +114,9 @@ function whereEntries() {
 }
 
 const projectWords = (n) => S.things.projects.get(n).title;
-const boardWords = (list) => list.map(projectWords).join(list.length > 2 ? ", " : " and ").replace(/, ([^,]*)$/, " and $1");
+// Words joined with commas and a last "and", a comma inside one of them left as it is.
+const andJoined = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list.join(""));
+const boardWords = (list) => andJoined(list.map(projectWords));
 
 function entryHtml(e) {
   if (e.kind === "project") return `<span class="rv-entry" role="listitem" data-cd="where-entry" data-kind="project" data-name="${esc(e.name)}">${chip.project({ name: e.name, title: projectWords(e.name) }, { cut: true, title: `Project ${projectWords(e.name)}: opens its board` })}</span>`;
@@ -124,7 +126,7 @@ function entryHtml(e) {
   const title = `Issue ${id}: ${r.title}${boards}`;
   const label = e.board ? `Issue ${id}: ${r.title}, on the board of ${projectWords(e.board)}` : null;
   const issue = chip.issue({ name: e.name, title: r.title, state: r.state }, { cut: true, title, label });
-  const board = e.board ? `${chip.project({ name: e.board, title: projectWords(e.board) }, { cut: true, title: `Project ${projectWords(e.board)}: opens its board` })} <span class="rv-crumb" data-cd="where-sep" aria-hidden="true">›</span> ` : "";
+  const board = e.board ? `${chip.project({ name: e.board, title: projectWords(e.board) }, { cut: true, of: e.name, title: `Project ${projectWords(e.board)}: opens its board` })} <span class="rv-crumb" data-cd="where-sep" aria-hidden="true">›</span> ` : "";
   return `<span class="rv-entry" role="listitem" data-cd="where-entry" data-kind="issue" data-name="${esc(e.name)}"${e.board ? ` data-board="${esc(e.board)}"` : ""}>${board}${issue}</span>`;
 }
 
@@ -146,7 +148,7 @@ function whereHtml() {
   const p = S.rv.product;
   const product =
     p && p.title != null
-      ? `<span class="rv-wprod" data-cd="review-product"><a class="ck-product" href="${esc(href("product", p.name))}" data-cd="product-pill" data-name="${esc(p.name)}" title="${esc(`Product ${p.title}: opens its page`)}">${IC.product}${esc(p.title)}</a></span>`
+      ? `<span class="rv-wprod" data-cd="review-product"><a class="ck-product" href="${esc(href("product", p.name))}" data-cd="product-pill" data-name="${esc(p.name)}" title="${esc(`Product ${p.title}: opens its page`)}">${IC.product}<span class="rv-prod-t">${esc(p.title)}</span></a></span>`
       : '<span class="rv-wprod rv-quiet" data-cd="review-product">under no product</span>';
   whereShown = whereEntries();
   const dot = '<span class="ck-hsep" aria-hidden="true"></span>';
@@ -165,7 +167,7 @@ function repoWords(url) {
 // The tooltip of the repository, which says where the view read it.
 const REPOSITORY_FROM = {
   remote: (url) => `The remote the ready signal checked: ${url}`,
-  origin: (url) => `The repository the branch was pushed from when the review was opened: ${url}`,
+  origin: (url) => `The remote origin of the clone the review was opened in: ${url}`,
   found: (url) => `The remote whose address was the product's origin when the review was opened, ${url}`,
   upstream: (url) => `The remote of the branch's upstream in the clone here, ${url}: the review recorded no repository`,
   "clone-origin": (url) => `The remote origin of the clone here, ${url}: the review recorded no repository`,
@@ -292,11 +294,18 @@ function partOfHtml() {
   const project = (n) => chip.project({ name: n, title: S.things.projects.has(n) ? S.things.projects.get(n).title : n }, { cut: true });
   const cross = (kind, n) => `<button type="button" class="rv-x" data-do="unhold" data-cd="unhold" data-kind="${kind}" data-name="${esc(n)}" title="Take the review out of the reviews of ${esc(kind === "issue" ? "issues" : "projects")}/${esc(n)}.md">${IC.x}</button>`;
   const holder = (kind, n, body, through) => `<div class="rv-holder${through ? " through" : ""}" data-cd="holder" data-kind="${kind}" data-name="${esc(n)}"${through ? ` data-through="${esc(through.join(" "))}"` : ""} data-keep="holder:${kind}:${esc(n)}">${body}</div>`;
-  const by = (t) => t.issues.map((n) => `<a href="/issues/${encodeURIComponent(n)}" title="${esc(n)}">${esc(idOf(n))}</a>`).join(", ");
+  // At most two of the issues a project is reached through, then how many more, every one in the tooltip, so that the
+  // words stay inside their chip.
+  const by = (t) => {
+    const shown = t.issues.slice(0, 2).map((n) => `<a href="/issues/${encodeURIComponent(n)}" data-cd="through-link" data-name="${esc(n)}" data-project="${esc(t.project)}" title="${esc(n)}">${esc(idOf(n))}</a>`);
+    const more = t.issues.length > 2 ? ` and ${t.issues.length - 2} more` : "";
+    const all = `Through ${t.issues.length === 1 ? "the issue" : "the issues"} ${andJoined(t.issues.map(idOf))}`;
+    return `<span class="rv-through" title="${esc(all)}">through ${shown.join(", ")}${more}</span>`;
+  };
   const list = [
     ...rv.partOf.issues.map((n) => holder("issue", n, issue(n) + cross("issue", n))),
     ...rv.partOf.projects.map((n) => holder("project", n, project(n) + cross("project", n))),
-    ...(rv.through || []).map((t) => holder("project", t.project, `${project(t.project)}<span class="rv-through">through ${by(t)}</span>`, t.issues)),
+    ...(rv.through || []).map((t) => holder("project", t.project, project(t.project) + by(t), t.issues)),
   ];
   const counted = [rv.partOf.issues.length ? plural(rv.partOf.issues.length, "issue") : "", rv.partOf.projects.length ? plural(rv.partOf.projects.length, "project") : "", (rv.through || []).length ? `${plural(rv.through.length, "project")} through an issue` : ""].filter(Boolean).join(", ");
   const adds = `<button type="button" class="btn xs" data-do="hold-issue" data-cd="hold-issue" title="Name the review in the reviews of an issue">${IC.plus}Add to an issue</button><button type="button" class="btn xs" data-do="hold-project" data-cd="hold-project" title="Name the review in the reviews of a project">${IC.plus}Add to a project</button>`;
@@ -799,27 +808,57 @@ function unshaved(elements, most) {
   for (const el of elements) el.style.maxWidth = most ? `${charsWidth(el, most)}px` : "";
 }
 
+// The blocks whose controls keep the focus through a redraw of the head or a fit of line 1: the control itself where
+// it is drawn again, else the next one drawn, after a folded one or in the place of one taken away, else Part of's
+// heading.
+const FOCUS_BLOCKS = ["[data-cd=review-where]", "[data-cd=part-of]"];
+const drawnControls = (block) => Array.from(block.querySelectorAll("a, button, [data-cd=part-of-head]")).filter((el) => el.getClientRects().length > 0);
+function holdFocus() {
+  const el = document.activeElement;
+  const at = el && el !== document.body ? FOCUS_BLOCKS.find((selector) => el.closest(selector)) : null;
+  if (!at) return () => {};
+  const key = controlOf(el);
+  const index = drawnControls(el.closest(at)).indexOf(el);
+  return () => {
+    const now = document.activeElement;
+    if (now && now !== document.body && now.isConnected && now.getClientRects().length > 0) return;
+    const block = document.querySelector(at);
+    const controls = block ? drawnControls(block) : [];
+    const next = el.isConnected ? controls.find((c) => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) : controls[index];
+    const target = controls.find((c) => controlOf(c) === key) || next || document.querySelector("[data-cd=part-of-head]");
+    if (target) target.focus({ preventScroll: true });
+  };
+}
+
 // Line 1 never wraps: an issue's title shows 34 characters at most, and as room runs out the issue titles cut first,
-// down to 18 characters, then the project titles, down to 12, and then the second entry folds into "+N".
+// down to 18 characters, then the project titles, down to 12, then the second entry folds into "+N", and last the
+// product's title cuts, down to 12, so that the first entry and "+N" always show.
 function fitWhere(top) {
   const line = top.querySelector("[data-cd=review-where]");
   if (!line) return;
+  const restore = holdFocus();
   const entries = Array.from(line.querySelectorAll("[data-cd=where-entry]"));
   const issues = line.querySelectorAll(".rv-entry > .ck-ref > [data-cd=chip-title]");
   const projects = line.querySelectorAll(".rv-entry .pchip-t");
+  const product = line.querySelectorAll(".rv-prod-t");
   const again = () => {
     unshaved(issues, 34);
     unshaved(projects);
+    unshaved(product);
   };
   for (const entry of entries) entry.classList.remove("folded");
   again();
   moreAgain(line, whereShown.slice(2));
   const over = () => line.scrollWidth - line.clientWidth;
-  if (over() <= 1 || shave(issues, over(), 18) <= 1 || shave(projects, over(), 12) <= 1 || entries.length < 2) return;
-  again();
-  entries[1].classList.add("folded");
-  moreAgain(line, whereShown.slice(1));
-  if (over() > 1 && shave(issues, over(), 18) > 1) shave(projects, over(), 12);
+  const cut = () => over() <= 1 || shave(issues, over(), 18) <= 1 || shave(projects, over(), 12) <= 1;
+  if (!cut() && entries.length > 1) {
+    again();
+    entries[1].classList.add("folded");
+    moreAgain(line, whereShown.slice(1));
+    cut();
+  }
+  if (over() > 1) shave(product, over(), 12);
+  restore();
 }
 
 // "+N" for the entries given, made, changed in place, so that a focus on it stays, or taken away.
@@ -1065,10 +1104,12 @@ function renderChrome() {
   const el = document.getElementById("chrome");
   if (!el) return;
   el.innerHTML = S.rv ? topbarHtml() + tabsHtml() : "";
+  const restore = holdFocus();
   const top = document.getElementById("rv-top");
   if (top && S.rv) top.innerHTML = factsHtml();
   fitTopbar();
   fitHead();
+  restore();
 }
 
 // Rules 57 and 460: as room runs out, the first line gives way in this order: the title down to 12 characters, the
@@ -1213,10 +1254,12 @@ function rerender() {
   const caret = focused && { key: focused.dataset.key, start: focused.selectionStart, end: focused.selectionEnd };
   const field = keepField();
   const menu = keepMenu();
+  const control = holdFocus();
   renderChrome();
   renderBody();
   menu();
   field();
+  control();
   const after = scroller();
   if (after) keepPoint(after, kept);
   keepPanes(document, panes);

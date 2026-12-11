@@ -82,7 +82,7 @@ function barHtml() {
   const find = `<div class="ck-searchwrap"><label class="search ck-search">${IC.search}<input type="search" data-cd="search" placeholder="Search" aria-label="Search by title or name" title="Search by title or name" autocomplete="off" spellcheck="false"></label></div>`;
   const inbox = `<a class="icon-btn ck-ibtn${nav === "inbox" ? " on" : ""}" href="/inbox" data-cd="inbox" aria-label="Inbox" title="The inbox"${nav === "inbox" ? ' aria-current="page"' : ""}>${IC.inbox}<b class="ck-ib-n zero" data-cd="inbox-count" data-n="0">0</b></a>`;
   const cog = `<span class="ck-setwrap"><button type="button" class="icon-btn ck-ibtn${nav === "settings" ? " on" : ""}" data-cd="settings" aria-label="Settings" aria-expanded="false" title="${SETTINGS_TITLE}"${nav === "settings" ? ' aria-current="page"' : ""}>${IC.cog}<b class="ck-ib-n warn zero" data-cd="settings-count" data-n="0">0</b></button></span>`;
-  return `<div class="ck-bar">${brand}${tabs}<span class="grow"></span>${lostHtml()}${find}${inbox}${cog}</div>`;
+  return `<div class="ck-bar">${brand}${tabs}${lostHtml()}${find}${inbox}${cog}</div>`;
 }
 
 // The count of the reviews new for you on the Reviews tab, which New for you on the Reviews list keeps with no other
@@ -114,7 +114,7 @@ let lostAt = null;
 const lostHtml = () =>
   lostAt === null
     ? ""
-    : `<span class="ck-lost" data-cd="watch-lost" data-since="${esc(new Date(lostAt).toISOString())}" title="The page has not heard from the server since ${esc(LOST_CLOCK.format(new Date(lostAt)))}. It shows what it read then, and reads everything again once the server answers.">${IC.loop}Not following changes</span>`;
+    : `<span class="ck-lost" data-cd="watch-lost" data-since="${esc(new Date(lostAt).toISOString())}" title="Not following changes. The page has not heard from the server since ${esc(LOST_CLOCK.format(new Date(lostAt)))}. It shows what it read then, and reads everything again once the server answers.">${IC.loop}<span class="ck-lost-w">Not following changes</span></span>`;
 function drawLost(since) {
   lostAt = since;
   const el = bar();

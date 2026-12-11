@@ -22,12 +22,14 @@
   text-decoration: none;
 }
 
-/* The tabs keep their words and never wrap or shrink: in a narrow window the search gives way first. */
+/* The tabs keep their words and never wrap or shrink: in a narrow window the search gives way. The room left over
+   stands after them as a margin, which takes no gap of the bar as an item of its own would. */
 .ck-nav {
   display: flex;
   flex: none;
   align-self: stretch;
   gap: 2px;
+  margin-right: auto;
   margin-left: 8px;
 }
 
@@ -94,6 +96,43 @@
   position: relative;
   flex: 0 1 220px;
   min-width: 160px;
+}
+
+/* Below 1024 px the mark of a lost watch shows its icon alone, its words kept for a screen reader and in its tooltip,
+   the tabs drop their icons and keep their words, and the bar's spaces narrow, so that the search keeps 160 px down
+   to 780 px with the mark shown, and the bar stays on one line from 700 px up with the search giving way to 90 px. */
+@media (max-width: 1023px) {
+  .ck-bar {
+    gap: 10px;
+    padding: 0 16px;
+  }
+
+  .ck-tab {
+    padding: 0 10px;
+  }
+
+  .ck-tab-w .ic {
+    display: none;
+  }
+
+  .ck-searchwrap {
+    min-width: 90px;
+  }
+
+  .ck-lost {
+    position: relative;
+    gap: 0;
+    padding: 3px 5px;
+  }
+
+  .ck-lost-w {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .ck-search {

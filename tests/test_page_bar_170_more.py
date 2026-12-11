@@ -65,6 +65,7 @@ MEASURE = """(bar) => {
     sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     search: field.getBoundingClientRect().width,
     tabs: [...bar.querySelectorAll("[data-cd=app-tab]")].map((el) => [el.textContent.trim(), lines(el), el.scrollWidth <= el.clientWidth]),
+    icons: [...bar.querySelectorAll("[data-cd=app-tab]")].map((el) => [...el.querySelectorAll("svg")].some((svg) => svg.getBoundingClientRect().width > 0 && getComputedStyle(svg).visibility !== "hidden")),
   };
 }"""
 WORDS = ["Reviews", "Projects", "Issues", "Products"]
@@ -207,19 +208,21 @@ def test_the_bar_is_one_line_at_1440_1280_and_1024_and_narrower_the_search_gives
         assert not got["sideways"], (width, got)
         assert abs(got["search"] - 220) <= 0.5, (width, got)
         assert got["tabs"] == [[words, 1, True] for words in WORDS], (width, got)
+        assert got["icons"] == [True] * len(WORDS), (width, got)
 
     widths = []
-    for width in range(1000, 680, -20):
+    for width in [1023, *range(1000, 680, -20)]:
         tab.set_viewport_size({"width": width, "height": 900})
         tab.wait_for_timeout(100)
         got = bar.evaluate(MEASURE)
         widths.append(got["search"])
 
         assert got["tabs"] == [[words, 1, True] for words in WORDS], (width, got)
-        assert got["search"] >= 160 - 0.5, (width, got)
-        if got["search"] > 160 + 0.5:
-            assert got["spread"] <= 4, (width, got)
-            assert got["right"] <= got["width"], (width, got)
+        assert got["icons"] == [False] * len(WORDS), (width, got)
+        assert got["search"] >= (160 if width >= 780 else 90) - 0.5, (width, got)
+        assert got["spread"] <= 4, (width, got)
+        assert got["right"] <= got["width"], (width, got)
+        assert not got["sideways"], (width, got)
     assert widths == sorted(widths, reverse=True)
     assert any(160 + 0.5 < shown < 220 - 0.5 for shown in widths), widths
 

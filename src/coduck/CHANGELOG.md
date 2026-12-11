@@ -3,13 +3,26 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
-## 1.7.0, 2026-12-10
+## 1.7.0, 2026-12-11
 
-Two integrations with programs beside CoDuck, `coduck gh` and `coduck herdr`, and the pages of the documentation in
-the command, `coduck docs`. Nothing stored changed: 1.6.1 and 1.7.0 read and write the same state, and no address of
-the server changed. One spelling is refused now: `coduck pr checkout` is `coduck gh pr checkout`.
+The page was redesigned around the paths people take through it, two integrations with programs beside CoDuck came
+in, `coduck gh` and `coduck herdr`, and the documentation has pages of its own, which `coduck docs` prints.
+Nothing stored changed: 1.6.1 and 1.7.0 read and write the same state, and no address of the server changed. One
+spelling is refused now: `coduck pr checkout` is `coduck gh pr checkout`.
 
 **The page:**
+
+- The feed is gone. The Reviews tab carries the count of the reviews that hold something new for you, and the
+  Reviews list has a state New for you, which a click on that count opens. What the feed showed is on Home.
+- Products is the fourth tab, and a product's card and page count its open reviews.
+- The head of a review is two lines: where the review belongs, its product, project and issue, and where it lands,
+  the repository, the branch and the base. The id after the title is gone. Change base, the change of the product
+  and the review's name stand in "About this review" in Overview's column, where Copy name copies the name a command
+  takes.
+- The way back leads to the thing you came from: a review opened from an issue leads back to that issue.
+- A pinned view is renamed and unpinned on Home and at its list, and an unpin offers Undo.
+- A resolved thread of comments on an issue's text or on a project's brief folds to one row, as on a review.
+- In a window narrower than 1024 px the tabs show their words without their icons.
 
 **The command:**
 

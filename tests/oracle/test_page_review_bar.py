@@ -16,7 +16,7 @@ from pagefixtures import cd
 
 ON = re.compile(rp.ON)
 CLOSED = re.compile(r"\bclosed\b")
-FIRST_LINE = ("review-state", "top-title", "num", "star", "mode", "post-all")
+FIRST_LINE = ("review-state", "top-title", "star", "mode", "post-all")
 LONG = "long.txt"
 LONG_DESCRIPTION = g.DESCRIPTION + "".join(f"\nParagraph {n} of a description long enough to scroll the page.\n" for n in range(1, 81))
 SIDEWAYS = "() => document.documentElement.scrollWidth > document.documentElement.clientWidth"
@@ -464,11 +464,11 @@ def shortcuts_open(page) -> None:
     page.keyboard.press("?")
 
 
-def feed_open(page) -> None:
-    pf.app_bar(page).locator(cd("menu")).click()
+def settings_open(page) -> None:
+    pf.app_bar(page).locator(cd("settings")).click()
 
 
-OVERLAYS = ((shortcuts_open, cd("ck-dialog", dialog="shortcuts")), (feed_open, cd("menu-panel")))
+OVERLAYS = ((shortcuts_open, cd("ck-dialog", dialog="shortcuts")), (settings_open, cd("settings-menu")))
 # Each new key of a review, with the tab it would act on and the tab it opens there, None for v, whose mark the tests
 # of the marks pin.
 NEW_KEYS = {"o": ("o", "files", "overview"), "f": ("f", "overview", "files"), "next-file": ("]", "overview", "files"), "previous-file": ("[", "overview", "files"), "v": ("v", "files", None)}

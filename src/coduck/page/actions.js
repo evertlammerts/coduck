@@ -6,7 +6,6 @@ import { saveEditor, openFileEditor, openDescriptionEditor, mendHeld } from "./e
 import { copyOutput, chooseRun, RUN, RUN_DIALOGS, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
 import { loadRuntimes, chosenFor, closeRunDialog, openPicker, pickedScript, addTyped, openSpec, saveSpec, saveKey, giveUpKey } from "./picker.js";
 import { navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft } from "./app.js";
-import { closeFeed } from "./shell.js";
 import { held as heldNow, dropHeld } from "./things.js";
 import { pickFiles } from "./ui.js";
 
@@ -134,12 +133,6 @@ const ACT = {
   "diagram-close": () => closeDiagram(),
   "diagram-bg": () => {
     if (S.diagram.pressedOutside && S.diagram.releasedOutside) closeDiagram();
-  },
-  // The panel closes as the page itself goes, so that a page brought back by the browser shows it closed; a row
-  // opened in another tab leaves it open.
-  "follow-menu": (el, e) => {
-    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    closeFeed();
   },
   "toggle-commits": () => {
     S.menu = S.menu === "commits" ? null : "commits";

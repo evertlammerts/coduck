@@ -198,19 +198,28 @@ const chip = {
     if (opts.link === false) return `<span class="ck-product" role="link" tabindex="0" data-do="product-open" data-cd="product-pill" data-name="${esc(p.name)}" data-href="${esc(to)}" title="Open the product ${esc(p.title)}">${IC.product}${esc(p.title)}</span>`;
     return `<a class="ck-product" href="${esc(to)}" data-cd="product-pill" data-name="${esc(p.name)}" title="Open the product ${esc(p.title)}">${IC.product}${esc(p.title)}</a>`;
   },
-  // p is {name, title}; a title of null is a name that leads to no project.
-  project(p) {
+  // p is {name, title}; a title of null is a name that leads to no project. o.cut gives the whole title a span of its
+  // own, which the stylesheet of its place cuts with an ellipsis; o.title is its tooltip; o.of names the issue whose
+  // board the chip shows, so that two chips of one project beside two issues are told apart.
+  project(p, o) {
+    const opts = o || {};
     if (p.title == null) return `<span class="nochip ck-bad" data-cd="project-ref" data-name="${esc(p.name)}">${esc(p.name)}: no such project</span>`;
-    return `<a class="pchip" href="${esc(href("project", p.name))}" data-cd="project-ref" data-name="${esc(p.name)}" title="${esc(p.title)}">${IC.project}${esc(trim(p.title, 40))}</a>`;
+    const words = opts.cut ? `<span class="pchip-t" data-cd="chip-title">${esc(p.title)}</span>` : esc(trim(p.title, 40));
+    const of = opts.of ? ` data-of="${esc(opts.of)}"` : "";
+    return `<a class="pchip${opts.cut ? " cut" : ""}" href="${esc(href("project", p.name))}" data-cd="project-ref" data-name="${esc(p.name)}"${of} title="${esc(opts.title || p.title)}">${IC.project}${words}</a>`;
   },
-  // r is a reference as the views give it, {name, title, state, missing, unreadable}.
+  // r is a reference as the views give it, {name, title, state, missing, unreadable}. o.max cuts the title, and o.cut
+  // gives it whole, for the stylesheet of its place to cut with an ellipsis; o.title is its tooltip and o.label its
+  // accessible name.
   issue(r, o) {
     const opts = o || {};
     const attrs = (why) => `data-cd="issue-ref" data-name="${esc(r.name)}" data-why="${why}"`;
     if (r.missing) return `<span class="ck-ref bad" ${attrs("not found")} title="This name leads to no issue. It stays in the file as written.">${IC.alert}<code>${esc(r.name)}</code> not found</span>`;
     if (r.unreadable) return `<a class="ck-ref bad" ${attrs("cannot be read")} href="${esc(href("issue", r.name))}" title="CoDuck cannot read this issue">${IC.alert}<code>${esc(idOf(r.name))}</code> cannot be read</a>`;
     const open = isOpen(r.state);
-    return `<a class="ck-ref${open ? "" : " closed"}" ${attrs(open ? "open" : "closed")} href="${esc(href("issue", r.name))}" title="${esc(r.title)} (${esc(r.state)})">${dot(r.state)}<code>${esc(idOf(r.name))}</code><span>${esc(trim(r.title || "", opts.max || 60))}</span></a>`;
+    const label = opts.label ? ` aria-label="${esc(opts.label)}"` : "";
+    const words = opts.cut ? `<span data-cd="chip-title">${esc(r.title || "")}</span>` : `<span>${esc(trim(r.title || "", opts.max || 60))}</span>`;
+    return `<a class="ck-ref${open ? "" : " closed"}" ${attrs(open ? "open" : "closed")} href="${esc(href("issue", r.name))}" title="${esc(opts.title || `${r.title} (${r.state})`)}"${label}>${dot(r.state)}<code>${esc(idOf(r.name))}</code>${words}</a>`;
   },
   // A name a file gives that is no review of this copy of the state repository.
   review(name) {

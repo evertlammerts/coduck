@@ -296,17 +296,13 @@ def test_home_is_at_the_root_with_no_tab_and_the_mark_leads_there(server, isolat
     expect(tab).to_have_title("Home: CoDuck")
     expect(pf.bar(tab, "reviews")).to_have_count(0)
     tabs = bar.locator(cd("app-tab"))
-    expect(tabs).to_have_count(3)
-    assert tabs.evaluate_all("(found) => found.map((el) => el.dataset.tab)") == ["reviews", "projects", "issues"]
+    expect(tabs).to_have_count(4)
+    assert tabs.evaluate_all("(found) => found.map((el) => el.dataset.tab)") == ["reviews", "projects", "issues", "products"]
     expect(bar.locator("[data-cd=app-tab][aria-current]")).to_have_count(0)
-    for hook in ("menu", "search", "inbox", "settings"):
+    for hook in ("search", "inbox", "settings"):
         expect(bar.locator(cd(hook))).to_be_visible()
+    expect(bar.locator(cd("menu"))).to_have_count(0)
     expect(bar.locator(cd("inbox-count"))).to_have_attribute("data-n", "2")
-
-    panel = pf.open_feed(tab)
-
-    expect(panel.locator(cd("feed-issues"))).to_be_visible()
-    expect(tab.locator(cd("page-title"))).to_have_text("Home")
 
 
 def test_the_head_says_home_and_counts_the_inbox(server, isolated, tab):
@@ -956,19 +952,22 @@ def test_every_link_to_the_list_names_reviews(repo, coduck, note, server, isolat
         tab.goto(server.url(start))
         expect(reviews_tab).to_have_attribute("href", "/reviews")
 
-    panel = pf.open_feed(tab)
+    tab.goto(server.url("/"))
+    reviews = tab.locator(cd("home-section", section="reviews"))
 
-    expect(panel.locator(cd("menu-all"))).to_have_attribute("href", "/reviews")
-    expect(pf.feed_view(panel, PAGE).locator("a").first).to_have_attribute("href", "/reviews?label=page")
-    pf.feed_view(panel, PAGE).locator("a").first.click()
+    expect(reviews.locator(cd("home-list", list="others", kind="review")).locator(cd("list-open"))).to_have_attribute("href", "/reviews")
+    opener = reviews.locator(cd("home-list", list="view", name=PAGE)).locator(cd("list-open"))
+    expect(opener).to_have_attribute("href", "/reviews?label=page")
+    opener.click()
     tab.wait_for_url(server.url("/reviews?label=page"))
     expect(pf.view_pin(tab, "reviews")).to_have_text("Pinned")
     assert pf.views_of(server) == [{"name": PAGE, "page": "reviews", "query": "label=page"}]
 
     tab.goto(rp.address(server, alone))
 
-    expect(way(tab).locator(cd("way-note"))).to_have_text("No list was opened in this tab.")
     expect(way(tab).locator(cd("back"))).to_have_text("Reviews")
+    expect(way(tab).locator(cd("way-note"))).to_have_count(0)
+    expect(way(tab)).not_to_contain_text("No list was opened in this tab.")
     expect(way(tab).locator(cd("back"))).to_have_attribute("href", "/reviews")
 
     # The server answers no page at an address the router has no view for; the page drawn there is the same page.

@@ -73,7 +73,7 @@ function blockedHtml(r, o) {
 // The pin of a project, with the title its toast names; o.label says Pin or Pinned beside it, as a project's head.
 function pinButton(name, title, isOn, o) {
   const labelled = o && o.label;
-  const what = isOn ? "Unpin it: it leaves the top of Projects and the feed" : "Pin it: it shows at the top of Projects and in the feed";
+  const what = isOn ? "Unpin it: it leaves the top of Projects and Home" : "Pin it: it shows at the top of Projects and on Home";
   return `<button type="button" class="projects-pin${isOn ? " on" : ""}${labelled ? " btn sm" : ""}" data-cd="pin" data-do="pin" data-name="${esc(name)}" data-title="${esc(title || "")}" aria-pressed="${!!isOn}" title="${what}">${IC.pin}${labelled ? (isOn ? "Pinned" : "Pin") : ""}</button>`;
 }
 
@@ -84,7 +84,7 @@ const pinsTold = () => pins().then((names) => ({ names, problem: null }), (err) 
 // A pin writes the pins file on the box alone; the page follows it through the watch like any other change.
 function setPin(name, title, want) {
   return pin(name, want).then(
-    () => toast(want ? `Pinned <b>${esc(title)}</b>: it shows at the top of Projects and in the feed.` : title ? `Unpinned <b>${esc(title)}</b>. It stays in the list of projects.` : `Unpinned <code>${esc(name)}</code>, the name of no project.`),
+    () => toast(want ? `Pinned <b>${esc(title)}</b>: it shows at the top of Projects and on Home.` : title ? `Unpinned <b>${esc(title)}</b>. It stays in the list of projects.` : `Unpinned <code>${esc(name)}</code>, the name of no project.`),
     failed,
   );
 }
@@ -233,8 +233,8 @@ function badRow(p) {
 function pinsHtml() {
   const byName = new Map(all.map((r) => [r.name, r]));
   const tiles = pinned.map((name) => tile(name, byName.get(name)));
-  const body = pinsProblem ? `<p class="projects-nopin ck-bad" data-cd="pins-problem">${esc(pinsProblem)}</p>` : tiles.length ? `<div class="projects-tiles">${tiles.join("")}</div>` : `<p class="projects-nopin">${IC.pin}No project is pinned. The pin on a row puts the project here and in the feed.</p>`;
-  return `<section class="projects-pinned" data-cd="pins" data-n="${pinned.length}" aria-label="Pinned projects"><h2 class="projects-sec-h">Pinned<span class="muted">${pinned.length}</span><span class="lsec-hint">yours: they stand here and in the feed, and stay in the list below</span></h2>${body}</section>`;
+  const body = pinsProblem ? `<p class="projects-nopin ck-bad" data-cd="pins-problem">${esc(pinsProblem)}</p>` : tiles.length ? `<div class="projects-tiles">${tiles.join("")}</div>` : `<p class="projects-nopin">${IC.pin}No project is pinned. The pin on a row puts the project here and on Home.</p>`;
+  return `<section class="projects-pinned" data-cd="pins" data-n="${pinned.length}" aria-label="Pinned projects"><h2 class="projects-sec-h">Pinned<span class="muted">${pinned.length}</span><span class="lsec-hint">yours: they stand here and on Home, and stay in the list below</span></h2>${body}</section>`;
 }
 
 function tile(name, p) {

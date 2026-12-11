@@ -579,8 +579,3 @@
   background: #fff8e1;
   color: #9a6700;
 }
-
-/* Rule 171: the feed's latest issues, drawn as its reviews are. */
-.ck-feed-issue .ck-dot {
-  flex: none;
-}

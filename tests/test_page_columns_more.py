@@ -22,10 +22,10 @@ PROJECTS = {
 }
 
 
-def add_to_a_project(page, project: str):
+def add_to_a_project(page, project: str, words: str | None = None):
     rp.part_of(page).locator(cd("hold-project")).click()
     picker = pf.menu(page, "project")
-    picker.locator(cd("ck-find")).fill(project)
+    picker.locator(cd("ck-find")).fill(project if words is None else words)
     return pf.choice(picker, project)
 
 
@@ -36,29 +36,30 @@ def test_the_second_click_of_a_double_click_on_a_choice_lands_on_nothing_beneath
     tab.on("request", lambda r: sent.append(urlsplit(r.url).path) if r.method == "POST" else None)
     tab.goto(rp.address(server, name))
     expect(rp.part_of(tab).locator(cd("hold-project"))).to_be_visible()
-    choice = add_to_a_project(tab, FIRST)
+    # The second of two choices, so that it stands over the changed files of the column under About this review.
+    choice = add_to_a_project(tab, SECOND, "review")
     box = choice.bounding_box()
     assert box is not None
     beneath = tab.evaluate(
-        "([x, y]) => { const m = document.getElementById('ck-menu'); m.style.visibility = 'hidden'; const el = document.elementFromPoint(x, y); m.style.visibility = ''; return !!(el && el.closest('[data-act]')); }",
+        "([x, y]) => { const m = document.getElementById('ck-menu'); m.style.visibility = 'hidden'; const el = document.elementFromPoint(x, y); m.style.visibility = ''; return !!(el && el.closest('[data-act], [data-do]')); }",
         [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2],
     )
     assert beneath, "the choice stands over a control of the column"
 
     choice.dblclick()
 
-    expect(rp.holder(tab, "project", FIRST)).to_be_visible()
+    expect(rp.holder(tab, "project", SECOND)).to_be_visible()
     expect(rp.tab_button(tab, "overview")).to_have_class(ON)
     tab.wait_for_timeout(700)
     expect(rp.tab_button(tab, "overview")).to_have_class(ON)
     assert urlsplit(tab.url).path == f"/reviews/{name}"
-    assert len([p for p in sent if p in (f"/api/projects/{FIRST}/reviews", "/api/changes")]) == 1
+    assert len([p for p in sent if p in (f"/api/projects/{SECOND}/reviews", "/api/changes")]) == 1
 
-    add_to_a_project(tab, SECOND).click()
+    add_to_a_project(tab, FIRST).click()
     tab.keyboard.press("?")
 
     expect(pf.dialog(tab, "shortcuts")).to_be_visible()
-    expect(rp.holder(tab, "project", SECOND)).to_have_count(1)
+    expect(rp.holder(tab, "project", FIRST)).to_have_count(1)
     tab.keyboard.press("Escape")
     expect(pf.dialog(tab, "shortcuts")).to_have_count(0)
 

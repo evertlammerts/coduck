@@ -1,17 +1,20 @@
 // The views Products, at /products, and of one product, at /products/NAME: each product with its origin and the
 // counts that open the lists it narrows, and Add a product; one product with its head, its origin, its text, the
-// labels it offers and those in use that it does not offer, and the tiles of its inbox, projects and issues.
-// Takes esc and plural from state.js, the requests from things.js and the pieces from ui.js. Offers mount, refresh
-// and keys.
-import { esc, plural } from "./state.js";
+// labels it offers and those in use that it does not offer, and the tiles of its inbox, projects, issues and
+// reviews.
+// Takes S, esc and plural from state.js, the requests from things.js, the listing of reviews from list.js, the
+// product a review counts under from listbar.js and the pieces from ui.js. Offers mount, refresh and keys.
+import { S, esc, plural } from "./state.js";
 import { rows, view, problems, create, set, text, add, remove, href, idOf, newest } from "./things.js";
+import { loadListing } from "./list.js";
+import { productKey } from "./listbar.js";
 import { wrote, failed, closesOwn, IC, num, help, chip, head, facts, problemBox, renderText, empty, dialog, pick, keepPlace, editText, failedRead, readWorked, nameHint, formError, on } from "./ui.js";
 
 export { mount, refresh, keys };
 
 const keys = null;
 const ORIGIN_FORM = "https://github.com/owner/repository";
-const LIST_OF = { inbox: "inbox", projects: "project", issues: "issue" };
+const LIST_OF = { inbox: "inbox", projects: "project", issues: "issue", reviews: "review" };
 const ABOUT = "A product is a piece of software we work on. It has one origin, the repository that holds its code, or none yet. Its projects and issues are kept in CoDuck's state repository either way.";
 
 let root = null;
@@ -64,20 +67,35 @@ function redraw() {
 }
 
 async function load() {
-  const [products, issues, troubles, product] = await Promise.all([rows("product"), rows("issue"), one ? [] : problems(), one ? view("product", one) : null]);
-  return { products, troubles, product, tally: tally(issues) };
+  const [products, issues, reviews, troubles, product] = await Promise.all([rows("product"), rows("issue"), listingNow(), one ? [] : problems(), one ? view("product", one) : null]);
+  return { products, troubles, product, tally: tally(issues, reviews) };
+}
+
+// The counts of reviews are the listing's, the one the Reviews list and its tab count from, waited for until it was
+// read once and read again with it, so that Products reads no listing of its own; a refresh follows it once it moved.
+async function listingNow() {
+  if (!S.listing) await loadListing();
+  return S.listing ? S.listing.reviews : [];
 }
 
 const failure = () => (one ? { kind: "product", name: one } : { title: "Products" });
 
-function tally(issues) {
+// The reviews count under the product the Reviews list's Product filter keeps them under, so that a count and the
+// list it opens agree.
+function tally(issues, reviews) {
   const by = new Map();
-  const of = (name) => by.get(name) || by.set(name, { inbox: 0, outside: 0 }).get(name);
+  const of = (name) => by.get(name) || by.set(name, { inbox: 0, outside: 0, open: 0, reviews: 0 }).get(name);
   for (const r of issues) if (!r.unreadable && r.product && r.state === "inbox") of(r.product.name).inbox += 1;
   for (const r of issues) if (!r.unreadable && r.open && r.product && r.state !== "inbox" && !r.projects.length) of(r.product.name).outside += 1;
+  for (const r of reviews) {
+    if (r.refused) continue;
+    const c = of(productKey(r));
+    c.reviews += 1;
+    if (r.state === "open") c.open += 1;
+  }
   return by;
 }
-const countsOf = (name) => got.tally.get(name) || { inbox: 0, outside: 0 };
+const countsOf = (name) => got.tally.get(name) || { inbox: 0, outside: 0, open: 0, reviews: 0 };
 
 function draw() {
   if (one) drawOne();
@@ -150,6 +168,7 @@ function card(p) {
     stat("inbox", c.inbox, "in the inbox", href("inbox", null, { product: p.name }), "Issues of this product that nobody has triaged yet"),
     stat("projects", open, open === 1 ? "open project" : "open projects", href("project", null, { product: p.name }), `${p.projects.closed} closed`),
     stat("issues", c.outside, "in no project", href("issue", null, { product: p.name, project: "none" }), `Open issues that no project includes and that are not in the inbox, of ${plural(p.issues.open, "open issue")} in all`),
+    stat("reviews", c.open, c.open === 1 ? "open review" : "open reviews", href("review", null, { product: p.name }), `${c.open} open of ${plural(c.reviews, "review")} of this product`),
   ];
   return `<div class="products-card" data-cd="product-card" data-name="${esc(p.name)}" data-keep="product:${esc(p.name)}"><span class="products-ic">${IC.product}</span><div class="products-top"><a class="products-t" href="${esc(href("product", p.name))}" data-cd="row-title">${esc(p.title)}</a>${num(p.name)}</div><div class="products-o">${parts.join("")}</div><div class="products-stats">${stats.join("")}</div></div>`;
 }
@@ -224,6 +243,7 @@ function tiles(v) {
     tile("inbox", IC.inbox, "Inbox", c.inbox, c.inbox === 1 ? "issue that nobody has triaged yet" : "issues that nobody has triaged yet"),
     tile("projects", IC.project, "Projects", v.projects.open, `open, and ${v.projects.closed} closed`),
     tile("issues", IC.issue, "Issues", c.outside, "open, in no project and not in the inbox"),
+    tile("reviews", IC.review, "Reviews", c.open, `open, of ${c.reviews}`),
   ];
   const total = `${plural(v.issues.open, "open issue")} of ${v.issues.open + v.issues.closed} in all${help("An open issue is in the inbox, on the board of a project, or on the Issues page when no project includes it.", "About the count")}`;
   return `<div class="products-views">${shown.join("")}</div><p class="ck-hquiet products-total">${total}</p>`;

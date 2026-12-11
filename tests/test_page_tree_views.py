@@ -1,10 +1,10 @@
 """The page of 1.1.0 where its first tests missed: a folder's answer for a head the branch has left is never drawn; a
 file opened from the tree waits, unread, while the review has no span or no clone, and comes back with the span; a top
 of the tree that failed is read again when All files is turned on again, and not on every poll; a double click on a
-control that unpins a view unpins it once, and so does a second click before the page shows the unpin; the bar of the
-Reviews list follows a pin made elsewhere and a pins file it cannot read; and in the feed a review whose product is
-gone stays a row, as the Product filter counts it under no product."""
+control that unpins a view unpins it once, on its list and on Home, and so does a second click before the page shows
+the unpin; and the bar of the Reviews list follows a pin made elsewhere and a pins file it cannot read."""
 
+import re
 from urllib.parse import quote, urlsplit
 
 from playwright.sync_api import expect
@@ -14,7 +14,6 @@ import listcases as cases
 import pagefixtures as pf
 import pinsfixtures as pinsf
 import reviewpage as rp
-import statefixtures as sf
 from pagefixtures import cd
 
 expect.set_options(timeout=10_000)
@@ -22,8 +21,17 @@ expect.set_options(timeout=10_000)
 CLI = "src/coduck/cli.py"
 CORE = "Core issues"
 PAUSED = "Paused work"
-GROUPS = "[data-cd=menu-project-group]"
 UNREADABLE = '{"format": 2, "projects": [], "views": [{"name": "Page reviews", "page": "inbox", "query": "label=page"}]}'
+
+
+def unpinned(name: str):
+    """The words of an unpin's toast, which offers Undo."""
+    return re.compile(rf"^Unpinned the view {re.escape(name)}\.\s*Undo$")
+
+
+def home_unpin(tab, name: str):
+    """The pin of a view's head on Home, which unpins it."""
+    return tab.locator(cd("home-list", list="view", name=name)).locator(cd("list-head")).locator(cd("view-unpin"))
 
 
 def settled(tab) -> None:
@@ -72,17 +80,19 @@ def test_a_double_click_on_a_control_that_unpins_a_view_unpins_it_once(server, i
     settled(tab)
     assert unpins.seen == 1
     unpins.release()
-    expect(pf.toast(tab)).to_have_text(f"Unpinned the view {CORE}.")
+    expect(pf.toast(tab)).to_have_text(unpinned(CORE))
     expect(pin).to_have_text("Pin this view")
 
+    tab.goto(server.url("/"))
+    expect(home_unpin(tab, PAUSED)).to_be_visible()
     unpins = pf.hold(tab, lambda method, url: method == "DELETE" and "/api/pins/views/" in url, count=2)
-    pf.feed_view(pf.open_feed(tab), PAUSED).locator(cd("view-unpin")).dblclick()
+    home_unpin(tab, PAUSED).dblclick()
 
     rp.pumped(tab, lambda: unpins.seen >= 1, what="the unpin sent")
     settled(tab)
     assert unpins.seen == 1
     unpins.release()
-    expect(pf.toast(tab)).to_have_text(f"Unpinned the view {PAUSED}.")
+    expect(pf.toast(tab)).to_have_text(unpinned(PAUSED))
     assert pf.views_of(server) == []
 
 
@@ -105,27 +115,6 @@ def test_the_reviews_bar_follows_a_pin_made_elsewhere_and_a_pins_file_it_cannot_
     expect(pin).to_have_text("Pin this view")
     expect(pin).to_have_attribute("title", pinsf.UNREADABLE_WORDS)
     rp.expect_shown(rp.section(tab, "rest"), [first])
-
-
-def test_a_review_whose_product_is_gone_stays_a_row_of_the_feed(repo, coduck, note, server, isolated, tab):
-    rp.seeded(isolated)
-    gone = [rp.branch_review(repo, coduck, note, branch, f"Add {branch}")[0] for branch in ("first", "second")]
-    kept = [rp.branch_review(repo, coduck, note, branch, f"Add {branch}", "-p", rp.SERVER_PRODUCT)[0] for branch in ("server-one", "server-two")]
-    sf.hand_commit(sf.state_path(isolated), {f"products/{rp.PRODUCT}.md": None})
-    tab.goto(server.url("/reviews"))
-    rp.expect_shown(rp.section(tab, "rest"), [*gone, *kept])
-
-    panel = pf.open_feed(tab)
-
-    groups = panel.locator(cd("menu-group", group="open")).locator(GROUPS)
-    expect(groups).to_have_count(1)
-    expect(groups).to_have_attribute("data-product", rp.SERVER_PRODUCT)
-    expect(groups.locator(cd("menu-project-heading"))).to_have_text("CoDuck's server")
-    assert sorted(groups.locator(cd("menu-row")).evaluate_all("(found) => found.map((el) => el.dataset.name)")) == sorted(kept)
-    for name in gone:
-        row = panel.locator(cd("menu-row", name=name))
-        expect(row).to_be_visible()
-        assert row.evaluate(f"(el) => !el.closest('{GROUPS}')")
 
 
 def reads_of(tab, path: str, query: str = "") -> list[str]:
@@ -221,12 +210,13 @@ def test_an_unpin_ends_when_the_page_shows_it(server, isolated, tab):
 
     assert len(deletes) == 1
     reread.release()
-    expect(pf.toast(tab)).to_have_text(f"Unpinned the view {CORE}.")
+    expect(pf.toast(tab)).to_have_text(unpinned(CORE))
     expect(pin).to_have_text("Pin this view")
 
-    panel = pf.open_feed(tab)
+    tab.goto(server.url("/"))
+    unpin = home_unpin(tab, PAUSED)
+    expect(unpin).to_be_visible()
     reread = pf.hold(tab, lambda method, url: method == "GET" and urlsplit(url).path == "/api/pins/views", count=20)
-    unpin = pf.feed_view(panel, PAUSED).locator(cd("view-unpin"))
     unpin.click()
     pf.until(lambda: tab.evaluate("true") and pf.views_of(server) == [], what="the second unpin answered")
     unpin.click()
@@ -234,4 +224,4 @@ def test_an_unpin_ends_when_the_page_shows_it(server, isolated, tab):
 
     assert len(deletes) == 2
     reread.release()
-    expect(pf.toast(tab)).to_have_text(f"Unpinned the view {PAUSED}.")
+    expect(pf.toast(tab)).to_have_text(unpinned(PAUSED))

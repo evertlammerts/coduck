@@ -2,11 +2,10 @@
 // one of whose rows opened the thing in this tab, with N of M and the previous and the next of those rows. A view
 // records its origin when one of its rows opens a thing; the click on the way back leaves a return that the view at
 // that address takes once, to bring its row back. Both live in the tab's session storage alone.
-// Takes S and esc from state.js, the requests and addresses from things.js and showFeed from shell.js. Offers record,
-// opens, drawWay, taken and here.
+// Takes S and esc from state.js and the requests and addresses from things.js. Offers record, opens, drawWay, taken
+// and here.
 import { S, esc } from "./state.js";
-import { rows, view, href, watch, newest } from "./things.js";
-import { showFeed } from "./shell.js";
+import { rows, view, href, idOf, watch, newest } from "./things.js";
 
 export { record, opens, drawWay, taken, here };
 
@@ -14,9 +13,6 @@ const ORIGIN = "coduck.origin";
 const RETURN = "coduck.return";
 const KINDS = ["issue", "review"];
 const SECTIONS = ["starred", "rest"];
-const FEEDS = ["issues", "open", "ready"];
-const NOT_A_ROW = "Not one of its rows.";
-const NO_LIST = "No list was opened in this tab.";
 const LISTING_MS = 250;
 
 const ARROW = '<svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8H3.5M7.5 4L3.5 8l4 4"/></svg>';
@@ -56,7 +52,9 @@ function forget(key) {
 }
 
 const text = (x) => typeof x === "string";
-const valid = (o) => !!o && text(o.label) && text(o.href) && o.href.startsWith("/") && KINDS.includes(o.kind) && Array.isArray(o.rows) && o.rows.every(text) && (o.section === null || SECTIONS.includes(o.section)) && (o.feed === null || FEEDS.includes(o.feed));
+// Rule 6.4: an origin of a shape this version does not read is none, the feed's of an older version among them, each
+// of which has feed set; a label that starts "The feed: " may be a project's board.
+const valid = (o) => !!o && text(o.label) && text(o.href) && o.href.startsWith("/") && KINDS.includes(o.kind) && Array.isArray(o.rows) && o.rows.every(text) && (o.section === null || SECTIONS.includes(o.section)) && o.feed == null;
 
 // Rule 193: the origin of the rows a view showed, kept for the tab until a row of a view opens a thing again.
 function record(origin) {
@@ -66,7 +64,6 @@ function record(origin) {
     kind: origin.kind,
     rows: [...new Set(origin.rows)],
     section: origin.section || null,
-    feed: origin.feed || null,
   };
   if (valid(o)) keep(ORIGIN, o);
 }
@@ -152,8 +149,8 @@ function reviews() {
 
 const rowsOf = (kind) => (kind === "review" ? reviews() : rows(kind));
 
-// Rule 196: without an origin, an issue leads to its first project's board, else to the inbox while it is in it, else
-// to Issues; a review to its first project's tab Reviews, else to Reviews.
+// Rule 196: an issue's own place is its first project's board, else the inbox while it is in it, else Issues. Rule
+// 6.3: a review's follows the first entry of the head's line of where it belongs.
 async function ownPlace(kind, name) {
   if (kind === "issue") {
     const [issue, projects] = await Promise.all([view("issue", name), rows("project")]);
@@ -162,11 +159,22 @@ async function ownPlace(kind, name) {
     if (issue.state === "inbox") return { label: "The inbox", href: href("inbox", null, { issue: name }) };
     return { label: "Issues", href: href("issues") };
   }
-  const [listed, projects] = await Promise.all([reviews(), rows("project")]);
+  const [listed, projects, issues] = await Promise.all([reviews(), rows("project"), rows("issue")]);
   const entry = listed.find((r) => r.name === name);
-  const first = entry && !entry.refused ? entry.projects[0] : null;
-  if (first) return { label: `${titleOf(projects, first)}: reviews`, href: href("project", first, { tab: "reviews" }) };
+  const first = entry && !entry.refused ? firstEntry(entry.partOf, projects, issues) : null;
+  if (first && first.project) return { label: `${titleOf(projects, first.project)}: reviews`, href: href("project", first.project, { tab: "reviews" }) };
+  if (first) return { label: `Issue ${idOf(first.issue)}: reviews`, href: href("issue", first.issue) };
   return { label: "Reviews", href: href("reviews") };
+}
+
+// Rules 4.7 and 4.11: the first of what names a review, an issue CoDuck reads before a project, an issue on exactly
+// one board with that board's project; a name that leads nowhere or cannot be read is none.
+function firstEntry(partOf, projects, issues) {
+  const readable = (list, n) => list.some((x) => x.name === n && !x.unreadable);
+  const issue = issues.find((x) => x.name === partOf.issues.find((n) => readable(issues, n)));
+  if (issue) return { issue: issue.name, project: issue.projects.length === 1 ? issue.projects[0] : null };
+  const project = partOf.projects.find((n) => readable(projects, n));
+  return project ? { project } : null;
 }
 
 function titleOf(list, name) {
@@ -175,13 +183,9 @@ function titleOf(list, name) {
 }
 
 function lineHtml(kind, name, way, titles) {
-  const label = `${ARROW}<span class="ck-way-label">${esc(way.label)}</span>`;
-  const lead = way.feed
-    ? `<button type="button" class="ck-way-back" data-cd="back" data-feed="${esc(way.feed)}" title="Open the feed again, at this ${kind}">${label}</button>`
-    : `<a class="ck-way-back" href="${esc(way.href)}" data-cd="back" title="Back to ${esc(way.label)}, at this ${kind}">${label}</a>`;
-  if (way.own) return `${lead}<span class="ck-way-note" data-cd="way-note">${NO_LIST}</span>`;
-  const at = way.kind === kind ? way.rows.indexOf(name) : -1;
-  if (at < 0) return `${lead}<span class="ck-way-note" data-cd="way-note">${NOT_A_ROW}</span>`;
+  const lead = `<a class="ck-way-back" href="${esc(way.href)}" data-cd="back" title="Back to ${esc(way.label)}, at this ${kind}">${ARROW}<span class="ck-way-label">${esc(way.label)}</span></a>`;
+  if (way.own) return lead;
+  const at = way.rows.indexOf(name);
   const step = (i, hook, icon, words) => {
     if (i < 0 || i >= way.rows.length) return `<span class="ck-walk-b off" data-cd="${hook}" aria-disabled="true" aria-label="${words}">${icon}</span>`;
     const to = way.rows[i];
@@ -211,30 +215,27 @@ function line(kind, name) {
 // the walk, a link to another thing and a reload keep it.
 async function drawWay(kind, name) {
   shown = { kind, name };
+  // The return stays for the view of the page, as an issue's, rule 6.3, which takes it before it first draws.
   arrived();
-  back = null;
   const nav = line(kind, name);
   const origin = kept(ORIGIN);
   // Rule 228: the label the back link shows goes with the return, so that a view of several lists, as Home, brings
   // the row back in the list it was opened from.
   let label = null;
+  let section = null;
   const draw = (way, titles) => {
     label = way.label;
+    section = way.own ? null : way.section;
     nav.innerHTML = lineHtml(kind, name, way, titles);
   };
   nav.onclick = (e) => {
     const b = e.target.closest("[data-cd=back]");
-    if (!b) return;
-    if (b.dataset.feed) {
-      showFeed(b.dataset.feed);
-      return;
-    }
-    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    keep(RETURN, { path: new URL(b.href).pathname, kind, name, section: valid(origin) ? origin.section : null, label });
+    if (!b || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    keep(RETURN, { path: new URL(b.href).pathname, kind, name, section, label });
   };
-  if (valid(origin)) {
+  // Rule 6.1: an origin whose rows do not hold the thing stays for the next page that is among them.
+  if (valid(origin) && origin.kind === kind && origin.rows.includes(name)) {
     draw(origin, new Map());
-    if (origin.kind !== kind || !origin.rows.includes(name)) return;
     try {
       const list = await rowsOf(kind);
       draw(origin, new Map(list.map((r) => [r.name, r.title])));

@@ -451,7 +451,7 @@ def test_the_reviews_list_has_states_and_no_sections_window_or_groups(repo, codu
 
     rp.expect_shown(rest, [first, ready])
     assert tab.locator(cd("section")).evaluate_all(SECTIONS) == [STARRED, REST]
-    assert pf.bar(tab, "reviews").locator(cd("bar-state")).evaluate_all(VALUES) == ["open", "done", "all"]
+    assert pf.bar(tab, "reviews").locator(cd("bar-state")).evaluate_all(VALUES) == ["new", "open", "done", "all"]
     for value, n in (("open", 2), ("done", 2), ("all", 4)):
         expect(state_button(tab, "reviews", value)).to_have_attribute("data-n", str(n))
     expect(state_button(tab, "reviews", "open")).to_have_attribute("aria-pressed", "true")
@@ -780,7 +780,8 @@ def test_a_view_of_1_1_0_opens_as_pinned_and_no_page_is_part_of_a_view(repo, cod
     expect(reviews_pin).to_have_text("Pin this view")
     expect(count).to_have_text("1 review")
 
-    pf.feed_view(pf.open_feed(tab), "Old page reviews").click()
+    tab.goto(server.url("/"))
+    tab.locator(cd("home-list", name="Old page reviews")).locator(cd("list-open")).click()
 
     tab.wait_for_url(lambda url: urlsplit(url).path == "/reviews" and label_query(url) == ["page"] and "state" not in url)
     expect(reviews_pin).to_have_text("Pinned")

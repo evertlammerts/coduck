@@ -152,7 +152,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
     g.commit_files(worktrees[3], {"test.txt": "test\n"}, "Add a test")
     st.record_head(server, names[3]).expect_ok()
     marks = {n: row(page, names[n]).locator("[data-cd=new-mark]") for n in (1, 2, 3, 4)}
-    badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
+    badge = page.locator("#appbar [data-cd=new-count]")
 
     page.goto(server.url("/reviews"))
 
@@ -168,7 +168,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
     expect(marks[3]).to_contain_text("New messages")
     expect(marks[3]).to_have_attribute("title", re.compile("started a thread or reopened one; the branch has commits since your last write"))
     expect(marks[4]).to_be_hidden()
-    expect(badge).to_have_attribute("data-count", "3")
+    expect(badge).to_have_attribute("data-n", "3")
     expect(page).to_have_title("(3) Reviews: CoDuck")
     assert listed(server, names[3])["new"] == ["messages", "commits"]
 
@@ -176,7 +176,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
     server.act_ok(names[3], "direct", "reply", thread="conversation", body="Thanks.")
 
     expect(marks[3]).to_be_hidden()
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
     expect_rows(section(page, "rest"), [names[3], names[4], names[2], names[1]])
     page.keyboard.press("j")
     expect(row(page, names[3])).to_have_attribute("aria-current", "true")

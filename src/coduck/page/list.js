@@ -1,45 +1,26 @@
-// The Reviews list at /reviews, rules 173 to 185 and 232: the search field, the bar with Open, Done and All and Pin this view, the
-// facets at the left, then Starred and Everything else, each paged, a review's row with its star; a row that opens a
-// review records where it was opened from, and the way back lands on it again, rules 193 and 197. And the reviews of
-// the feed, Open and Ready with their groups, which serve the feed's issues too, the count of what is new on the feed
-// button, and the keys of the list.
-// Takes CoDuck from core.js, the state, the icons and the requests of the review page from state.js, the feed and the
-// search from shell.js, the list pattern from listbar.js, the rows of the state repository, the listing it shares,
-// the stars and its watch from things.js, the pieces from ui.js and the origin of the way back from way.js. Offers
-// choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList,
+// The Reviews list at /reviews, rules 173 to 185 and 232: the search field, the bar with New for you, Open, Done and
+// All and Pin this view, the facets at the left, then Starred and Everything else, each paged, a review's row with its
+// star; a row that opens a review records where it was opened from, and the way back lands on it again, rules 193 and
+// 197. And how many reviews are new for you, which the Reviews tab counts, and the keys of the list.
+// Takes CoDuck from core.js, the state, the icons and the requests of the review page from state.js, the count of the
+// Reviews tab and the search from shell.js, the list pattern from listbar.js, the rows of the state repository, the
+// listing it shares, the stars and its watch from things.js, the pieces from ui.js and the origin of the way back from
+// way.js. Offers choiceOf, loadListing, pollListing, newCount, showNew, shortAge, patchTitle, patchList, renderList,
 // REVIEWS_KEYS, listKey and keptBy, which Home's segments of the views of the Reviews list read.
 import { CoDuck as R } from "./core.js";
 import { esc, S, I, plural, baseRef, reviewUrl, apiUrl, cssEsc, fmtDate, getJson, readSeen, seenQuery } from "./state.js";
-import { updateFeed, searchAgain } from "./shell.js";
-import { keysLine, step, listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, passes, counts, NO_PRODUCT, NO_PROJECT, productKey } from "./listbar.js";
-import { rows, stars, listed, watch, idOf, newest } from "./things.js";
-import { IC, relationWords, pill, chip, num, help, star, starClicked, keepPlace, matchesWords, on, listen } from "./ui.js";
+import { drawNewCount, searchAgain } from "./shell.js";
+import { keysLine, step, listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, NO_PRODUCT, NO_PROJECT, productKey } from "./listbar.js";
+import { rows, stars, listing, listed, watch, idOf, newest } from "./things.js";
+import { IC, chip, num, help, pill, star, starClicked, keepPlace, matchesWords, on, listen } from "./ui.js";
 import { record, opens, taken } from "./way.js";
 
-export { choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey, keptBy };
+export { choiceOf, loadListing, pollListing, newCount, showNew, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey, keptBy };
 
-const newCount = () => (S.listing ? S.listing.reviews.filter((r) => !r.refused && r.new.length).length : 0);
-const badgeTitle = (n) => `${plural(n, "review")} ${n === 1 ? "has" : "have"} something new for you`;
-function newBadgeHtml() {
-  const n = newCount();
-  return `<b class="ck-ib-n ck-new-n${n ? "" : " zero"}" data-cd="new-badge" data-count="${n}" title="${badgeTitle(n)}">${n}</b>`;
-}
-// The feed button holds the badge's place from the start, so that a listing arriving late fills it on any page.
-function updateBadge() {
-  if (!S.listing) return;
-  const n = newCount();
-  for (const slot of document.querySelectorAll("#appbar .badge-slot")) {
-    const badge = slot.querySelector("[data-cd=new-badge]");
-    if (!badge) {
-      slot.innerHTML = newBadgeHtml();
-      continue;
-    }
-    badge.dataset.count = String(n);
-    badge.title = badgeTitle(n);
-    badge.classList.toggle("zero", !n);
-    badge.textContent = String(n);
-  }
-}
+// The reviews the listing marks new for you, of every product and every state: what New for you keeps with no other
+// filter.
+const isNew = (r) => !r.refused && r.new.length > 0;
+const newCount = () => (S.listing ? S.listing.reviews.filter(isNew).length : 0);
 
 // What names a choice of a menu across a redraw, so that the keyboard's focus stays on it.
 function choiceOf(el) {
@@ -48,12 +29,13 @@ function choiceOf(el) {
 
 // The digest is read before the listing, so a change landing between the two shows on the next poll.
 // One listing read runs at a time; a caller that changed something asks for a fresh read, which starts once the
-// read in flight is done, since that one may have been answered before the change.
+// read in flight is done, since that one may have been answered before the change. A read with none before it
+// starts at once, so that a view that waits for the listing, as Products does, waits for the read under way.
 let listingRead = null;
 function loadListing(fresh) {
   if (listingRead && !fresh) return listingRead;
-  const after = listingRead ? listingRead.catch(() => {}) : Promise.resolve();
-  const mine = after.then(() => readListing()).finally(() => {
+  const begun = listingRead ? listingRead.catch(() => {}).then(() => readListing()) : readListing();
+  const mine = begun.finally(() => {
     if (listingRead === mine) listingRead = null;
   });
   listingRead = mine;
@@ -62,21 +44,24 @@ function loadListing(fresh) {
 
 async function readListing() {
   const now = await getJson("/api/version");
-  S.listing = await getJson("/api/reviews");
+  const asked = listing();
+  const answer = await getJson("/api/reviews");
+  // The listing's own reads run one at a time, so each is newer than the one kept before; only the reviews that the
+  // views read keep a newer read of their own over it (listed).
+  listed(answer, now.version, asked);
+  S.listing = answer;
   S.listVersion = now.version;
-  listed(S.listing, now.version);
   S.listNotice = null;
   news.clear();
   newsRead += 1;
-  updateFeed();
   searchAgain();
-  updateBadge();
+  drawNewCount();
   if (!S.name) renderLists();
 }
 
-// Waiting times and idle marks age with no change to the listing, so the feed is drawn again at every poll and the
-// list patched at least once a minute. Rule 487: a poll asked while one is under way follows it, since what that one
-// reads may be older than the move of the signal that asked.
+// Waiting times and idle marks age with no change to the listing, so the list is patched at least once a minute.
+// Rule 487: a poll asked while one is under way follows it, since what that one reads may be older than the move of
+// the signal that asked.
 let listAgain = false;
 async function pollListing() {
   if (S.listPolling) {
@@ -87,13 +72,9 @@ async function pollListing() {
   try {
     const now = await getJson("/api/version");
     if (!S.listing || now.version !== S.listVersion) await loadListing();
-    else {
-      // The ages in the feed move with the clock, also while the listing stays the same.
-      updateFeed();
-      if (!S.name && Date.now() - S.listPatched > 60000) {
-        if (document.hidden) patchTitle();
-        else patchList();
-      }
+    else if (!S.name && Date.now() - S.listPatched > 60000) {
+      if (document.hidden) patchTitle();
+      else patchList();
     }
   } catch (err) {
     // The next poll tries again; the list says so while it has never read the listing.
@@ -108,35 +89,6 @@ async function pollListing() {
       pollListing();
     }
   }
-}
-
-// The open and the ready reviews in the groups and the order of the list page, rule 57.
-function reviewsMenuHtml() {
-  const all = '<a class="rv-all" href="/reviews" data-act="follow-menu" data-cd="menu-all">All reviews</a>';
-  if (!S.listing) return `<p class="rv-note" data-cd="menu-loading">Loading the reviews</p>${all}`;
-  const found = sections(readable());
-  const group = (sec, title) => {
-    const list = found[sec];
-    const body = list.length ? itemsHtml(groupsOf(list, true), menuGroupHtml, menuRowHtml) : `<p class="rv-note" data-cd="menu-empty">${NONE[sec]}</p>`;
-    return `<section class="rv-group" data-cd="menu-group" data-group="${sec}"><h2 class="rv-gh" data-cd="menu-heading">${title}<span class="cnt" data-cd="menu-count">${list.length}</span></h2>${body}</section>`;
-  };
-  return group("open", "Open") + group("ready", "Ready") + all;
-}
-
-// Rule 151e: a group of the feed is of a project, or of a product for the reviews in no project.
-function menuGroupHtml(item) {
-  const [what, value, heading] = item.project ? ["project", item.project, item.project] : ["product", item.product.name, item.product.title];
-  return `<div class="rv-project" data-cd="menu-project-group" data-${what}="${esc(value)}"><h3 class="rv-ph" data-cd="menu-project-heading">${esc(heading)}</h3>${item.rows.map(menuRowHtml).join("")}</div>`;
-}
-
-function menuRowHtml(r) {
-  const mark = r.new.length ? `<span class="wait" data-cd="new-mark" data-reason="${esc(r.new[0])}" title="${esc(newTitle(r))}">${I.clock}<span class="wait-t">${esc(newText(r))}</span></span>` : "";
-  // Rule 464: the feed draws the state of an approved review, and of one whose code here is not the recorded head.
-  const state = r.status === "approved" || (r.state === "open" && relationWords(r.relation, r.head, r.recorded && r.recorded.head)) ? pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head) : "";
-  const inner = `${mark}${state}<span class="rv-t" data-cd="menu-title" title="${esc(r.title)}">${esc(r.title)}</span><span class="rv-where" data-cd="menu-where" title="${esc(r.name)}">${esc(idOf(r.name))}</span>`;
-  const attrs = `class="rv-row" data-cd="menu-row" data-review="${esc(r.name)}" data-name="${esc(r.name)}"`;
-  if (r.name === S.name) return `<span ${attrs} aria-current="page">${inner}</span>`;
-  return `<a ${attrs} href="${reviewUrl(r.name)}" data-act="follow-menu">${inner}</a>`;
 }
 
 const MINUTE = 60000;
@@ -155,7 +107,6 @@ const REASONS = {
 const reasonWords = (reason, which) => (REASONS[reason] || [reason, reason])[which];
 const newTitle = (r) => `New for you since ${fmtDate(r.newSince)}: ${r.new.map((x) => reasonWords(x, 1)).join("; ")}`;
 const newText = (r) => `${reasonWords(r.new[0], 0)}, ${span(ago(r.newSince))}`;
-const NONE = { open: "No review is open.", ready: "No review is ready." };
 const ago = (iso) => Date.now() - new Date(iso).getTime();
 function span(ms) {
   const t = Math.max(0, ms);
@@ -163,14 +114,15 @@ function span(ms) {
   if (t < DAY) return `${Math.floor(t / HOUR)}h`;
   return `${Math.floor(t / DAY)}d`;
 }
-// The age the feed gives its rows, as 4m, 3h or 2d.
+// The age Home gives what is new on its rows, as 4m, 3h or 2d.
 const shortAge = (iso) => (iso ? span(ago(iso)) : "");
 
 // The filters, as the address holds them: the words, the state, a product, a project or none for the reviews nothing
 // names, labels a review must each hold, and the page of each section.
 const DEFAULTS = { q: "", state: "open", product: "", project: "", label: [], spage: "1", page: "1" };
 const VIEW = { q: "", state: "open", product: "", project: "", label: [] };
-const STATES = ["open", "done", "all"];
+// New for you keeps the reviews new for you, open or finished; the others keep reviews by their state alone.
+const STATES = ["new", "open", "done", "all"];
 const PLACEHOLDER = "Filter by title, id, author, branch, product or project";
 let f = null;
 // The titles and labels of what the rows name, as main holds them.
@@ -186,7 +138,7 @@ const titleOf = (project) => (things.projects.has(project) ? things.projects.get
 const named = (r) => r.partOf.issues.length + r.projects.length > 0;
 // The words match the titles of a review's projects, as titleOf names them.
 const testsOf = (titled) => ({
-  state: (r, x) => x.state === "all" || (r.state === "open") === (x.state === "open"),
+  state: (r, x) => (x.state === "new" ? isNew(r) : x.state === "all" || (r.state === "open") === (x.state === "open")),
   product: (r, x) => !x.product || productKey(r) === x.product,
   project: (r, x) => !x.project || (x.project === NO_PROJECT ? !named(r) : r.projects.includes(x.project)),
   label: (r, x) => x.label.every((l) => r.labels.includes(l)),
@@ -211,14 +163,6 @@ function keptBy(query, reviews, titled) {
 const at = (iso) => new Date(iso).getTime();
 const latest = (a, b) => at(b.activity) - at(a.activity);
 
-// The feed's Open and Ready, rule 57.
-function sections(list) {
-  return {
-    open: list.filter((r) => r.state === "open" && r.status !== "ready").sort(latest),
-    ready: list.filter((r) => r.state === "open" && r.status === "ready").sort(latest),
-  };
-}
-
 // The list's Starred and Everything else as the filters keep them, by latest activity; with the stars refused every
 // review is under Everything else, rule 190.
 function sectionsNow() {
@@ -226,31 +170,6 @@ function sectionsNow() {
   const on = (r) => !starred.problem && starred.names.has(r.name);
   return { starred: kept.filter(on), rest: kept.filter((r) => !on(r)) };
 }
-
-// Rule 60: two or more reviews of a section's rows whose first project, by the order of names, is one stand together
-// where the first of them stands, in the rows' order; a project with one review there, and a review without one,
-// stays a row. An item of two or more rows is a group. byProduct, for the feed, rule 151e: the reviews in no project
-// stand together by their product in the same way, by the product the Product filter counts them under, so that one
-// whose product is gone stays a row.
-function groupsOf(list, byProduct) {
-  const items = [];
-  const of = new Map();
-  for (const r of list) {
-    const project = r.projects[0] || null;
-    const product = !project && byProduct && productKey(r) !== NO_PRODUCT ? r.product : null;
-    const key = project ? `project ${project}` : product ? `product ${product.name}` : null;
-    const item = key && of.get(key);
-    if (item) item.rows.push(r);
-    else {
-      const made = { project, product, rows: [r] };
-      if (key) of.set(key, made);
-      items.push(made);
-    }
-  }
-  return items;
-}
-
-const itemsHtml = (items, groupHtml, rowHtml) => items.map((item) => (item.rows.length > 1 ? groupHtml(item) : rowHtml(item.rows[0]))).join("");
 
 const news = new Map();
 const lastNews = new Map();
@@ -406,7 +325,7 @@ function patchRow(el, r) {
 }
 
 function patchTitle() {
-  updateBadge();
+  drawNewCount();
   if (!document.getElementById("lists")) return;
   const n = newCount();
   document.title = `${n ? `(${n}) ` : ""}Reviews: CoDuck`;
@@ -432,12 +351,14 @@ function refusedHtml() {
     .join("");
 }
 
-// The bar: Open, Done and All with how many reviews each holds through the other filters, and Pin this view.
+// The bar: New for you, Open, Done and All with how many reviews each holds through the other filters, and Pin this
+// view.
 function barHtml(all, view) {
-  const byState = counts(all, f, TESTS, "state", (r) => [r.state === "open" ? "open" : "done", "all"]);
+  const byState = counts(all, f, TESTS, "state", (r) => [r.state === "open" ? "open" : "done", "all", ...(isNew(r) ? ["new"] : [])]);
   return listBar({
     id: "reviews",
     states: [
+      { value: "new", label: "New for you", n: byState.get("new") || 0, icon: I.clock },
       { value: "open", label: "Open", n: byState.get("open") || 0, icon: IC.review },
       { value: "done", label: "Done", n: byState.get("done") || 0, icon: IC.check },
       { value: "all", label: "All", n: byState.get("all") || 0, icon: IC.lines },
@@ -465,7 +386,7 @@ function labelOf(section) {
   const head = `${view ? view.name : "Reviews"}${section === "starred" ? ": starred" : ""}`;
   if (view) return head;
   const bits = [];
-  if (f.state !== "open") bits.push(f.state === "done" ? "done" : "of any state");
+  if (f.state !== "open") bits.push({ new: "new for you", done: "done", all: "of any state" }[f.state]);
   if (f.product) bits.push(f.product === NO_PRODUCT ? "under no product" : (things.products.find((p) => p.name === f.product) || { title: f.product }).title);
   if (f.project) bits.push(f.project === NO_PROJECT ? "named by no issue or project" : titleOf(f.project));
   for (const l of f.label) bits.push(`labelled ${l}`);
@@ -510,7 +431,11 @@ function drawLists() {
   }
   const all = readable();
   const view = pinnedOf("reviews", pinned, f, readView);
-  if (count) count.textContent = view ? `the pinned view ${view.name}` : plural(all.length, "review");
+  if (count) {
+    count.textContent = view ? `the pinned view ${view.name}` : plural(all.length, "review");
+    for (const pencil of count.parentElement.querySelectorAll("[data-cd=view-rename]")) pencil.remove();
+    if (view) count.insertAdjacentHTML("afterend", viewPencil(view.name, viewsOff(pinned)));
+  }
   const now = sectionsNow();
   // Until the stars were read once no section knows its rows, so no page is clamped and the address stays as it is.
   if (starsRead) {
@@ -545,10 +470,21 @@ function drawLists() {
       onPage: (sec, page) => change({ [sec === "starred" ? "spage" : "page"]: String(page) }),
       sections: [
         { id: "starred", title: "Starred", rows: now.starred, page: f.spage, problem: starred.problem ? starred.problem.message : null, hint: `The reviews you starred that the filters keep, ${PER.starred} to a page. A star is yours alone, set and taken away on a row or on the review's page.`, none: "No starred review is kept by the filters. A star on a row, or s on the row under the cursor, puts it here." },
-        { id: "rest", title: "Everything else", rows: now.rest, page: f.page, hint: `Every other review the filters keep, ${PER.rest} to a page. A review's activity is the latest of its last write, its branch head's commit and your newest draft.`, none: "No other review is kept by the filters." },
+        { id: "rest", title: "Everything else", rows: now.rest, page: f.page, hint: `Every other review the filters keep, ${PER.rest} to a page. A review's activity is the latest of its last write, its branch head's commit and your newest draft.`, none: nothingNew(now) ? "Nothing is new for you: every open review waits on its author or has nothing since your last word." : "No other review is kept by the filters." },
       ],
     });
   if (starsRead) writeParams(f, DEFAULTS);
+}
+
+// New for you with no other filter and both sections empty, whose words say that nothing waits on the reader.
+const nothingNew = (now) => f.state === "new" && !now.starred.length && !now.rest.length && !f.q.trim() && !f.product && !f.project && !f.label.length;
+
+// A plain click on the count of the Reviews tab shows New for you in place, at the first page of both sections, as a
+// click on New for you in the bar does; it answers whether the list took the click.
+function showNew() {
+  if (!f || !document.getElementById("lists")) return false;
+  change({ state: "new", spage: "1", page: "1" });
+  return true;
 }
 
 // The list draws again in place whenever the listing, the filters or what the rows name change, keeping the reader's
@@ -641,7 +577,8 @@ function renderList() {
   const app = document.getElementById("app");
   app.innerHTML = `<main id="body" class="body"><div class="ov"><div class="list rl-page"><div class="ck-head rl-head"><h1 data-cd="page-title">Reviews</h1>${help(about, "About reviews")}<span class="muted" data-cd="page-count"></span></div><div class="ck-listing" data-f="layout"><div class="ck-listing-side" data-f="reviews-facets"></div><div class="ck-listing-main">${listSearch("reviews", f.q, PLACEHOLDER)}<div class="ck-lcard rl-bar" data-f="reviews-bar"></div>${keys}<div id="lists" tabindex="-1"></div></div></div></div></div></main>`;
   listen(app);
-  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "reviews", queryOf(f, VIEW)) : undefined));
+  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "reviews", queryOf(f, VIEW), pinned) : undefined));
+  on("view-rename", viewRenameClicked);
   on("star", starClicked);
   on("label-filter", labelFilter);
   opens(app, (a, t) => (t.kind === "review" ? originOf(a.closest("[data-cd=section]")) : null));

@@ -1,7 +1,8 @@
-/* The app bar above every page, the feed behind its three lines, the settings menu, the search and its popup, and
-   the keyboard shortcuts dialog. The bar is .appbar and never .topbar, which is the review's own bar below it. */
+/* The app bar above every page, its tabs with the count of what is new for you, the settings menu, the search and its
+   popup, and the keyboard shortcuts dialog. The bar is .appbar and never .topbar, which is the review's own bar below
+   it. */
 
-/* No stacking context of its own, so that the feed stands above the page as the reviews menu did. */
+/* No stacking context of its own, so that the settings menu stands above the page. */
 .appbar {
   flex: none;
 }
@@ -21,42 +22,117 @@
   text-decoration: none;
 }
 
+/* The tabs keep their words and never wrap or shrink: in a narrow window the search gives way. The room left over
+   stands after them as a margin, which takes no gap of the bar as an item of its own would. */
 .ck-nav {
   display: flex;
+  flex: none;
   align-self: stretch;
   gap: 2px;
+  margin-right: auto;
   margin-left: 8px;
 }
 
-.ck-nav a {
+/* A tab is its word's link and, on Reviews, the count, a link of its own, both over the tab's underline. */
+.ck-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 0 12px;
   border-bottom: 2px solid transparent;
-  color: #59636e;
-  font-weight: 500;
-  text-decoration: none;
   white-space: nowrap;
 }
 
-.ck-nav a:hover {
+.ck-tab.on {
+  border-bottom-color: #0969da;
+}
+
+.ck-tab-w {
+  display: inline-flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 6px;
+  color: #59636e;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ck-tab-w:hover {
   color: #1f2328;
 }
 
-.ck-nav a.on {
-  border-bottom-color: #0969da;
+.ck-tab.on .ck-tab-w {
   color: #1f2328;
   font-weight: 600;
 }
 
-.ck-nav a .ic {
+.ck-tab-w .ic {
   color: #8a94a3;
+}
+
+.ck-tab-slot {
+  display: contents;
+}
+
+.appbar a.ck-new-n {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #cf222e;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.appbar a.ck-new-n:hover {
+  background: #a40e26;
 }
 
 .ck-searchwrap {
   position: relative;
   flex: 0 1 220px;
+  min-width: 160px;
+}
+
+/* Below 1024 px the mark of a lost watch shows its icon alone, its words kept for a screen reader and in its tooltip,
+   the tabs drop their icons and keep their words, and the bar's spaces narrow, so that the search keeps 160 px down
+   to 780 px with the mark shown, and the bar stays on one line from 700 px up with the search giving way to 90 px. */
+@media (max-width: 1023px) {
+  .ck-bar {
+    gap: 10px;
+    padding: 0 16px;
+  }
+
+  .ck-tab {
+    padding: 0 10px;
+  }
+
+  .ck-tab-w .ic {
+    display: none;
+  }
+
+  .ck-searchwrap {
+    min-width: 90px;
+  }
+
+  .ck-lost {
+    position: relative;
+    gap: 0;
+    padding: 3px 5px;
+  }
+
+  .ck-lost-w {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .ck-search {
@@ -78,13 +154,9 @@
   white-space: nowrap;
 }
 
-/* The feed button, the inbox and the settings: an icon with a small number of what waits. */
-.ck-feedbtn,
+/* The inbox and the settings: an icon with a small number of what waits. */
 .ck-ibtn {
   position: relative;
-}
-
-.ck-ibtn {
   width: 34px;
   height: 34px;
   color: #59636e;
@@ -123,8 +195,7 @@
   text-align: center;
 }
 
-.ck-ib-n.warn,
-.ck-ib-n.ck-new-n {
+.ck-ib-n.warn {
   background: #cf222e;
   color: #fff;
 }
@@ -186,148 +257,6 @@
 .ck-set-kbd {
   margin-left: auto;
   font-size: 11px;
-}
-
-/* The feed, as the panel of reviews it grew from: pinned projects as tiles in a tinted block, the open and the ready
-   reviews, and the inbox in a tinted band, each under a head of its own. */
-.menu.reviews-menu.ck-feed {
-  padding: 0 0 16px;
-}
-
-.ck-feed-sec {
-  padding: 14px 10px 12px;
-  border-top: 1px solid #e6e9ed;
-}
-
-.ck-feed-sec:first-child {
-  border-top: 0;
-}
-
-.ck-feed-h,
-.ck-feed .rv-gh {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 6px 8px;
-  color: #1f2328;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
-.ck-feed .rv-group + .rv-group {
-  margin-top: 12px;
-}
-
-.ck-feed-h .ic {
-  color: #8a94a3;
-}
-
-.ck-feed-hint {
-  margin-left: auto;
-  color: #8a94a3;
-  font-size: 11.5px;
-  font-weight: 400;
-}
-
-.ck-feed-pinned {
-  border-bottom: 1px solid #e4dbf7;
-  background: #f8f5fe;
-}
-
-.ck-feed-pinned .ck-feed-h .ic {
-  color: #8250df;
-}
-
-.ck-feed-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0 4px;
-}
-
-.appbar a.ck-feed-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  min-height: 82px;
-  padding: 9px 10px;
-  border: 1px solid #e0d4f7;
-  border-radius: 11px;
-  background: #fff;
-  color: #1f2328;
-  text-decoration: none;
-}
-
-.appbar a.ck-feed-tile:hover {
-  border-color: #b89be6;
-  background: #fdfbff;
-}
-
-.ck-feed-tile > .ic {
-  width: 16px;
-  height: 16px;
-  color: #8250df;
-}
-
-.ck-feed-tile-t {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.3;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.ck-feed-tile-p {
-  margin-top: auto;
-  overflow: hidden;
-  color: #8a94a3;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ck-feed .rv-ph {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.ck-feed-inbox {
-  border-top-color: #f1dcc0;
-  background: #fffaf3;
-}
-
-.ck-feed-inbox .ck-feed-h .ic {
-  color: #bc4c00;
-}
-
-.ck-feed-inbox .rv-row {
-  padding-top: 4px;
-  padding-bottom: 4px;
-  font-size: 12.5px;
-}
-
-.ck-feed-inbox .rv-row:hover {
-  background: #fff1e0;
-}
-
-.ck-feed-inbox .rv-t {
-  font-weight: 500;
-}
-
-.ck-feed-inbox .rv-where {
-  max-width: 40%;
-}
-
-.rv-all.ck-feed-more {
-  display: block;
-  margin: 8px 10px 0;
-  padding-top: 0;
-  border-top: 0;
-  font-size: 12.5px;
 }
 
 /* The search's popup: a result is its kind, its state, its title and its id. */
@@ -563,24 +492,6 @@
 
 .ck-hint.sync-log {
   margin: 0 0 14px;
-}
-
-/* Rule 144: a pinned view in the feed, its name opening Issues at its address, with Rename and Unpin beside it. */
-.ck-feed-view {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.ck-feed-view .ck-feed-vlink {
-  flex: 1;
-  min-width: 0;
-}
-
-.ck-feed-view .icon-btn {
-  flex: none;
-  width: 26px;
-  height: 26px;
 }
 
 /* Rules 192 to 198: the way back, the line between the notices and #app on an issue's and a review's page. It has one

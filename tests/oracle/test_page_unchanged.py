@@ -90,7 +90,7 @@ def test_an_unchanged_file_with_a_thread_has_a_card_with_the_lines_around_it(rep
     tid = server.new_thread(name, path="same.txt", side="new", lines=(8, 9), commit=head, body="On a file outside the changes.")
     kept(repo, {"same.txt": "Line 0.\n" + numbered(20)})
     page.goto(server.url(f"/reviews/{name}"))
-    expect(page.locator("[data-cd=review-facts]")).to_contain_text("3 files changed")
+    expect(files_count(page)).to_have_text("3")
     expect(page.locator(".ov-side .s-file")).to_have_count(3)
 
     page.locator("[data-cd=tab][data-tab=files]").click()
@@ -303,7 +303,7 @@ def test_a_review_whose_branch_changes_nothing_shows_cards_for_its_threads(repo,
     expect(page.locator("[data-cd=no-changes]")).to_have_text("The branch changes no files.")
     expect(thread(card(page, "notes.txt"), tid)).to_be_visible()
     expect(page.locator('.tfile[data-path="notes.txt"]')).to_have_count(1)
-    expect(page.locator("[data-cd=review-facts]")).to_contain_text("0 files changed")
+    expect(page.locator("[data-cd=review-facts]")).not_to_contain_text("files changed")
     expect(files_count(page)).to_have_text("0")
 
 

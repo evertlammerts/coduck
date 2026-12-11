@@ -143,8 +143,8 @@ def mark(page: Page) -> Locator:
 
 
 def sentence(page: Page) -> Locator:
-    """The sentence of rule 461 in the branch line."""
-    return rp.facts(page).locator(cd("review-branch")).locator(cd("branch-relation"))
+    """The sentence of rule 461, from 1.7.0 a line of its own in the head under the line of the branch."""
+    return rp.facts(page).locator(cd("branch-relation"))
 
 
 def record_button(page: Page) -> Locator:

@@ -305,10 +305,6 @@ kbd {
   flex: none;
 }
 
-.menu-btn {
-  color: #1f2328;
-}
-
 .top-t {
   max-width: 32ch;
   overflow: hidden;
@@ -374,119 +370,6 @@ kbd {
   gap: 10px;
   color: #6a737d;
   font-size: 12.5px;
-}
-
-.menu.reviews-menu {
-  position: fixed;
-  top: 56px;
-  bottom: 0;
-  left: 0;
-  z-index: 55;
-  width: min(460px, 100vw);
-  min-width: 0;
-  padding: 6px 8px 16px;
-  border-width: 0 1px 0 0;
-  border-radius: 0;
-  overflow: hidden auto;
-  box-shadow: 8px 0 24px rgba(31, 35, 40, 0.12);
-}
-
-.rv-group + .rv-group {
-  margin-top: 6px;
-}
-
-.rv-gh {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 10px 4px;
-  color: #59636e;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.rv-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 7px;
-  color: inherit;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-a.rv-row:hover {
-  background: #f3f6f9;
-}
-
-.rv-row[aria-current] {
-  background: #eaf3ff;
-}
-
-.rv-row .wait,
-.rv-row .state {
-  flex: none;
-  font-size: 11.5px;
-}
-
-.rv-row .state {
-  padding: 0 8px;
-  line-height: 19px;
-}
-
-.rv-row .state .ic {
-  width: 11px;
-  height: 11px;
-}
-
-.rv-t {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-
-.rv-where {
-  flex: none;
-  max-width: 30%;
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #6a737d;
-  font-size: 12px;
-}
-
-.rv-ph {
-  margin: 6px 10px 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #6a737d;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.rv-project .rv-row {
-  margin-left: 14px;
-}
-
-.rv-note {
-  margin: 4px 10px 8px;
-  color: #6a737d;
-}
-
-.rv-all {
-  display: block;
-  margin: 10px 10px 0;
-  padding-top: 10px;
-  border-top: 1px solid #eef0f3;
-  color: #0969da;
-  text-decoration: none;
-}
-
-.rv-all:hover {
-  text-decoration: underline;
 }
 
 .ref {
@@ -899,40 +782,191 @@ a.rv-row:hover {
   background: #fff;
 }
 
-.rv-facts.ck-hmeta {
+/* The head under the review's bar: where the review belongs, where it lands and who opened it, and the notices. */
+.rv-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
   margin: 0;
-}
-
-.rv-facts .ck-hline {
   color: #59636e;
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
-.rv-facts .ck-hline b {
-  color: #1f2328;
+.rv-belongs > .ck-hsep {
+  margin: 0 2px;
 }
 
-.rv-facts .commits {
+.rv-lands .ck-hsep {
+  margin: 0 8px;
+}
+
+.rv-quiet {
+  color: #6a737d;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+/* Line 1 never wraps: fitWhere in review.js sets the widths of the titles it cuts and folds the second entry. */
+.rv-belongs {
+  display: flex;
   flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+  line-height: 22px;
+  white-space: nowrap;
 }
 
-.rv-branch .ref {
-  padding: 1px 7px;
-  font-size: 11.5px;
+.rv-belongs > * {
+  flex: none;
 }
 
-.rv-branch .ck-hpart > .ic {
+.rv-wprod {
+  display: inline-flex;
+}
+
+.rv-prod-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-belongs > .rv-entry {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.rv-belongs > .rv-entry + .rv-entry {
+  margin-left: 4px;
+}
+
+.rv-belongs > .rv-entry.folded {
+  display: none;
+}
+
+.rv-entry > .ck-ref,
+.rv-entry > .pchip {
+  flex: 0 0 auto;
+}
+
+.rv-entry > .ck-ref > span {
+  flex: 0 0 auto;
+}
+
+.rv-entry .pchip-t {
+  flex: 0 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-crumb {
+  color: #8c959f;
+}
+
+.rv-more {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #0969da;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rv-more:hover,
+.rv-more:focus-visible {
+  background: #eaf3ff;
+}
+
+/* Line 2, in two groups: where the branch lands, and who opened the review. fitLands in review.js cuts the branch,
+   then puts who on a line of its own, then cuts the repositories. The commits' menu opens under Who, so only Where
+   hides what runs over. */
+.rv-lands {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.rv-lwhere {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.rv-lwhere > * {
+  flex: none;
+}
+
+.rv-lwhere > .ic {
   color: #8a94a3;
 }
 
-/* Rule 461: the sentence of how the code here stands, which wraps under the branch where the line has no room. */
-.rv-branch {
-  row-gap: 4px;
+.rv-repo {
+  overflow: hidden;
+  color: #1f2328;
+  font-weight: 600;
+  text-overflow: ellipsis;
 }
 
+.rv-repo.rv-quiet {
+  font-weight: 400;
+}
+
+.rv-lwhere > .ref {
+  overflow: hidden;
+  padding: 1px 7px;
+  font-size: 11.5px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+
+.rv-lwho {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.rv-lwho .ck-hpart {
+  flex-wrap: nowrap;
+}
+
+.rv-lwho b {
+  color: #1f2328;
+}
+
+.rv-lands.who-apart {
+  flex-wrap: wrap;
+}
+
+/* Who on a line of its own; in a column narrower than that line its parts go on to another. */
+.rv-lands.who-apart > .rv-lwho {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.rv-lands.who-apart .rv-ldot {
+  display: none;
+}
+
+/* Rule 461: the sentence of how the code here stands, a line of its own under line 2. */
 .rv-relsent {
   min-width: 0;
-  margin-left: 8px;
+  margin: 0;
   color: #7d4e00;
   font-size: 12.5px;
   line-height: 20px;
@@ -1084,12 +1118,46 @@ a.rv-row:hover {
   font-weight: 600;
 }
 
-/* Rule 121: Part of, the issues and projects that name the review. */
+/* About this review, in Overview's column: Part of, the code here and a row of buttons; nothing in it leaves it. */
+.rv-about {
+  min-width: 0;
+}
+
+.rv-part-h {
+  margin: 0 0 8px;
+  color: #59636e;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.rv-part-h > * {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.rv-part-h .rv-part-t {
+  color: #1f2328;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rv-part-h:focus {
+  outline: none;
+}
+
+.rv-part-h:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid #0969da;
+  outline-offset: 2px;
+}
+
+/* Rule 121: Part of, the issues and projects that name the review, each a chip with its cross inside its border. */
 .rv-adds {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 2px 0 10px;
+  margin: 8px 0 0;
 }
 
 .rv-holders {
@@ -1097,22 +1165,48 @@ a.rv-row:hover {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+  min-width: 0;
 }
 
 .rv-holder {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   max-width: 100%;
   min-width: 0;
+  padding: 0 3px 0 0;
+  border: 1px solid #d8dee4;
+  border-radius: 999px;
+  background: #fff;
+}
+
+.rv-holder[data-kind="project"] {
+  border-color: #ddd0f3;
+  background: #f6f1fd;
 }
 
 .rv-holder > .ck-ref,
 .rv-holder > .pchip {
+  flex: 0 1 auto;
   min-width: 0;
+  border: 0;
+  background: none;
 }
 
-.rv-holder.through .muted-sm {
+.rv-holder > .pchip {
+  overflow: hidden;
+}
+
+.pchip-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-holder .rv-through {
+  flex: none;
+  margin: 0 2px;
   color: #6a737d;
   font-size: 12px;
   white-space: nowrap;
@@ -1120,6 +1214,60 @@ a.rv-row:hover {
 
 .rv-holder.through a {
   color: #0969da;
+}
+
+.rv-holder.through {
+  padding-right: 8px;
+}
+
+.rv-code {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  margin: 12px 0 0;
+  font-size: 12.5px;
+}
+
+.rv-code-k {
+  color: #59636e;
+}
+
+/* The path keeps its end in view: written right to left, it is cut at its start, while bdi keeps its own order. */
+.rv-code-p {
+  overflow: hidden;
+  color: #46525f;
+  font-size: 11.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+}
+
+.rv-about-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.rv-about-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rv-about-btns .btn .ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* The column widens where the page has the room, so that About's chips keep more of their titles. */
+@media (min-width: 1200px) {
+  .ov-grid {
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
 }
 
 .rv-x {

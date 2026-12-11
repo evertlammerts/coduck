@@ -144,7 +144,7 @@ function nowhere(p) {
 // other problems of the group make the file unusable.
 function meanwhile(p, thing) {
   if (p.group === "stray") return "It is in no view of the page; every other file is read as usual.";
-  if (p.group === "review") return "The review is on no list, in no feed and in no count, and its ref stays as it is; every other review is read as usual.";
+  if (p.group === "review") return "The review is on no list and in no count, and its ref stays as it is; every other review is read as usual.";
   if (p.group === "repository") return "CoDuck reads nothing of that kind and writes none until it is a folder; the other folders are read as usual.";
   if (p.group === "product") return `The ${p.kind} shows under no product, with this problem: in the lists of all products, and in no product's own. Its other fields are used.`;
   if (p.group === "reference") {

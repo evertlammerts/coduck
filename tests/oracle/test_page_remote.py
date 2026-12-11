@@ -366,7 +366,7 @@ def test_the_settings_row_says_the_state_of_the_remote(coduck, server, isolated,
     tab.goto(server.url("/issues"))
     open_settings(tab)
 
-    pf.expect_attrs(tab.locator(cd("settings-menu")).locator(cd("settings-item")), "data-item", ["products", "remote", "held", "problems", "keys"])
+    pf.expect_attrs(tab.locator(cd("settings-menu")).locator(cd("settings-item")), "data-item", ["remote", "held", "problems", "keys"])
     row = remote_row(tab)
     expect(row).to_have_attribute("data-state", "none")
     expect(row).to_contain_text("Remote")

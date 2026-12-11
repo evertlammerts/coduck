@@ -4,13 +4,13 @@
 // set, add and remove change its product and labels.
 // Takes CoDuck from core.js and WATCH_SHOWN_MS, WATCH_HIDDEN_MS, nameSegment and getJson from state.js. Offers rows,
 // view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about,
-// readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote,
+// readAgain, listing, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote,
 // setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor,
 // above, below, FOLDER.
 import { CoDuck as R } from "./core.js";
 import { WATCH_SHOWN_MS, WATCH_HIDDEN_MS, nameSegment, getJson } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listing, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products", review: "reviews" };
 
@@ -181,8 +181,13 @@ function read(path, answers = [404], main = "version") {
 const readAgain = () => changed({ version: true, comments: true, pins: false, reviews: false, own: false });
 
 const rows = (kind) => {
-  if (kind === "review") reviewsRead = true;
-  return read(`/api/${FOLDER[kind]}`).then((a) => a[FOLDER[kind]]);
+  const path = `/api/${FOLDER[kind]}`;
+  if (kind === "review") {
+    reviewsRead = true;
+    // A read of its own is kept from its start, since the cache holds it from then on.
+    if (!cache.has(path)) reviewsKept = reviewsAsked += 1;
+  }
+  return read(path).then((a) => a[FOLDER[kind]]);
 };
 const view = (kind, name) => read(`/api/${FOLDER[kind]}/${nameSegment(name)}`).then((a) => a[kind]);
 // The view of one thing with the version of main it was read at.
@@ -494,7 +499,16 @@ function changed(change, keep = false) {
 // tells them when a view read the reviews before it. What else was read stays.
 let listedAt = null;
 let reviewsRead = false;
-function listed(answer, version) {
+// Every read of the reviews takes a number as it is sent, and an answer is kept only while no read sent after it was
+// kept already, so that an older listing never replaces a newer one.
+let reviewsAsked = 0;
+let reviewsKept = 0;
+// Gives the number of the read of the reviews that list.js sends now, which listed is given with its answer.
+const listing = () => (reviewsAsked += 1);
+// The listing keeps the reviews the views read but where a read sent after it was kept already.
+function listed(answer, version, asked) {
+  if (asked < reviewsKept) return;
+  reviewsKept = asked;
   const moved = listedAt === null ? reviewsRead : version !== listedAt;
   listedAt = version;
   cache.set(`/api/${FOLDER.review}`, Promise.resolve(answer));

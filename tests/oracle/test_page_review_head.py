@@ -9,7 +9,11 @@ Open threads, Commits. The column's Part of adds the review to issues and projec
 files, and shows a project reached through an issue without a cross; there are two tabs. A change of product or
 labels is an event of the conversation and ends no approval. Each control writes once per activation, keeps an open
 menu and what is typed through a redraw, says when its write fails and keeps what was typed, and a read answered late
-never replaces a newer one. Driven through the data-cd hooks."""
+never replaces a newer one. From 1.7.0 the first line holds no id; the facts are two lines, where the review belongs,
+its product first, and where it lands with who opened it and its commits, the counts of files, threads and drafts
+standing on the tab and in the column; and About this review stands in Part of's place in the column, with Part of,
+the code here, Change base, Change the product for a review named before 1.5.0, and Copy name. Driven through the
+data-cd hooks."""
 
 import re
 
@@ -33,7 +37,7 @@ HOLDERS = {
     f"projects/{PROJECT}.md": sf.project("The review page", issues=[OTHER_ISSUE]),
     f"projects/{LIST_PROJECT}.md": sf.project("The reviews list"),
 }
-FIRST_LINE = ("review-state", "top-title", "num", "mode", "post-all")
+FIRST_LINE = ("review-state", "top-title", "mode", "post-all")
 
 
 def post_all_says(n: int) -> re.Pattern:
@@ -51,15 +55,18 @@ def test_the_head_shows_state_title_id_mode_and_post_all(repo, coduck, note, ser
     expect(state).to_have_attribute("data-state", "needs-input")
     expect(state).to_have_text("Needs input")
     expect(first.locator(cd("top-title"))).to_have_text(g.TITLE)
-    expect(first.locator(cd("num"))).to_have_text("feature")
+    expect(first.locator(cd("num"))).to_have_count(0)
     expect(first.locator(cd("mode")).locator("[data-mode=scratch]")).to_have_class(ON)
     expect(first.locator(cd("mode")).locator("[data-mode=direct]")).not_to_have_class(ON)
     expect(first.locator(cd("post-all"))).to_have_text(post_all_says(1))
     boxes = [rp.box(first.locator(cd(hook))) for hook in FIRST_LINE]
     assert [b["x"] for b in boxes] == sorted(b["x"] for b in boxes)
     assert max(b["y"] for b in boxes) < min(b["y"] + b["height"] for b in boxes)
-    for words in ("1 commit", "3 files changed", "0 open threads", "1 draft"):
-        expect(facts).to_contain_text(words)
+    expect(facts).to_contain_text("1 commit")
+    for words in ("files changed", "open thread", "draft"):
+        expect(facts).not_to_contain_text(words)
+    expect(rp.tab_button(tab, "files").locator(".cnt")).to_have_text("3")
+    expect(tab.locator('[data-sec="threads"]')).to_contain_text("0 open")
     author = facts.locator(cd("review-author"))
     expect(author).to_contain_text(f"{rp.AGENT}")
     expect(author).to_contain_text("opened this review")
@@ -67,8 +74,11 @@ def test_the_head_shows_state_title_id_mode_and_post_all(repo, coduck, note, ser
     expect(author.locator("time")).to_have_count(1)
     branch = facts.locator(cd("review-branch"))
     expect(branch).to_contain_text(re.compile(r"feature\s*into\s*main"))
-    expect(branch.locator(cd("change-base"))).to_have_count(1)
-    expect(facts.locator(cd("review-name"))).to_contain_text(name)
+    expect(facts.locator(cd("change-base"))).to_have_count(0)
+    about = tab.locator(cd("review-about"))
+    expect(about.locator(cd("change-base"))).to_have_count(1)
+    expect(facts.locator(cd("review-name"))).to_have_count(0)
+    expect(about.locator(cd("name-copy"))).to_have_attribute("title", name)
     expect(facts.locator(cd("clone-missing"))).to_have_count(0)
 
     server.post_all(name, "approve").expect_ok()
@@ -76,7 +86,7 @@ def test_the_head_shows_state_title_id_mode_and_post_all(repo, coduck, note, ser
     expect(state).to_have_attribute("data-state", "approved")
     expect(state).to_have_text("Approved")
     expect(first.locator(cd("post-all"))).to_have_text(post_all_says(0))
-    expect(facts).to_contain_text("1 open thread")
+    expect(tab.locator('[data-sec="threads"]')).to_contain_text("1 open")
     expect(facts).not_to_contain_text("draft")
 
     server.done(name).expect_ok()
@@ -92,18 +102,23 @@ def test_the_product_pill_changes_with_change(repo, coduck, note, server, isolat
     name = g.named_before(rp.store(isolated), rp.opened(coduck, repo.worktree, note))
     server.post_all(name, "approve", "Fine as it is.").expect_ok()
     shown, picker = rp.product(tab), pf.menu(tab, "product")
+    # From 1.7.0 Change the product and its question mark stand in About this review, the question mark without the
+    # clone, which Code here names.
+    change = tab.locator(cd("review-about")).locator(cd("about-product"))
     pill = shown.locator(cd("product-pill"))
     tab.goto(rp.address(server, name))
     expect(pill).to_have_text("CoDuck")
     expect(pill).to_have_attribute("href", f"/products/{rp.PRODUCT}")
     expect(rp.state_pill(tab)).to_have_attribute("data-state", "approved")
-    found = rp.help_of(tab, shown)
-    for words in ("origin", g.ORIGIN, rp.clone_of(repo)):
+    found = rp.help_of(tab, change)
+    for words in ("origin", g.ORIGIN):
         expect(found).to_contain_text(words)
+    expect(found).not_to_contain_text(rp.clone_of(repo))
     tab.keyboard.press("Escape")
+    expect(tab.locator(cd("review-about")).locator(cd("code-path"))).to_have_attribute("title", rp.clone_of(repo))
     before, main_before = rp.tip(isolated, name), sf.main(rp.store(isolated))
 
-    shown.locator(cd("product-change")).click()
+    change.locator(cd("product-change")).click()
 
     expect(picker).to_be_visible()
     pf.expect_attrs(picker.locator(cd("ck-choice")), "data-value", [rp.PRODUCT, rp.SERVER_PRODUCT])
@@ -124,9 +139,9 @@ def test_the_product_pill_changes_with_change(repo, coduck, note, server, isolat
     expect(event).to_contain_text(rp.REVIEWER)
     expect(rp.state_pill(tab)).to_have_attribute("data-state", "approved")
     assert server.entry(name)["status"] == "approved"
-    changed = rp.help_of(tab, shown)
+    changed = rp.help_of(tab, change)
     expect(changed).to_contain_text(re.compile("changed", re.IGNORECASE))
-    expect(changed).to_contain_text(rp.clone_of(repo))
+    expect(changed).not_to_contain_text(rp.clone_of(repo))
 
 
 def test_a_product_that_is_gone_shows_no_such_product_and_can_be_changed(repo, coduck, note, server, isolated, tab):
@@ -138,10 +153,12 @@ def test_a_product_that_is_gone_shows_no_such_product_and_can_be_changed(repo, c
 
     tab.goto(rp.address(server, name))
 
-    expect(shown).to_contain_text(f"{rp.SERVER_PRODUCT}: no such product")
+    # From 1.7.0 the head reads "under no product", no link, and Change the product stands in About this review.
+    expect(shown).to_have_text("under no product")
     expect(shown.locator(cd("product-pill"))).to_have_count(0)
+    expect(shown.locator("a")).to_have_count(0)
 
-    shown.locator(cd("product-change")).click()
+    tab.locator(cd("review-about")).locator(cd("product-change")).click()
     pf.choice(pf.menu(tab, "product"), rp.PRODUCT).click()
 
     expect(shown.locator(cd("product-pill"))).to_have_text("CoDuck")
@@ -206,7 +223,7 @@ def test_a_label_the_product_does_not_offer_is_kept_and_marked(repo, coduck, not
     expect(rp.label(tab, "page")).not_to_have_attribute("data-stray", "1")
     expect(rp.label(tab, "flaky")).to_have_attribute("data-stray", "1")
 
-    rp.product(tab).locator(cd("product-change")).click()
+    tab.locator(cd("review-about")).locator(cd("product-change")).click()
     pf.choice(pf.menu(tab, "product"), rp.SERVER_PRODUCT).click()
 
     expect(rp.product(tab).locator(cd("product-pill"))).to_have_text("CoDuck's server")
@@ -223,9 +240,10 @@ def test_a_label_the_product_does_not_offer_is_kept_and_marked(repo, coduck, not
 def test_the_name_copies(repo, coduck, note, server, tab):
     name = rp.opened(coduck, repo.worktree, note)
     tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    shown = rp.facts(tab).locator(cd("review-name"))
+    # From 1.7.0 the name is Copy name in About this review, the name in its tooltip.
+    shown = tab.locator(cd("review-about")).locator(cd("about-name"))
     tab.goto(rp.address(server, name))
-    expect(shown).to_contain_text(name)
+    expect(shown.locator(cd("name-copy"))).to_have_attribute("title", name)
 
     shown.locator(cd("name-copy")).click()
 
@@ -238,11 +256,11 @@ def test_the_name_copies(repo, coduck, note, server, tab):
 def test_the_name_of_a_review_made_from_one_of_before_says_where_it_was_made_from(repo, coduck, note, server, isolated, tab):
     name = rp.opened(coduck, repo.worktree, note)
     g.rewrite_review(rp.store(isolated), name, rp.kept(isolated, name).review | {"formerly": "example-tool/4"}, message="migrate\n")
-    shown = rp.facts(tab).locator(cd("review-name"))
+    shown = tab.locator(cd("review-about")).locator(cd("about-name"))
 
     tab.goto(rp.address(server, name))
 
-    expect(shown).to_contain_text(name)
+    expect(shown.locator(cd("name-copy"))).to_have_attribute("title", name)
     told = rp.help_of(tab, shown)
     expect(told).to_contain_text("never changes")
     expect(told).to_contain_text("Made from the review example-tool/4")
@@ -338,8 +356,8 @@ def test_a_missing_clone_says_so(repo, coduck, note, server, isolated, tab, tmp_
 
     expect(missing).to_contain_text(f"No clone of this machine holds the branch {g.BRANCH} or the review's recorded head, so the review shows no changes.")
     expect(missing).to_contain_text("coduck product register")
-    for words in ("0 commits", "0 files changed"):
-        expect(facts).to_contain_text(words)
+    expect(facts).to_contain_text("0 commits")
+    expect(rp.tab_button(tab, "files").locator(".cnt")).to_have_text("0")
     expect(rp.state_pill(tab)).to_have_attribute("data-state", "needs-input")
 
     rp.tab_button(tab, "files").click()
@@ -424,7 +442,7 @@ def test_a_double_click_on_a_choice_of_change_writes_once(repo, coduck, note, se
     expect(rp.product(tab).locator(cd("product-pill"))).to_have_text("CoDuck")
     held = rp.held(tab, "PUT", f"/api/reviews/{name}/product")
 
-    rp.product(tab).locator(cd("product-change")).click()
+    tab.locator(cd("review-about")).locator(cd("product-change")).click()
     pf.choice(pf.menu(tab, "product"), rp.SERVER_PRODUCT).dblclick()
     rp.pumped(tab, lambda: held.seen >= 1, what="the change sent")
     held.release()
@@ -572,7 +590,8 @@ def test_a_late_read_never_replaces_a_newer_one(repo, coduck, note, server, isol
 
 # ==== 1.3.0
 
-COLUMN = ["notes", "yours", "labels", "part", "files", "threads", "commits"]
+# From 1.7.0 About this review, which holds Part of, stands in Part of's place.
+COLUMN = ["notes", "yours", "labels", "about", "files", "threads", "commits"]
 
 
 def column(page):
@@ -592,7 +611,7 @@ def test_the_overview_column_holds_notes_yours_labels_part_of_files_threads_comm
 
     labels = tab.locator('[data-sec="labels"]')
     expect(labels.locator(cd("review-labels"))).to_have_count(1)
-    expect(tab.locator('[data-sec="part"]').locator(cd("part-of"))).to_have_count(1)
+    expect(tab.locator('[data-sec="about"]').locator(cd("part-of"))).to_have_count(1)
     expect(tab.locator('[data-sec="files"]')).to_contain_text("Files changed")
     expect(tab.locator('[data-sec="threads"]')).to_contain_text("doc.md")
     expect(tab.locator('[data-sec="notes"]')).to_contain_text("Notes")

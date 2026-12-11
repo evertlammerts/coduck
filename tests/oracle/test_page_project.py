@@ -189,9 +189,9 @@ def test_pin_on_the_page(server, example_state, tab, isolated):
     tab.reload()
 
     expect(pin).to_have_text("Pinned")
-    pf.app_bar(tab).locator(cd("menu")).click()
-    expect(tab.locator(cd("feed-pin", name="1-the-feed"))).to_be_visible()
-    tab.keyboard.press("Escape")
+    tab.goto(server.url("/"))
+    expect(tab.locator(cd("home-project", name="1-the-feed"))).to_be_visible()
+    tab.go_back()
 
     pin.click()
 

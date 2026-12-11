@@ -139,7 +139,7 @@ a.projects-tile-t:hover {
   font-size: 13px;
 }
 
-/* A pin on a project: pinned projects stand at the top of Projects and in the feed. */
+/* A pin on a project: pinned projects stand at the top of Projects and on Home. */
 
 .projects-pin {
   display: inline-grid;

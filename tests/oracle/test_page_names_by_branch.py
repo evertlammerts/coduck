@@ -217,11 +217,8 @@ def test_a_name_with_a_slash_is_one_segment_of_every_address_and_keeps_its_colon
 
     tab.goto(address_of(server, FIRST_AT))
     expect(rp.head(tab)).to_have_attribute("data-name", FIRST)
-    pf.app_bar(tab).locator(cd("menu")).click()
-    feed_row = tab.locator(cd("menu-panel")).locator(cd("menu-row", review=SECOND))
-    expect(feed_row).to_have_attribute("href", review)
-
-    feed_row.click()
+    tab.goto(server.url("/reviews"))
+    rp.row(tab, SECOND).locator(f'a[href="{review}"]').first.click()
 
     expect(rp.head(tab)).to_have_attribute("data-name", SECOND)
     expect_address(tab, review)
@@ -310,20 +307,22 @@ def test_the_short_form_of_a_review_named_by_its_branch_is_its_branch_and_round(
 
     tab.goto(address_of(server, SECOND_AT))
 
-    expect(rp.head(tab).locator(cd("num"))).to_have_text(f"{BRANCH}:2")
+    # From 1.7.0 the review's bar holds no id, of any review.
+    expect(rp.head(tab)).to_have_attribute("data-name", SECOND)
+    expect(rp.head(tab).locator(cd("num"))).to_have_count(0)
 
     tab.goto(address_of(server, FIRST_AT))
 
-    expect(rp.head(tab).locator(cd("num"))).to_have_text(BRANCH)
+    expect(rp.head(tab)).to_have_attribute("data-name", FIRST)
+    expect(rp.head(tab).locator(cd("num"))).to_have_count(0)
 
     tab.goto(rp.address(server, DEFAULT))
 
-    expect(rp.head(tab).locator(cd("num"))).to_have_text("feature")
+    expect(rp.head(tab)).to_have_attribute("data-name", DEFAULT)
+    expect(rp.head(tab).locator(cd("num"))).to_have_count(0)
     said = rp.conversation(tab).locator(cd("message")).last
     expect(said.get_by_role("link", name=f"review {BRANCH}:2 thread conversation", exact=True)).to_have_attribute("href", to_second)
     expect(said.get_by_role("link", name="review feature thread conversation", exact=True)).to_have_attribute("href", to_default)
-    pf.app_bar(tab).locator(cd("menu")).click()
-    expect(tab.locator(cd("menu-panel")).locator(cd("menu-row", review=SECOND)).locator(cd("menu-where"))).to_have_text(f"{BRANCH}:2")
 
     tab.goto(server.url("/reviews"))
 
@@ -347,38 +346,42 @@ def test_a_review_named_by_its_product_offers_no_change_of_product(repo, coduck,
     rp.seeded(isolated)
     name = rp.opened(coduck, repo.worktree, note)
     tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    shown, box = rp.product(tab), rp.facts(tab).locator(cd("review-name"))
+    # From 1.7.0 the product stands in the head with no control, and the name is Copy name in About this review, whose
+    # question mark says that the review keeps its product.
+    shown, box = rp.product(tab), tab.locator(cd("review-about")).locator(cd("about-name"))
 
     tab.goto(rp.address(server, name))
 
     expect(shown.locator(cd("product-pill"))).to_have_text("CoDuck")
-    expect(shown.locator(cd("product-change"))).to_have_count(0)
-    expect(rp.help_of(tab, shown)).to_contain_text(KEEPS)
-    tab.keyboard.press("Escape")
-    expect(box).to_contain_text(DEFAULT)
+    expect(tab.locator(cd("product-change"))).to_have_count(0)
+    expect(box.locator(cd("name-copy"))).to_have_attribute("title", DEFAULT)
 
     box.locator(cd("name-copy")).click()
 
     rp.copied(tab, DEFAULT)
-    expect(rp.help_of(tab, box)).to_contain_text(ROUNDS)
+    told = rp.help_of(tab, box)
+    expect(told).to_contain_text(ROUNDS)
+    expect(told).to_contain_text(KEEPS)
 
 
 def test_a_review_named_before_keeps_change(repo, coduck, note, server, isolated, tab):
     rp.seeded(isolated)
     name = named_before(isolated, rp.opened(coduck, repo.worktree, note), rp.NAME)
-    shown, box = rp.product(tab), rp.facts(tab).locator(cd("review-name"))
+    # From 1.7.0 Change the product and the name stand in About this review, and the bar holds no id.
+    about = tab.locator(cd("review-about"))
+    shown, change, box = rp.product(tab), about.locator(cd("about-product")), about.locator(cd("about-name"))
 
     tab.goto(rp.address(server, name))
 
     expect(rp.head(tab)).to_have_attribute("data-name", name)
-    expect(rp.head(tab).locator(cd("num"))).to_have_text("1")
-    expect(shown.locator(cd("product-change"))).to_have_count(1)
-    expect(rp.help_of(tab, shown)).not_to_contain_text(KEEPS)
+    expect(rp.head(tab).locator(cd("num"))).to_have_count(0)
+    expect(change.locator(cd("product-change"))).to_have_count(1)
+    expect(rp.help_of(tab, change)).not_to_contain_text(KEEPS)
     tab.keyboard.press("Escape")
     expect(rp.help_of(tab, box)).not_to_contain_text(ROUNDS)
     tab.keyboard.press("Escape")
 
-    shown.locator(cd("product-change")).click()
+    change.locator(cd("product-change")).click()
     pf.choice(pf.menu(tab, "product"), rp.SERVER_PRODUCT).click()
 
     expect(shown.locator(cd("product-pill"))).to_have_text("CoDuck's server")
@@ -401,11 +404,12 @@ def test_a_review_with_no_clone_on_this_machine_says_so(repo, coduck, note, serv
     expect(missing).to_contain_text(NO_CLONE.format(branch=BRANCH))
     expect(missing).to_contain_text("coduck product register")
     expect(missing).not_to_contain_text(clone)
-    for scope in (rp.product(tab), rp.facts(tab).locator(cd("review-branch"))):
-        told = rp.help_of(tab, scope)
-        expect(told).to_contain_text("no clone of this machine")
-        expect(told).not_to_contain_text(clone)
-        tab.keyboard.press("Escape")
+    # From 1.7.0 Code here in About this review names the clone, where the product's and the branch's question marks
+    # did.
+    here = tab.locator(cd("review-about")).locator(cd("code-here"))
+    expect(here).to_contain_text("No clone of this machine")
+    expect(here).not_to_contain_text(clone)
+    expect(rp.facts(tab)).not_to_contain_text(clone)
 
     tab.goto(server.url("/reviews"))
 
@@ -517,6 +521,14 @@ BASES = {
     "remote-elsewhere": (("-b", "origin/main"), "elsewhere", ("main", g.ORIGIN, None), ("main", "main", "false")),
     "local-gone": (("-b", "release"), "gone", ("release", None, None), ("release", "release", "false")),
 }
+# From 1.7.0 the head of a review shows the base by the record's name, its repository and how the clone reads it in
+# its tooltip; the rows of the lists show it as before.
+HEAD_BASES = {
+    "remote": ("main", "main of coduck, read here as origin/main"),
+    "local": ("main", "main, a local branch of the clone here"),
+    "remote-elsewhere": ("main", "main of coduck, which no remote of the clone here holds"),
+    "local-gone": ("release", "release, a local branch the clone here does not hold"),
+}
 
 
 @pytest.mark.parametrize("case", sorted(BASES))
@@ -534,9 +546,10 @@ def test_the_base_shows_as_this_machine_resolves_it(case, repo, coduck, note, se
 
     tab.goto(rp.address(server, name))
 
-    expect(base_of(tab)).to_have_text(words)
+    head_words, head_title = HEAD_BASES[case]
+    expect(base_of(tab)).to_have_text(head_words)
     expect(base_of(tab)).to_have_attribute("data-remote", remote)
-    expect(base_of(tab)).to_have_attribute("title", title)
+    expect(base_of(tab)).to_have_attribute("title", head_title)
     assert server.entry(name)["baseRef"] == ref
 
     tab.goto(server.url("/reviews"))

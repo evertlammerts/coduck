@@ -287,40 +287,39 @@ there, with the version it went in as `since`, and into the table of that versio
   stars, and the upload, answers `signal` beside what it answers, through `server.written` (rule 421); the routes of the
   remote and of runs do not.
 - The pins are the reviewer's and live in the state repository, in the ref `refs/coduck/pins/home` (`pins.REF`, rule
-  415), whose tree holds `pins.json` alone: `{"format": 1, "projects": [...]}`, the names in the order they were
-  pinned; while a view is pinned, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the
-  views of Issues and of the Reviews list in the order they were pinned, no two of one name and no two of one page of
-  one query; and while a star is set, `{"format": 3, "projects": [...], "views": [...], "stars": {"issues": [...],
-  "reviews": [...]}}`, the full names starred of each kind, each once, in the order starred. It is written in format
-  3 while a star is set, else in format 2 while a view is pinned, else in format 1, so pins no star touched stay what
-  1.1.0 reads and pins no view touched what 1.0.0 reads, and `pins_in` reads the three formats and nothing else. A
-  view's query is the text after the `?` of its page's address, which the server keeps without reading it.
-  Every pin, unpin, pin of a view, rename and unpin of a view, star and removal of a star is an entry of the log of
-  actions and one commit on the pins ref, whose subject names it (`pin project NAME`, `pin view NAME`, `rename view
-  OLD to NEW`, `unpin view NAME`, `star review NAME`, `unstar issue NAME`), made by `pins.write` under the write lock
-  on the pins at the ref's tip and judged by the landing rules of `model.Pins` when it is made and on a replay (rule
-  416), whose applier, `pins.replayed`, builds the same commit again from the same entry and parent: a pin and a star
-  always land, and so do an unpin and the removal of a star, each NOTHING where it is set or gone already; a pin of a
-  view is held back where a view holds its name by then, and is NOTHING where a view holds its page and query, under
-  any name; a rename is made over the old name and lands while a view of that name is pinned and no other holds the
-  new one, is NOTHING where a view holds the new name and none the old one, as after the same rename made on
-  another instance, and else is held back, in the words its write is refused with when it is made now. Made now, a
-  write that changes nothing writes nothing and answers the version the ref has, but an unpin or a removal of what
-  is not set, and a pin of a view whose page and query another view holds under another name, are refused in the
-  words they had.
-  A pin or a star moves no version of `main`, of a review or of a comments ref; the watch's pins digest, the version
-  of the pins ref (rule 418), moves, and every write of the pins answers that version. It reads only what the schema
-  of `pins.json` allows, and of that not two views of one name or two views of one page with one query, which the
-  schema cannot say, and refuses anything else as a whole, a tree with anything but `pins.json` as a plain file
-  among it, in the words `pins.UNREADABLE_WORDS`, repairing nothing; a name that is no project stays until it is
-  unpinned, and a star on a name the listing lacks until its star is taken away. The pins stop nothing else: the
-  routes of pins, views and stars refuse such a ref, but the feed answers its refusal as `pinsProblem` with no pins,
-  the watch gives it the digest `pins.UNREADABLE`, and Projects and a project's page draw without the pins; a replay
-  holds an entry of the pins back on such a ref, in those words, so that nothing overwrites it. An entry of the pins
-  shows, as a change of `main` does, its words (`pins.words_of`): its subject and, for a pin of a view, the view's
-  page and query, which `GET /api/held`, `coduck held list` and the page give, so that the writer of a held one can tell
-  what it asked for. A `pins.json` in the state folder, left by a version before 1.5.0, is read by the migration's
-  step alone, and only while nothing but the migration wrote the pins (rule 417).
+  415), whose tree holds `pins.json` alone: `{"format": 1, "projects": [...]}`, the names in the order they were pinned;
+  while a view is pinned, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views of
+  Issues and of the Reviews list in the order they were pinned, no two of one name and no two of one page of one query;
+  and while a star is set, `{"format": 3, "projects": [...], "views": [...], "stars": {"issues": [...], "reviews":
+  [...]}}`, the full names starred of each kind, each once, in the order starred. It is written in format 3 while a star
+  is set, else in format 2 while a view is pinned, else in format 1, so pins no star touched stay what 1.1.0 reads and
+  pins no view touched what 1.0.0 reads, and `pins_in` reads the three formats and nothing else. A view's query is the
+  text after the `?` of its page's address, which the server keeps without reading it. Every pin, unpin, pin of a view,
+  rename and unpin of a view, star and removal of a star is an entry of the log of actions and one commit on the pins
+  ref, whose subject names it (`pin project NAME`, `pin view NAME`, `rename view OLD to NEW`, `unpin view NAME`, `star
+  review NAME`, `unstar issue NAME`), made by `pins.write` under the write lock on the pins at the ref's tip and judged
+  by the landing rules of `model.Pins` when it is made and on a replay (rule 416), whose applier, `pins.replayed`,
+  builds the same commit again from the same entry and parent: a pin and a star always land, and so do an unpin and the
+  removal of a star, each NOTHING where it is set or gone already; a pin of a view is held back where a view holds its
+  name by then, and is NOTHING where a view holds its page and query, under any name; a rename is made over the old name
+  and lands while a view of that name is pinned and no other holds the new one, is NOTHING where a view holds the new
+  name and none the old one, as after the same rename made on another instance, and else is held back, in the words its
+  write is refused with when it is made now. Made now, a write that changes nothing writes nothing and answers the
+  version the ref has, but an unpin or a removal of what is not set, and a pin of a view whose page and query another
+  view holds under another name, are refused in the words they had. A pin or a star moves no version of `main`, of a
+  review or of a comments ref; the watch's pins digest, the version of the pins ref (rule 418), moves, and every write
+  of the pins answers that version. It reads only what the schema of `pins.json` allows, and of that not two views of
+  one name or two views of one page with one query, which the schema cannot say, and refuses anything else as a whole, a
+  tree with anything but `pins.json` as a plain file among it, in the words `pins.UNREADABLE_WORDS`, repairing nothing;
+  a name that is no project stays until it is unpinned, and a star on a name the listing lacks until its star is taken
+  away. The pins stop nothing else: the routes of pins, views and stars refuse such a ref, but `GET /api/feed` answers
+  its refusal as `pinsProblem` with no pins, the watch gives it the digest `pins.UNREADABLE`, and Projects and a
+  project's page draw without the pins; a replay holds an entry of the pins back on such a ref, in those words, so that
+  nothing overwrites it. An entry of the pins shows, as a change of `main` does, its words (`pins.words_of`): its
+  subject and, for a pin of a view, the view's page and query, which `GET /api/held`, `coduck held list` and the page
+  give, so that the writer of a held one can tell what it asked for. A `pins.json` in the state folder, left by a
+  version before 1.5.0, is read by the migration's step alone, and only while nothing but the migration wrote the pins
+  (rule 417).
 - `coduck watch` writes nothing and reads the state repository alone: it lists the refs it watches when the signal of a
   change moved and every three seconds, reads the new commits of those that moved with git (`old..new`), and builds its
   lines from the catalog. A commit a replay made again keeps its action id, so the watch reads each ref and action id
@@ -672,7 +671,7 @@ there, with the version it went in as `since`, and into the table of that versio
   and the projects it belongs to, and `lookup` names a review as it names a thing. It holds the one comparison of
   addresses (`origin_key`, `one_repository`, `products_for`), `REVIEW_FORMAT`, and the reading of a review's record
   that the catalog and `review.py` share, since `issues.py` comes before `review.py`; also what only the page asks
-  for: the search, the feed, the watch, the loops, and the memo of the catalog (`current()`), made from the one
+  for: the search, `GET /api/feed`, the watch, the loops, and the memo of the catalog (`current()`), made from the one
   before after a move (`followed`). The rows and views of issues and projects carry their latest activity, from the
   stamps of the comments refs that `commented` reads with the refs of each request, and an issue's row its projects,
   those whose board holds it, also through its parents.
@@ -735,8 +734,10 @@ there, with the version it went in as `since`, and into the table of that versio
     and a review draw `#app`. A review keeps its own bar under the top bar, in `#chrome`: its first line,
     `.topbar`, which holds after the state's pill the mark of how the code here stands to the recorded head
     (`review-relation`), whose words give way after the word Comments (`fitTopbar`), and under it the tab row,
-    `nav.tabs` (`review-tabs`), which is no `.topbar`; both stay, and the facts
-    scroll with the body, in `#rv-top` at the top of `#ov` on Overview and of `#col` on Files changed.
+    `nav.tabs` (`review-tabs`), which is no `.topbar`; both stay, and the head of two lines, where the review belongs
+    and where it lands, scrolls with the body, in `#rv-top` at the top of `#ov` on Overview and of `#col` on Files
+    changed, fitted to its width (`fitHead`) whenever that changes, by the window or by the file tree, which a
+    `ResizeObserver` on `#rv-top` follows, since no event of the window tells of the tree.
     `renderChrome` draws the bar from the page's state alone, the words of the last step from `S.navWords`, and
     nothing before the review is read, since it also runs when the stars answer. Every other view draws into
     `main#ck-main` inside `#app`. On the page of an issue and of a review, `way.js` puts the line of the way back,
@@ -753,115 +754,119 @@ there, with the version it went in as `since`, and into the table of that versio
     which gives each conflict its two sides) and offers it as one object, `CoDuck`, also `window.CoDuck`.
     `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into cells and the
     comparison of outputs, reached through `CoDuck`.
-  - The page itself: `state.js` (the state, icons, small helpers, requests, the toast, and the addresses of a
-    review by its name, `reviewUrl`, `apiUrl`, `threadUrl` and `blobUrl`, which write the name by `nameSegment` as
-    one segment, its slashes `%2F` and its colons as they are, and `linkedUrl`, the view of a file of
-    github.com), `list.js` (the Reviews list at `/reviews`, on the list pattern of `listbar.js` with the states
-    Open, Done and All, the facets Product, Project and Labels, Pin this view, and the sections Starred and
-    Everything else with the stars of their rows and their labels that add themselves to the filters, and `keptBy`;
-    the reviews of the feed, grouped by first project and, for a review in no project, by
-    product, by `groupsOf`, which groups the feed's latest issues in `shell.js` too; the count of what is new on the
-    feed button, and the keys of the list), `review.js` (reading and writing a review, its first line with its star
-    and the mark of the relation, the tab row with its steps and the words of the last one, its facts with the
-    product and the name, the sentence of the relation on the branch line with Record this head, the line of no
-    clone here, the words beside Done while the view says it would be refused, a change of the description held
-    back, on its card, the line of its own held actions, read from `S.held`, every held entry as the page read it last,
-    read again when the watch's `held` moves, and the notice of drafts on a review done elsewhere, the order of the
-    files, the tree's (`treeOrder`), which the cards and Overview's list follow, the
-    Overview and its column, whose sections each carry `data-sec` in the order notes, yours, labels, part, files,
-    threads, commits, with the labels
-    there alone and Part of, the notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files
-    changed: cards, tree, diff, folds, rendered and split views, diagrams, and Comment on the file; the bars of the
-    cards, which give way as room runs out (`fitBars`, again whenever the files column changes width), Viewed and the
-    marks of files viewed, kept in the browser's local storage as `coduck.viewed.OPENING` by the two sides of each
-    file, and the file in view, which the tree marks and `v` acts on (`inView`); and All files,
-    the tree over the head's listings, read one folder at a time and kept by head in the page's memory alone, whose
-    files open as cards with every line; and `blobHtml`, the body of a file read only, which `linked.js` draws
-    with too), `threads.js`
-    (threads, those on a file as a whole among them, composers, drafts, Post all, and the pieces that `comments.js`
-    draws with too:
-    the shell of a message and its time, the line of a resolve or a reopen, the lines an outdated thread was written
-    on, the numbers of a thread's messages and the head of a thread that folds, `foldHead`), `edits.js` (edits, what
-    waits on a file
-    and the editor of a whole text, which becomes the mending editor of the description where a save met another
-    change of the same lines, with git's markers in its text, each conflict's two sides in its preview and Save off
-    while a marker line remains, and mends a held change of the description, `mendHeld`), `runs.js` and `picker.js`
-    (running blocks: the runs; what a block runs on and its
-    dialogs), `actions.js` (what each control does), `app.js` (the events, the one listener on every page that opens
-    the view of a linked file, those on every page of a paste, a dragover and a drop in a box of a text of the state
-    repository, the keys of a review and moving through its changes, threads and files, the poll, the start, and
-    which view an address starts).
-  - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
-    state repository, their answers kept until `main`, the reviews, the comments or the pins move, the writes,
-    `changes`, many changes as one commit, `attach`, the upload of a file, which is no write, so that the watch goes
-    on while the file is sent, the watch that polls `/api/state/watch` twice a second while the tab is shown and
-    every three seconds while it is hidden or the watch is lost, one request at a time, and tells the views what
-    moved, the watchers of the signal (`watchSignal`) that the signal moved, and those of a lost watch (`watchLost`)
-    that it has not answered for five seconds and that it answers again, the reads and writes of the
-    remote, which follow the watch's `remote` alone and make no view read again, the held actions, which no read
-    keeps, with their writes (`held`, `retryHeld`, `dropHeld`, `heldToDrafts`), a read of them or of the state
-    repository that failed being read again at the next answer of the watch, the pinned views of Issues and of
-    the Reviews list and the stars of issues and reviews (`stars` and `star`), which follow the pins, and
-    `viewHref`, the address a view opens, `drawn`, which resolves once every
-    view has drawn what the page read after the last write, and the addresses of things; a review is a kind there,
-    whose rows are the listing and whose product and labels are written as a thing's fields are), `router.js` (the
-    table of addresses, `/` Home, `/reviews` the Reviews list (and `/` with a query of 1.2.0, which it replaces with
-    `/reviews` and that query), `/reviews/NAME` and its threads and files and `/linked` among them, and a name given
-    by its id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
-    the feed with the pinned views of both pages and their rename and unpin, the settings menu with the row of the
-    remote, which names the state repository, and the row Held back, the notice under the bar, one at a time, that
-    of held actions before those of the remote, and the remote's dialog with the state repository's name and the
-    lines of the last push, the last fetch, what waits, what is held and the size of the log, which follow the sync
-    while it is open (`syncLines`), the mark of a lost watch left of the search
-    (`drawLost`), the search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
-    Escape, which closes the shell's own popovers first and leaves a key that an input method composes to it, and
-    `showFeed`, the way back that opens the feed at the row
-    of the page), `way.js` (the way back: `record` and `opens`, the origin a view keeps when one of its rows opens a
-    thing, `drawWay`, the line of an issue's and a review's page with N of M, `taken`, the return that the view at its
-    address takes once, with the label of the line it left, to bring its row back in that list, and `here`, the
-    thing the page shows), `ui.js` (every piece the views share, as pills, chips, heads, rows, the problem box and
-    the labels editor, the pill of a review's state with the mark of how the code here stands to the recorded head
-    (`pill.review` and `RELATION_WORDS`, the words the review's first line shares), an open review's small link
-    `chip.reviewLink`, and every shared
-    behaviour: menus, a menu under a rectangle of the window in the place of its control (`menu` with `o.at`),
-    finders and pickers, the picker of reviews among them, a finder that swallows the second press
-    of a double click on the choice it closed,
+  - The page itself: `state.js` (the state, icons, small helpers, requests, the toast, and the addresses of a review by
+    its name, `reviewUrl`, `apiUrl`, `threadUrl` and `blobUrl`, which write the name by `nameSegment` as one segment,
+    its slashes `%2F` and its colons as they are, and `linkedUrl`, the view of a file of github.com), `list.js` (the
+    Reviews list at `/reviews`, on the list pattern of `listbar.js` with the states New for you, Open, Done and All, the
+    facets Product, Project and Labels, Pin this view, and the sections Starred and Everything else with the stars of
+    their rows and their labels that add themselves to the filters, and `keptBy`; how many reviews are new for you
+    (`newCount`), which the count on the Reviews tab shows and New for you keeps with no other filter, the one test of
+    what is new for you that both read, New for you shown in place by a plain click on that count (`showNew`), and the
+    keys of the list), `review.js` (reading and writing a review, its first line with its star and the mark of the
+    relation and no id, the tab row with its steps and the words of the last one, its head of two lines: where the
+    review belongs, the product and the entries of what names it (`whereEntries`), the first two and "+N", and where it
+    lands, the repository, the branch and the base, with who opened it and the commits, each line fitted to its width in
+    the order of its rules, the titles cut by widths it sets (`fitWhere`, `fitLands`), the focus on a control of the
+    head or of Part of kept through a redraw and a fit, or given to the next control (`holdFocus`); the sentence of the
+    relation on a
+    line of its own with Record this head, the line of no clone here, the words beside Done while the view says it would
+    be refused, a change of the description held back, on its card, the line of its own held actions, read from
+    `S.held`, every held entry as the page read it last, read again when the watch's `held` moves, and the notice of
+    drafts on a review done elsewhere, the order of the files, the tree's (`treeOrder`), which the cards and Overview's
+    list follow, the Overview and its column, whose sections each carry `data-sec` in the order notes, yours, labels,
+    about, files, threads, commits, with the labels there alone and About this review, which never folds: Part of, Code
+    here, Change base, Change the product and Copy name; the notes, the dialogs, the redraw that keeps the reader's
+    place), `files.js` (Files changed: cards, tree, diff, folds, rendered and split views, diagrams, and Comment on the
+    file; the bars of the cards, which give way as room runs out (`fitBars`, again whenever the files column changes
+    width), Viewed and the marks of files viewed, kept in the browser's local storage as `coduck.viewed.OPENING` by the
+    two sides of each file, and the file in view, which the tree marks and `v` acts on (`inView`); and All files, the
+    tree over the head's listings, read one folder at a time and kept by head in the page's memory alone, whose files
+    open as cards with every line; and `blobHtml`, the body of a file read only, which `linked.js` draws with too),
+    `threads.js` (threads, those on a file as a whole among them, composers, drafts, Post all, and the pieces that
+    `comments.js` draws with too: the shell of a message and its time, the line of a resolve or a reopen, the lines an
+    outdated thread was written on, the numbers of a thread's messages and the head of a thread that folds, `foldHead`),
+    `edits.js` (edits, what waits on a file and the editor of a whole text, which becomes the mending editor of the
+    description where a save met another change of the same lines, with git's markers in its text, each conflict's two
+    sides in its preview and Save off while a marker line remains, and mends a held change of the description,
+    `mendHeld`), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on and its dialogs),
+    `actions.js` (what each control does), `app.js` (the events, the one listener on every page that opens the view of a
+    linked file, those on every page of a paste, a dragover and a drop in a box of a text of the state repository, the
+    keys of a review and moving through its changes, threads and files, the poll, the start, and which view an address
+    starts).
+  - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the state
+    repository, their answers kept until `main`, the reviews, the comments or the pins move, the writes, `changes`, many
+    changes as one commit, `attach`, the upload of a file, which is no write, so that the watch goes on while the file
+    is sent, the watch that polls `/api/state/watch` twice a second while the tab is shown and every three seconds while
+    it is hidden or the watch is lost, one request at a time, and tells the views what moved, the watchers of the signal
+    (`watchSignal`) that the signal moved, and those of a lost watch (`watchLost`) that it has not answered for five
+    seconds and that it answers again, the reads and writes of the remote, which follow the watch's `remote` alone and
+    make no view read again, the held actions, which no read keeps, with their writes (`held`, `retryHeld`, `dropHeld`,
+    `heldToDrafts`), a read of them or of the state repository that failed being read again at the next answer of the
+    watch, the pinned views of Issues and of the Reviews list and the stars of issues and reviews (`stars` and `star`),
+    which follow the pins, and `viewHref`, the address a view opens, `drawn`, which resolves once every view has drawn
+    what the page read after the last write, and the addresses of things; a review is a kind there, whose rows are the
+    listing, each read of the reviews numbered as it is sent, so that one sent before a read kept already is dropped
+    and an older listing never replaces a newer one (`listing`, `listed`), and whose product and labels are written as
+    a thing's fields are), `router.js` (the table of addresses, `/`
+    Home, `/reviews` the Reviews list (and `/` with a query of 1.2.0, which it replaces with `/reviews` and that query),
+    `/reviews/NAME` and its threads and files and `/linked` among them, and a name given by its id or its words turned
+    into the full name, or the notice that none or several fit), `shell.js` (the top bar with the mark, the tabs
+    Reviews, Projects, Issues and Products, the count of what is new for you on the Reviews tab, a link of its own drawn
+    and changed in place from the listing (`drawNewCount`), and the counts of the inbox and of the settings from `GET
+    /api/feed`, the settings menu with the row of the remote, which names the state repository, and the row Held back,
+    the notice under the bar, one at a time, that of held actions before those of the remote, and the remote's dialog
+    with the state repository's name and the lines of the last push, the last fetch, what waits, what is held and the
+    size of the log, which follow the sync while it is open (`syncLines`), the mark of a lost watch left of the search
+    (`drawLost`), the search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and Escape, which
+    closes the shell's own popovers first and leaves a key that an input method composes to it), `way.js` (the way back:
+    `record` and `opens`, the origin a view keeps when one of its rows opens a thing, `drawWay`, the line of an issue's
+    and a review's page with N of M, or the thing's own place alone where the origin's rows do not hold it or there is
+    none, a review's own place following the first of what names it (`firstEntry`), an origin of a shape this version
+    does not read counted as none, `taken`, the return that the view at its address takes once, with the label of the
+    line it left, to bring its row back in that list, and `here`, the thing the page shows), `ui.js` (every piece the
+    views share, as pills, chips, heads, rows, the problem box and the labels editor, the pill of a review's state with
+    the mark of how the code here stands to the recorded head (`pill.review` and `RELATION_WORDS`, the words the
+    review's first line shares), an open review's small link `chip.reviewLink`, and every shared behaviour: menus, a
+    menu under a rectangle of the window in the place of its control (`menu` with `o.at`), finders and pickers, the
+    picker of reviews among them, a finder that swallows the second press of a double click on the choice it closed,
     dialogs, toasts, the editors of a title and of a text, the button Attach of every box of a text of the state
-    repository, the review's among them, and the files it attaches (`attachButton`, `attachFiles`, `pickFiles`),
-    `swap`, which puts text into a box so that the box's state follows,
-    `keepPlace`, which keeps the reader's place through a redraw, the `data-do` dispatcher, `commit`, the one writer of many changes as one commit with its message and
-    its Undo, and `inTurn`, the one turn such writes share, which ends when the page has drawn the write),
-    `issuefinder.js` (the finder of issues that `#` opens at the caret of every box of a text of the state
-    repository, which every page loads through one import of `app.js`: `BOXES`, the boxes it works in, `queryAt`,
-    where typing opens it, `ranked`, its rows, `caretRect`, where it stands, and its listeners on the document),
-    `listbar.js` (the list pattern: the search field, the bar with its states, toggles, filter menus and sort, the
-    facets in a panel at the left that folds (`listFacets`), the sections Starred and Everything else with their
-    pagers (`listSections` and `pageOf`), the filters read from the address or from a view's query and written to
-    the address, `queryOf`, the query of the address that a pinned view keeps, the bar's `tail`, Pin this view at
-    its end for Issues and the Reviews list (`pinnedViews`, `pinnedOf`, which finds the view whose filters are those
-    shown, `viewPin` and `viewPinClicked`), the counts, the cursor of `j` and `k`, the rows
-    checked of each bar, Select all and the action menus, and `selectAll`, the one place that draws an open action
-    panel again from the rows checked now, or closes it), `board.js` (a project's board in its two layouts, its
-    filters, Accept, Accept all, Add issue, the drags of rows and cards, Shift+J and Shift+K, and each issue's open
-    reviews from the listing, on its line and its card), `comments.js` (the
-    comments on an issue or a project wherever a view shows that thing, on the page of an issue, on the tab Brief of a
-    project and in the preview of the inbox: the section of the comments, the threads and composers under the blocks
-    of the text, the fold of a resolved thread, kept for the page's life in `unfolded`, and of a long text, the
-    thread an address names, the words not sent, and the marks of open and waiting threads on rows and cards), and
-    one module per view: `home.js` (Home at `/`, with `home.css`: the
-    pinned projects as cards, a list for each pinned view and the other open items, each starred first and five at
-    a time; a view's list is what `keptBy` of `issues.js` or of `list.js` keeps, the code by which each list keeps
-    its own rows, so that the two cannot differ), `issues.js` (every issue outside the inbox, on the list pattern as
-    the Reviews list is, each in one line by `issueLine` of `ui.js` with its star, `star` of `ui.js`, whose clicks
-    every view that draws one hands to `starClicked`, and its labels that add themselves to the filters),
-    `issue.js` (with its column, the labels first,
-    its Reviews and its star), `inbox.js`, `projects.js` (with the pins), `project.js` (with its tab Reviews and the
-    issues on the board that name each review), `products.js` (the list and one
-    product), `problems.js` (with the reviews CoDuck cannot read), `held.js` (the actions written here that did not
-    land, at `/held`, a card each with Try again, Drop and its question, and Back to drafts, styled in
-    `problems.css`; a page, so that nothing on it closes by accident) and `linked.js` (the view of a linked file at
-    `/linked`, which reads once, when it opens, and goes on to a review's file or to github.com in its own place in
-    the history).
+    repository, the review's among them, and the files it attaches (`attachButton`, `attachFiles`, `pickFiles`), `swap`,
+    which puts text into a box so that the box's state follows, `keepPlace`, which keeps the reader's place through a
+    redraw, the `data-do` dispatcher, `commit`, the one writer of many changes as one commit with its message and its
+    Undo, and `inTurn`, the one turn such writes share, which ends when the page has drawn the write), `issuefinder.js`
+    (the finder of issues that `#` opens at the caret of every box of a text of the state repository, which every page
+    loads through one import of `app.js`: `BOXES`, the boxes it works in, `queryAt`, where typing opens it, `ranked`,
+    its rows, `caretRect`, where it stands, and its listeners on the document), `listbar.js` (the list pattern: the
+    search field, the bar with its states, toggles, filter menus and sort, the facets in a panel at the left that folds
+    (`listFacets`), the sections Starred and Everything else with their pagers (`listSections` and `pageOf`), the
+    filters read from the address or from a view's query and written to the address, `queryOf`, the query of the address
+    that a pinned view keeps, the bar's `tail`, Pin this view at its end for Issues and the Reviews list (`pinnedViews`,
+    which keeps the views read before while a read fails, `viewsOff`, why the controls of a view are off then,
+    `pinnedOf`, which finds the view whose filters are those shown, `viewPin` and `viewPinClicked`), the unpin of a view
+    with its Undo (`viewUnpin`), the pencil of a view and the dialog that renames it (`viewPencil` and
+    `viewRenameClicked`), which Home and the head of a list at a pinned view share, the counts, the cursor of `j` and
+    `k`, the rows checked of each bar, Select all and the action menus, and `selectAll`, the one place that draws an
+    open action panel again from the rows checked now, or closes it), `board.js` (a project's board in its two layouts,
+    its filters, Accept, Accept all, Add issue, the drags of rows and cards, Shift+J and Shift+K, and each issue's open
+    reviews from the listing, on its line and its card), `comments.js` (the comments on an issue or a project wherever a
+    view shows that thing, on the page of an issue, on the tab Brief of a project and in the preview of the inbox: the
+    section of the comments, the threads and composers under the blocks of the text, the fold of a resolved thread, kept
+    for the page's life in `unfolded`, and of a long text, the thread an address names, the words not sent, and the
+    marks of open and waiting threads on rows and cards), and one module per view: `home.js` (Home at `/`, with
+    `home.css`: the pinned projects as cards, a list for each pinned view, whose head unpins and renames it, and the
+    other open items, each starred first and five at a time; a view's list is what `keptBy` of `issues.js` or of
+    `list.js` keeps, the code by which each list keeps its own rows, so that the two cannot differ), `issues.js` (every
+    issue outside the inbox, on the list pattern as the Reviews list is, each in one line by `issueLine` of `ui.js` with
+    its star, `star` of `ui.js`, whose clicks every view that draws one hands to `starClicked`, and its labels that add
+    themselves to the filters), `issue.js` (with its column, the labels first, its Reviews and its star, the origin a
+    row of its sections records and the row the way back marks there), `inbox.js`, `projects.js` (with the pins),
+    `project.js` (with its tab Reviews and the issues on the board that name each review), `products.js` (the list and
+    one product, with the counts of their open reviews from the listing, by the product the Product filter of the
+    Reviews list keeps a review under), `problems.js` (with the reviews CoDuck cannot read), `held.js` (the actions
+    written here that did not land, at `/held`, a card each with Try again, Drop and its question, and Back to drafts,
+    styled in `problems.css`; a page, so that nothing on it closes by accident) and `linked.js` (the view of a linked
+    file at `/linked`, which reads once, when it opens, and goes on to a review's file or to github.com in its own place
+    in the history).
   - A view offers `mount(root, params)`, `refresh(change)` and `keys`, the literal table of its keys for the
     shortcuts dialog, and may offer `key(event)`, which gets the keys no field, menu or dialog took. `app.js`
     mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
@@ -883,8 +888,9 @@ there, with the version it went in as `since`, and into the table of that versio
     for another limit or for none, as the requests of runs do, which keep their own six seconds through the signal
     they give, which ends a request too, and wait for a start however long it takes.
   - Controls of the review page carry `data-act`, which `app.js` dispatches to `ACT` in `actions.js` from its
-    listeners on the document, but for those of its facts and Part of (the product's Change, the labels, the copy of
-    the name, the help marks, Add to an issue, Add to a project and the crosses), which carry `data-do` and write
+    listeners on the document, but for those of its head, its labels and About this review ("+N", Change the product,
+    the labels, Copy name, the help marks, Add to an issue, Add to a project and the crosses), which carry `data-do`
+    and write
     through `things.js`, from the listener that `listen(#app)` puts there. Controls of the other pages carry
     `data-do`, which `ui.js` dispatches through `on(name, fn)` from the listener that `listen(root)` puts on the
     view's root, and the top bar's are handled by `shell.js` on the bar itself. The two stand side by side, and
@@ -1001,7 +1007,10 @@ there, with the version it went in as `since`, and into the table of that versio
   changes meanwhile, so that its replay holds them back for real (`held_back`, and with it `notes_held` and
   `resolve_held`); one instance alone on a remote it can be cut off from (`alone`), and a Try again of its server whose
   fetch alone cannot reach the remote (`fetch_failed_alone`); and the hooks of the notices under the app bar, the
-  settings, the page `/held` and the remote's dialog. `tests/entryfixtures.py` holds what the tests of the entries of
+  settings, the page `/held` and the remote's dialog. `tests/newpage.py` holds what the page tests of the top bar of
+  1.7.0 and of New for you share: the count on the Reviews tab and a tab of the bar by its hook, the count's tooltip, a
+  listing of many reviews new for you, and some that cannot be read, made from the first review the server lists, and
+  a mark that a page was not loaded again. `tests/entryfixtures.py` holds what the tests of the entries of
   `main` and of the comments refs share: a state repository whose remote no push reaches, so that every write stays
   pending in the log of actions, its copy of `main` at its first commit; a commit of `main` another instance made,
   brought in under `refs/incoming/`; another instance in a state folder of its own, whose comments ref comes in the same
@@ -1215,6 +1224,13 @@ Tests enforce these, except where a line says otherwise.
   `state migrate` does, is no one operation (`loop` of its row in `cli.COMMANDS`); a new one of those kinds is marked
   so there. A review's
   clone is found when it is first asked for (`review.Found`), so that what needs no code reads no clone.
+- The repository the page names for a review's branch (`review.branch_repository`) comes from the record first, its
+  `remote.url`, its `origin` and its `found.url`, and only where the record names none of them from the clone's
+  configuration, the remote of the branch's upstream whatever branch it tracks there (`review.upstream_remote`, where
+  the ready signal's `upstream_of` takes only a branch of the same name) and then its remote `origin`, else the
+  clone's folder. That configuration is read once in the operation, so the view of such a review starts at most
+  one more git than a review whose record names an address, and it keeps nothing between requests. A URL of the
+  clone is given without its credentials; those of the record were stored so.
 - What a command stores never comes from the word typed. The five writes to a review that go through `review.act`,
   `review text`, `review comment`, `review reply`, `review resolve` and `review reopen`, store the word that `stores`
   of their row in `cli.COMMANDS` gives, the word 1.5.0 stored (`review text` stores `describe`), and every other write
@@ -1461,7 +1477,8 @@ Tests enforce these, except where a line says otherwise.
 - A lock on a control, and the turn of a pick or a move, ends when the page shows the result (`drawn()`), not when
   the server answers: a second pick before the rows are drawn again would act on rows as they were.
 - A page test waits for what a request brings before it reads the page: a view draws once its reads have come
-  back, and the counts of the top bar once the feed has. Read a row, a count or a notice through `expect`, which
+  back, the counts of the inbox and of the settings once `GET /api/feed` has, and the count of the Reviews tab once
+  the listing has. Read a row, a count or a notice through `expect`, which
   waits, never at once after `goto` or a click.
 - The page names a review in full everywhere: `S.name` on the review page, `data-name` on every hook that stands for
   a review, `name` in the listing, and the addresses built from it by `reviewUrl`, `apiUrl`, `threadUrl` and
@@ -1493,8 +1510,10 @@ Tests enforce these, except where a line says otherwise.
   `coduck.origin` and `coduck.return`, which only `way.js` reads and writes. A view records only when one of its rows
   opens a thing, through `opens` on its root, which sees the click before the browser follows the link, or by
   `record` just before it sets `location.href`; it records the names of every row of that row's section, all its
-  pages, from its own state, never the rows of one page. A view that lands calls `taken()` before its first draw: the
-  return is the next load's alone, whatever its page, so a redraw, the watch and a reload never land again.
+  pages, from its own state, never the rows of one page, and none of a row that leads nowhere. A view that lands
+  calls `taken()` before its first draw: the return is the next load's alone, whatever its page, so a redraw, the
+  watch and a reload never land again. `drawWay` runs before the view of an issue mounts and leaves the return for
+  it, since the page of an issue lands too.
 - `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of
   `discussions/` alone, runs neither git nor herdr, and its row runs no recovery of the log and reads no screen names
   (rule 550), so that it never takes the lock of the log. A round of the marks that cannot read the server's listing,

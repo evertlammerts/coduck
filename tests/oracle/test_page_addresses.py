@@ -438,8 +438,7 @@ def test_a_review_loaded_from_the_history_shows_the_view_its_entry_holds(threads
     expect(tab(page, "files")).to_have_class(ON)
     before = scrolled(page)
 
-    page.locator("[data-cd=menu]").click()
-    page.locator(f'[data-cd=menu-row][data-review="{second_name}"]').click()
+    page.goto(rp.address(server, second_name))
     expect(heading).to_contain_text("Add second")
     page.go_back()
 

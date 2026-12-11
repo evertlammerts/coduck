@@ -13,7 +13,7 @@ import statefixtures as sf
 from pagefixtures import cd
 
 OPEN_BY_ACTIVITY = ["1-the-feed", "2-pins-on-the-box", "3-the-search", "5-an-empty-plan"]
-NO_PIN = "No project is pinned. The pin on a row puts the project here and in the feed."
+NO_PIN = "No project is pinned. The pin on a row puts the project here and on Home."
 
 
 def row(page, name: str):
@@ -215,7 +215,7 @@ def test_a_pin_is_kept_on_the_box_across_browsers(server, example_state, tab, ch
     pin.click()
 
     expect(pin).to_have_attribute("aria-pressed", "true")
-    expect(pf.toast(tab)).to_contain_text("Pinned The search: it shows at the top of Projects and in the feed.")
+    expect(pf.toast(tab)).to_contain_text("Pinned The search: it shows at the top of Projects and on Home.")
     assert pins_file(isolated) == {"format": 1, "projects": ["3-the-search"]}
     assert sf.main(example_state.path) == example_state.version
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
@@ -227,11 +227,10 @@ def test_a_pin_is_kept_on_the_box_across_browsers(server, example_state, tab, ch
         pf.expect_names(other.locator(cd("project-tile")), ["3-the-search"])
         expect(other.locator(cd("project-row", name="3-the-search")).locator(cd("pin"))).to_have_attribute("aria-pressed", "true")
 
-        pf.app_bar(other).locator(cd("menu")).click()
+        other.goto(server.url("/"))
 
-        feed_pin = other.locator(cd("feed-pin", name="3-the-search"))
-        expect(feed_pin).to_have_attribute("href", "/projects/3-the-search")
-        other.keyboard.press("Escape")
+        expect(other.locator(cd("home-project", name="3-the-search"))).to_be_visible()
+        other.goto(server.url("/projects"))
 
         other.locator(cd("project-tile", name="3-the-search")).locator(cd("pin")).click()
 

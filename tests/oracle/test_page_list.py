@@ -153,12 +153,12 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server.act_ok(name, "direct", "reply", thread="conversation", body="Over to you.")
-    badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
+    badge = page.locator("#appbar [data-cd=new-count]")
     unread = row(page, name).locator("[data-cd=unread]")
     mark = row(page, name).locator("[data-cd=new-mark]")
     page.goto(server.url("/reviews"))
     expect_rows(section(page, "rest"), [name])
-    expect(badge).to_have_attribute("data-count", "0")
+    expect(badge).to_have_count(0)
     expect(unread).to_contain_text("2 new")
     expect(mark).to_be_hidden()
     page.evaluate("() => { window.keptAcrossPolls = true; }")
@@ -170,7 +170,7 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     expect(mark).to_be_visible()
     expect(mark).to_have_attribute("data-reason", "messages")
     expect(page).to_have_title("(1) Reviews: CoDuck")
-    expect(badge).to_have_attribute("data-count", "1")
+    expect(badge).to_have_attribute("data-n", "1")
     expect(unread).to_contain_text("3 new")
 
     server.post_all(name, "approve").expect_ok()
@@ -188,7 +188,7 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     added = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
 
     expect_rows(section(page, "rest"), {added, name})
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
     expect(row(page, name)).to_have_attribute("aria-current", "true")
     assert page.evaluate("() => window.keptAcrossPolls") is True
 
@@ -482,29 +482,29 @@ def test_badge_counts_what_is_new(repo, coduck, server, start_server, note, page
     server.done(finished).expect_ok()
     g.restamp(other.worktree, now - HOUR)
     elsewhere = coduck.opened(coduck(other.worktree, "review", "new", note("# Change the other repo\n")))
-    badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
+    badge = page.locator("#appbar [data-cd=new-count]")
 
     page.goto(server.url("/reviews"))
 
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
     expect(badge).to_contain_text("2")
 
     page.goto(server.url("/reviews?q=other"))
 
     expect_rows(page, {elsewhere})
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
 
     page.goto(server.url(f"/reviews/{waited}"))
 
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
 
     server.act_ok(elsewhere, "direct", "reply", thread="conversation", body="Over to you too.")
 
-    expect(badge).to_have_attribute("data-count", "1")
+    expect(badge).to_have_attribute("data-n", "1")
 
     coduck.ok(waiting, "review", "reply", "conversation", note("Done, have a look."))
 
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
 
     # A server that reads the command user in the state repository alone: the other clone's own setting, which names
     # Eva, the web user, is never read, so that review shows as any other.
@@ -514,15 +514,15 @@ def test_badge_counts_what_is_new(repo, coduck, server, start_server, note, page
 
     expect(rp.head(page)).to_be_visible()
     expect(page.locator(".notice.fail")).to_have_count(0)
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
 
     names_from_state.act_ok(waited, "direct", "reply", thread="conversation", body="Thanks, one more thing.")
 
-    expect(badge).to_have_attribute("data-count", "1")
+    expect(badge).to_have_attribute("data-n", "1")
 
     names_from_state.act_ok(waited, "scratch", "reply", thread="conversation", body="A drafted reply.")
 
-    expect(badge).to_have_attribute("data-count", "2")
+    expect(badge).to_have_attribute("data-n", "2")
 
 
 def stored(page, opening: str) -> list[str]:
@@ -902,9 +902,9 @@ def test_page_records_what_it_showed_only_once_shown(repo, coduck, server, note,
     failing.goto(review)
 
     expect(failing.locator(commits)).to_have_count(1)
-    expect(failing.locator("[data-cd=menu] [data-cd=new-badge]")).to_have_count(0)
+    expect(failing.locator("#appbar [data-cd=new-count]")).to_have_count(0)
     expect(failing.locator(".notice.fail")).to_have_count(0)
-    expect(failing.locator("[data-cd=menu] [data-cd=new-badge]")).to_have_attribute("data-count", "1")
+    expect(failing.locator("#appbar [data-cd=new-count]")).to_have_attribute("data-n", "1")
     assert errors == []
 
     file_reads: list = []

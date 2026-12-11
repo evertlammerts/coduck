@@ -37,7 +37,7 @@ DECLINED = "pre-receive hook declined"
 # A drafted reply whose text would link, embolden and plant an element if it were rendered as Markdown or as HTML.
 DRAFTED = 'Reads **well**; see [the guide](https://example.test/guide) and <b data-cd="planted">this</b>.'
 SUMMARY = "Approved from the second machine."
-ITEMS = ["products", "remote", "held", "problems", "keys"]
+ITEMS = ["remote", "held", "problems", "keys"]
 
 
 @pytest.fixture

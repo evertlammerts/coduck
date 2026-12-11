@@ -1232,9 +1232,25 @@ def upstream_of(clone: Path, branch: str) -> dict | None:
     merge, remote = held.get(keys[0]), held.get(keys[1])
     if merge != LOCAL + branch or remote is None or remote == ".":
         return None
-    urls = [url for name, url in remotes_of(clone) if name == remote]
-    url = urls[0] if urls else remote if is_url(remote) else None
+    url = remote_address(clone, remote)
     return None if url is None else {"url": issues.without_secrets(url), "branch": branch}
+
+
+def remote_address(clone: Path, remote: str) -> str | None:
+    """The URL a branch's remote stands for in the clone: the first URL of the clone's remote of that name, or the
+    remote itself where it is a URL, as gh sets one for a fork; None where it is neither."""
+    urls = [url for name, url in remotes_of(clone) if name == remote]
+    return urls[0] if urls else remote if is_url(remote) else None
+
+
+def upstream_remote(clone: Path, branch: str) -> str | None:
+    """The URL of the remote of the branch's upstream in the clone, whatever the upstream branch is called there,
+    without credentials; None where the branch has no upstream, its upstream is the clone itself, ., or its remote
+    names no address."""
+    key = f"branch.{branch}.remote"
+    remote = git.settings([key], git_dir=clone).get(key)
+    url = None if remote is None or remote == "." else remote_address(clone, remote)
+    return None if url is None else issues.without_secrets(url)
 
 
 def holds(clone: Path, tip: str | None, commit: str) -> bool:
@@ -4149,7 +4165,41 @@ def review_view(name: str, seen_version: str | None = None, seen_head: str | Non
         "threads": threads,
         "edits": edits_view(current, at_head, between.head),
         "drafts": [draft_view(d, current.description, positions, at_head) for d in drafts],
+        **repositories_view(place.clone, current.review),
     }
+
+
+def branch_repository(clone: Path | None, record: Mapping) -> dict | None:
+    """The repository the page names for the review's branch, with the source it came from, the first that holds:
+    the remote the ready signal checked, the origin the record keeps, the address its product was found by, and in
+    this machine's clone the remote of the branch's upstream, whatever branch it tracks there, then its remote
+    origin; else the clone's folder, also where it has remotes of other names; and None with no clone here. Every URL
+    is without credentials: the record's as it stores them, the clone's as without_secrets keeps them. The clone's
+    remotes come from its configuration, which an operation reads once, and only where the record names none, so that
+    a review whose record names one reads nothing of its clone for it."""
+    for source, url in (("remote", (record.get("remote") or {}).get("url")), ("origin", record.get("origin")), ("found", (record.get("found") or {}).get("url"))):
+        if url:
+            return {"source": source, "url": url}
+    if clone is None:
+        return None
+    upstream = upstream_remote(clone, record["branch"])
+    if upstream is not None:
+        return {"source": "upstream", "url": upstream}
+    origin = next((url for name, url in remotes_of(clone) if name == "origin"), None)
+    if origin is not None:
+        return {"source": "clone-origin", "url": issues.without_secrets(origin)}
+    return {"source": "folder", "path": str(clone.parent if clone.name == ".git" else clone)}
+
+
+def repositories_view(clone: Path | None, record: Mapping) -> dict:
+    """What the page names of where a review's branch lives and where it lands: the branch's repository, as
+    branch_repository reads it, and the repository of the base, the record's baseRemote, only where it is not one
+    repository with the branch's by issues.origin_key, None where it is or where the base is a local branch."""
+    repository = branch_repository(clone, record)
+    base = record.get("baseRemote")
+    url = None if repository is None else repository.get("url")
+    differs = base is not None and (url is None or not issues.one_repository(base, url))
+    return {"repository": repository, "baseRepository": base if differs else None}
 
 
 def edits_view(current: Snapshot, at_head: Mapping[str, bytes | bool | None], head: str | None) -> list[dict]:

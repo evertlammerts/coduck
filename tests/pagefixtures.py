@@ -668,19 +668,6 @@ def view_pin(page: Page, which: str = "issues") -> Locator:
     return bar(page, which).locator(cd("view-pin"))
 
 
-def open_feed(page: Page) -> Locator:
-    """Opens the feed of the app bar and answers its panel once it has drawn what its read brought."""
-    app_bar(page).locator(cd("menu")).click()
-    panel = page.locator(cd("menu-panel"))
-    expect(panel.locator(cd("feed-issues"))).to_be_visible()
-    expect(panel).not_to_contain_text("Loading")
-    return panel
-
-
-def feed_view(panel: Locator, name: str) -> Locator:
-    return panel.locator(cd("feed-views")).locator(cd("feed-view", name=name))
-
-
 # ==== the two lists from 1.2.0: Starred and Everything else, their pagers, the facets and the stars
 
 STARRED = "starred"

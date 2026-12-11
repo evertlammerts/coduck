@@ -27,7 +27,8 @@ spelling is refused now: `coduck pr checkout` is `coduck gh pr checkout`.
 **The command:**
 
 - `coduck docs` lists the pages of CoDuck's documentation, which ship with the package, and `coduck docs PAGE`
-  prints one, as `coduck docs concepts`; `-j` prints them as JSON.
+  prints one, as `coduck docs concepts`; `-j` prints them as JSON. What the README said of each command and of the
+  page is now the page `reference`, word for word, and the README keeps the Quickstart.
 - An integration is a group of commands named after its program, which works with that program where it is
   installed, and `coduck -h` lists them under the heading "Integrations". CoDuck needs neither program: a command
   that runs one refuses without it, with exit 1 and words that say where to install it, once its own words are

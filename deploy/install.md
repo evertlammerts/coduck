@@ -29,11 +29,11 @@ what CoDuck does.
    ```
 
    From a clone, install from a tag, never from the working files, so that the server never runs code that is
-   still changing. uv builds the command from the tagged commit, here with the newest tag in place of `v1.6.1`:
+   still changing. uv builds the command from the tagged commit, here with the newest tag in place of `v1.7.0`:
 
    ```sh
    git clone <the URL of CoDuck's repository> coduck
-   uv tool install -p 3.12 "git+file://$PWD/coduck@v1.6.1"
+   uv tool install -p 3.12 "git+file://$PWD/coduck@v1.7.0"
    ```
 
    `coduck version` then prints the version installed.

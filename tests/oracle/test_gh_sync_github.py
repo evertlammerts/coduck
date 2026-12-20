@@ -735,6 +735,24 @@ def test_a_call_that_remembers_sends_the_request_of_a_check_once(hub):
     assert (again, anew, [one.op for one in hub.requests()[asked:]]) == (answers[0][1], answers[0][1], ["repository"])
 
 
+def test_a_call_that_remembers_keeps_no_answer_of_graphql_that_holds_an_error(hub):
+    """Rule 893: GitHub answers a query of GraphQL that failed with 200 and the errors in its body. Such an answer
+    is no success, so the call does not keep it: the same request of a later check is sent, and what GitHub
+    answers that one is what the checks after it get. Here the issue statuses of a repository are answered with a
+    rate limit once, a failure that goes away."""
+    once = syncgithub.Remembered()
+    github = syncgithub.GitHub(once)
+    hub.refuse("statuses", 200, {"errors": [{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}]})
+
+    with pytest.raises(syncgithub.Passing):
+        github.statuses(REPO)
+    found = github.statuses(REPO)
+    again = syncgithub.GitHub(once).statuses(REPO)
+
+    assert found is not None and found == again
+    assert [(one.op, one.status) for one in hub.requests()] == [("statuses", 200), ("statuses", 200)]
+
+
 def test_requests_go_one_at_a_time_and_the_next_one_starts_no_sooner_than_the_pause_after_a_write(hub):
     """Each request has been answered before the next one starts, and the one after a write comes to GitHub no
     sooner than the pause after that write was answered."""

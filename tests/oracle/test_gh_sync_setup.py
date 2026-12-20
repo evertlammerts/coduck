@@ -499,6 +499,28 @@ def test_setup_reads_a_thing_anew_that_it_did_not_take_before(sync, started, iso
     assert [one.op for one in sync.github.requests() if one.op == "repository"] == ["repository"] * 2
 
 
+def test_setup_reads_a_github_project_anew_that_it_did_not_take_before(sync, started, isolated):
+    """Rule 893: whether the login may change a GitHub Project is in the answer that setup holds for its later
+    checks. Where that says no, setup does not take the GitHub Project and forgets what GitHub answered: once the
+    login got the right there, the same answer, typed again, is read anew and taken."""
+    boards(isolated, sync)
+    locked = "orgs/acme/projects/8"
+    sync.github.project(locked, "Locked", can_update=False)
+    setup = started()
+
+    setup.answers(("Where do you start?", "1"), (f"Which repository or GitHub Project? gh runs as {LOGIN}.", locked))
+    block = setup.asked() or ""
+    with sync.github.changing() as held:
+        held["projects"][locked]["can_update"] = True
+    setup.type(locked)
+    ran = setup.stopped()
+
+    assert question(block) == f"Which repository or GitHub Project? gh runs as {LOGIN}."
+    assert block.startswith(f"  {LOGIN}, the login of gh, may not change the GitHub Project {locked}, which a project sync needs.\n")
+    assert '\n  GitHub Project "Locked": no issues yet.\n' in ran.out.partition(block)[2]
+    assert [one.op for one in sync.github.requests() if one.op == "project"] == ["project"] * 2
+
+
 @pytest.mark.parametrize("how", ["no", "the end of the input", "an interrupt"])
 def test_setup_writes_nothing_where_it_is_stopped_at_its_last_question(sync, started, isolated, tmp_path, how):
     """A no at the last question ends setup with 0, and an end of the input or an interrupt there with 1. Either

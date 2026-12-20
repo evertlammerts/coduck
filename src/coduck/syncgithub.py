@@ -281,10 +281,11 @@ def names_one_thing(method: str, path: str, body: object) -> bool:
 class Remembered:
     """Rule 893: gh.api, or the call given, as a call that sends the request of a check once: a request that reads
     one thing by its name (`names_one_thing`) and carries no tag is answered from what GitHub answered an earlier
-    one with the same address and body, where that was a success. Every other request is sent: one that writes,
-    a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held when it
-    was asked, which may be another thing by now: so one is shared by the checks of a command that follow each
-    other, checks that are there to find what changed take a new one, and `forget` empties it."""
+    one with the same address and body, where that was a success: a status below 300 and, since GitHub answers a
+    query of GraphQL that failed with 200 too, a body that holds no errors. Every other request is sent: one that
+    writes, a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held
+    when it was asked, which may be another thing by now: so one is shared by the checks of a command that follow
+    each other, checks that are there to find what changed take a new one, and `forget` empties it."""
 
     def __init__(self, call: Callable[..., ApiAnswer] = gh.api) -> None:
         self.call = call
@@ -296,7 +297,7 @@ class Remembered:
         asked = json.dumps([path, body], sort_keys=True)
         if asked not in self.answers:
             answer = self.call(method, path, body, headers)
-            if answer.status >= 300:
+            if answer.status >= 300 or (isinstance(answer.body, dict) and answer.body.get("errors")):
                 return answer
             self.answers[asked] = answer
         return self.answers[asked]
@@ -677,9 +678,10 @@ class GitHub:
         transferred issue shows as an answer of 301, or as an issue of another repository than the one asked for,
         which is what gh gives after it followed GitHub; either way it is read at its new place. A pull request,
         which GitHub answers where an issue is asked for by its number, is unreadable: the GitHub sync reads and
-        writes none. Rule 890: the read names the parent that the answer gives the issue, and GitHub was seen to
-        move the tag of an issue that is linked under a parent or unlinked, so an answer of not modified says that
-        the issue has the parent it had at the read whose tag was sent."""
+        writes none. Rule 890: the read names the parent that the answer gives the issue. GitHub was seen to move
+        the tag of an issue that is linked under a parent, and is taken to move it for one that is unlinked, which
+        was not seen, since the answer then names no parent: so an answer of not modified says that the issue has
+        the parent it had at the read whose tag was sent."""
         return self.read(address, etag, True)
 
     def read(self, address: str, etag: str | None, follow: bool) -> Read:

@@ -460,12 +460,14 @@ class Setup:
         if left:
             print(f"  {joined(left)} {'is' if kinds.total() == 1 else 'are'} left out.")
 
-    @read_anew_after_a_no
     def parent(self, address: str) -> None:
         """Rule 880: reads a parent issue with the list of its sub-issues and shows what is there: what the login
         of gh may do in its repository, its title, whether it is open, and its sub-issues by repository; refused in
         the words of new where it is no issue that gh can read, and where that login may not write issues in its
-        repository. A project that setup makes for it takes its title, its text and whether it is closed."""
+        repository. A project that setup makes for it takes its title, its text and whether it is closed. Rule 893:
+        it forgets nothing by itself: what its repository said is forgotten by `repository`, and an answer for the
+        parent issue that setup holds and does not take, a pull request or an issue that moved, stays one whatever
+        is mended on GitHub."""
         read = syncrun.answered(f"the parent issue {address}", lambda: self.github.issue(address, None))
         if read.kind != "ok" or read.issue is None:
             raise common.Refused(syncrun.no_parent(address, read))

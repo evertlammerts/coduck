@@ -701,9 +701,10 @@ COMMENTS = ("post", "receive", "edit-message")
 # The steps of a sync config whose issues its own looks hold back while they are open: a create may have made a twin
 # and a post a comment that nothing on the local side names yet.
 HOLDING = (*CREATES, "post")
-# The steps of the sync log that say a pair was merged by a sync config, and the two that say it left every sync set
-# of the sync config and came into one.
-MERGED = ("create-github", "create-local", "write-github", "write-local", "follow", "conflict", "waits", "merged", *syncplan.MEMBERSHIP)
+# The steps of the sync log that say a pair was merged by a sync config as one of its sync sets, and the two that say
+# it left every sync set of the sync config and came into one. Rule 892: a step of the project is none of them, since
+# it is also taken for a pair in no sync set (rule 881).
+MERGED = ("create-github", "create-local", "write-github", "write-local", "follow", "conflict", "waits", "merged")
 LEFT, BACK = "left", "back"
 # The step of the sync log that names a local value which GitHub cannot take, and which stays local.
 STAYS = "stays-local"
@@ -715,6 +716,10 @@ CLOSED = {"completed": syncvalues.COMPLETED, "not_planned": syncvalues.NOT_PLANN
 # of an issue status of any other category that is none of CLOSED, a look does not say whether its issues are open.
 OPEN = ("backlog", "planned", "started")
 CUT_OFF = "the sync run that began this step got no answer or was cut off"
+# Rule 891: what the last entry of a step of the project says where the step found the twin as it was to leave it,
+# under the parent issue for a link and no sub-issue of it for an unlink, and so sent nothing.
+ALREADY_UNDER = "the twin was a sub-issue of the parent issue already, so nothing was sent"
+NOT_UNDER = "the twin was no sub-issue of the parent issue any more{where}, so nothing was sent"
 # What the last entry of a post says where GitHub answered it with another text than the message has.
 OTHER_TEXT = "GitHub keeps another text of this comment than was sent; the message takes it as an edit once the comments of the twin are read"
 
@@ -1355,7 +1360,16 @@ def looked(sides: Sides) -> Look:
     (`paired_projects`), under the address by which the look holds it. Rule 881: the twin of a pair in no sync set
     whose sync base of `projects` says that it was in the project is read by its number where the lists of the look
     lack it and the database holds it, with the tag of its last read, so that the plan knows whether it left the
-    project; one that cannot be read is no open item, since the pair is in no sync set.
+    project; one that cannot be read is no open item, since the pair is in no sync set. Rule 890: for a parent
+    issue, the answer for a twin that is read by its number names the parent that the twin has, and the database
+    keeps that parent for the sync config with the tag of the answer (`parents_beside`), so that an answer of not
+    modified, which says that the twin has the parent it had at the read whose tag was sent, gives its parent too.
+    The failure of a link stays only while the twin has the parent that the failure names (`as_it_failed`), so
+    that a twin which a colleague unlinked from another parent is linked by the sync run of this look, with no
+    request more than a look sent before. The twin of such a failure is read with its tag only where the database
+    holds the parent of that very read: an issue has one tag in the database, which every read by its number
+    renews, also one of another sync config, and with such a tag an answer of not modified would say nothing of
+    the parent.
     The World it gives holds the sync config with the state of its GitHub filter in the values an issue read on
     GitHub holds (rule 667), the choices of the user, the failures that stay while neither side changed and the user
     did not ask to try them again (rule 760), but for those of the pair of a project that another sync config
@@ -1380,9 +1394,9 @@ def looked(sides: Sides) -> Look:
     look = Look(World(config, sides.name, store.key, locals_, remotes, own_pairs(config, db.pairs(store.key), others), {}, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts, record=record, projects=others), {}, {}, {}, [], [])
     reads: dict[str, Read] = {}
 
-    def by_number(address: str) -> None:
+    def by_number(address: str, tagged: bool = True) -> None:
         held = db.remote(address)
-        read = reads[address] = attempt(lambda: github.issue(address, None if held is None else held["etag"]))
+        read = reads[address] = attempt(lambda: github.issue(address, held["etag"] if held is not None and tagged else None))
         if read.kind == "same" and held is not None:
             remotes[address], look.tags[address] = remote_of(held), held["etag"]
         elif read.issue is not None:
@@ -1442,13 +1456,32 @@ def looked(sides: Sides) -> Look:
         inside = {node for node, found in answers.items() if found is not None and project in found.items and not found.items[project].archived}
         members[config.github_project] |= {remotes[address].address for address in lacking if address in remotes and remotes[address].node_id in inside}
     standing = standing_in(config, look.world.cached)
+    kept = db.failures(store.key)
+    own = failure_name(config, "projects")
+    # Rule 890: for a parent issue, the parent of each twin that is read by its number here, with the tag of the
+    # answer that named it: `had` as the database keeps them from the last look that was kept, `above` as this
+    # look knows them, and `anew` the twins whose answer was new. An answer of not modified says that the twin has
+    # the parent it had at the read whose tag was sent, so the twin of a failure that names a parent is read with
+    # its tag only where `had` holds the parent of that very read, and else with none, which GitHub answers anew.
+    beside = None if config.parent is None else parents_beside(str(config.parent))
+    had: dict[str, list] = {} if beside is None else json.loads(db.read_of(sides.name, beside)[0] or "{}")
+    judged = {failure["local"] for failure in kept if failure["attribute"] == own and isinstance(failure["github_form"], Mapping)}
+    above: dict[str, list] = {}
+    anew: set[str] = set()
     for local in locals_:
         twin = local.twin
         selected = syncplan.selected_locally(config, local)
         if twin is None or twin in remotes or not (selected or (twin in standing and db.remote(twin) is not None)):
             continue
         if twin not in reads:
-            by_number(twin)
+            row = db.remote(twin)
+            known = row is not None and twin in had and had[twin][1] == row["etag"]
+            by_number(twin, known or local.key not in judged)
+            if beside is not None and reads[twin].issue is not None:
+                above[twin] = [reads[twin].parent, reads[twin].etag]
+                anew.add(twin)
+            elif beside is not None and reads[twin].kind == "same" and known:
+                above[twin] = had[twin]
         read = reads[twin]
         if not selected:
             # Rule 881: a twin outside the sync sets that cannot be read changes nothing, and is no open item.
@@ -1461,13 +1494,13 @@ def looked(sides: Sides) -> Look:
         remotes[held_under] = in_projects(remote, members)
     look.read = {address: (in_projects(issue, members), tag) for address, (issue, tag) in look.read.items()}
     maps = {repo: sides.maps(repo) for repo in sorted({config.create_repo, *(syncplan.repository(remote.address) for remote in remotes.values())})}
+    if beside is not None and above != had:
+        look.since[beside] = (json.dumps(above, sort_keys=True), None)
     named = config.repo or config.create_repo
     held_as = as_github_holds(config, sides.statuses(named), db.bound(sides.name, named))
-    kept = db.failures(store.key)
     reading = syncplan.read_world(look.world)
     leaving = {pair.local for pair in (*reading.unpaired, *reading.gone)}
     threads = mirrored_threads(sides, replace(look.world, config=held_as, maps=maps, failed=cast(Mapping[tuple[str, str], str], failed)), [failure["local"] for failure in kept if failure["attribute"] == "comments"])
-    own = failure_name(config, "projects")
     # A try again of projects is that of a step of one project sync: the sync config whose failure it is takes it,
     # and another one only where no sync config of the store keeps such a failure for the issue any more.
     of_projects = [(failure["local"], failure["attribute"] == own) for failure in kept if failed_as(failure["attribute"]) == "projects"]
@@ -1493,7 +1526,8 @@ def looked(sides: Sides) -> Look:
             stays = local.twin is None and same_shape(attribute, failure["local_form"], shapes(sending(config, local.values, sides.checks.creating(config.create_repo, maps[config.create_repo]))))
         elif attribute == "projects":
             if local is not None and local.values is not None and local.twin is not None:
-                stays = failure["local_form"] == syncplan.inside(config, local) and failure["github_form"] == syncplan.member(config, remotes.get(local.twin))
+                member = syncplan.member(config, remotes.get(local.twin))
+                stays = failure["local_form"] == syncplan.inside(config, local) and as_it_failed(failure["github_form"], member, above.get(local.twin), local.twin in anew)
         elif local is not None and local.values is not None and local.twin in remotes and attribute in local.values:
             remote = remotes[local.twin]
             stays = same_shape(attribute, failure["local_form"], syncvalues.described(attribute, local.values[attribute])) and same_shape(attribute, failure["github_form"], syncvalues.described(attribute, remote.values[attribute]))
@@ -1519,6 +1553,41 @@ def standing_in(config: Config, cached: Iterable[Cached]) -> frozenset[str]:
         return frozenset()
     slot = syncplan.projects_key(config)
     return frozenset(pair.twin for pair in cached if pair.base.get(slot) not in (None, Base(False, False)))
+
+
+def under(parent: str | None) -> dict[str, str | None]:
+    """Rule 890: the form of the side of GitHub that the failure of a link under a parent issue is kept with, in
+    the place of whether the twin was in the project: the parent that the step found the twin under, by its
+    address, None for a twin that was a sub-issue of none, as where GitHub refused the link itself."""
+    return {"parent": parent}
+
+
+def as_it_failed(form: object, inside: bool, above: Sequence | None, anew: bool) -> bool:
+    """Rule 890: whether the side of GitHub is still as the failure of a step of the project found it, by the form
+    that the failure was kept with. `inside` says whether the twin is in the project now, `above` holds the parent
+    that the twin has now, before the tag of the answer that named it, and is None where the look does not know
+    that parent, and `anew` says that the look read the twin by its number and got a new answer.
+
+    A failure of a link under a parent issue names the parent that the twin had (`under`): the side is as it was
+    while the twin is no sub-issue of the parent issue and has that very parent, or none as it had none, and where
+    the look does not know its parent. Any other failure holds whether the twin was in the project, and the side
+    is as it was while that is so still. A failure of a link that CoDuck 1.9.0 kept is of that form too, and names
+    no parent: a look cannot say whether its twin has the parent it had, so the side counts as changed once the
+    answer for the twin is new, whatever changed there, and the step that is then tried again is judged by the
+    parent that the twin has."""
+    if isinstance(form, Mapping):
+        was, now = form.get("parent"), None if above is None else above[0]
+        return not inside and (above is None or (now is None and was is None) or (now is not None and was is not None and syncgithub.same_place(str(now), str(was))))
+    return form == inside and not (form is False and anew)
+
+
+def parents_beside(parent: str) -> str:
+    """Rule 890: the source under which the database keeps, for a sync config, the parent of each twin that its
+    last look read by its number, since the list of the sub-issues of its parent issue lacked it: by the address
+    of the twin, the address of the parent that the answer named, None for none, and the tag of that answer, as a
+    JSON object in the place of a time. An answer of not modified to a read that sent this tag says that the twin
+    has this parent still."""
+    return f"parents beside {parent}"
 
 
 def linked_under(parent: str) -> str:
@@ -1896,6 +1965,9 @@ class Run:
         # creates a watch held back.
         self.synced: frozenset[str] = frozenset()
         self.held_back = 0
+        # Rule 890: the parent that the last step of the project found each twin under when it asked GitHub for it,
+        # by the node id of the twin, None for a twin that is a sub-issue of none.
+        self.above: dict[str, str | None] = {}
 
     # The sync log.
 
@@ -2335,17 +2407,27 @@ class Run:
     def leaving(self, plan: Plan) -> None:
         """Rule 744: says in the sync log which pairs came into a sync set of this sync config and which left them
         all, each once. The log of the sync config holds a pair as in a sync set from a step that merged it, one of
-        `MERGED`, or from `back`, until it says `left`; a file that was renamed keeps what the log says of it. A
-        pair that a sync run found, `found`, says nothing of the sync sets: a sync run finds every pair of its local
-        issue store, also those that none of its sync sets holds. So a pair of the sync sets that the log does not
-        hold as in one gets `back`: one that left and is back, and one that the sync config did not make, as a pair
-        made by hand, the first time it merges it. And a pair of the pairs cache outside the sync sets that the log
-        holds as in one gets `left`. The pair stays in the pairs cache, and its two issues stay as they are."""
-        words = (*MERGED, LEFT, BACK, "renamed")
+        `MERGED`, or from `back`, until it says `left`; a file that was renamed keeps what the log says of it, and so
+        does one that a step moved, into the archive or out of it. A pair that a sync run found, `found`, says
+        nothing of the sync sets: a sync run finds every pair of its local issue store, also those that none of its
+        sync sets holds. Rule 892: neither does a step of the project, which a sync run also takes for a pair in no
+        sync set (rule 881): the pair of an issue in the inbox whose twin was unlinked left the sync sets with the
+        unlink, and the step that then takes the issue off the board does not bring it back into one, so that the
+        next round does not say `left` a second time. So a pair of the sync sets that the log does not hold as in
+        one gets `back`: one that left and is back, and one that the sync config did not make, as a pair made by
+        hand, the first time it merges it. And a pair of the pairs cache outside the sync sets that the log holds as
+        in one gets `left`. The pair stays in the pairs cache, and its two issues stay as they are."""
+        words = (*MERGED, LEFT, BACK, "renamed", "move")
         inside: dict[str, bool] = {}
-        for row in self.db.connection.execute(f"SELECT step, local, before FROM log WHERE config = ? AND step IN ({', '.join('?' * len(words))}) ORDER BY seq", (self.name, *words)):
+        moved_from: dict[int, str] = {}
+        for row in self.db.connection.execute(f"SELECT step_id, step, local, before FROM log WHERE config = ? AND step IN ({', '.join('?' * len(words))}) ORDER BY seq", (self.name, *words)):
             if row["step"] == "renamed":
                 inside[row["local"]] = inside.pop(json.loads(row["before"]), False)
+            elif row["step"] == "move":
+                # The entry that ends a move holds the file by its new path, and the ones before it by the old one.
+                was = moved_from.setdefault(row["step_id"], row["local"])
+                if row["local"] != was:
+                    inside[row["local"]] = inside.pop(was, False)
             elif row["local"] is not None:
                 inside[row["local"]] = row["step"] != LEFT
         for local, pair in self.pairs.items():
@@ -2503,7 +2585,7 @@ class Run:
         self.stay_local(pair, merges, kept_back)
         if put[1] is not None:
             step = Step("put-in", local.key, remote.address, "projects", False, True, self.config.github_root, None)
-            self.fail(self.begin(step), step, put[1], True, False)
+            self.fail(self.begin(step), step, put[1], True, self.found_out(remote.node_id))
 
     def create_local(self, world: World, remote: Remote, where: str) -> None:
         """Rules 740 and 748: creates the local issue of an issue on GitHub, with its twin field at once, in the
@@ -2824,19 +2906,20 @@ class Run:
 
     # The project of a project sync.
 
-    def set_member(self, node_id: str, inside: bool, new: bool = False) -> None:
+    def set_member(self, node_id: str, inside: bool, new: bool = False) -> str | None:
         """Rules 745 and 773: makes the issue of the node id an item of the GitHub Project of the sync config, or
         takes it out. An issue that the GitHub Project holds no item of is added, one whose item is archived has
         that item restored, and one that is to be out has its item archived: nothing is deleted. An issue that is
         as asked already is sent nothing, and neither is the twin of a new pair, `new`, that the GitHub Project
         holds an item of, whether archived or not. The items of the issue are read before the write and again after
-        it, and where GitHub then holds another than was sent, the write has failed."""
+        it, and where GitHub then holds another than was sent, the write has failed. Rule 891: for a parent issue it
+        answers what `set_child` found where that sent nothing, and else None."""
         if self.config.parent is not None:
             return self.set_child(node_id, inside)
         project = project_id(self.sides, str(self.config.github_project))
         item = self.github.items_of(node_id).get(project)
         if (item is not None and not item.archived) == inside or (new and item is not None):
-            return
+            return None
         if item is None:
             self.github.add_item(project, node_id)
         elif inside:
@@ -2846,6 +2929,7 @@ class Run:
         after = self.github.items_of(node_id).get(project)
         if (after is not None and not after.archived) != inside:
             raise Refusal(422, f"the GitHub Project holds {'no item' if inside else 'an item'} of the issue after the request that {'put it in' if inside else 'took it out'}")
+        return None
 
     def parent_node(self) -> str:
         """Rule 875: the node id of the parent issue of the sync config: as the look read it, else as the database
@@ -2859,7 +2943,7 @@ class Run:
             self.sides.parent_node = held["node_id"] if held is not None else None if read is None or read.issue is None else read.issue.node_id
         return str(self.sides.parent_node)
 
-    def set_child(self, node_id: str, inside: bool) -> None:
+    def set_child(self, node_id: str, inside: bool) -> str | None:
         """Rule 875: links the issue of the node id under the parent issue of the sync config, or unlinks it. Before
         either, it asks GitHub for the parent that the issue has now. A link: with none, it sends the link; with
         this parent, it sends nothing; and with another parent it is refused, in words that name that parent, since
@@ -2868,16 +2952,26 @@ class Run:
         a sub-issue of none, or of another parent by now, is out of the sub-issues of this one already, and
         nothing is sent, so that no unlink can reach the link of an issue to another parent, whatever GitHub does
         with such a request. The answer of a write names the parent that the issue has after, and a write after
-        which GitHub holds another than was sent has failed."""
+        which GitHub holds another than was sent has failed. Rule 890: the parent that GitHub answered is kept for
+        the failure of a link (`Run.above`). Rule 891: where nothing was sent, it answers in words what it found,
+        `ALREADY_UNDER` or `NOT_UNDER` with the other parent where the issue has one, and where it wrote, None."""
         parent = self.parent_node()
         above = self.github.parent_of(node_id)
+        self.above[node_id] = None if above is None else above[1]
         if (above is not None and above[0] == parent) == inside:
-            return
+            return ALREADY_UNDER if inside else NOT_UNDER.format(where="" if above is None else f" but one of {above[1]}")
         if inside and above is not None:
             raise common.Refused(f"its twin is a sub-issue of {above[1]} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {above[1]} there, or take the local issue off the board")
         after = self.github.add_sub_issue(parent, node_id) if inside else self.github.remove_sub_issue(parent, node_id)
         if (after == parent) != inside:
             raise Refusal(422, f"GitHub holds the issue as {'no sub-issue' if inside else 'a sub-issue'} of the parent issue after the request that {'linked' if inside else 'unlinked'} it")
+        return None
+
+    def found_out(self, node_id: str) -> object:
+        """Rule 890: the form of the side of GitHub that the failure of a step which was to put a twin into the
+        project is kept with: for a parent issue the parent that the step found the twin under when it asked
+        (`under`), and else that the twin was out of the project."""
+        return under(self.above[node_id]) if node_id in self.above else False
 
     def is_member(self, node_id: str) -> bool:
         """Whether the issue of the node id is in the project of the sync config on GitHub now: an item of its
@@ -2900,6 +2994,7 @@ class Run:
         a twin into no project."""
         if self.config.root != "project":
             return {}, None
+        self.above.pop(remote.node_id, None)
         try:
             attempt(lambda: self.set_member(remote.node_id, True, new=True))
         except Passing as passing:
@@ -2914,17 +3009,19 @@ class Run:
         self.sides.link(remote.address, True)
         return ({syncplan.projects_key(self.config): Base(True, True)} if "projects" in self.config.fields else {}), None
 
-    def settled(self, step_id: int, key: str, twin: str, moved: str | None, inside: bool, base: Base | None, run: int | None = None) -> None:
+    def settled(self, step_id: int, key: str, twin: str, moved: str | None, inside: bool, base: Base | None, run: int | None = None, found: str | None = None) -> None:
         """Rule 776: commits a step of the project that is done: in one transaction the entry that says so and the
         pair, with the sync base of projects that the step leaves, kept under the two projects of the sync config; a
-        file that was moved is then paired under its new path, with the path it had outside the archive."""
+        file that was moved is then paired under its new path, with the path it had outside the archive. Rule 891:
+        `found` says in words that the step found its side as it was to leave it and wrote nothing, and is the
+        answer of that entry, by which a report leaves the step out of what was written."""
         now = key if moved is None else moved
         pairs = {pair.local: pair for pair in self.db.pairs(self.store.key)}
         held = pairs.get(key) or pairs.get(now) or Cached(key, twin, {}, None)
         came = held.archived_from if moved is None else None if inside else key
         pair = Cached(now, held.twin, {**held.base, **({} if base is None else {syncplan.projects_key(self.config): base})}, came)
         with self.db.transaction():
-            self.db.note(step_id, "done", local=now, run=run)
+            self.db.note(step_id, "done", found, local=now, run=run)
             if now != key:
                 self.db.drop_pair(self.store.key, key)
             self.db.keep_pair(self.store.key, pair)
@@ -2941,18 +3038,27 @@ class Run:
         A failure that goes away leaves the step open, and one that stays is kept until a side changes. An open step
         is taken up, by a later round or from an earlier sync run, only where this step writes what that one was
         to write, as a write of a sync attribute is. Each entry written here holds this sync run, also for a step
-        of an earlier sync run that got no entry of this one where its lookup failed as before (`unfinished`)."""
+        of an earlier sync run that got no entry of this one where its lookup failed as before (`unfinished`).
+        Rule 890: the failure of a link under a parent issue is kept with the parent that the step found the twin
+        under (`under`) in the place of whether the twin was in the project, so that it stays only while the twin
+        has that parent. Rule 891: a step that found the twin as it was to leave it and sent nothing is done all the
+        same, with the sync base it leaves, and its last entry says what it found."""
         key, inside = local.key, bool(step.after)
         run = self.numbered()
         remote = world.remotes[str(local.twin)]
         to_github = step.where == self.config.github_root
-        forms = (inside == to_github, inside != to_github)
         said = (kept_form("projects", step.before), kept_form("projects", step.after))
         left_open = self.unanswered.pop((key, step.step, "projects"), None)
         step_id = left_open[0] if left_open is not None and left_open[1:] == said else self.begin(step)
+        self.above.pop(remote.node_id, None)
+        found: str | None = None
+
+        def forms() -> tuple[object, object]:
+            return inside == to_github, self.found_out(remote.node_id) if to_github and inside else inside != to_github
+
         try:
             if to_github:
-                attempt(lambda: self.set_member(remote.node_id, inside))
+                found = attempt(lambda: self.set_member(remote.node_id, inside))
             elif self.store.put(key, inside, str(step.where) if step.step == "move" else None) != inside:
                 raise common.Refused(f"the local issue is {'not in' if inside else 'still in'} the project after the write that {'put it in' if inside else 'took it out'}")
         except Passing as passing:
@@ -2960,19 +3066,19 @@ class Run:
             self.unanswered[(key, step.step, "projects")] = (step_id, *said)
             return
         except Refusal as refusal:
-            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms)
+            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms())
             return
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped), run=run)
             self.skip(key, f"it changed while the sync run went: {skipped}")
             return
         except common.Refused as refused:
-            self.fail(step_id, step, str(refused), *forms)
+            self.fail(step_id, step, str(refused), *forms())
             return
         self.wrote = True
         if to_github:
             self.sides.link(remote.address, inside)
-        self.settled(step_id, key, str(local.twin), str(step.where) if step.step == "move" else None, inside, step.base, run)
+        self.settled(step_id, key, str(local.twin), str(step.where) if step.step == "move" else None, inside, step.base, run, found)
 
     def membership(self, look: Look, plan: Plan) -> None:
         """Rules 765 to 770: carries out the steps of the plan that keep an issue in or out of the project of a

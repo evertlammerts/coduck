@@ -4,11 +4,11 @@ no credential. It reads the login, a repository with its issue statuses, how man
 issues that changed since a time and that a selection passes, the update times of issues by their node ids, one
 issue by its number, its comments, and a GitHub Project with its items, all of them or those that a query selects
 (rules 860 and 861), and of issues by their node ids the update time and the items of each (rule 862), the direct
-sub-issues of an issue and the parent that an issue has (rule 874); and it creates an issue, updates one, sets its
-issue status, adds and removes labels and assignees, posts a comment, puts an item into a GitHub Project, archives
-it and brings it back, and links an issue under a parent issue and unlinks it (rule 875). It sends no request that
-deletes an issue, a comment or an item, none that transfers an issue, and none that takes an issue from the parent
-it has.
+sub-issues of an issue and the parent that an issue has (rule 874), which the read of an issue by its number names
+too (rule 890); and it creates an issue, updates one, sets its issue status, adds and removes labels and assignees,
+posts a comment, puts an item into a GitHub Project, archives it and brings it back, and links an issue under a
+parent issue and unlinks it (rule 875). It sends no request that deletes an issue, a comment or an item, none that
+transfers an issue, and none that takes an issue from the parent it has.
 
 An issue is read into the values of its sync attributes on GitHub: `title` and `text`, the body, each a string;
 `state`, the node id of its issue status, or a word of syncvalues.PLAIN for an issue without one; `labels` and
@@ -33,6 +33,7 @@ whose answer is one its method reads, as a 304 or the 404 of a login that cannot
 from __future__ import annotations
 
 import contextlib
+import json
 import re
 import time
 import urllib.parse
@@ -96,7 +97,9 @@ class Read:
     """One issue read by its number. `kind` is ok, same where the answer was not modified, moved with where the
     issue went in `moved_to`, gone, or unreadable, with the HTTP status and the words of GitHub's answer in
     `status` and `answer`, or, for a pull request, words that say so. A moved issue is given as it is at its new
-    place, None where it cannot be read there."""
+    place, None where it cannot be read there. Rule 890: `parent` is the parent that the answer names for the
+    issue, by its address, None for an issue that is a sub-issue of none and for an answer that holds no issue, as
+    one that was not modified."""
 
     kind: str
     issue: Remote | None
@@ -104,6 +107,7 @@ class Read:
     moved_to: str | None
     status: int | None = None
     answer: str | None = None
+    parent: str | None = None
 
 
 @dataclass(frozen=True)
@@ -262,6 +266,29 @@ def paced(call: Callable[..., ApiAnswer], pause: Callable[[], float]) -> Callabl
     return waited
 
 
+def remembered(call: Callable[..., ApiAnswer]) -> Callable[..., ApiAnswer]:
+    """Rule 893: the call, which sends a request that only reads once: a second one with the same method, address,
+    body and headers is answered from what GitHub answered the first, where that was a success. A request that
+    writes is always sent, and so is a read that failed or was answered as not modified, which carried a tag. What
+    is remembered lives as long as the call given back, which is for checks that follow each other with no
+    question between them: whoever asks the user something makes a new one after it, since GitHub may hold
+    another thing by then."""
+    answers: dict[str, ApiAnswer] = {}
+
+    def recalled(method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> ApiAnswer:
+        if writes(method, path, body):
+            return call(method, path, body, headers)
+        asked = json.dumps([method, path, body, None if headers is None else dict(headers)], sort_keys=True)
+        if asked not in answers:
+            answer = call(method, path, body, headers)
+            if answer.status >= 300:
+                return answer
+            answers[asked] = answer
+        return answers[asked]
+
+    return recalled
+
+
 @contextlib.contextmanager
 def reading(status: int = 200) -> Generator[None]:
     """An answer of another shape than GitHub documents is a refusal, in place of the error of the read."""
@@ -300,6 +327,14 @@ def place_of(found: Mapping[str, object]) -> str:
 def same_place(one: str, other: str) -> bool:
     """Whether two addresses name one issue: GitHub reads an owner and a repository without regard to case."""
     return one.casefold() == other.casefold()
+
+
+def parent_named(found: Mapping[str, object]) -> str | None:
+    """Rule 890: the parent that the answer for an issue names, by its address: GitHub's REST API gives an issue
+    that is a sub-issue the address of its parent in its API, under `parent_issue_url`, and an issue that is a
+    sub-issue of none no such key."""
+    place = PLACE.search(str(found.get("parent_issue_url") or ""))
+    return None if place is None else f"{place[1]}#{place[2]}"
 
 
 def written(address: str, found: dict) -> dict:
@@ -625,7 +660,9 @@ class GitHub:
         transferred issue shows as an answer of 301, or as an issue of another repository than the one asked for,
         which is what gh gives after it followed GitHub; either way it is read at its new place. A pull request,
         which GitHub answers where an issue is asked for by its number, is unreadable: the GitHub sync reads and
-        writes none."""
+        writes none. Rule 890: the read names the parent that the answer gives the issue, and GitHub was seen to
+        move the tag of an issue that is linked under a parent or unlinked, so an answer of not modified says that
+        the issue has the parent it had at the read whose tag was sent."""
         return self.read(address, etag, True)
 
     def read(self, address: str, etag: str | None, follow: bool) -> Read:
@@ -648,14 +685,14 @@ class GitHub:
                 raise Refusal(301, "the issue moved, and the answer of GitHub does not say where to")
             moved = f"{place[1]}#{place[2]}"
             there = self.read(moved, None, False) if follow else None
-            return Read("moved", None, None, moved) if there is None else Read("moved", there.issue, there.etag, there.moved_to or moved)
+            return Read("moved", None, None, moved) if there is None else Read("moved", there.issue, there.etag, there.moved_to or moved, parent=there.parent)
         with reading(answer.status):
             body = held(answer)
             if "pull_request" in body:
                 return Read("unreadable", None, None, None, answer.status, f"{address} is a pull request, not an issue")
-            found = self.remote(body)
+            found, above = self.remote(body), parent_named(body)
         tag = answer.headers.get("etag")
-        return Read("ok", found, tag, None) if same_place(found.address, address) else Read("moved", found, tag, found.address)
+        return Read("ok", found, tag, None, parent=above) if same_place(found.address, address) else Read("moved", found, tag, found.address, parent=above)
 
     def created_by(self, repo: str, login: str, since: str) -> tuple[Remote, ...]:
         """The issues of a repository that the login created and that changed since the time, newest first: where

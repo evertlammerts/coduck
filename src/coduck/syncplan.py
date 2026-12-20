@@ -1048,7 +1048,9 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
     posted, and is a failure where they leave it open; where they say that it never happened, it is none, since the
     plan takes up anew what is left of it. A step that put an issue into the project of a project sync or took it
     out is among what was written, with the sync attribute projects: to GitHub where its entry holds the login it
-    was made under, as every write to GitHub does, and else locally, a file that was moved by its new path. A
+    was made under, as every write to GitHub does, and else locally, a file that was moved by its new path. Rule
+    891: such a step that found its side as it was to leave it wrote nothing, which its last entry says in its
+    answer, and is in no list of the report: a step that is done and wrote holds no answer. A
     message posted and a comment brought in are each named with the local issue, its twin, the address of the
     comment and the id of the message. Rule 832: so is an edit of a comment that was taken into its message, in
     `edited`, a list of its own: `edits` holds the pairs found alone. Rule 876: the twin field of a project that the
@@ -1070,7 +1072,7 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
 
     pair = {"local": "local", "github": "github"}
     written = pair | {"attribute": "attribute", "from": "before", "to": "after"}
-    members = sorted((entry for word in MEMBERSHIP for entry in done.get(word, ())), key=lambda entry: entry["step_id"])
+    members = sorted((entry for word in MEMBERSHIP for entry in done.get(word, ()) if entry["answer"] is None), key=lambda entry: entry["step_id"])
     put = {to_github: [{field: entry[column] for field, column in written.items()} for entry in members if (entry["login"] is not None) == to_github] for to_github in (True, False)}
     return {
         "format": DOCUMENT,

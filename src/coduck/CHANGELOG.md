@@ -71,6 +71,12 @@ read and write the same state and the same database of the sync.
   the sync run with an error of Python. A link that the database holds with a time ahead of the clock, as one
   kept before the clock of the machine was set back, is no longer taken as made.
 
+**The state repository:**
+
+- A read that is made while a write is taken in that the remote holds as well, as `coduck state problems` or a
+  request of the page, no longer names the ref of that write, for that moment, as one that was rewritten by hand at
+  the remote. The refs of such a step are now moved in the order in which a read lists them.
+
 ## 1.9.0, 2026-12-20
 
 A project sync, a sync config of `coduck gh sync` that is rooted in a project, can now name a parent issue on

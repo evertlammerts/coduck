@@ -638,7 +638,8 @@ $ coduck gh sync log client
 A step is one entry or several that share its number. Before a write to GitHub or to a local issue, the sync run
 commits the first entry, `begun`, which says what it is about to do. For a create, `answered` follows once GitHub
 made the twin, with its number, and for a post once GitHub made the comment, with its address. The last entry says
-`done`, or `failed` with what GitHub answered. A step that changes neither side is one entry, which says `done`: a
+`done`, or `failed` with what GitHub answered; the `done` of a step that had nothing to write for a project synced
+with a parent issue says what it found. A step that changes neither side is one entry, which says `done`: a
 pair found (`found`) or dropped (`drop`), a file under a new path (`renamed`), a conflict (`conflict`), a twin that
 is gone (`gone`), an issue skipped (`skip`), a text that both sides changed and that was merged by lines and
 written, to each side that held another text (`merged`), an assignee or a milestone that GitHub cannot take and

@@ -1086,6 +1086,29 @@ def test_a_file_moves_into_the_archive_when_its_twin_is_taken_out_and_back_to_th
     assert (taken["status"], back["status"], sf.main(sf.state_path(isolated))) == (0, 0, None)
 
 
+def test_a_file_that_is_moved_into_the_archive_says_once_that_its_pair_left_the_sync_sets(sync, isolated, tmp_path):
+    """Rules 744 and 892: a file whose twin a colleague takes out of the GitHub Project is moved into the archive,
+    where it is in no sync set. The step that moves it says nothing of the sync sets, and the sync log keeps under
+    the new path of the file what it said of the file under the old one: so the sync run says once that the pair
+    left the sync sets, by the path the file has then, and the sync run after it says nothing."""
+    folder, archive = tmp_path / "work" / "issues", tmp_path / "work" / "archive"
+    folder.mkdir(parents=True)
+    archive.mkdir()
+    (folder / "sort.md").write_text(sf.thing([("state", "todo")], "Sort by date", None))
+    hub(sync)
+    sync.registered(NAME, files_config(folder, archive))
+    report(sync, tmp_path)
+    sort, moved = f"{WORK}#1", str(archive / "sort.md")
+
+    archived(sync, sort, True)
+    taken = report(sync, tmp_path)
+    quiet = report(sync, tmp_path)
+
+    assert membership(taken) == ([], [{"local": moved, "github": sort, "attribute": "projects", "from": True, "to": False}])
+    assert (taken["left"], quiet["left"], quiet["status"]) == ([{"local": moved, "github": sort}], [], 0)
+    assert [(entry["local"], entry["run"]) for entry in syncdb.Db().log(NAME) if entry["step"] == "left"] == [(moved, taken["run"])]
+
+
 def test_a_file_that_is_gone_from_the_archive_gets_a_new_file_once_its_twin_is_put_back(sync, isolated, tmp_path):
     """Design 5.3, with files: a file that is gone from the archive, and was not moved back under the pattern, is a
     local issue that is gone. Its pair is dropped, and while its twin is out of the GitHub Project nothing is made

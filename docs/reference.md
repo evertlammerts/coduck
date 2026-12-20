@@ -3673,7 +3673,8 @@ in UTC, and a text that is no time is refused. A line holds the time, `run N`, `
 says of it, the local issue and the twin where the step has them, the sync attribute with its value before and
 after, or for `stays-local` with the values that stay local, as `milestone: 2.0 stays local`, for a step of the
 project of a project sync the project it changes or the path a file is moved to, and what GitHub answered where
-the step failed, or why the entry left the step open. A step that writes nothing, as `conflict` and `merged`, holds
+the step failed, why the entry left the step open, or, for a step of a project synced with a parent issue that is
+done and had nothing to write, what it found. A step that writes nothing, as `conflict` and `merged`, holds
 the sync attribute alone, as the report of a sync run prints a conflict, and with `-j` its `from` and `to` are null.
 An entry of a post names its message in the place of the sync attribute, as `message 5be07d21`, and as
 `message 5be07d21 as ADDRESS` once GitHub made the comment.

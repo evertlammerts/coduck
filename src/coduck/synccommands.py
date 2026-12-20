@@ -1111,7 +1111,9 @@ def setup_command(args: argparse.Namespace) -> int:
         after += [issues.set_value_change("project", made["name"], "state", issues.PROJECT_STATES[1])] if setup.closed else []
         if after and found.config.parent is not None:
             state.write_many(state.writer(args.caller), after)
-            print(f"project {made['name']} has the text of the parent issue{' and is closed, as that issue is' if setup.closed else ''}")
+            # The line says each of the two that was written, and no other.
+            said = ("has the text of the parent issue" + (" and is closed, as that issue is" if setup.closed else "")) if setup.brief else "is closed, as the parent issue is"
+            print(f"project {made['name']} {said}")
     try:
         with open(file, "xb") as written:
             written.write(raw)

@@ -261,6 +261,11 @@ class CoduckStore:
         """Rule 876: what the twin field of the project of a project sync names, None where it is empty."""
         return issues.found_thing(self.catalog(), "project", self.board()[0]).value("twin")
 
+    def twins_of_projects(self) -> dict[str, str | None]:
+        """Rule 879: what the twin field of each project of the state repository names, by the name of the project,
+        None where the field is empty. A project that CoDuck cannot read is left out."""
+        return {name: thing.value("twin") for name, thing in self.catalog().things["project"].items() if thing.usable}
+
     def pair_project(self, twin: str) -> None:
         """Rule 876: writes what the sync config names on GitHub into the twin field of its project, by the maker of
         project set, over an empty field; a field that names it already is not written, and the write is skipped

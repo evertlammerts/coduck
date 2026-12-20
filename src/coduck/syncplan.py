@@ -55,14 +55,17 @@ choices of the user, the failures that stay and what the open steps of other syn
   out. A product sync has no such step, and neither has a project sync that leaves `projects` out of what it syncs.
   The side of GitHub of a project sync is a GitHub Project or a parent issue (rule 873), and the two are one here:
   a twin is in where the name of that side, `Config.github_root`, stands among its `projects`, which for a parent
-  issue the look gives each of its direct sub-issues.
+  issue the look gives each of its direct sub-issues. A pair that was in on both sides is merged so also where it
+  is in no sync set, as far as the World holds its twin (rule 881).
 - The pair of the project (rules 876 to 880). In a project sync with a parent issue, the project itself and the
   parent issue are a pair, merged as every pair is: the World holds the project as a local issue under the key
   `project:NAME` (`project_key`), with the parent issue as its twin and its title, its brief and whether it is open
   as `title`, `text` and `state`, and the parent issue with the same three. That pair is always merged, whatever the
   filters say, by no attribute value mapping; it is in no sync set, gets no create, and has no step of the project
   and none of the comments. `pair-project` is the step that writes what the sync config names on GitHub into the
-  twin field of the project, where the World says that the field is empty (`World.record`).
+  twin field of the project, where the World says that the field is empty (`World.record`). The issue that a
+  project is paired with is taken for every other sync config of the store too (`World.projects`): it is in none
+  of their sets, gets no local issue, and a local issue that names it is named twice with the project.
 - The open items, each a dict of `kind`, `local`, `github`, `attribute` and `since`, which is None here: a
   `conflict`, a merged text that `waits`, a `failure` that stays, a twin that is `gone`, a paired file that is a
   `not-issue-file`, and a twin that is `named-twice`.
@@ -259,7 +262,10 @@ class World:
     address its twin field names: a twin that it lacks was not read, which is another thing than a twin without
     comments. `comments_since` holds, for each twin whose comments the sync config read before, the update time of
     the twin at that read, as GitHub writes a time. `record` says that the twin field of the project of a project
-    sync for CoDuck is empty, so that a sync run writes into it what the sync config names on GitHub (rule 876)."""
+    sync for CoDuck is empty, so that a sync run writes into it what the sync config names on GitHub (rule 876).
+    `projects` holds each project of the store that is paired with an issue on GitHub and that the sync config does
+    not pair itself, by the key of its pair (`project_key`), with that issue (rule 879): such an issue is taken, so
+    the sync config gives it no local issue and counts it in no sync set."""
 
     config: Config
     name: str
@@ -278,6 +284,7 @@ class World:
     comments: Mapping[str, Sequence[Comment]] = field(default_factory=dict)
     comments_since: Mapping[str, str] = field(default_factory=dict)
     record: bool = False
+    projects: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -352,6 +359,13 @@ def own_project(config: Config, key: str) -> bool:
     return config.parent is not None and config.project is not None and key == project_key(config.project)
 
 
+def another_project(config: Config, key: str | None) -> bool:
+    """Rule 879: whether a local key is that of the pair of a project which the sync config does not pair itself.
+    Such a pair is another sync config's: its failures, its choices and what the user asked to try again for it are
+    left to that one."""
+    return is_project(key) and not own_project(config, str(key))
+
+
 def place(world: World, twin: str) -> str:
     """The address an issue on GitHub has now. A twin that moved is read under the address its twin field names, and
     holds the address it moved to."""
@@ -384,7 +398,7 @@ def read_pairs(locals: Sequence[Local], cached: Sequence[Cached]) -> Reading:
 def read_world(world: World) -> Reading:
     """Rules 656 to 661: the pairs of the local issue store of a World, as `read_pairs` reads them, with each twin
     that moved known as the issue at the address it has now."""
-    return read_where(world.locals, world.cached, {twin: remote.address for twin, remote in world.remotes.items() if remote.address != twin})
+    return read_where(world.locals, world.cached, {twin: remote.address for twin, remote in world.remotes.items() if remote.address != twin}, world.projects)
 
 
 def no_field(local: Local | None) -> bool:
@@ -393,15 +407,21 @@ def no_field(local: Local | None) -> bool:
     return local is not None and local.values is None and local.twin is None
 
 
-def read_where(locals: Sequence[Local], cached: Sequence[Cached], now: Mapping[str, str]) -> Reading:
+def read_where(locals: Sequence[Local], cached: Sequence[Cached], now: Mapping[str, str], projects: Mapping[str, str] | None = None) -> Reading:
     """The reading of `read_pairs`, where `now` holds the address each twin that moved has now, by the address a
     twin field names. Rule 656: a twin is one issue on GitHub, so local issues that name it by the address it had
-    and by the one it moved to name one twin, which the reading names by the address it has now."""
+    and by the one it moved to name one twin, which the reading names by the address it has now. Rule 879:
+    `projects` holds the projects of the store that another sync config pairs, each with the issue it is paired
+    with (`World.projects`). A local issue whose twin field names such an issue names the twin of that project,
+    and the two are named twice, so that the pairs cache gets no second pair of that twin."""
     there = {local.key: local for local in locals}
     fields = [(local.key, local.twin) for local in locals if local.twin is not None]
     naming: dict[str, list[str]] = {}
     for key, twin in (*fields, *((pair.local, pair.twin) for pair in cached if no_field(there.get(pair.local)))):
         naming.setdefault(now.get(twin, twin), []).append(key)
+    for key, twin in (projects or {}).items():
+        if now.get(twin, twin) in naming:
+            naming[now.get(twin, twin)].append(key)
     named_twice = {twin: tuple(sorted(naming[twin], key=order)) for twin in sorted(naming, key=order) if len(naming[twin]) > 1}
     twice = {key for keys in named_twice.values() for key in keys}
     by_local = {pair.local: pair for pair in cached}
@@ -537,13 +557,17 @@ def sets(world: World, reading: Reading) -> Sets:
     LOCAL without PAIRED. MISSING_LOCAL is GH without every issue that a twin field of the store names, and without
     the twin of a file that is no issue file where the pairs cache holds its pair. The local issues that name one
     twin together, and that twin, are in no set. Rule 878: the pair of a project is in PAIRED whatever the filters
-    say, and in no other set, since a project is no issue."""
+    say, and in no other set, since a project is no issue. Rule 879: the twin field of a project is a twin field of
+    the store, so the issue that a project of another sync config is paired with (`World.projects`) is in no set
+    either, and gets no local issue; and the key of the pair of such a project is in no set, whatever the World
+    holds of it."""
     twice = {key for keys in reading.named_twice.values() for key in keys}
+    taken = {place(world, twin) for twin in world.projects.values()}
     named = {place(world, local.twin) for local in world.locals if local.twin is not None} | {place(world, pair.twin) for pair in reading.broken}
-    gh = frozenset(remote.address for remote in world.remotes.values() if selected_on_github(world, remote)) - {place(world, twin) for twin in reading.named_twice}
+    gh = frozenset(remote.address for remote in world.remotes.values() if selected_on_github(world, remote)) - {place(world, twin) for twin in reading.named_twice} - taken
     local = frozenset(found.key for found in world.locals if found.key not in twice and selected_locally(world.config, found))
     issues = sorted((found for found in world.locals if found.values is not None and found.key not in twice), key=lambda found: order(found.key))
-    paired = {found.key: found.twin for found in issues if found.twin is not None and (found.key in local or place(world, found.twin) in gh or own_project(world.config, found.key))}
+    paired = {found.key: found.twin for found in issues if found.twin is not None and (own_project(world.config, found.key) if is_project(found.key) else found.key in local or place(world, found.twin) in gh)}
     return Sets(gh, local, paired, tuple(sorted(local - set(paired), key=order)), tuple(sorted(gh - named, key=order)))
 
 
@@ -678,21 +702,32 @@ def membership(world: World, reading: Reading, found: Sets) -> dict[str, Merged]
     put back later is put back on the other side too. A product sync merges no `projects` (rule 768), and neither
     does a project sync that leaves it out of what it syncs (rule 769). A pair whose step failed for good is left
     out until the sync run tries it again. The pairs cache keeps this sync base under the two projects of the sync
-    config (`projects_key`), apart from that of every other project sync of the local issue store."""
+    config (`projects_key`), apart from that of every other project sync of the local issue store.
+
+    Rule 881: a pair of the pairs cache that is in no sync set, as one whose local issue the local filter does not
+    pass, is merged in the same way where its sync base of `projects` says that an issue of it was in, and the
+    World holds its twin: a look gives the twin of every such pair, read by its number where its lists lack it, so
+    a twin that is no item and no sub-issue any more takes its local issue off the board, and one whose local issue
+    left the board is taken out. A twin that the World lacks, as one that is gone or cannot be read, changes
+    nothing but the sync base of a pair whose local issue left too. A pair in no sync set whose sync base says
+    nothing of `projects`, or that both were out, is not merged, so that nothing is taken on that was not in."""
     config = world.config
     if config.root != "project" or "projects" not in config.fields:
         return {}
     merges: dict[str, Merged] = {}
     slot = projects_key(config)
+
+    def merged_as(here: bool, there: bool, base: Base | None) -> Merged:
+        one = syncvalues.merge("projects", here, there, base, None, confirm=False, merger=world.merger)
+        if one.outcome == "conflict":
+            return Merged("push", True, None, Base(True, True)) if here else Merged("pull", None, True, Base(True, True))
+        return one
+
     for pair in pairs_of(world, reading, sorted(found.paired, key=order)):
         key = pair.local.key
         if (key, "projects") in world.failed or is_project(key):
             continue
-        here = inside(config, pair.local)
-        one = syncvalues.merge("projects", here, member(config, pair.remote), pair.base.get(slot), None, confirm=False, merger=world.merger)
-        if one.outcome == "conflict":
-            one = Merged("push", True, None, Base(True, True)) if here else Merged("pull", None, True, Base(True, True))
-        merges[key] = one
+        merges[key] = merged_as(inside(config, pair.local), member(config, pair.remote), pair.base.get(slot))
     out = Base(False, False)
     there = {local.key: local for local in world.locals}
     held = {pair.local: pair for pair in world.cached}
@@ -701,8 +736,11 @@ def membership(world: World, reading: Reading, found: Sets) -> dict[str, Merged]
         local, base = there[key], kept[key].get(slot)
         if key in found.paired or local.values is None or local.twin is None or base in (None, out) or (key, "twin") in world.failed or (key, "projects") in world.failed:
             continue
-        if not inside(config, local) and not member(config, world.remotes.get(local.twin)):
+        remote, here = world.remotes.get(local.twin), inside(config, local)
+        if not here and not member(config, remote):
             merges[key] = Merged("both", None, None, out)
+        elif remote is not None:
+            merges[key] = merged_as(here, member(config, remote), base)
     return merges
 
 

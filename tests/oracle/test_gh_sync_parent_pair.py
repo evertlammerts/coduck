@@ -188,10 +188,14 @@ def test_an_existing_project_sync_with_a_github_project_gets_the_field_at_its_ne
     assert (tp.pair_of(KEY), sf.file_at(store, "issues/1-fold-accents.md")) == (None, issue("Fold accents", twin=twin))
 
 
-def another_twin(twin: str, root: str, name: str = NAME) -> str:
+def another_twin(twin: str, root: str, name: str = NAME, other: str | None = None) -> str:
+    """What a command is refused with where the twin field of the project names another thing than its sync config;
+    `other` is the sync config that is registered for what the field names, which the refusal then names."""
     return (
         f"coduck: the project {PROJECT} names {twin} as its twin, and the sync config {name} names {root}, while a project has one counterpart on GitHub: "
-        f"empty the field with coduck project unset {PROJECT} twin, so that a sync run writes {root} into it, or retire the sync config that is not to sync the project, with coduck gh sync retire\n"
+        f"empty the field with coduck project unset {PROJECT} twin, so that a sync run writes {root} into it, or retire the sync config that is not to sync the project, with coduck gh sync retire"
+        + ("" if other is None else f" {other} for the one that pairs it with {twin}")
+        + "\n"
     )
 
 
@@ -225,6 +229,29 @@ def test_a_project_whose_twin_names_something_else_refuses_new_a_plan_and_a_sync
     assert asked_of_github == []
     assert (unset.status, found["pulled"][0]) == (0, {"local": KEY, "github": named, "attribute": "twin", "from": None, "to": named})
     assert project_file(store) == sf.project(TITLE, product=ONE, text=BRIEF, twin=named)
+
+
+def test_the_second_of_two_sync_configs_of_one_project_is_refused_once_the_first_wrote_the_twin(sync, isolated, tmp_path):
+    """Rule 876: a project has one counterpart on GitHub. Two project syncs of one project, each with a GitHub
+    Project of its own, which a version before 1.9.0 registered, are both registered while the twin field of the
+    project is empty. The first of them to make a sync run writes its GitHub Project into the field, and from then
+    on a plan and a sync run of the other are refused, and so is a third sync config for that project: the refusal
+    names the sync config that pairs the project with what its twin names, with the command that retires it."""
+    hub(sync)
+    other_spec = "orgs/acme/projects/8"
+    sync.github.project(SPEC, "The split view")
+    sync.github.project(other_spec, "Another view")
+    config = 'format = 1\n\n[project.coduck]\nproject = "{project}"\n\n[project.github]\nproject = "{spec}"\ncreate_in = "{repo}"\n'
+    store = seeded(isolated, {}, (), project=board(twin=None))
+    sync.registered("one", config.format(project=PROJECT, spec=SPEC, repo=WORK))
+    sync.registered("two", config.format(project=PROJECT, spec=other_spec, repo=WORK))
+
+    first = report(sync, tmp_path, name="one")
+    refused = [sync.run(tmp_path, "gh", "sync", "plan", "two"), run(sync, tmp_path, "-y", name="two"), sync.run(tmp_path, "gh", "sync", "new", NAME, sync.written(NAME, parent_config()))]
+
+    assert first["pulled"][0] == {"local": KEY, "github": SPEC, "attribute": "twin", "from": None, "to": SPEC}
+    assert [sf.outcome(one) for one in refused] == [(1, "", another_twin(SPEC, other_spec, "two", "one"))] * 2 + [(1, "", another_twin(SPEC, PARENT, NAME, "one"))]
+    assert (project_file(store), sorted(row["name"] for row in syncdb.Db().configs())) == (sf.project(TITLE, product=ONE, text=BRIEF, twin=SPEC), ["one", "two"])
 
 
 def test_a_twin_that_names_the_parent_issue_in_another_case_is_the_record(sync, isolated, tmp_path):
@@ -506,6 +533,129 @@ def test_a_product_sync_of_the_same_state_repository_leaves_the_pair_of_the_proj
     assert written(found) == ([("title", TITLE, "Split view")], [])
 
 
+@pytest.mark.parametrize("first", ["the parent sync", "the product sync"])
+def test_a_product_sync_of_the_repository_of_the_parent_issue_gives_it_no_local_issue(sync, isolated, tmp_path, first):
+    """Rule 879: the twin field of a project is a twin field of the store, and while it is empty the sync config
+    that names the parent issue says what it will name. So the parent issue is taken for every sync config of the
+    state repository: a product sync of its repository counts it in no sync set and gives it no local issue,
+    whichever of the two makes its sync run first, and the pair of the project is merged as before."""
+    hub(sync)
+    other = sync.github.issue(WORK, "An issue of the repository", status="Todo")
+    store = started(sync, isolated, {}, (), project=board(twin=None))
+    sync.registered("work", gs.coduck_config(product=ONE, repo=WORK))
+    order = (NAME, "work") if first == "the parent sync" else ("work", NAME)
+
+    found = {name: report(sync, tmp_path, name=name) for name in order}
+    plan = planned(sync, tmp_path, name="work")
+    edited(store, {BOARD_FILE: board(title="Split view")})
+    again = {name: report(sync, tmp_path, name=name) for name in reversed(order)}
+
+    assert [one["github"] for one in found["work"]["created"]["local"]] == [other]
+    assert ([one["github"] for one in plan["sets"]["gh"]], plan["sets"]["missing_local"], plan["steps"]) == ([other], [], [])
+    assert written(again[NAME]) == ([("title", TITLE, "Split view")], [])
+    assert (again["work"]["created"], again["work"]["open_items"], again["work"]["status"], again[NAME]["status"]) == ({"local": [], "github": []}, [], 0, 0)
+    held = tp.pair_of(KEY)
+    assert held is not None and (held.twin, sync.github.state_of(PARENT)["title"]) == (PARENT, "Split view")
+    assert len([name for name in sf.files_at(store) if name.startswith("issues/")]) == 1
+
+
+def test_a_local_issue_that_comes_to_name_the_parent_issue_is_named_twice_for_every_sync_config(sync, isolated, tmp_path):
+    """Rules 879 and 656: once the pairs cache pairs the project with the parent issue, a local issue whose twin
+    field comes to name that issue names the twin of the project. Every sync config of the state repository reads
+    the two as named twice, a product sync of another repository among them: it takes no pair of the issue into
+    the pairs cache, which holds a twin once, and the pair of the project stays as it is."""
+    store = synced(sync, isolated, tmp_path)
+    sync.registered("notes", gs.coduck_config(product=ONE, repo=NOTES))
+    edited(store, {"issues/1-fold-accents.md": issue("Fold accents", twin=PARENT)})
+
+    other = report(sync, tmp_path, name="notes", status=(3,))
+    found = report(sync, tmp_path, status=(3,))
+
+    twice = [("named-twice", "1-fold-accents", PARENT), ("named-twice", KEY, PARENT)]
+    assert [[(one["kind"], one["local"], one["github"]) for one in ran["open_items"]] for ran in (other, found)] == [twice, twice]
+    assert (other["edits"], other["dropped"], tp.pair_of("1-fold-accents")) == ([], [], None)
+    held = tp.pair_of(KEY)
+    assert held is not None and held.twin == PARENT
+
+
+INNER = "2-inner-epic"
+INNER_FILE, INNER_KEY = f"projects/{INNER}.md", f"project:{INNER}"
+
+
+@pytest.mark.parametrize("first", ["the outer sync", "the inner sync"])
+def test_a_sub_issue_that_is_the_parent_issue_of_another_project_sync_gets_no_local_issue(sync, isolated, tmp_path, first):
+    """Rule 879: an issue can be a sub-issue of one parent issue and the parent issue of another project sync, an
+    epic inside an epic. The project that is paired with it takes it: the sync config of the outer parent issue
+    gives it no local issue and counts it in no sync set, whichever of the two makes its sync run first, and each
+    of the two projects is paired with its own parent issue and merged."""
+    hub(sync)
+    inner = child(sync, "Inner epic", status="Todo")
+    leaf = child(sync, "A leaf", parent=inner, status="Todo")
+    store = started(sync, isolated, {}, (), project=board(twin=None), more={INNER_FILE: sf.project("Inner epic", product=ONE)})
+    sync.registered("inner", parent_config(parent=inner).replace(PROJECT, INNER))
+    order = (NAME, "inner") if first == "the outer sync" else ("inner", NAME)
+
+    found = {name: report(sync, tmp_path, name=name) for name in order}
+    again = {name: report(sync, tmp_path, name=name) for name in reversed(order)}
+    edited(store, {INNER_FILE: sf.file_at(store, INNER_FILE).replace("# Inner epic", "# Inner epic, renamed")})
+    renamed = report(sync, tmp_path, name="inner")
+
+    assert (found[NAME]["created"]["local"], [one["github"] for one in found["inner"]["created"]["local"]]) == ([], [leaf])
+    assert [(ran["status"], ran["open_items"]) for ran in (*found.values(), *again.values())] == [(0, [])] * 4
+    outer, inside = tp.pair_of(KEY), tp.pair_of(INNER_KEY)
+    assert outer is not None and inside is not None and (outer.twin, inside.twin) == (PARENT, inner)
+    assert ([(one["attribute"], one["to"]) for one in renamed["pushed"] if one["local"] == INNER_KEY], sync.github.state_of(inner)["title"]) == ([("title", "Inner epic, renamed")], "Inner epic, renamed")
+    assert (project_file(store), len([name for name in sf.files_at(store) if name.startswith("issues/")])) == (board(), 1)
+
+
+def test_a_pair_of_a_project_that_names_its_twin_no_more_is_dropped_by_any_sync_config(sync, isolated, tmp_path):
+    """Rule 879: the pairs cache keeps none that no field names. Once the sync config of a parent issue is retired
+    and the twin field of its project is emptied, the pair of that project is paired with nothing: the next sync
+    run of any sync config of the state repository drops it, so that the issue is free again, and a product sync
+    of its repository gives it a local issue."""
+    store = synced(sync, isolated, tmp_path)
+    sync.registered("work", gs.coduck_config(product=ONE, repo=WORK))
+    kept = report(sync, tmp_path, name="work")
+    assert (sync.run(tmp_path, "gh", "sync", "retire", NAME).status, sync.run(tmp_path, "project", "unset", PROJECT, "twin").status) == (0, 0)
+
+    found = report(sync, tmp_path, name="work")
+
+    assert (kept["dropped"], kept["created"]["local"], tp.pair_of(KEY) is None) == ([], [], True)
+    assert ([(one["local"], one["github"]) for one in found["dropped"]], [one["github"] for one in found["created"]["local"]]) == ([(KEY, PARENT)], [PARENT])
+    made = found["created"]["local"][0]["local"]
+    assert (sf.file_at(store, f"issues/{made}.md"), found["status"]) == (issue(TITLE, "inbox", text=BRIEF, twin=PARENT), 0)
+
+
+def test_a_failure_of_the_pair_of_the_project_is_left_to_the_sync_config_that_pairs_it(sync, isolated, tmp_path):
+    """Rules 879 and 760: the failures of a state repository are those of every sync config of it, and a failure of
+    the pair of a project is of the sync config that pairs the project alone. A sync run of another sync config of
+    the state repository, which holds no such pair, leaves it where it is, so the write that GitHub refused is not
+    sent again while neither side changed; and it leaves what the user asked to try again for that pair to the
+    sync config that pairs it, whose next sync run sends the write."""
+    store = synced(sync, isolated, tmp_path)
+    sync.registered("notes", gs.coduck_config(product=ONE, repo=NOTES))
+    edited(store, {BOARD_FILE: board(title="Split view")})
+    sync.github.refuse({"op": "update", "address": PARENT}, 422, "Validation Failed")
+    report(sync, tmp_path, status=(3,))
+
+    def kept() -> list[tuple]:
+        return [(one["local"], one["attribute"]) for one in syncdb.Db().failures("coduck:default")]
+
+    before = len(sync.github.requests())
+    report(sync, tmp_path, name="notes")
+    after_other = kept()
+    again = report(sync, tmp_path, status=(3,))
+    quiet = sent(sync, before, "update")
+    retried = sync.run(tmp_path, "gh", "sync", "retry", f"project:{PROJECT}")
+    other = report(sync, tmp_path, name="notes")
+    waiting = [(one["local"], one["attribute"], one["kind"]) for one in syncdb.Db().waiting("coduck:default")]
+    mended = report(sync, tmp_path)
+
+    assert (after_other, quiet, [(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]]) == ([(KEY, "title")], [], [("failure", KEY, "title")])
+    assert (retried.status, waiting, [entry for entry in syncdb.Db().log("notes") if entry["step"] == "retry"], other["status"]) == (0, [(KEY, "title", "retry")], [], 0)
+    assert (written(mended), sync.github.state_of(PARENT)["title"], mended["status"], kept()) == (([("title", TITLE, "Split view")], []), "Split view", 0, [])
+
+
 def test_a_bare_id_names_an_issue_and_a_project_without_a_pair_is_refused(sync, isolated, tmp_path):
     """Rule 879: diff, take and retry take project: and a project where they take an issue, and a bare id still
     names an issue. A project that is no project of the state repository, and one that the sync holds no pair of,
@@ -638,6 +788,40 @@ def test_setup_makes_a_project_with_the_title_and_the_text_of_the_parent_issue(s
     assert [line for line in ran.out.splitlines() if "project" in line and MADE in line][-3:-1] == [f"created project {MADE}, open", f"project {MADE} has the text of the parent issue"]
     assert (found["conflicts"], found["open_items"], found["edits"], found["status"]) == ([], [], [{"local": key, "github": PARENT}], 0)
     assert sf.file_at(store, f"projects/{MADE}.md") == sf.project(TITLE, product=ONE, twin=PARENT, issues=["2-from-notes", "3-from-work"], text=BRIEF)
+
+
+@pytest.mark.parametrize("text", [BRIEF, ""], ids=["with a text", "with no text"])
+def test_setup_closes_the_project_it_makes_for_a_closed_parent_issue(sync, setup_of, isolated, tmp_path, text):
+    """Rule 880: a project that setup makes for a parent issue that is closed is closed too, by the maker of
+    project set, so that the first sync run has nothing to settle: no conflict of the state waits. The line after
+    the yes says each thing that was written, and no other: the text of the parent issue where it has one, and
+    that the project is closed."""
+    store = parent_hub(sync, isolated)
+    sync.github.edit(PARENT, state="closed", body=text)
+    setup = setup_of()
+
+    said = setup.answers(
+        ("Where do you start?", "1"),
+        (f"Which repository or GitHub Project? gh runs as {LOGIN}.", PARENT),
+        ("Which project?", "2"),
+        ("Which product is the new project about?", "1"),
+        ("In which repository is a twin made for an issue that starts here?", ""),
+        ("Which issues?", ""),
+        ("What is synced?", ""),
+        ("More settings? [no]", ""),
+        ("Name of the sync config? [the-split-view]", NAME),
+        (f"In which file is it kept? [{NAME}.toml]", ""),
+    )
+    su.last_question(setup)
+    setup.type("yes")
+    ran = setup.closed()
+    found = report(sync, tmp_path)
+
+    line = f"project {MADE} has the text of the parent issue and is closed, as that issue is" if text else f"project {MADE} is closed, as the parent issue is"
+    assert f'  Parent issue "{TITLE}", closed: 2 sub-issues, in {NOTES} (1) and {WORK} (1).' in said[2].splitlines()
+    assert (ran.status, ran.err, [one for one in ran.out.splitlines() if one.startswith(f"project {MADE} ")]) == (0, "", [line])
+    assert (found["conflicts"], found["open_items"], found["pushed"], [one["attribute"] for one in found["pulled"]], found["status"]) == ([], [], [], ["twin"], 0)
+    assert sf.file_at(store, f"projects/{MADE}.md") == sf.project(TITLE, product=ONE, state="closed", twin=PARENT, issues=["2-from-notes", "3-from-work"], text=text or None)
 
 
 def test_setup_takes_a_parent_issue_from_this_machine_and_offers_it_no_folder_of_files(sync, setup_of, isolated, tmp_path):

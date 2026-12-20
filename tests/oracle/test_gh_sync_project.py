@@ -942,6 +942,70 @@ def test_an_issue_that_left_the_project_on_both_sides_is_put_back_on_both_once_o
     assert (sf.file_at(store, BOARD_FILE), held(sync)) == (board("1-fold-accents"), {twin: False})
 
 
+def test_a_twin_taken_out_of_the_github_project_takes_an_issue_in_the_inbox_off_the_board(sync, isolated, tmp_path):
+    """Rule 881: an issue of the GitHub Project that nobody took on arrives in the inbox, which the default filter
+    leaves out of the sync set. Its pair is merged all the same in whether it is in the project, since the sync run
+    that made the issue put it onto the board: once a colleague archives its item, the look reads the twin by its
+    number, since the list of items lacks it, and the plan takes the issue off the board; the sync base then says
+    out on both sides. The issue itself stays, and nothing is written to the GitHub Project."""
+    hub(sync)
+    twin = sync.github.issue(WORK, "From work")
+    sync.github.item(SPEC, twin)
+    store = started(sync, isolated, {}, ())
+    local = report(sync, tmp_path)["created"]["local"][0]["local"]
+    as_made, asked = sf.file_at(store, f"issues/{local}.md"), len(sync.github.requests())
+
+    archived(sync, twin, True)
+    plan = json.loads(sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME).out)
+    taken = report(sync, tmp_path)
+    left = pair_of(local)
+
+    assert as_made == issue("From work", "inbox", twin=twin)
+    assert [(one["step"], one["local"], one["github"], one["attribute"], one["from"], one["to"], one["where"]) for one in plan["steps"]] == [("take-out", local, twin, "projects", True, False, PROJECT)]
+    assert membership(taken) == ([], [{"local": local, "github": twin, "attribute": "projects", "from": True, "to": False}])
+    assert left is not None and left.base[SLOT] == Base(False, False)
+    assert (sf.file_at(store, BOARD_FILE), sf.file_at(store, f"issues/{local}.md"), ops(sync, asked, *ITEM_WRITES), taken["status"]) == (board(), as_made, [], 0)
+
+
+@pytest.mark.parametrize("what", ["gone", "unread"])
+def test_a_twin_in_no_sync_set_that_is_gone_or_cannot_be_read_takes_nothing_off_the_board(sync, isolated, tmp_path, what):
+    """Rule 881: where the list of items lacks the twin of an issue in the inbox, and the read of that twin by its
+    number says that it is gone or cannot be read, the look holds no answer about it: nothing is planned, the issue
+    stays on the board, and the pair, which is in no sync set, leaves no open item."""
+    hub(sync)
+    twin = sync.github.issue(WORK, "From work")
+    sync.github.item(SPEC, twin)
+    store = started(sync, isolated, {}, ())
+    local = report(sync, tmp_path)["created"]["local"][0]["local"]
+    if what == "gone":
+        sync.github.delete(twin)
+    else:
+        archived(sync, twin, True)
+        sync.github.refuse({"op": "issue", "address": twin}, 404, "Not Found", times=9)
+
+    plan = json.loads(sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME).out)
+    found = report(sync, tmp_path)
+
+    assert (plan["steps"], plan["open_items"]) == ([], [])
+    assert (membership(found), found["open_items"], found["failures"], found["status"]) == (([], []), [], [], 0)
+    assert sf.file_at(store, BOARD_FILE) == board(local)
+
+
+def test_an_issue_in_the_inbox_on_the_board_whose_twin_was_never_an_item_is_not_put_in(sync, isolated, tmp_path):
+    """Rule 881: nothing is taken on that was not in. An issue outside the local sync set that stands on the board,
+    with a twin that is no item of the GitHub Project and no sync base of projects, is not put in: its pair is in
+    no sync set, and a pair that the sync never had in the project is not merged."""
+    hub(sync)
+    twin = sync.github.issue(WORK, "Crash on paste")
+    store = started(sync, isolated, {"1-crash-on-paste": issue("Crash on paste", "inbox", twin=twin)}, ("1-crash-on-paste",))
+
+    found = report(sync, tmp_path)
+    again = report(sync, tmp_path)
+
+    assert (membership(found), membership(again), ops(sync, 0, *ITEM_WRITES)) == (([], []), ([], []), [])
+    assert (held(sync), sf.file_at(store, BOARD_FILE), again["status"]) == ({}, board("1-crash-on-paste"), 0)
+
+
 def test_two_project_syncs_of_one_state_repository_do_not_read_each_others_projects(sync, isolated, tmp_path):
     """Rules 765 and 666: two project syncs of one state repository share the pairs of its issues, and each keeps
     what it knows of a pair's place in its own two projects apart. An issue that is taken off the board of the

@@ -137,24 +137,43 @@ def github_side(config: Config) -> str:
 # Rule 876: what a command is refused with where the twin field of a project names another thing than its sync config.
 ANOTHER_TWIN = (
     "the project {project} names {twin} as its twin, and the sync config {name} names {root}, while a project has one counterpart on GitHub: "
-    "empty the field with coduck project unset {project} twin, so that a sync run writes {root} into it, or retire the sync config that is not to sync the project, with coduck gh sync retire"
+    "empty the field with coduck project unset {project} twin, so that a sync run writes {root} into it, or retire the sync config that is not to sync the project, with coduck gh sync retire{other}"
 )
 
 
-def record_of(config: Config, name: str, twin: str | None) -> bool:
+def pairing(db: syncdb.Db, store_key: str, project: str, twin: str, but: str) -> str | None:
+    """Rule 876: the name of a sync config of the local issue store, not retired and other than `but`, that pairs
+    the project with what `twin` names on GitHub; None where there is none, or its file cannot be read as it was
+    registered."""
+    for row in db.configs():
+        if row["store_key"] != store_key or row["retired"] is not None or row["name"] == but:
+            continue
+        try:
+            other = db.config(row["name"])[1]
+        except common.Refused:
+            continue
+        if other.project == project and other.github_root is not None and syncgithub.same_place(str(other.github_root), twin):
+            return str(row["name"])
+    return None
+
+
+def record_of(config: Config, name: str, twin: str | None, db: syncdb.Db, store_key: str) -> bool:
     """Rule 876: whether a sync run of the sync config NAME is to write the twin field of its project, which names
     `twin` now. For a project sync of CoDuck's store, what the sync config names on GitHub, its parent issue or its
     GitHub Project, is the twin of its project: a field that is empty is written, one that names it is left, and one
-    that names anything else refuses the command, in words that name the project, both names and the two ways out.
-    An owner and a repository are read without regard to case, as GitHub reads them. A product sync and a sync
-    config for files have no such field."""
+    that names anything else refuses the command, in words that name the project, both names and the two ways out,
+    the second with the name of the sync config of the store that pairs the project with what its field names,
+    where one is registered (`pairing`). An owner and a repository are read without regard to case, as GitHub reads
+    them. A product sync and a sync config for files have no such field."""
     root = config.github_root
     if config.store != "coduck" or config.project is None or root is None:
         return False
     if twin is None:
         return True
     if not syncgithub.same_place(twin, root):
-        raise common.Refused(ANOTHER_TWIN.format(project=config.project, twin=twin, name=name, root=root))
+        other = pairing(db, store_key, config.project, twin, name)
+        named = "" if other is None else f" {other} for the one that pairs it with {twin}"
+        raise common.Refused(ANOTHER_TWIN.format(project=config.project, twin=twin, name=name, root=root, other=named))
     return False
 
 
@@ -181,13 +200,54 @@ def as_twin_of_project(remote: Remote, statuses: Sequence[Status] | None) -> Rem
     return replace(remote, values={"title": remote.values.get("title"), "text": remote.values.get("text"), "state": issues.PROJECT_STATES[closed]}, projects=frozenset())
 
 
-def own_pairs(config: Config, pairs: Iterable[Cached]) -> tuple[Cached, ...]:
+def paired_projects(name: str, config: Config, db: syncdb.Db, store: Store) -> dict[str, str]:
+    """Rule 879: the projects of the state repository that are paired with an issue on GitHub and that the sync
+    config NAME does not pair itself, each by the key of its pair with that issue: the issue that the twin field of
+    the project names, and for a project whose field is empty the parent issue of another sync config of the store,
+    not retired, that names the project, since that sync config pairs the two and its sync run writes the field. A
+    twin field that names a GitHub Project names no issue. A store of files has no project."""
+    if not isinstance(store, CoduckStore):
+        return {}
+    fields = store.twins_of_projects()
+    found = {syncplan.project_key(project): twin for project, twin in fields.items() if twin is not None and issues.TWIN.fullmatch(twin)}
+    for row in db.configs():
+        if row["store_key"] != store.key or row["retired"] is not None or row["name"] == name:
+            continue
+        try:
+            other = db.config(row["name"])[1]
+        except common.Refused:
+            continue
+        if other.parent is not None and other.project is not None and other.project in fields and fields[other.project] is None:
+            found.setdefault(syncplan.project_key(other.project), str(other.parent))
+    if config.parent is not None and config.project is not None:
+        found.pop(syncplan.project_key(config.project), None)
+    return found
+
+
+def own_pairs(config: Config, pairs: Iterable[Cached], others: Mapping[str, str]) -> tuple[Cached, ...]:
     """Rule 879: the pairs of a local issue store that a sync config reads: every pair of an issue, and the pair of
-    its own project where its side of GitHub is a parent issue. The pair of the project of another sync config of
-    the store is none of its own: it holds no such project among its local issues, and would take the pair for one
-    whose local issue is gone."""
+    its own project where its side of GitHub is a parent issue. The pair of a project that another sync config
+    pairs, `others` (`paired_projects`), is none of its own: it holds no such project among its local issues, and
+    would take the pair for one whose local issue is gone. A pair of a project that is paired with that twin no
+    more, since its twin field names another thing or nothing and no sync config pairs the two, is read by every
+    sync config, which drops it as a pair whose local issue is gone, so that its twin is free again."""
     own = syncplan.project_key(config.project) if config.parent is not None and config.project is not None else None
-    return tuple(pair for pair in pairs if not syncplan.is_project(pair.local) or pair.local == own)
+
+    def stays(pair: Cached) -> bool:
+        return pair.local in others and syncgithub.same_place(others[pair.local], pair.twin)
+
+    return tuple(pair for pair in pairs if not syncplan.is_project(pair.local) or pair.local == own or not stays(pair))
+
+
+def as_read(twins: Mapping[str, str], remotes: Mapping[str, Remote]) -> dict[str, str]:
+    """Each issue that a project is paired with (`paired_projects`), under the address by which the look holds it,
+    where it holds it: GitHub reads an owner and a repository without regard to case, and a twin field may spell
+    them in another case than GitHub answers them in."""
+    spelled: dict[str, str] = {}
+    for address, remote in remotes.items():
+        spelled.setdefault(remote.address.casefold(), remote.address)
+        spelled.setdefault(address.casefold(), address)
+    return {key: spelled.get(twin.casefold(), twin) for key, twin in twins.items()}
 
 
 def state_repository(config: Config, making: str | None = None) -> str | None:
@@ -403,9 +463,9 @@ def registration(name: str, raw: bytes, replaces: str | None, making: str | None
         retirable(db, replaces)
     repo = config.repo or config.create_repo
     repository = state_repository(config, making)
-    if config.store == "coduck" and config.project is not None and config.project != making:
-        record_of(config, name, issues.catalog(state.read(), stamps=False).things["project"][config.project].value("twin"))
     key = syncconfig.store_key(config, repository)
+    if config.store == "coduck" and config.project is not None and config.project != making:
+        record_of(config, name, issues.catalog(state.read(), stamps=False).things["project"][config.project].value("twin"), db, key)
     others = {other["name"]: db.config(other["name"])[1] for other in rows.values() if other["retired"] is None and other["store_key"] == key and other["name"] != replaces}
     alike(others, lambda other: syncconfig.clash(config, other))
     github = syncgithub.GitHub()
@@ -530,17 +590,28 @@ def as_github_holds(config: Config, statuses: Sequence[Status] | None, ids: Mapp
     return replace(config, github=replace(config.github, state=tuple(dict.fromkeys(bound[name] for name in named if bound.get(name) in held))))
 
 
-def sets_as_last_read(db: syncdb.Db, row: Mapping[str, object], config: Config, locals_: Sequence[Local], kept: Mapping[str, Remote], lists: Mapping[str, tuple[Status, ...] | None], me: tuple[str, str] | None) -> Sets:
+def sets_as_last_read(
+    db: syncdb.Db, row: Mapping[str, object], config: Config, locals_: Sequence[Local], kept: Mapping[str, Remote], lists: Mapping[str, tuple[Status, ...] | None], me: tuple[str, str] | None, others: Mapping[str, str]
+) -> Sets:
     """Rule 722: the five sets of a sync config, worked out with no request: of its local issues as they are, the
     pairs of the pairs cache, and GitHub as the database holds it since a sync run last read it, which is every
     issue it holds of the repository or the GitHub Project of the sync config and every twin that a local issue
-    names."""
+    names. Rule 874: the sub-issues of a parent issue are those that the list last named, as the database keeps
+    them for the sync config (`sub_issues_of`), and never those that the column `projects` of an issue names, which
+    every sync config that keeps the issue writes over with its own. `others` are the projects that other sync
+    configs of the store pair, each with its issue (`paired_projects`)."""
     name, key = str(row["name"]), str(row["store_key"])
     twins = {local.twin for local in locals_ if local.twin is not None}
-    remotes = {address: remote for address, remote in kept.items() if address in twins or (config.github_root in remote.projects if config.root == "project" else syncplan.repository(address) == config.repo)}
+    held = dict(kept)
+    if config.parent is not None:
+        parent = str(config.parent)
+        said = db.read_of(name, sub_issues_of(parent))[0]
+        children = frozenset(json.loads(said)) if said is not None else frozenset()
+        held = {address: replace(remote, projects=(remote.projects - {parent}) | ({parent} if address in children else frozenset())) for address, remote in kept.items()}
+    remotes = {address: remote for address, remote in held.items() if address in twins or (config.github_root in remote.projects if config.root == "project" else syncplan.repository(address) == config.repo)}
     maps = {repo: maps_of(config, lists.get(repo), db.bound(name, repo), me) for repo in sorted({config.create_repo, *map(syncplan.repository, remotes)})}
     named = config.repo or config.create_repo
-    world = World(as_github_holds(config, lists.get(named), db.bound(name, named)), name, key, tuple(locals_), remotes, own_pairs(config, db.pairs(key)), maps, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts)
+    world = World(as_github_holds(config, lists.get(named), db.bound(name, named)), name, key, tuple(locals_), remotes, own_pairs(config, db.pairs(key), others), maps, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts, projects=as_read(others, remotes))
     return syncplan.sets(world, syncplan.read_world(world))
 
 
@@ -583,7 +654,7 @@ def holding(issue: str) -> dict[str, list[str]]:
             raise common.Refused(f"{issue} names no issue: it is no file, no issue on GitHub as OWNER/NAME#N, and no issue of the state repository {current} by its name, its id or its words")
         raise common.Refused(f"{issue} names no issue that a sync config could hold: it is no file and no issue on GitHub as OWNER/NAME#N, and no sync config is for the issues of the current state repository of CoDuck")
     kept, lists = last_read(db), db.status_lists()
-    read: dict[str, list[Local]] = {}
+    read: dict[str, tuple[list[Local], dict[str, str]]] = {}
     found: dict[str, list[str]] = {}
     for row in rows:
         of_coduck = row["store"] == "coduck"
@@ -594,12 +665,16 @@ def holding(issue: str) -> dict[str, list[str]]:
             config = db.config(row["name"])[1]
         except common.Refused:
             continue
-        # A store of files reads a file by the state words of its sync config, so only the issues of CoDuck are shared.
-        reading = row["store_key"] if of_coduck else row["name"]
+        # A store of files reads a file by the state words of its sync config, and a project sync with a parent issue
+        # reads its project as a local issue of its own (rule 879), so only the sync configs for CoDuck that name no
+        # parent issue share one read, and with it the projects that other sync configs pair.
+        reading = row["store_key"] if of_coduck and config.parent is None else row["name"]
         if reading not in read:
-            read[reading] = syncstores.store_of(config, row["repository"]).read()
+            store = syncstores.store_of(config, row["repository"])
+            read[reading] = (store.read(), paired_projects(row["name"], config, db, store))
+        locals_, others = read[reading]
         me = (reviewer, config.username) if of_coduck and reviewer is not None and config.username is not None else None
-        sets = sets_as_last_read(db, row, config, read[reading], kept, lists, me)
+        sets = sets_as_last_read(db, row, config, locals_, kept, lists, me, others)
         members = {"gh": sets.gh, "local": sets.local, "paired": sets.paired, "missing_remote": sets.missing_remote, "missing_local": sets.missing_local}
         names = [word for word, held in members.items() if asked in held]
         if names:
@@ -721,6 +796,16 @@ class Sides:
     # their addresses, each with whether it is a sub-issue after: a list of GitHub lags a write by seconds.
     linked: dict[str, bool] = field(default_factory=dict)
 
+    def link(self, address: str, inside: bool) -> None:
+        """Rule 875: keeps that the sync run that goes put the issue into the project on GitHub, or took it out:
+        for the looks of this sync run, and for a parent issue also in the database, with the time, for the looks
+        of the sync runs that follow within `DOUBT_SECONDS` (`linked_lately`), since a list of GitHub shows a
+        write only some seconds later."""
+        self.linked[address] = inside
+        if self.config.parent is not None:
+            now, source = time.time(), linked_under(str(self.config.parent))
+            self.db.keep_read(self.name, source, json.dumps(linked_lately(self.db, self.name, source, now) | {address: [inside, now]}), None)
+
     def statuses(self, repo: str) -> tuple[Status, ...] | None:
         """Rule 679: the issue statuses of a repository as GitHub holds them for this command: those the database
         kept, and for a repository it meets first the list read now."""
@@ -791,7 +876,7 @@ def at_home(name: str) -> tuple[dict, Config]:
     if kind == "product":
         return row, config
     found = with_product(config, things[str(thing)])
-    record_of(config, name, things[str(thing)].value("twin"))
+    record_of(config, name, things[str(thing)].value("twin"), syncdb.Db(), str(row["store_key"]))
     return row, found
 
 
@@ -1219,10 +1304,17 @@ def looked(sides: Sides) -> Look:
     the place of the items of a GitHub Project (`read_children`), and gives each sub-issue with the parent issue
     among its `projects`, so that everything that reads whether an issue is in the project reads it for both. Rule
     876: the look is refused where the twin field of the project of a project sync names another thing than the
-    sync config (`record_of`), and its World says whether that field is still to be written.
+    sync config (`record_of`), and its World says whether that field is still to be written. Rule 879: the World
+    names each project of the store that another sync config pairs with an issue, with that issue
+    (`paired_projects`), under the address by which the look holds it. Rule 881: the twin of a pair in no sync set
+    whose sync base of `projects` says that it was in the project is read by its number where the lists of the look
+    lack it and the database holds it, with the tag of its last read, so that the plan knows whether it left the
+    project; one that cannot be read is no open item, since the pair is in no sync set.
     The World it gives holds the sync config with the state of its GitHub filter in the values an issue read on
     GitHub holds (rule 667), the choices of the user, the failures that stay while neither side changed and the user
-    did not ask to try them again (rule 760), and what the open steps of other sync configs name, with the creates
+    did not ask to try them again (rule 760), but for those of the pair of a project that another sync config
+    pairs, which are left to that one with what the user asked to try again for it (rule 879), and what the open
+    steps of other sync configs name, with the creates
     and the posts of this one that are open still, so that no issue of such a step gets a second counterpart and no
     comment that such a post made is brought in as a message of its own; and for a sync config that syncs the
     comments, the mirrored thread of each pair and the comments of the twins that changed. A post that GitHub
@@ -1234,11 +1326,12 @@ def looked(sides: Sides) -> Look:
     config, db, github, store = sides.config, sides.db, sides.github, sides.store
     sides.found.clear()
     locals_ = tuple(store.read())
-    record = record_of(config, sides.name, store.project_twin()) if isinstance(store, CoduckStore) and config.root == "project" else False
+    record = record_of(config, sides.name, store.project_twin(), db, store.key) if isinstance(store, CoduckStore) and config.root == "project" else False
+    others = paired_projects(sides.name, config, db, store)
     sides.sent = may_send(config, locals_)
     by_key = {local.key: local for local in locals_}
     remotes: dict[str, Remote] = {}
-    look = Look(World(config, sides.name, store.key, locals_, remotes, own_pairs(config, db.pairs(store.key)), {}, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts, record=record), {}, {}, {}, [], [])
+    look = Look(World(config, sides.name, store.key, locals_, remotes, own_pairs(config, db.pairs(store.key), others), {}, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts, record=record, projects=others), {}, {}, {}, [], [])
     reads: dict[str, Read] = {}
 
     def by_number(address: str) -> None:
@@ -1302,13 +1395,18 @@ def looked(sides: Sides) -> Look:
         project = project_id(sides, config.github_project)
         inside = {node for node, found in answers.items() if found is not None and project in found.items and not found.items[project].archived}
         members[config.github_project] |= {remotes[address].address for address in lacking if address in remotes and remotes[address].node_id in inside}
+    standing = standing_in(config, look.world.cached)
     for local in locals_:
         twin = local.twin
-        if twin is None or twin in remotes or not syncplan.selected_locally(config, local):
+        selected = syncplan.selected_locally(config, local)
+        if twin is None or twin in remotes or not (selected or (twin in standing and db.remote(twin) is not None)):
             continue
         if twin not in reads:
             by_number(twin)
         read = reads[twin]
+        if not selected:
+            # Rule 881: a twin outside the sync sets that cannot be read changes nothing, and is no open item.
+            continue
         if read.kind == "gone":
             failed[(local.key, "twin")] = "gone"
         elif twin not in remotes:
@@ -1328,11 +1426,14 @@ def looked(sides: Sides) -> Look:
     # and another one only where no sync config of the store keeps such a failure for the issue any more.
     of_projects = [(failure["local"], failure["attribute"] == own) for failure in kept if failed_as(failure["attribute"]) == "projects"]
     here, elsewhere = {local for local, ours in of_projects if ours}, {local for local, ours in of_projects if not ours}
-    look.retried = [(local, attribute) for local, attribute in retried(db, store.key) if attribute != "projects" or local in here or local not in elsewhere]
+    look.retried = [(local, attribute) for local, attribute in retried(db, store.key) if not syncplan.another_project(config, local) and (attribute != "projects" or local in here or local not in elsewhere)]
     for failure in kept:
         key, kept_under = failure["local"], failure["attribute"]
         attribute = "projects" if kept_under == own else kept_under
         if key in leaving:
+            continue
+        if syncplan.another_project(config, key):
+            # Rule 879: a failure of the pair of a project is left to the sync config that pairs that project.
             continue
         if attribute is not None and attribute not in syncconfig.ATTRIBUTES:
             # A name that is no sync attribute is that of the two projects of another project sync of the store,
@@ -1358,9 +1459,35 @@ def looked(sides: Sides) -> Look:
     held = frozenset(one for step in db.open_steps(None) if step[0]["config"] != sides.name or step[0]["step"] in HOLDING for one in (step[0]["local"], step[-1]["github"]) if one is not None)
     naming = {local.twin: local for local in locals_ if local.twin is not None}
     merging = tuple(pair if pair.twin not in remotes else taking_part(pair, naming.get(pair.twin), remotes[pair.twin], maps, taken, sides.checks) for pair in look.world.cached)
-    look.world = replace(look.world, config=held_as, cached=merging, maps=maps, taken=taken, failed=cast(Mapping[tuple[str, str], str], failed), held=held, creates_allowed=creates_allowed(db, look.world.now))
+    look.world = replace(look.world, config=held_as, cached=merging, maps=maps, taken=taken, failed=cast(Mapping[tuple[str, str], str], failed), held=held, creates_allowed=creates_allowed(db, look.world.now), projects=as_read(others, remotes))
     look.world = conversing(sides, replace(look.world, threads=threads))
     return look
+
+
+def standing_in(config: Config, cached: Iterable[Cached]) -> frozenset[str]:
+    """Rule 881: the twins of the pairs of the pairs cache whose sync base of `projects` says, for this sync config,
+    that an issue of the pair was in the project: whether such a twin is still in is merged also where its pair is
+    in no sync set, so a look reads it by its number where its lists lack it and the database holds it. None for a
+    sync config that merges no `projects`."""
+    if config.root != "project" or "projects" not in config.fields:
+        return frozenset()
+    slot = syncplan.projects_key(config)
+    return frozenset(pair.twin for pair in cached if pair.base.get(slot) not in (None, Base(False, False)))
+
+
+def linked_under(parent: str) -> str:
+    """Rule 875: the source under which the database keeps, for a sync config, what its sync runs lately linked
+    under its parent issue or unlinked: by the address of each issue, whether it is a sub-issue after and when the
+    write was made, in seconds since the epoch, as a JSON object in the place of a time."""
+    return f"links of {parent}"
+
+
+def linked_lately(db: Db, name: str, source: str, now: float) -> dict[str, list]:
+    """Rule 875: what the sync runs of the sync config NAME linked under its parent issue or unlinked in the last
+    `DOUBT_SECONDS`, as the database keeps it (`linked_under`): the seconds within which a list of GitHub may
+    still lack a write, as the list of a repository may lack a new issue."""
+    said = db.read_of(name, source)[0]
+    return {} if said is None else {address: found for address, found in json.loads(said).items() if now - found[1] < DOUBT_SECONDS}
 
 
 def sub_issues_of(parent: str) -> str:
@@ -1387,7 +1514,9 @@ def read_children(sides: Sides, look: Look, remotes: dict[str, Remote]) -> froze
     lacks is no sub-issue.
 
     Rule 875: a list of GitHub lags a write by seconds, so an issue that the sync run that goes linked under the
-    parent issue itself is a sub-issue whatever the list says, and one that it unlinked is none."""
+    parent issue itself is a sub-issue whatever the list says, and one that it unlinked is none; and so is one that
+    a sync run of the sync config linked or unlinked in the last `DOUBT_SECONDS`, which the database keeps
+    (`linked_lately`), so that a sync run that starts right after another does not undo what that one wrote."""
     config, db, github = sides.config, sides.db, sides.github
     parent = str(config.parent)
     held = db.remote(parent)
@@ -1417,7 +1546,8 @@ def read_children(sides: Sides, look: Look, remotes: dict[str, Remote]) -> froze
         if (json.dumps(found), listing.etag) != (said, tag):
             look.since[source] = (json.dumps(found), listing.etag)
     children = set(found)
-    for address, inside in sides.linked.items():
+    lately = {address: bool(found[0]) for address, found in linked_lately(db, sides.name, linked_under(parent), time.time()).items()}
+    for address, inside in (lately | sides.linked).items():
         row = db.remote(address) if inside and address not in remotes else None
         if row is not None:
             remotes[address], look.tags[address] = remote_of(row), row["etag"]
@@ -2685,19 +2815,20 @@ class Run:
 
     def set_child(self, node_id: str, inside: bool) -> None:
         """Rule 875: links the issue of the node id under the parent issue of the sync config, or unlinks it. Before
-        it links, it asks GitHub for the parent that the issue has now: with none, it sends the link; with this
-        parent, it sends nothing; and with another parent it is refused, in words that name that parent, since
+        either, it asks GitHub for the parent that the issue has now. A link: with none, it sends the link; with
+        this parent, it sends nothing; and with another parent it is refused, in words that name that parent, since
         GitHub gives an issue one parent and the sync never takes an issue from another one: no request here names
-        what replaces a parent. An unlink is sent as it is, which GitHub answers as done also for an issue that is
-        no sub-issue. The answer names the parent that the issue has after, and a write after which GitHub holds
-        another than was sent has failed."""
+        what replaces a parent. An unlink is sent only for an issue that is a sub-issue of this parent: one that is
+        a sub-issue of none, or of another parent by now, is out of the sub-issues of this one already, and
+        nothing is sent, so that no unlink can reach the link of an issue to another parent, whatever GitHub does
+        with such a request. The answer of a write names the parent that the issue has after, and a write after
+        which GitHub holds another than was sent has failed."""
         parent = self.parent_node()
-        if inside:
-            above = self.github.parent_of(node_id)
-            if above is not None and above[0] == parent:
-                return
-            if above is not None:
-                raise common.Refused(f"its twin is a sub-issue of {above[1]} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {above[1]} there, or take the local issue off the board")
+        above = self.github.parent_of(node_id)
+        if (above is not None and above[0] == parent) == inside:
+            return
+        if inside and above is not None:
+            raise common.Refused(f"its twin is a sub-issue of {above[1]} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {above[1]} there, or take the local issue off the board")
         after = self.github.add_sub_issue(parent, node_id) if inside else self.github.remove_sub_issue(parent, node_id)
         if (after == parent) != inside:
             raise Refusal(422, f"GitHub holds the issue as {'no sub-issue' if inside else 'a sub-issue'} of the parent issue after the request that {'linked' if inside else 'unlinked'} it")
@@ -2734,7 +2865,7 @@ class Run:
             raise
         except common.Refused as refused:
             return {}, str(refused)
-        self.sides.linked[remote.address] = True
+        self.sides.link(remote.address, True)
         return ({syncplan.projects_key(self.config): Base(True, True)} if "projects" in self.config.fields else {}), None
 
     def settled(self, step_id: int, key: str, twin: str, moved: str | None, inside: bool, base: Base | None, run: int | None = None) -> None:
@@ -2794,7 +2925,7 @@ class Run:
             return
         self.wrote = True
         if to_github:
-            self.sides.linked[remote.address] = inside
+            self.sides.link(remote.address, inside)
         self.settled(step_id, key, str(local.twin), str(step.where) if step.step == "move" else None, inside, step.base, run)
 
     def membership(self, look: Look, plan: Plan) -> None:
@@ -2858,6 +2989,7 @@ class Run:
                 if syncplan.recovery(step, None, now, time.time(), DOUBT_SECONDS) == "redo":
                     if node is not None:
                         attempt(lambda node=node, inside=inside: self.set_member(node, inside))
+                        self.sides.link(twin, inside)
                     else:
                         self.store.put(key, inside, moved)
             except Passing as passing:

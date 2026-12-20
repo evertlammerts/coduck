@@ -57,7 +57,9 @@ so its tag stays; linking and unlinking move the update time of neither. GraphQL
 its node id, links an issue under a parent by the two node ids, and refuses a link with one error of the type
 VALIDATION, in the words GitHub was seen to give each: for an issue that is a sub-issue of that parent already,
 for one that has another parent, and for one that the parent is itself a sub-issue of, at any depth. It unlinks an
-issue, with the same success for one that is no sub-issue of the parent.
+issue, with the same success for one that has no parent. An unlink of an issue that is a sub-issue of another parent
+is none it answers: the GitHub sync asks for the parent first and never sends one (rule 875), and what GitHub does
+with it was not seen, so the stand-in fails on it, which the check after every test names.
 While a lag of links is set, the next lists of a parent lack an issue that a request linked under it, as a list of
 GitHub shows a write only some seconds after it was made.
 A read with the tag of what it would answer is answered 304 with no body and
@@ -831,6 +833,8 @@ def graphql(hub: dict, op: str, name: str, query: str, given: Mapping[str, objec
                 hub.setdefault("late", {})[child] = hub["link_lag"]
         elif below.get("parent") == above["node_id"]:
             unlink(hub, child)
+        elif below.get("parent"):
+            raise ValueError("an unlink of an issue that is a sub-issue of another parent, which the GitHub sync never sends and GitHub was not seen to answer")
         now = node_issue(hub, below.get("parent"))
         return 200, {"data": {root: {"issue": {"id": above["node_id"]}, "subIssue": {"id": below["node_id"], "parent": None if now is None else {"id": hub["issues"][now]["node_id"]}}}}}, {}
     if op == "items-of":

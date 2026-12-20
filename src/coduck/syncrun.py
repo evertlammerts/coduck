@@ -608,8 +608,7 @@ def sets_as_last_read(
     held = dict(kept)
     if config.parent is not None:
         parent = str(config.parent)
-        said = db.read_of(name, sub_issues_of(parent))[0]
-        children = frozenset(json.loads(said)) if said is not None else frozenset()
+        children = frozenset(sub_issues_kept(db.read_of(name, sub_issues_of(parent))[0]) or ())
         held = {address: replace(remote, projects=(remote.projects - {parent}) | ({parent} if address in children else frozenset())) for address, remote in kept.items()}
     remotes = {address: remote for address, remote in held.items() if address in twins or (config.github_root in remote.projects if config.root == "project" else syncplan.repository(address) == config.repo)}
     maps = {repo: maps_of(config, lists.get(repo), db.bound(name, repo), me) for repo in sorted({config.create_repo, *map(syncplan.repository, remotes)})}
@@ -1470,7 +1469,7 @@ def looked(sides: Sides) -> Look:
     # with its tag only where `had` holds the parent of that very read, and else with none, which GitHub answers
     # anew: so also the twin of a failure that CoDuck 1.9.0 kept, which kept no parent beside it.
     beside = None if config.parent is None else parents_beside(str(config.parent))
-    had: dict[str, list] = {} if beside is None else json.loads(db.read_of(sides.name, beside)[0] or "{}")
+    had = {} if beside is None else parents_kept(db.read_of(sides.name, beside)[0])
     judged = set() if beside is None else {failure["local"] for failure in kept if failure["attribute"] == own}
     above: dict[str, list] = {}
     anew: set[str] = set()
@@ -1588,6 +1587,18 @@ def as_it_failed(form: object, inside: bool, above: Sequence | None, anew: bool)
     return form == inside and not (form is False and anew)
 
 
+def kept_json(said: str | None, fits: Callable[[Any], bool]) -> Any:
+    """Rule 894: the JSON value that a row of the table `reads` holds in the place of a time, where it has the
+    form that this version writes, which `fits` says; None for a row of another form, as for no row. The database
+    stays in format 1, so the versions that share it share these rows: one that this version cannot read is read
+    as nothing kept, and the next keep writes it anew."""
+    try:
+        found = None if said is None else json.loads(said)
+    except ValueError:
+        return None
+    return found if found is not None and fits(found) else None
+
+
 def parents_beside(parent: str) -> str:
     """Rule 890: the source under which the database keeps, for a sync config, the parent of each twin that its
     last look read by its number, since the list of the sub-issues of its parent issue lacked it: by the address
@@ -1595,6 +1606,12 @@ def parents_beside(parent: str) -> str:
     JSON object in the place of a time. An answer of not modified to a read that sent this tag says that the twin
     has this parent still."""
     return f"parents beside {parent}"
+
+
+def parents_kept(said: str | None) -> dict[str, list]:
+    """Rules 890 and 894: the parents that a row of `parents_beside` holds, each with its tag; none for no row
+    and for a row of another form."""
+    return kept_json(said, lambda found: isinstance(found, dict) and all(isinstance(one, list) and len(one) == 2 and all(part is None or isinstance(part, str) for part in one) for one in found.values())) or {}
 
 
 def linked_under(parent: str) -> str:
@@ -1607,9 +1624,11 @@ def linked_under(parent: str) -> str:
 def linked_lately(db: Db, name: str, source: str, now: float) -> dict[str, list]:
     """Rule 875: what the sync runs of the sync config NAME linked under its parent issue or unlinked in the last
     `DOUBT_SECONDS`, as the database keeps it (`linked_under`): the seconds within which a list of GitHub may
-    still lack a write, as the list of a repository may lack a new issue."""
-    said = db.read_of(name, source)[0]
-    return {} if said is None else {address: found for address, found in json.loads(said).items() if now - found[1] < DOUBT_SECONDS}
+    still lack a write, as the list of a repository may lack a new issue. A write of a time ahead of the clock is
+    none of them: it would be taken until the clock caught up with it, however long that is. Rule 894: a row of
+    another form holds none."""
+    found = kept_json(db.read_of(name, source)[0], lambda found: isinstance(found, dict) and all(isinstance(one, list) and len(one) == 2 and isinstance(one[0], bool) and type(one[1]) in (int, float) for one in found.values()))
+    return {address: one for address, one in (found or {}).items() if 0 <= now - one[1] < DOUBT_SECONDS}
 
 
 def sub_issues_of(parent: str) -> str:
@@ -1617,6 +1636,12 @@ def sub_issues_of(parent: str) -> str:
     its parent issue last said: the addresses of the sub-issues, in the order of the list, as a JSON list in the
     place of a time, and the tag of that answer."""
     return f"sub-issues of {parent}"
+
+
+def sub_issues_kept(said: str | None) -> list[str] | None:
+    """Rules 874 and 894: the addresses that a row of `sub_issues_of` holds, in the order of the list; None for
+    no row and for a row of another form, after which the list is read anew, with no tag."""
+    return kept_json(said, lambda found: isinstance(found, list) and all(isinstance(one, str) for one in found))
 
 
 def read_children(sides: Sides, look: Look, remotes: dict[str, Remote]) -> frozenset[str]:
@@ -1632,8 +1657,9 @@ def read_children(sides: Sides, look: Look, remotes: dict[str, Remote]) -> froze
     database holds of it. Answered anew, each issue of the list is taken as the list holds it, with no read by its
     number, and the look gives the list and its tag to be kept once its result is kept (`Run.keep`). The tag is
     sent only while the database holds every issue that the list last named, so that an answer of not modified
-    can always be read from it. The list takes no filter, so the plan applies every filter, and what the list
-    lacks is no sub-issue.
+    can always be read from it, and not where what the database keeps of the list is in another form than this
+    version writes (`sub_issues_kept`, rule 894). The list takes no filter, so the plan applies every filter, and
+    what the list lacks is no sub-issue.
 
     Rule 875: a list of GitHub lags a write by seconds, so an issue that the sync run that goes linked under the
     parent issue itself is a sub-issue whatever the list says, and one that it unlinked is none; and so is one that
@@ -1653,9 +1679,10 @@ def read_children(sides: Sides, look: Look, remotes: dict[str, Remote]) -> froze
     remotes[parent] = as_twin_of_project(whole, sides.statuses(syncplan.repository(parent)))
     source = sub_issues_of(parent)
     said, tag = db.read_of(sides.name, source)
-    rows = [] if said is None else [db.remote(address) for address in json.loads(said)]
+    named = sub_issues_kept(said)
+    rows = [db.remote(address) for address in named or ()]
     kept = [row for row in rows if row is not None]
-    listing = attempt(lambda: github.sub_issues(parent, tag if said is not None and len(kept) == len(rows) else None))
+    listing = attempt(lambda: github.sub_issues(parent, tag if named is not None and len(kept) == len(rows) else None))
     if listing.same:
         for row in kept:
             remotes[row["address"]], look.tags[row["address"]] = remote_of(row), row["etag"]

@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -1565,3 +1566,147 @@ def test_a_sync_run_right_after_another_takes_what_that_one_linked_as_made(sync,
     assert (first["created"]["github"], membership(first), membership(second), kept) == ([{"local": "1-fold-accents", "github": made, "where": WORK}], ([], []), ([], []), board("1-fold-accents"))
     assert membership(later) == ([], [{"local": "1-fold-accents", "github": made, "attribute": "projects", "from": True, "to": False}])
     assert (sync.github.sub_issues(parent), [one.op for one in sent(sync, 0, LINK, UNLINK)]) == ([made], [LINK])
+
+
+# ==== what the database keeps for a parent issue, in another form than this version writes
+
+
+def kept_as(source: str, said: str, tag: str | None = None, **named: str) -> None:
+    """Leaves a row of the table reads for the sync config of the tests as another version may have written it: the
+    text given in the place of a time, in which each name given stands for its address."""
+    for name, address in named.items():
+        said = said.replace(name, address)
+    syncdb.Db().keep_read(NAME, source, said, tag)
+
+
+A_TIME = "2026-12-20T10:00:00Z"
+
+
+@pytest.mark.parametrize("said", [A_TIME, "7", '{"FIRST": true}', "[7]"])
+def test_a_list_of_sub_issues_kept_in_another_form_is_read_anew(sync, isolated, tmp_path, said):
+    """Rules 874 and 894: the database stays in format 1, so the versions that share it share what it keeps of the
+    list of sub-issues. Where that is in another form than this version writes, as the time that other rows of
+    the table hold, a value of another kind or a list of something else, the look reads it as nothing kept: it
+    sends the list with no tag, which is answered anew and names every sub-issue, so the board stays as it is. The
+    sync run keeps the list in the form of this version, and the look after it sends the tag again."""
+    hub(sync)
+    first, second = child(sync, "First", status="Todo"), child(sync, "Second", status="Todo")
+    store = started(sync, isolated, {}, ())
+    report(sync, tmp_path)
+    report(sync, tmp_path)
+    source = syncrun.sub_issues_of(PARENT)
+    written = syncdb.Db().read_of(NAME, source)
+    kept_as(source, said, written[1], FIRST=first)
+    before = len(sync.github.requests())
+
+    plan = planned(sync, tmp_path)
+    listed = sent(sync, before, LIST)
+    found = report(sync, tmp_path)
+    anew = syncdb.Db().read_of(NAME, source)
+    before = len(sync.github.requests())
+    report(sync, tmp_path)
+
+    assert [(one.status, "if-none-match" in one.headers) for one in listed] == [(200, False)]
+    assert (plan["steps"], sorted(one["github"] for one in plan["sets"]["gh"])) == ([], [first, second])
+    assert (membership(found), sf.file_at(store, BOARD_FILE), found["status"]) == (([], []), board("1-first", "2-second"), 0)
+    assert written == (json.dumps([first, second]), written[1]) and anew == written
+    assert [(one.status, "if-none-match" in one.headers) for one in sent(sync, before, LIST)] == [(304, True)]
+
+
+@pytest.mark.parametrize("said", [A_TIME, "7", '{"TWIN": true}', "[7]"])
+def test_list_with_an_issue_reads_a_list_of_sub_issues_kept_in_another_form_as_none(sync, isolated, tmp_path, said):
+    """Rules 722, 874 and 894: coduck gh sync list ISSUE sends no request and takes the sub-issues from what the
+    database keeps of their list. Where that is in another form than this version writes, it names no sub-issue:
+    the command ends with 0 all the same, a sub-issue is in no set of GitHub of the sync config, and its local
+    issue, which stands on the board, stays in the local sync set. After the next sync run, which keeps the list
+    anew, the sets are what they were."""
+    hub(sync)
+    twin = child(sync, "From work", status="Todo")
+    started(sync, isolated, {}, ())
+    report(sync, tmp_path)
+
+    def sets_of(named: str) -> dict[str, list[str]]:
+        ran = sync.run(tmp_path, "gh", "sync", "list", "-j", named)
+        assert (ran.status, ran.err) == (0, ""), (ran.status, ran.out, ran.err)
+        return {one["name"]: one["sets"] for one in json.loads(ran.out)["configs"]}
+
+    before = (sets_of(twin), sets_of("1-from-work"))
+    kept_as(syncrun.sub_issues_of(PARENT), said, TWIN=twin)
+    asked = len(sync.github.requests())
+    other = (sets_of(twin), sets_of("1-from-work"))
+    sent_by_list = sent(sync, asked)
+    report(sync, tmp_path)
+
+    assert before == ({NAME: ["gh"]}, {NAME: ["local", "paired"]})
+    assert (other, sent_by_list) == (({}, {NAME: ["local", "paired"]}), [])
+    assert (sets_of(twin), sets_of("1-from-work")) == before
+
+
+@pytest.mark.parametrize("said", [A_TIME, '["TWIN"]', '{"TWIN": true}', '{"TWIN": [true]}', '{"TWIN": [true, "now"]}'])
+def test_links_kept_in_another_form_are_read_as_none_and_written_anew(sync, isolated, tmp_path, said):
+    """Rules 875 and 894: what the database keeps of the links that the sync runs made lately is read as nothing
+    kept where it is in another form than this version writes: a value of another kind, or an entry that is no
+    pair of whether the issue is a sub-issue and a time. The look then takes the list as GitHub gives it, so the
+    twin of an issue on the board that the list lacks is linked, and that write keeps the links in the form of
+    this version."""
+    parent = hub(sync)
+    twin = sync.github.issue(WORK, "Fold accents", "Fold them.", status="Todo")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",))
+    source = syncrun.linked_under(PARENT)
+    kept_as(source, said, TWIN=twin)
+
+    found, _ = told(sync, tmp_path, True, DOUBT_SECONDS=600)
+
+    anew = json.loads(syncdb.Db().read_of(NAME, source)[0] or "null")
+    assert found is not None and membership(found) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    assert ([one.op for one in sent(sync, 0, *LINKS)], sync.github.sub_issues(parent)) == ([ASK, LINK], [twin])
+    assert (list(anew), anew[twin][0], type(anew[twin][1])) == ([twin], True, float)
+
+
+def test_a_link_kept_with_a_time_ahead_of_the_clock_is_not_taken(sync, isolated, tmp_path):
+    """Rule 875: a look takes what the sync runs linked in the last seconds of doubt as made, whatever the list
+    says. A link that the database keeps with a time ahead of the clock, as one written before the clock of the
+    machine was set back, is none of those seconds: it would be taken until the clock caught up with it. Here the
+    database says that the twin was linked a day from now, a colleague unlinked the twin, and the list of
+    sub-issues lacks it: the look reads the list as GitHub gives it, and the sync run takes the issue off the
+    board."""
+    hub(sync)
+    twin = child(sync, "From work", status="Todo")
+    store = started(sync, isolated, {}, ())
+    report(sync, tmp_path)
+    sync.github.unlink(twin)
+    kept_as(syncrun.linked_under(PARENT), json.dumps({twin: [True, time.time() + 86400]}))
+
+    found, _ = told(sync, tmp_path, True, DOUBT_SECONDS=600)
+
+    assert found is not None and membership(found) == ([], [{"local": "1-from-work", "github": twin, "attribute": "projects", "from": True, "to": False}])
+    assert (sf.file_at(store, BOARD_FILE), sent(sync, 0, LINK, UNLINK), found["status"]) == (board(), [], 0)
+
+
+@pytest.mark.parametrize("said", [A_TIME, '["TWIN"]', '{"TWIN": "OTHER"}', '{"TWIN": ["OTHER"]}', '{"TWIN": [7, null]}'])
+def test_parents_kept_in_another_form_are_read_as_none_and_written_anew(sync, isolated, tmp_path, said):
+    """Rules 890 and 894: what the database keeps of the parents of the twins beside the list is read as nothing
+    kept where it is in another form than this version writes. The look then holds no parent for the tag of the
+    twin of a failure, so it reads that twin with no tag: the answer names the parent that the failure names, the
+    failure stays with no request about the parent, and the sync run keeps the parents in the form of this
+    version, after which the look is the quiet one, the twin answered as not modified."""
+    _, other, twin = another_parent(sync, isolated)
+    report(sync, tmp_path, status=(3,))
+    report(sync, tmp_path, status=(3,))
+    source = syncrun.parents_beside(PARENT)
+    written = syncdb.Db().read_of(NAME, source)[0]
+    kept_as(source, said, TWIN=twin, OTHER=other)
+
+    before = len(sync.github.requests())
+    found = report(sync, tmp_path, status=(3,))
+    read = came(sync, before)
+    anew = syncdb.Db().read_of(NAME, source)[0]
+    before = len(sync.github.requests())
+    report(sync, tmp_path, status=(3,))
+
+    quiet = [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304), ("issue", twin, 304)]
+    assert read == [*quiet[:3], ("issue", twin, 200)]
+    assert (found["failures"], [(one["kind"], one["attribute"]) for one in found["open_items"]]) == ([], [("failure", "projects")])
+    assert kept_failures() == [("1-fold-accents", SLOT, True, {"parent": other})]
+    assert written is not None and json.loads(written)[twin][0] == other and anew == written
+    assert came(sync, before) == quiet

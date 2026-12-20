@@ -1081,16 +1081,25 @@ done.
 
 The sync learns that a twin was freed with the requests it sends anyway. A twin of an issue on the board that is
 no sub-issue of the parent issue is read by its number at every look, with the tag of its last answer; GitHub's
-answer for an issue names its parent, and GitHub gives the issue a new tag when it is linked or unlinked. So an
+answer for an issue names its parent, and on GitHub an issue was seen to get a new tag when it is linked under a
+parent, which the sync takes to hold for an unlink too, since the answer then names no parent any more. So an
 answer of not modified, which costs nothing, says that the twin has the parent it had, and a new answer says which
-one it has now. A failure that CoDuck 1.9.0 kept names no parent: it stays until the answer for its twin is new,
-and is then tried again, whatever changed on the twin.
+one it has now. The sync keeps that parent with the tag. The twin of a failure is read with its tag only while the
+sync holds the parent of the very read that the tag is of, and once with no tag where it does not, a read that
+counts as one request against the limit: after another sync config of the same store read the twin, and at the
+first sync run after a failure where the sync had not read the parent before. A failure that CoDuck 1.9.0 kept
+names no parent, and 1.9.0 kept no parent beside it: the first sync run of this version reads its twin with no tag
+and tries the step again, once. It links a twin that was freed, also one that you unlinked while 1.9.0 ran, and a
+twin that has a parent fails anew, from then on as a failure that names that parent.
 
 A step that found the twin as it was to leave it wrote nothing, so the report lists it under no heading, neither
 as `pushed` nor anywhere else, in its lines and with `-j` alike: a link whose twin was a sub-issue of the parent
 issue already, and an unlink whose twin was no sub-issue of it any more. The sync base moves as after a write, and
 `coduck gh sync log` says what the step found, as `the twin was no sub-issue of the parent issue any more but one
-of acme/work#131, so nothing was sent`.
+of acme/work#131, so nothing was sent`. That holds for a step whose own requests cannot have made it so. A step
+whose link or unlink got no answer, in this sync run or in one that stopped, is tried again, and where it then
+finds the twin as it was to leave it, GitHub may have taken its first request: the report lists that step as
+`pushed`, and its entry says nothing more.
 
 **The project and the parent issue are a pair.** The sync merges them as it merges every pair: with a sync base
 for each sync attribute, a change of one side written to the other, a change of both a conflict that waits for
@@ -1528,9 +1537,12 @@ Up to its last question `setup` asks GitHub once for each thing that its checks 
 the parent issue or the GitHub Project, and the issue statuses of a repository. Its questions, the checks of `new`
 and the plan all need them, and take what GitHub answered the first of them. A list, as that of the issues, is read
 anew by each. Where `setup` does not take an answer of yours because of what GitHub said, as for a repository in
-which your login may not write issues, it forgets what it read, so that the same answer is read anew once you
-mended that on GitHub. After the yes the checks of `new` run once more and ask GitHub again, each thing once: they
-are there to find what changed while you read and answered, as a repository that turned public.
+which your login may not write issues or a GitHub Project that it may not change, it forgets what it read, so that
+the same answer is read anew once you mended that on GitHub. After the yes the checks of `new` run once more and
+ask GitHub again, each thing once: they are there to find what changed while you read and answered, as a repository
+that turned public. The checks of `coduck gh sync new` ask GitHub once for each such thing too; the plan of a first
+sync run that it prints after them is made from a look of its own, as `coduck gh sync plan` makes one, and asks
+again.
 
 ```
 $ coduck gh sync setup

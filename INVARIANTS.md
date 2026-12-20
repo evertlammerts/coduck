@@ -1122,13 +1122,20 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   ever leaves the log, it holds no text: `begin` and `note` keep a value of the sync
   attribute `text` as the number of its lines and its digest, as `syncvalues.described` gives them. Writes of several
   tables that must hold together, as the entry that says a step is done and the pair it leaves, are made inside one
-  `Db.transaction()`, of which every writing method called inside is a part. One sync run goes at a time on a machine
-  (rule 678), through `syncdb.lock`, an `fcntl` lock on `lock`, which holds nothing and which the thread that holds it
-  takes again; a command that only reads takes no lock and reads what was committed, also while a sync run has a
-  transaction open. The issue statuses of each repository are kept as they were last listed, with id, number, name and
-  category (rule 679), and a sync config stays bound, in `config_statuses`, to the id that the name of a status had
-  when it was first read: at registration for the repository it names, and through `bind` for another one when a sync
-  run first meets it, which never replaces a binding that exists. A registered sync config never changes (rule 627):
+  `Db.transaction()`, of which every writing method called inside is a part. An interrupt that arrives as an outermost
+  transaction ends can leave the block with the transaction neither committed nor undone, since Python raises it
+  before the block is resumed: the transaction is then undone when the database is closed, as SQLite undoes what was
+  not committed, so the database holds what was committed before it and nothing of it, and the next sync run finishes
+  a step that it left open. Python throws such a block away later, and after `Db.close` the block touches the
+  connection no more (`Db.closed`), so that nothing is printed on standard error: in a watch, whose `Told` ends its
+  transaction through this one and closes its database after every sync run, and in every other command. One sync run
+  goes at a time on a machine (rule 678), through `syncdb.lock`, an `fcntl` lock on `lock`, which holds nothing and
+  which the thread that holds it takes again; a command that only reads takes no lock and reads what was committed,
+  also while a sync run has a transaction open. The issue statuses of each repository are kept as they were last
+  listed, with id, number, name and category (rule 679), and a sync config stays bound, in `config_statuses`, to the id
+  that the name of a status had when it was first read: at registration for the repository it names, and through `bind`
+  for another one when a sync run first meets it, which never replaces a binding that exists. A registered sync config
+  never changes (rule 627):
   `register` refuses a name that exists, retired or not, and one that differs from a registered name only in the case
   or the form of its letters (`syncdb.folded`), on every machine alike, since a file system that ignores those, as
   that of macOS, would keep the two in one file; it writes the file before the row, inside the row's transaction, so
@@ -1746,23 +1753,35 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that parent. The look learns the parent with no request beyond those it sent before. A twin that a local issue of the
   sync set names and that the list of sub-issues lacks is read by its number at every look, with the tag of its last
   answer; the answer for an issue names its parent, `parent_issue_url` (`syncgithub.parent_named`, `Read.parent`); and
-  GitHub was seen to move the tag of an issue that is linked or unlinked, which the stand-in holds. So an answer of not
-  modified says that the twin has the parent it had at the read whose tag was sent, and a new answer says which it has
-  now. The database keeps the parent of each twin that the last look which was kept read by its number, with the tag of
-  that answer, for the sync config: in the table `reads`, under the source `syncrun.parents_beside`, as a JSON object in
-  the place of a time, written where `Run.keep` keeps the issues of that look, so that the format of the database stays
-  1. It is not kept in the row of the issue, and the tag of that row is not trusted alone: the database holds one tag
-  for an issue, which every read of it by its number renews, also one of another sync config, as the project sync of the
-  very parent that the twin was freed from, and with such a tag an answer of not modified would say nothing of the
-  parent and keep the failure for good. So the twin of a failure that names a parent is read with its tag only where
+  GitHub was seen to move the tag of an issue that is linked under a parent. That it moves the tag of an issue that is
+  unlinked was not seen: it is taken from the answer, which names no parent any more after the unlink, and the stand-in
+  moves the tag for both. So an answer of not modified says that the twin has the parent it had at the read whose tag
+  was sent, and a new answer says which it has now. The database keeps the parent of each twin that the last look which
+  was kept read by its number, with the tag of that answer, for the sync config: in the table `reads`, under the source
+  `syncrun.parents_beside`, as a JSON object in the place of a time, written where `Run.keep` keeps the issues of that
+  look, so that the format of the database stays 1. It is not kept in the row of the issue, and the tag of that row is
+  not trusted alone: the database holds one tag for an issue, which every read of it by its number renews, also one of
+  another sync config, as the project sync of the very parent that the twin was freed from, and with such a tag an
+  answer of not modified would say nothing of the parent and keep the failure for good. So the twin of a failure of a
+  step of the project, one that the sync config keeps under its own two projects, is read with its tag only where
   `parents_beside` holds a parent with that very tag, and else with no tag, which GitHub answers anew; every other read
-  by number carries its tag as before. A failure of `projects` whose form names no parent is one that CoDuck 1.9.0 kept,
-  two booleans: it stays while the read of its twin is answered as not modified, and counts as mended once that answer
-  is new, whatever changed on the twin, since no look can say whether the twin has the parent it had; the step that is
-  then tried again asks for the parent and is judged by it. That holds for every failure of that form with the twin out
-  and the issue in, so also for the failure of a step that was to take a local issue off the board, which is then tried
-  again once the answer for its twin is new. The judgement never reads the words of an answer. Add what else a failure
-  must hold of the side of GitHub as a key of `under`, with its comparison in `as_it_failed`.
+  by number carries its tag as before, and so does every read of a project sync with a GitHub Project. The requests of a
+  look stay the ones they were, but a read with no tag counts where an answer of not modified costs nothing. It is made
+  once for a failure and not at every look: at the look after a read of another sync config renewed the tag; at the look
+  after the failure was made, where the look of that sync run had read the twin with a tag whose parent `parents_beside`
+  did not hold; and at the first look of this version for a failure that CoDuck 1.9.0 kept. A failure of `projects`
+  whose form names no parent, two booleans, is one that CoDuck 1.9.0 kept, or one of this version whose step got no
+  answer for the parent of the twin, as where GitHub refused that request (`Run.found_out`): it stays while the read of
+  its twin is answered as not modified, and counts as mended once that answer is new, whatever changed on the twin,
+  since no look can say whether the twin has the parent it had; the step that is then tried again asks for the parent
+  and is judged by it. That holds for every failure of that form with the twin out and the issue in, so also for the
+  failure of a step that was to take a local issue off the board, which is then tried again once the answer for its
+  twin is new. CoDuck 1.9.0 kept no parent of a twin, so the first look of this version reads the twin of each failure
+  that 1.9.0 kept with no tag, and its step is tried again in that sync run, once: a twin that was freed is linked,
+  also where the database holds the tag of a read made after the unlink, which a sync run of 1.9.0 or the look of
+  another sync config left and with which the read would be answered as not modified for good, and a twin that has a
+  parent fails anew, as a failure that names it. The judgement never reads the words of an answer. Add what else a
+  failure must hold of the side of GitHub as a key of `under`, with its comparison in `as_it_failed`.
 - A step of the project with a parent issue that found the twin as it was to leave it wrote nothing, and no report lists
   it (rule 891): a link whose twin is a sub-issue of the parent issue already, and an unlink whose twin has no parent or
   another one. `Run.set_child` then answers what it found in words, `syncrun.ALREADY_UNDER` or `syncrun.NOT_UNDER`,
@@ -1771,10 +1790,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that follow what the twin is now (`Sides.link`), as before. A step of the project that is done and wrote holds no
   answer, and `syncplan.report_json` takes a step of the project into `pushed` or `pulled` only where its last entry
   holds none, so that the lines of a report and the document of `-j` agree. `coduck gh sync log` prints the answer at
-  the end of the line of the entry. An open step that a later sync run finishes (`Run.finish_memberships`) is listed as
-  before, also where GitHub held the twin as the step was to leave it: the earlier sync run may have written it. This
-  holds for a parent issue alone: a step that finds an item of a GitHub Project as it was to leave it is listed as it
-  was, since nothing was decided for it.
+  the end of the line of the entry. What a step found is the answer of its last entry only where no request of that
+  step can have made it so, since GitHub may have taken a link or an unlink whose answer never came. So three kinds of
+  step are listed as before, their last entry holding no answer, also where GitHub held the twin as the step was to
+  leave it: a step whose own link or unlink got no answer and whose next try finds the twin so (`Run.sent_for`, which
+  `Run.set_child` fills before the request goes out); an open step that the plan takes up under its number, in a later
+  round or from an earlier sync run (`Run.member`); and an open step that a later sync run finishes before its plan
+  (`Run.finish_memberships`). No step that wrote is left out of a report that way, and one that did not write may be
+  listed. This holds for a parent issue alone: a step that finds an item of a GitHub Project as it was to leave it is
+  listed as it was, since nothing was decided for it.
 - The twin field of the project is the record of the pairing of a project sync for CoDuck, with a parent issue and
   with a GitHub Project alike (rule 876): what the sync config names on GitHub, `Config.github_root`, is the twin
   of its project. `syncrun.record_of` is the one judgement: an empty field is to be written, a field that names it
@@ -1857,17 +1881,24 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   read one thing each by its name: the login, a repository, a parent issue by its number, the issue statuses of a
   repository and a GitHub Project (`syncgithub.names_one_thing`). They are made through a `syncgithub.Remembered`, a
   call that answers such a request, where it carries no tag, from what GitHub answered an earlier one with the same
-  address and body, where that was a success; every other request it sends: a write, a list, a search, a count, a read
-  with a tag, and a read that failed before, so that whoever asks for a list gets what is there now. `registration`
-  takes the call of its caller or makes one of its own, so `new` sends the issue statuses of a repository once, which
-  the read of a parent issue asks for too. `setup` holds one for its questions, for the checks of `new` before its last
-  question and for the plan of a first sync run (`Setup.once`, `syncrun.first_plan`, `sides_of`), so that up to its last
-  question each such request is sent once, while the plan reads its lists anew. Where `setup` does not take an answer
-  because of what a read of a repository, a GitHub Project or a parent issue said, it forgets what it holds
-  (`synccommands.read_anew_after_a_no`): the user may mend that on GitHub and type the same answer again. The checks
-  after the yes are made through a call of their own and so ask GitHub anew, each thing once: rule 806 has them run on
-  what both sides hold then, to find a repository that is out of reach or turned public since. Never give them the call
-  of the questions. A sync run, a plan and a watch remember nothing, since each look must read what is there.
+  address and body, where that was a success: a status below 300 and a body that holds no `errors`, since GitHub
+  answers a query of GraphQL that failed with 200, as one that met a rate limit. Every other request it sends: a write,
+  a list, a search, a count, a read with a tag, and a read that failed before, so that whoever asks for a list gets what
+  is there now. `registration` takes the call of its caller or makes one of its own, so the checks of `new` send the
+  issue statuses of a repository once, which the read of a parent issue asks for too. The plan of a first sync run
+  that `new` prints once the sync config is registered (`plan_of`) is a plan as any other and remembers nothing: its
+  look asks again for the login and for the repository, the GitHub Project or the parent issue, which the oracle tests
+  of `new` hold for a GitHub Project (`tests/oracle/test_gh_sync_project.py`). `setup` holds one call for its
+  questions, for the checks of `new` before its last question and for the plan of a first sync run (`Setup.once`,
+  `syncrun.first_plan`, `sides_of`), so that up to its last question each such request is sent once, while the plan
+  reads its lists anew. Where `setup` does not take an answer because of what a read of a repository or
+  of a GitHub Project said, it forgets what it holds (`synccommands.read_anew_after_a_no`): the user may mend that on
+  GitHub, as a right that the login lacks, and type the same answer again. The read of a parent issue forgets through
+  that of its repository, and nothing of its own: an answer for the parent issue that setup holds and does not take, a
+  pull request or an issue that moved, stays one whatever is mended on GitHub. The checks after the yes are made
+  through a call of their own and so ask GitHub anew, each thing once: rule 806 has them run on what both sides hold
+  then, to find a repository that is out of reach or turned public since. Never give them the call of the questions.
+  A sync run, a plan and a watch remember nothing, since each look must read what is there.
 - The GitHub sync sends GitHub no assignee and no milestone that it cannot take (rules 780 to 782): GitHub refuses a
   whole create that names a login it cannot assign, and a whole update that names a milestone the repository lacks.
   What GitHub can take is asked and never assumed (`syncrun.Checks`): whether a login can be assigned to the issues

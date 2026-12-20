@@ -641,8 +641,10 @@ def issue(title: str, state: str = "todo", product: str = ONE, **fields) -> str:
 
 
 def board(*names: str) -> str:
-    """The file of the project of the tests, with the issues given on its board."""
-    return sf.project("Parser rewrite", product=ONE, issues=list(names))
+    """The file of the project of the tests, with the issues given on its board. It names the GitHub Project of the
+    tests as its twin, as the first sync run of a project sync leaves it (rule 876), so that the sync runs of these
+    tests write no twin field."""
+    return sf.project("Parser rewrite", product=ONE, twin=SPEC, issues=list(names))
 
 
 def project_config(more: str = "", spec: str = SPEC, project: str = PROJECT) -> str:
@@ -946,7 +948,7 @@ def test_two_project_syncs_of_one_state_repository_do_not_read_each_others_proje
     first, and that the second never had on its board, has its twin taken out of the GitHub Project of the first,
     whichever of the two makes its sync run first, and the second writes nothing; the same holds once the issue is
     put back."""
-    more = {"projects/2-other.md": sf.project("Other", product=ONE)}
+    more = {"projects/2-other.md": sf.project("Other", product=ONE, twin=OTHER_SPEC)}
     store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), more=more)
     sync.github.project(OTHER_SPEC, "Another project")
     sync.registered("other", project_config(spec=OTHER_SPEC, project="2-other"))
@@ -1680,7 +1682,7 @@ def test_two_project_syncs_keep_their_failures_of_one_issue_apart(sync, isolated
     stands on both boards into their GitHub Project, each failure stays: neither sync run sends its request again
     while neither side changed, whichever of the two ran last. And a failure that one of them mends, as where the
     issue leaves its board, leaves that of the other in place."""
-    more = {"projects/2-other.md": sf.project("Other", product=ONE, issues=["1-fold-accents"])}
+    more = {"projects/2-other.md": sf.project("Other", product=ONE, twin=OTHER_SPEC, issues=["1-fold-accents"])}
     store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), more=more)
     sync.github.project(OTHER_SPEC, "Another project")
     sync.registered("other", project_config(spec=OTHER_SPEC, project="2-other"))
@@ -1809,7 +1811,7 @@ def test_new_refuses_a_project_sync_whose_github_project_the_login_may_not_chang
     gh cannot read, and one whose project in CoDuck is not there, since neither new nor a sync run makes one."""
     sync.github.repo(WORK)
     sync.github.project(SPEC, "Parser rewrite", can_update=False)
-    seeded(isolated, {}, ())
+    edited(seeded(isolated, {}, ()), {BOARD_FILE: sf.project("Parser rewrite", product=ONE)})
 
     read_only = refused(sync, tmp_path, project_config())
     unknown = refused(sync, tmp_path, project_config(spec="orgs/acme/projects/8"))

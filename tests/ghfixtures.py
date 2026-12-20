@@ -12,8 +12,8 @@ For gh api the stand-in runs tests/ghapi.py by its path, the stand-in for GitHub
 requests the GitHub sync sends and no other from what it keeps in github.json beside the stand-in. GitHub is the
 side of the test of it: it makes repositories, issues, comments and GitHub Projects there, changes them as a
 colleague does, reads what the stand-in holds and the requests that came, and has a request refused or the command
-killed at one. After every test, each request that came is one the GitHub sync may send, rules 686, 687 and 697,
-and none is a start of gh api that the stand-in could not take or a request it failed on.
+killed at one. After every test, each request that came is one the GitHub sync may send, rules 686, 687, 697 and
+875, and none is a start of gh api that the stand-in could not take or a request it failed on.
 syncing gives the child Python in which a test runs a command of the GitHub sync with no pause after a write.
 
 The one test file besides gitfixtures.py where long options may appear, and only in the arguments of gh and git.
@@ -67,6 +67,8 @@ API = Path(__file__).with_name("ghapi.py")
 # The requests that take something away which the GitHub sync may send, rule 686: a label of an issue, and
 # assignees of one.
 REMOVALS = re.compile(r"repos/[^/]+/[^/]+/issues/[0-9]+/(labels/[^/]+|assignees)")
+# Rule 875: the two words by which GitHub is told to take a sub-issue from the parent it has, in GraphQL and in REST.
+REPLACES = ("replaceParent", "replace_parent")
 
 # The stand-in runs Python without its site, so that it starts fast and imports nothing of the tests' packages.
 STANDIN = """#!{python} -sS
@@ -553,6 +555,27 @@ class GitHub:
         with self.changing() as hub:
             return ghapi.make_item(hub, spec, None, False, redacted=True)
 
+    def sub_issue(self, parent: str, child: str) -> None:
+        """Makes the issue or the pull request at the address a sub-issue of the parent, as a colleague does there:
+        at the end of its sub-issues, with no change of an update time."""
+        with self.changing() as hub:
+            ghapi.link(hub, parent, child)
+
+    def unlink(self, child: str) -> None:
+        """Takes the issue out of the sub-issues of its parent, as a colleague does there."""
+        with self.changing() as hub:
+            ghapi.unlink(hub, child)
+
+    def sub_issues(self, parent: str) -> list[str]:
+        """The addresses of the sub-issues of the issue as the stand-in holds them, in the order they were added."""
+        with self.changing() as hub:
+            return ghapi.sub_issues(hub, parent)
+
+    def parent_of(self, address: str) -> str | None:
+        """The address of the parent of the issue as the stand-in holds it, None where it has none."""
+        with self.changing() as hub:
+            return ghapi.node_issue(hub, hub["issues"][address].get("parent"))
+
     def state_of(self, address: str) -> dict:
         """The issue as the stand-in holds it, with its issue status by its name under `status`, its labels and
         assignees sorted, and its comments."""
@@ -603,6 +626,12 @@ class GitHub:
         with self.changing() as hub:
             hub["lag"] = count
 
+    def lag_links(self, count: int) -> None:
+        """From now on, an issue that a request links under a parent is missing from the next count lists of the
+        sub-issues of that parent."""
+        with self.changing() as hub:
+            hub["link_lag"] = count
+
     def unsent(self) -> list[str]:
         """Rules 686, 687 and 697: each request that came and that the GitHub sync may not send, with why."""
         return [f"{one.method or 'gh api'} {one.path}: {why}" for one in self.requests() if (why := forbidden(one)) is not None]
@@ -615,8 +644,9 @@ def matching(match: str | Mapping[str, object]) -> dict:
 def forbidden(request: Request) -> str | None:
     """Why the GitHub sync may not send a request, None where it may: it is none of the requests it sends, rule 697,
     as gh api starts or as GitHub takes them; it deletes something other than a label or assignees of an issue,
-    rule 686; or it asks GraphQL to delete an item, an issue or a comment, or to transfer an issue, rules 686 and
-    687. A request the stand-in failed on is none either: nothing answered it as GitHub would."""
+    rule 686; it asks GraphQL to delete an item, an issue or a comment, or to transfer an issue, rules 686 and
+    687; or it names what takes an issue from its parent, in its path, its query or its body, rule 875. A request
+    the stand-in failed on is none either: nothing answered it as GitHub would."""
     if request.failed is not None:
         return request.failed if request.method == "" else f"the stand-in for GitHub failed on it: {request.failed}"
     if request.op == "unknown":
@@ -625,7 +655,10 @@ def forbidden(request: Request) -> str | None:
         return "it deletes something other than a label or assignees of an issue"
     asked = request.body.get("query", "") if request.path == "graphql" and isinstance(request.body, dict) else ""
     named = [word for word in ghapi.FORBIDDEN if word in str(asked)]
-    return f"it asks GraphQL for {named[0]}" if named else None
+    if named:
+        return f"it asks GraphQL for {named[0]}"
+    taking = [word for word in REPLACES if word in json.dumps([request.path, request.query, request.body])]
+    return f"it names {taking[0]}, which takes an issue from its parent" if taking else None
 
 
 def checked() -> None:

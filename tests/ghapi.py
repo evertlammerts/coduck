@@ -49,6 +49,16 @@ without regard to case; `assignee:` with several logins and commas between them,
 assigned, and every `assignee:` holds for an item; `milestone:` with titles in quotes and commas between them, in one
 of which an item is, a title that is not there selecting nothing; and any other qualifier, as any word that is none,
 selects nothing and is no error.
+Sub-issues are as GitHub was seen to have them, rule 874: an issue has one parent at most; the list of the
+sub-issues of an issue holds each as a whole issue in the form of the REST API, pull requests among them, in the
+order in which they were added, in pages by number, and takes no filter; a sub-issue names its parent in its own
+JSON, so its tag moves when it is linked or unlinked, while the JSON of the parent holds nothing of its sub-issues,
+so its tag stays; linking and unlinking move the update time of neither. GraphQL answers the parent of an issue by
+its node id, links an issue under a parent by the two node ids, answers one error of the type VALIDATION for an
+issue that is a sub-issue of that parent already and for one that has another parent, in the one message GitHub
+was seen to give for both, and unlinks an issue, with the same success for one that is no sub-issue of the parent.
+While a lag of links is set, the next lists of a parent lack an issue that a request linked under it, as a list of
+GitHub shows a write only some seconds after it was made.
 A read with the tag of what it would answer is answered 304 with no body and
 is not counted against the requests left. The clock moves a second with every request and every change, and never
 runs behind the machine's.
@@ -110,6 +120,7 @@ COUNTED = re.compile(r"repo:([^\s/]+/[^\s/]+) is:issue")
 COUNT = {"per_page": "1"}
 UNSEARCHABLE = "The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them."
 COMMENTS = {"per_page": str(PAGE)}
+SUB_ISSUES = {"per_page": str(PAGE)}
 # The fields of the body of each write, and those of them it must hold.
 CREATE = ({"title", "body", "labels", "assignees", "milestone"}, {"title"})
 UPDATE = {"title", "body", "state", "state_reason", "milestone"}
@@ -126,11 +137,18 @@ OPERATIONS = {
     "SyncUnarchiveItem": ("unarchive-item", ("mutation", "unarchiveProjectV2Item")),
     "SyncUpdateTimes": ("update-times", ("query", "nodes", "updatedAt")),
     "SyncMemberships": ("memberships", ("query", "nodes", "updatedAt", "projectItems", "includeArchived")),
+    "SyncParent": ("parent", ("query", "node", "parent")),
+    "SyncAddSubIssue": ("add-sub-issue", ("mutation", "addSubIssue", "issueId", "subIssueId")),
+    "SyncRemoveSubIssue": ("remove-sub-issue", ("mutation", "removeSubIssue", "issueId", "subIssueId")),
 }
 OPERATIONS_NOTED = frozenset(noted_as for noted_as, _ in OPERATIONS.values())
 OPERATION = re.compile(r"\s*(query|mutation)\s+(\w+)")
-# What no request of the GitHub sync may ask of GraphQL, rules 686 and 687.
-FORBIDDEN = ("deleteProjectV2Item", "transferIssue", "deleteIssue", "deleteIssueComment")
+# What no request of the GitHub sync may ask of GraphQL, rules 686 and 687, and rule 875: it never takes an issue
+# from another parent.
+FORBIDDEN = ("deleteProjectV2Item", "transferIssue", "deleteIssue", "deleteIssueComment", "replaceParent", "replace_parent")
+# What GitHub answers a link of an issue that is a sub-issue of that parent already, and of one that has another
+# parent: one message for both.
+NOT_LINKED = "Failed to add sub-issue #{child} to parent #{parent}. Issue may not contain duplicate sub-issues and Sub issue may only have one parent"
 ITEM_KINDS = ("ISSUE", "PULL_REQUEST", "DRAFT_ISSUE", "REDACTED")
 # Rule 860: a query of the items of a GitHub Project as words with blanks between them, in which quotes keep a
 # blank, and the names of a `label:`, each in quotes, with commas between them.
@@ -153,7 +171,7 @@ def held(folder: str) -> Generator[None]:
 
 
 def fresh() -> dict:
-    return {"login": LOGIN, "scopes": SCOPES, "clock": int(time.time()), "remaining": REMAINING, "repos": {}, "issues": {}, "projects": {}, "unlisted": {}, "refusals": [], "cuts": [], "lag": 0, "made": 0}
+    return {"login": LOGIN, "scopes": SCOPES, "clock": int(time.time()), "remaining": REMAINING, "repos": {}, "issues": {}, "projects": {}, "unlisted": {}, "refusals": [], "cuts": [], "lag": 0, "made": 0, "link_lag": 0, "late": {}}
 
 
 def load(folder: str) -> dict:
@@ -320,6 +338,8 @@ def make_issue(hub: dict, repo: str, title: str, body: str = "", status: str | N
         "moved_to": None,
         "moved_raw": False,
         "deleted": False,
+        "parent": None,
+        "linked": 0,
     }
     if held["statuses"] and not pull_request and status != "":
         put_status(issue, status_for(held, "Backlog", "backlog") if status is None else status_named(held, status))
@@ -400,6 +420,25 @@ def delete_issue(hub: dict, address: str) -> None:
         project["items"] = [item for item in project["items"] if item["content"] != address]
 
 
+def link(hub: dict, parent: str, child: str) -> None:
+    """Makes the issue or the pull request at the address a sub-issue of the parent, at the end of its sub-issues,
+    as a colleague does on GitHub. It moves the update time of neither."""
+    issue = hub["issues"][child]
+    issue["parent"], issue["linked"] = hub["issues"][parent]["node_id"], numbered(hub)
+
+
+def unlink(hub: dict, child: str) -> None:
+    """Takes the issue out of the sub-issues of its parent, as a colleague does on GitHub."""
+    hub["issues"][child]["parent"] = None
+
+
+def sub_issues(hub: dict, parent: str) -> list[str]:
+    """The addresses of the sub-issues of the issue, where each is now, in the order in which they were added."""
+    node = hub["issues"][parent]["node_id"]
+    found = [(issue["linked"], address) for address, issue in hub["issues"].items() if issue.get("parent") == node and issue["moved_to"] is None and not issue["deleted"]]
+    return [address for _, address in sorted(found)]
+
+
 def make_project(hub: dict, spec: str, title: str, can_update: bool) -> str:
     hub["projects"][spec] = {"id": f"PVT_{numbered(hub)}", "title": title, "can_update": can_update, "items": []}
     return hub["projects"][spec]["id"]
@@ -450,6 +489,9 @@ def issue_json(hub: dict, address: str) -> dict:
         "updated_at": issue["updated_at"],
         "body": issue["body"],
     }
+    above = node_issue(hub, issue.get("parent")) if issue.get("parent") else None
+    if above is not None:
+        found["parent_issue_url"] = f"{API}/repos/{hub['issues'][above]['repo']}/issues/{hub['issues'][above]['number']}"
     return found | ({"pull_request": {"url": f"{API}/repos/{issue['repo']}/pulls/{issue['number']}"}} if issue["pull_request"] else {})
 
 
@@ -752,6 +794,29 @@ def graphql(hub: dict, op: str, name: str, query: str, given: Mapping[str, objec
         if project is None:
             return graphql_error("NOT_FOUND", f"Could not resolve to a ProjectV2 with the number {given.get('number')}.", {root: {"projectV2": None}})
         return 200, {"data": {root: {"projectV2": {"id": project["id"], "title": project["title"], "viewerCanUpdate": project["can_update"]}}}}, {}
+    if op == "parent":
+        address = node_issue(hub, given.get("issue"))
+        if address is None:
+            return unresolved(given.get("issue"), "node")
+        above = node_issue(hub, hub["issues"][address].get("parent"))
+        held = None if above is None else {"id": hub["issues"][above]["node_id"], "number": hub["issues"][above]["number"], "repository": {"nameWithOwner": hub["issues"][above]["repo"]}}
+        return 200, {"data": {"node": {"parent": held}}}, {}
+    if op in ("add-sub-issue", "remove-sub-issue"):
+        root = OPERATIONS[name][1][1]
+        parent, child = node_issue(hub, given.get("parent")), node_issue(hub, given.get("child"))
+        if parent is None or child is None:
+            return unresolved(given.get("parent") if parent is None else given.get("child"), root)
+        above, below = hub["issues"][parent], hub["issues"][child]
+        if op == "add-sub-issue":
+            if below.get("parent"):
+                return graphql_error("VALIDATION", NOT_LINKED.format(child=below["number"], parent=above["number"]), {root: None})
+            link(hub, parent, child)
+            if hub.get("link_lag"):
+                hub.setdefault("late", {})[child] = hub["link_lag"]
+        elif below.get("parent") == above["node_id"]:
+            unlink(hub, child)
+        now = node_issue(hub, below.get("parent"))
+        return 200, {"data": {root: {"issue": {"id": above["node_id"]}, "subIssue": {"id": below["node_id"], "parent": None if now is None else {"id": hub["issues"][now]["node_id"]}}}}}, {}
     if op == "items-of":
         address = node_issue(hub, given.get("issue"))
         if address is None:
@@ -854,12 +919,16 @@ def routed(hub: dict, request: Mapping) -> tuple[str, str | None, list[str]]:
             if method == "GET":
                 return "comments" if lists(COMMENTS) else "unknown"
             return "post" if method == "POST" and not query and has == {"body"} else "unknown"
+        if rest[2:] == ["sub_issues"]:
+            return "sub-issues" if method == "GET" and lists(SUB_ISSUES) else "unknown"
         return "unknown"
 
     op = op_of()
     address = None
-    if op in ("set-status", "items-of"):
+    if op in ("set-status", "items-of", "parent"):
         address = node_issue(hub, body["variables"].get("issue"))
+    elif op in ("add-sub-issue", "remove-sub-issue"):
+        address = node_issue(hub, body["variables"].get("child"))
     elif len(parts) > 4 and parts[3] == "issues":
         address = f"{parts[1]}/{parts[2]}#{parts[4]}"
     return op, address, parts
@@ -919,6 +988,15 @@ def answered(hub: dict, request: Mapping) -> tuple[int, object, dict]:
         return assigned(hub, address, body["assignees"], op == "add-assignees")
     if op == "comments":
         return paged([comment_json(issue, comment) for comment in issue["comments"]], request["query"], f"repos/{name}/issues/{issue['number']}/comments")
+    if op == "sub-issues":
+        late = hub.get("late", {})
+        shown = [child for child in sub_issues(hub, address) if child not in late]
+        if "page" not in request["query"]:
+            for child in [child for child in sub_issues(hub, address) if child in late]:
+                late[child] -= 1
+                if not late[child]:
+                    del late[child]
+        return paged([issue_json(hub, child) for child in shown], request["query"], f"repos/{name}/issues/{issue['number']}/sub_issues")
     return 201, comment_json(issue, add_comment(hub, address, body["body"], hub["login"])), {}
 
 

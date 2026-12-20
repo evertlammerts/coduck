@@ -22,6 +22,7 @@ from coduck import (
     common,
     git,
     issues,
+    links,
     state,
     syncconfig,
     syncdb,
@@ -94,15 +95,25 @@ NOTHING = "Nothing was registered, and nothing was written."
 # What setup says in the place of the plan of a first sync run for a local project that is not made yet, whose board
 # no look can read.
 NEW_BOARD = "The project {project} is made after your yes, with an empty board: a first sync run would create no issue on GitHub, and a local issue for each issue of the GitHub Project that the filters pass."
+# Rule 880: the same for a project that is made for a parent issue, with its title and its text.
+NEW_BOARD_OF_A_PARENT = (
+    "The project {project} is made after your yes, with the title and the text of the parent issue and an empty board: "
+    "a first sync run would create no issue on GitHub, and a local issue for each sub-issue of the parent issue that the filters pass."
+)
 PROMPT = "> "
 # A repository and a GitHub Project as a user types one, in the letters GitHub gives a name.
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 A_REPOSITORY = "a repository as OWNER/NAME"
 A_PROJECT = "a GitHub Project as orgs/NAME/projects/NUMBER or users/NAME/projects/NUMBER"
+# Rule 880: a parent issue as a user types one, and what setup says of it where it takes one, in a line of its own
+# above the question, once, and below the words that an answer it cannot use is told.
+A_PARENT = re.compile(syncconfig.ISSUE_FORM)
+PARENT_TAKEN = "A parent issue is taken too, as OWNER/NAME#N or as the address of its page: its sub-issues are then synced with the board of a project in CoDuck."
+PARENT_NEEDS_A_PROJECT = "A parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and these issues are files."
 # The keys of each table of a sync config in the order setup writes them, which is that of the schema, the plain
 # values of a table before its tables.
 LOCAL_KEYS = ("product", "project", "glob", "create_in", "archive")
-GITHUB_KEYS = ("repo", "project", "create_in", "username", "poll_interval")
+GITHUB_KEYS = ("repo", "project", "parent", "create_in", "username", "poll_interval")
 SYNC_KEYS = ("fields", "excluded_fields", "since", "text_merge")
 FILTER_KEYS = ("state", "milestone", "labels", "assignees", "projects", "author")
 # The sync attributes a filter names with all or any of their values, and how setup names the values of the others.
@@ -302,6 +313,17 @@ def folder_in(pattern: str) -> str:
     return start[: start.rfind("/") + 1]
 
 
+def parent_named(answer: str) -> str | None:
+    """Rule 880: the parent issue that an answer names, as OWNER/NAME#N: the answer where it has that form, and the
+    issue of the address of its page on GitHub, as https://github.com/OWNER/NAME/issues/N; None for any other text."""
+    if A_PARENT.fullmatch(answer):
+        return answer
+    before, _, after = links.default_forge().issue.partition("{owner}/{repo}")
+    found = re.fullmatch(rf"{re.escape(before)}([^/\s]+/[^/\s]+){re.escape(after.partition('{number}')[0])}([1-9][0-9]*)/?", answer)
+    named = None if found is None else f"{found[1]}#{found[2]}"
+    return named if named is not None and A_PARENT.fullmatch(named) else None
+
+
 def in_use(states: Counter[str], labels: Counter[str]) -> None:
     """Prints the states and the labels that the issues of a local side hold, each with the number of its issues:
     the seven states first, in their order, and the labels that most issues carry."""
@@ -330,6 +352,9 @@ class Setup:
         self.making: tuple[str, str] | None = None
         self.catalog: issues.Catalog | None = None
         self.title = ""
+        # Rule 880: the text of a parent issue and whether it is closed, which a project made for it takes.
+        self.brief = ""
+        self.closed = False
         self.board: dict[str, int] = {}
         self.statuses: dict[str, tuple[syncvalues.Status, ...] | None] = {}
         self.total = 0
@@ -413,25 +438,66 @@ class Setup:
         if left:
             print(f"  {joined(left)} {'is' if kinds.total() == 1 else 'are'} left out.")
 
+    def parent(self, address: str) -> None:
+        """Rule 880: reads a parent issue with the list of its sub-issues and shows what is there: what the login
+        of gh may do in its repository, its title, whether it is open, and its sub-issues by repository; refused in
+        the words of new where it is no issue that gh can read, and where that login may not write issues in its
+        repository. A project that setup makes for it takes its title, its text and whether it is closed."""
+        read = syncrun.answered(f"the parent issue {address}", lambda: self.github.issue(address, None))
+        if read.kind != "ok" or read.issue is None:
+            raise common.Refused(syncrun.no_parent(address, read))
+        repo = syncplan.repository(address)
+        self.repository(repo)
+        listing = syncrun.answered(f"the sub-issues of the parent issue {address}", lambda: self.github.sub_issues(address, None))
+        held = Counter(syncplan.repository(issue.address) for issue in listing.issues)
+        found = syncrun.as_twin_of_project(read.issue, self.statuses.get(repo)).values
+        self.title, self.brief, self.closed = str(found["title"]), str(found["text"]), found["state"] == issues.PROJECT_STATES[1]
+        self.board = dict(sorted(held.items(), key=lambda one: (-one[1], one[0])))
+        where = f"{count(held.total(), 'sub-issue')}, in {joined([f'{name} ({number})' for name, number in self.board.items()])}" if held else "no sub-issues yet"
+        print(f'  Parent issue "{self.title}", {found["state"]}: {where}.')
+
+    def taking_after_the_parent(self) -> None:
+        """Rule 880: a project that setup makes for a parent issue takes the title of that issue, so that a first
+        sync run has nothing to settle: where the user named the new project before the parent issue was known,
+        the project gets the title of the parent issue, and the name that title gives it."""
+        if self.making is None:
+            return
+        title = issues.title_value(self.title)
+        self.making = (title, self.making[1])
+        self.local["project"] = issues.name_for(issues.next_id(self.coduck().taken["project"], issues.instance_letter()), issues.words(title))
+        print(f"  The new project takes the title and the text of the parent issue: it is made as {self.local['project']}.")
+
     def on_github(self) -> None:
         """Which repository or which GitHub Project: either where the answers so far allow both, which is so for a
-        user who starts from GitHub and for files, and else the one that pairs with the local side."""
+        user who starts from GitHub and for files, and else the one that pairs with the local side. Rule 880: where
+        a project of CoDuck is or can be the local side, a parent issue is taken too, as OWNER/NAME#N or as the
+        address of its page, which a line says once, above the question, and again after an answer it cannot use."""
         login = self.login()
         wanted = "" if self.store != "coduck" else self.root
+        parents = wanted != "product" and self.store != "files"
         both = f"Type {A_REPOSITORY}, or {A_PROJECT}."
-        how = {"": both, "product": f"Type {A_REPOSITORY}.", "project": f"Type {A_PROJECT}."}[wanted]
+        how = {"": both, "product": f"Type {A_REPOSITORY}.", "project": f"Type {A_PROJECT}."}[wanted] + (f"\n  {PARENT_TAKEN}" if parents else "")
         what = {"": f"repository or GitHub Project{' on GitHub' if self.store else ''}", "product": "repository on GitHub", "project": "GitHub Project"}[wanted]
 
         def taken(answer: str) -> None:
+            parent = parent_named(answer)
             if wanted != "project" and REPOSITORY.fullmatch(answer):
                 self.repository(answer, True)
                 self.root, self.remote["repo"] = "product", answer
             elif wanted != "product" and syncgithub.PROJECT.fullmatch(answer):
                 self.project(answer)
                 self.root, self.remote["project"] = "project", answer
+            elif parent is not None and parents:
+                self.parent(parent)
+                self.root, self.remote["parent"] = "project", parent
+                self.taking_after_the_parent()
+            elif parent is not None and self.store == "files":
+                raise Again(f"{PARENT_NEEDS_A_PROJECT} {how}")
             else:
                 raise Again(how)
 
+        if parents:
+            print(f"  {PARENT_TAKEN}")
         asked(f"Which {what}? gh runs as {login}.", taken)
 
     def products(self) -> list[tuple[str, str]]:
@@ -460,6 +526,11 @@ class Setup:
         except (common.Refused, git.GitError, OSError) as error:
             offered, why = False, f"cannot be read here ({error})"
         files = "A folder of Markdown files"
+        if "parent" in self.remote:
+            # Rule 880: a parent issue is synced with a project of CoDuck, and with no folder of files.
+            if not offered:
+                raise common.Refused(f"a parent issue needs a project of CoDuck, and CoDuck {why}; coduck product new makes a product, which a project is about")
+            return self.local_project()
         if not offered:
             print(f"  CoDuck {why}, so the {'issues go to' if self.root else 'local issues are'} a folder of Markdown files.")
             return self.files()
@@ -483,7 +554,8 @@ class Setup:
 
     def local_project(self) -> None:
         """Which open project of CoDuck, or a new one, which is made after the last yes: setup asks for its title
-        and its product and names it in the sync config by the name it will get."""
+        and its product and names it in the sync config by the name it will get. Rule 880: one made for a parent
+        issue takes the title of that issue, and setup asks for its product alone."""
         cat = self.coduck()
         names = [name for name in sorted(cat.things["project"], key=issues.order) if cat.things["project"][name].usable and cat.things["project"][name].value("state") == "open"]
         options = [*((name, f"{count(len(cat.things['project'][name].items('issues')), 'issue')} on its board") for name in names), ("a new project", "")]
@@ -501,7 +573,12 @@ class Setup:
                 raise Again("Type a title.")
             return issues.title_value(answer or self.title)
 
-        title = asked(f"Title of the new project?{f' [{self.title}]' if self.title else ''}", titled)
+        if "parent" in self.remote:
+            # Rule 880: a project made for a parent issue takes its title, so that a first sync run has nothing to settle.
+            title = issues.title_value(self.title)
+            print(f'  The new project takes the title and the text of the parent issue: "{title}".')
+        else:
+            title = asked(f"Title of the new project?{f' [{self.title}]' if self.title else ''}", titled)
         about = self.products()
         product = about[menu("Which product is the new project about?", about, None, self.named("product", [name for name, _ in about]))][0]
         self.making = (title, product)
@@ -575,8 +652,12 @@ class Setup:
 
     def twin_repository(self) -> None:
         """The repository in which a project sync makes a new twin: one that holds issues of the GitHub Project, the
-        one that holds most of them by default, or another, which the user types."""
+        one that holds most of them by default, or another, which the user types. Rule 880: for a parent issue the
+        default is the repository of that issue, which the sync config then leaves out, and the others are those
+        that hold sub-issues of it."""
         question = "In which repository is a twin made for an issue that starts here?"
+        if "parent" in self.remote:
+            return self.twin_repository_of_a_parent(question)
         options = [*((repo, f"holds {count(number, 'issue')} of the GitHub Project") for repo, number in self.board.items()), ("another repository", "")]
 
         def typed_one(answer: str) -> str:
@@ -592,6 +673,31 @@ class Setup:
             return typed_one(answer) if at is None else asked("Which repository? Type it as OWNER/NAME.", typed_one)
 
         self.remote["create_in"] = asked(options_of(question, options, 0), taken) if self.board else asked(f"{question} Type it as OWNER/NAME.", typed_one)
+
+    def twin_repository_of_a_parent(self, question: str) -> None:
+        """Rule 880: the repository in which a project sync with a parent issue makes a new twin: that of the parent
+        issue by default, another that holds sub-issues of it, or one that the user types. The sync config names
+        it only where it is another than the repository of the parent issue."""
+        home = syncplan.repository(self.remote["parent"])
+        held = f", which holds {count(self.board[home], 'sub-issue')}" if home in self.board else ""
+        options = [(home, f"the repository of the parent issue{held}"), *((repo, f"holds {count(number, 'sub-issue')}") for repo, number in self.board.items() if repo != home), ("another repository", "")]
+
+        def typed_one(answer: str) -> str:
+            if not REPOSITORY.fullmatch(answer):
+                raise Again(f"Type {A_REPOSITORY}.")
+            if answer != home:
+                self.repository(answer)
+            return answer
+
+        def taken(answer: str) -> str:
+            at = picked(answer, options, 0)
+            if at is not None and at < len(options) - 1:
+                return typed_one(options[at][0])
+            return typed_one(answer) if at is None else asked("Which repository? Type it as OWNER/NAME.", typed_one)
+
+        chosen = asked(options_of(question, options, 0), taken)
+        if chosen != home:
+            self.remote["create_in"] = chosen
 
     def rooted(self, config: Config) -> list[syncplan.Local]:
         """The local issues that the sync config is rooted in: those of its product, those on the board of its
@@ -665,7 +771,8 @@ class Setup:
         of a project sync is made in and those of the issues of its GitHub Project, and every issue status of
         theirs by its name, with the first of them that has it. A repository whose issue statuses gh cannot read
         is named with why and left out."""
-        repos = [self.remote["repo"]] if self.root == "product" else list(dict.fromkeys([self.remote["create_in"], *self.board]))
+        home = [syncplan.repository(self.remote["parent"])] if "parent" in self.remote else []
+        repos = [self.remote["repo"]] if self.root == "product" else list(dict.fromkeys([*([self.remote["create_in"]] if "create_in" in self.remote else []), *home, *self.board]))
         named: dict[str, str] = {}
         for repo in repos:
             try:
@@ -952,11 +1059,13 @@ class Setup:
 def setup_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
         "Build a sync config by questions and register it. It is for a person at a terminal: an agent or a script writes the sync config as a TOML file and registers it with coduck gh sync new NAME FILE. "
-        "It asks one question at a time, from the side you start from, GitHub or this machine, and shows before each what both sides hold: where you start; which repository or GitHub Project; "
+        "It asks one question at a time, from the side you start from, GitHub or this machine, and shows before each what both sides hold: where you start; which repository or GitHub Project, "
+        "or which parent issue, as OWNER/NAME#N or as the address of its page, whose sub-issues are synced with the board of a project in CoDuck; "
         "which product or project in CoDuck, or which folder of Markdown files; where a new issue is made; which issues, all of them or those that the filters pass; what is synced; "
         "which state and which issue status mean the same, where the built-in table has no counterpart for one; more settings, only after a yes; the name; and the file the sync config is kept in, which is yours to keep. "
         "The return key takes the default where a question has one, which it shows; a question that names a thing has none and is asked again. It then prints the sync config, runs the checks of coduck gh sync new, prints what a first sync run would create on each side with the links of coduck gh sync plan, "
-        "asks once more where the repository in which twins are made is public, and asks whether to register. It writes nothing before the yes to that last question: after it, it makes a local project that you asked for, writes the file, and registers the sync config. "
+        "asks once more where the repository in which twins are made is public, and asks whether to register. It writes nothing before the yes to that last question: after it, it makes a local project that you asked for, "
+        "for a parent issue with the title and the text of that issue, writes the file, and registers the sync config. "
         "A no ends it with 0, and an end of the input or an interrupt with 1, each with nothing written. It makes no product, no repository and no GitHub Project. "
         "It needs gh, GitHub's command line program, on the PATH."
     )
@@ -967,7 +1076,9 @@ def setup_command(args: argparse.Namespace) -> int:
     the checks of new, prints what a first sync run would create with the links of plan, and asks, for a public
     repository once more, whether to register it. Nothing is written before the yes to its last question: then the
     local project that the user asked for is made, as coduck project new makes one, the file is written, and the
-    sync config is registered from its bytes once the checks of new held again."""
+    sync config is registered from its bytes once the checks of new held again. Rule 880: a project made for a
+    parent issue then gets the text of that issue as its brief, by the maker of project text, and is closed where
+    that issue is."""
     if not sys.stdin.isatty():
         raise common.Refused(NO_TERMINAL)
     setup = Setup()
@@ -979,7 +1090,8 @@ def setup_command(args: argparse.Namespace) -> int:
         making = None if setup.making is None else setup.local["project"]
         found = syncrun.registration(name, raw, None, making)
         try:
-            print(NEW_BOARD.format(project=making) if making else "\n".join(syncplan.summary_lines(syncrun.first_plan(found))))
+            new_board = NEW_BOARD_OF_A_PARENT if found.config.parent is not None else NEW_BOARD
+            print(new_board.format(project=making) if making else "\n".join(syncplan.summary_lines(syncrun.first_plan(found))))
         except common.Refused as refused:
             print(f"The plan of a first sync run cannot be made now: {refused}; once the sync config is registered, coduck gh sync plan {name} prints it.")
         public = f"The repository {found.config.create_repo} is public: anyone can read everything that is synced there. Go on?"
@@ -993,6 +1105,13 @@ def setup_command(args: argparse.Namespace) -> int:
         title, product = setup.making
         made = state.write(state.writer(args.caller), issues.create_project_change(product, title, "", name=setup.local["project"]))
         print(f"created project {made['name']}, open")
+        # Rule 880: a project made for a parent issue takes the text of that issue as its brief, and is closed where
+        # the issue is, so that a first sync run has nothing to settle.
+        after = [issues.set_text_change("project", made["name"], setup.brief, headed=True)] if setup.brief else []
+        after += [issues.set_value_change("project", made["name"], "state", issues.PROJECT_STATES[1])] if setup.closed else []
+        if after and found.config.parent is not None:
+            state.write_many(state.writer(args.caller), after)
+            print(f"project {made['name']} has the text of the parent issue{' and is closed, as that issue is' if setup.closed else ''}")
     try:
         with open(file, "xb") as written:
             written.write(raw)

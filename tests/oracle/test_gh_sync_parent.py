@@ -1,0 +1,812 @@
+"""Rules 873 to 875: a project sync whose side of GitHub is a parent issue. The board of its project is the list of
+the direct sub-issues of that issue: an issue stands on the board exactly when its twin is a sub-issue of the parent
+issue, by the rules that hold for the items of a GitHub Project (765 to 770). A look reads the parent issue by its
+number and the list of its sub-issues, each with the tag of its last answer, and while nothing changed on GitHub
+nothing else. A twin is linked under the parent issue and unlinked by the node ids of the two, and an issue that is
+a sub-issue of another parent is never taken from it.
+
+The first tests hold the side of GitHub, `syncgithub`, and the stand-in for GitHub of tests/ghapi.py to the requests
+of sub-issues; the next hold `syncplan` to the plan of the board, with Worlds made by hand; and the rest run the
+commands, each in the child Python of tests/ghsyncfixtures.py with no pause after a write, against that stand-in,
+which holds sub-issues as GitHub was seen to hold them. No test reaches GitHub. The pair of the project itself and
+the parent issue, the twin field of the project and setup are in tests/oracle/test_gh_sync_parent_pair.py."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import ghapi
+import ghfixtures as gh
+import ghsyncfixtures as gs
+import statefixtures as sf
+import syncpaircases as pc
+from coduck import syncdb, syncgithub, syncplan
+from coduck.syncvalues import Base
+from conftest import Result
+from syncpaircases import PRODUCT, A, B, C, D, G, H, J, items, shown, step
+
+NAME = "epic"
+WORK, NOTES, ELSEWHERE = gs.REPO, "acme/notes", "other/place"
+ONE = gs.PRODUCT
+PROJECT = "1-the-split-view"
+BOARD_FILE = f"projects/{PROJECT}.md"
+KEY = f"project:{PROJECT}"
+TITLE, BRIEF = "The split view", "Two panes, side by side."
+# The parent issue of the tests: the first issue of the repository WORK.
+PARENT = f"{WORK}#1"
+SLOT = f"projects {PROJECT} {PARENT}"
+# What the stand-in takes the requests of sub-issues for: the list, the parent of an issue, and the two writes.
+LIST, ASK, LINK, UNLINK = "sub-issues", "parent", "add-sub-issue", "remove-sub-issue"
+LINKS = (ASK, LINK, UNLINK)
+IN, OUT = (True, True), (False, False)
+
+
+@pytest.fixture
+def sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> gs.Sync:
+    """The stand-in for gh with its GitHub, also first on the PATH of the test's own process, for the tests that
+    call the side of GitHub themselves."""
+    made = gs.started(tmp_path)
+    for name, value in made.stand_in.env().items():
+        monkeypatch.setenv(name, value)
+    return made
+
+
+def issue(title: str, state: str = "todo", product: str = ONE, **fields) -> str:
+    return sf.issue(title, product=product, state=state, **fields)
+
+
+def board(*names: str, twin: str | None = PARENT, title: str = TITLE, text: str | None = BRIEF, state: str = "open") -> str:
+    """The file of the project of the tests, with the issues given on its board. It names the parent issue of the
+    tests as its twin and holds its title and its text, so that the pair of the project has nothing to write."""
+    return sf.project(title, product=ONE, state=state, twin=twin, issues=list(names), text=text)
+
+
+def parent_config(more: str = "", parent: str = PARENT, create_in: str | None = None) -> str:
+    """The smallest project sync with a parent issue: the project of the tests with the parent issue of the tests,
+    which creates twins in the repository of the parent issue, or in the one given; and after it the tables given."""
+    github = f'parent = "{parent}"\n' + ("" if create_in is None else f'create_in = "{create_in}"\n')
+    return f'format = 1\n\n[project.coduck]\nproject = "{PROJECT}"\n\n[project.github]\n{github}' + (f"\n{more}" if more else "")
+
+
+def hub(sync: gs.Sync) -> str:
+    """The two repositories of the tests, and the parent issue in the first of them, with the title and the text of
+    the project of the tests; answers its address."""
+    sync.github.repo(WORK)
+    sync.github.repo(NOTES)
+    return sync.github.issue(WORK, TITLE, BRIEF)
+
+
+def child(sync: gs.Sync, title: str, repo: str = WORK, parent: str = PARENT, **fields) -> str:
+    """An issue on GitHub that is a sub-issue of the parent issue, as a colleague made it there; answers its address."""
+    made = sync.github.issue(repo, title, **fields)
+    sync.github.sub_issue(parent, made)
+    return made
+
+
+def seeded(isolated, issues: dict[str, str], on_board: tuple[str, ...], more: dict[str, str] | None = None, project: str | None = None) -> Path:
+    """A state repository with the product of the tests, the issues given, and the project of the tests with the
+    issues named on its board, or the file of it given; answers its path."""
+    files = {f"products/{ONE}.md": sf.product("Work"), "products/2-notes.md": sf.product("Notes"), BOARD_FILE: board(*on_board) if project is None else project}
+    sf.seed(isolated, files | {f"issues/{name}.md": text for name, text in issues.items()} | (more or {}))
+    return sf.state_path(isolated)
+
+
+def started(sync: gs.Sync, isolated, issues: dict[str, str], on_board: tuple[str, ...], config: str | None = None, **given) -> Path:
+    """The state repository of seeded, GitHub with the two repositories and the parent issue where it is not there
+    yet, and the smallest project sync with that parent issue, or the one given, registered; answers the state
+    repository."""
+    store = seeded(isolated, issues, on_board, **given)
+    if WORK not in sync.github.holds()["repos"]:
+        hub(sync)
+    sync.registered(NAME, parent_config() if config is None else config)
+    return store
+
+
+def run(sync: gs.Sync, cwd: Path, *args: object, name: str = NAME) -> Result:
+    return sync.run(cwd, "gh", "sync", "run", *args, name, timeout=120)
+
+
+def report(sync: gs.Sync, cwd: Path, name: str = NAME, status: tuple[int, ...] = (0,)) -> dict:
+    """One sync run that writes without asking; answers its report."""
+    ran = run(sync, cwd, "-j", "-y", name=name)
+    assert ran.status in status, (ran.status, ran.out, ran.err)
+    return json.loads(ran.out)
+
+
+def planned(sync: gs.Sync, cwd: Path, name: str = NAME) -> dict:
+    """The document of the plan of a sync run, which writes nothing."""
+    ran = sync.run(cwd, "gh", "sync", "plan", "-j", name)
+    assert ran.status == 0, (ran.status, ran.out, ran.err)
+    return json.loads(ran.out)
+
+
+def edited(store: Path, files: dict[str, str | None]) -> None:
+    """Changes files of the state repository as a person does, by a commit on main; None takes a file away."""
+    sf.hand_commit(store, files, when=None)
+
+
+def sent(sync: gs.Sync, since: int, *ops: str) -> list[gh.Request]:
+    """The requests that came after the first `since`, all of them or those the stand-in took for one of the names."""
+    return [one for one in sync.github.requests()[since:] if not ops or one.op in ops]
+
+
+def asked(sync: gs.Sync, since: int, *ops: str) -> list[tuple[str, int]]:
+    """What the stand-in took each request for that came after the first `since`, with the status it answered."""
+    return [(one.op, one.status) for one in sent(sync, since, *ops)]
+
+
+def variables(request: gh.Request) -> dict:
+    assert isinstance(request.body, dict)
+    return request.body["variables"]
+
+
+def node(sync: gs.Sync, address: str) -> str:
+    return sync.github.state_of(address)["node_id"]
+
+
+def membership(found: dict) -> tuple[list[dict], list[dict]]:
+    """What a report holds of the sync attribute projects: what was written to GitHub and what locally."""
+    return [one for one in found["pushed"] if one["attribute"] == "projects"], [one for one in found["pulled"] if one["attribute"] == "projects"]
+
+
+def pair_of(local: str, key: str = "coduck:default"):
+    return next((one for one in syncdb.Db().pairs(key) if one.local == local), None)
+
+
+def never_replaces(sync: gs.Sync) -> bool:
+    """Rule 875: whether no request that came names what takes an issue from the parent it has."""
+    return not any(word in json.dumps([one.path, one.query, one.body]) for one in sync.github.requests() for word in ("replaceParent", "replace_parent"))
+
+
+# ==== the side of GitHub: the list of sub-issues, the parent of an issue, and the two writes
+
+
+def test_the_list_of_sub_issues_holds_whole_issues_in_the_order_added_and_takes_a_tag(sync):
+    """Rule 874: the list of the sub-issues of an issue holds each as a whole issue, in the order in which they
+    were added, of whatever repository, and no pull request. Asked again with the tag of its answer it is answered
+    as not modified, which costs nothing; the tag moves when a sub-issue is added, when one changes, and when one
+    is taken out. The request names no filter and no time."""
+    parent = hub(sync)
+    first = child(sync, "First", labels=["python"], assignees=[gh.LOGIN], status="Todo")
+    second = child(sync, "Second", repo=NOTES, body="Its text.")
+    sync.github.sub_issue(parent, sync.github.pull_request(WORK))
+    github = syncgithub.GitHub()
+    before = len(sync.github.requests())
+
+    listing = github.sub_issues(parent, None)
+    left = sync.github.remaining()
+    same = github.sub_issues(parent, listing.etag)
+    unchanged = (same.same, same.issues, same.etag, sync.github.remaining())
+    third = child(sync, "Third")
+    added = github.sub_issues(parent, listing.etag)
+    sync.github.edit(first, title="First, renamed")
+    renamed = github.sub_issues(parent, added.etag)
+    sync.github.unlink(second)
+    taken_out = github.sub_issues(parent, renamed.etag)
+
+    assert (listing.same, [one.address for one in listing.issues], listing.newest) == (False, [first, second], None)
+    assert [(one.values["title"], one.values["text"], one.values["labels"], one.values["assignees"], one.node_id) for one in listing.issues] == [
+        ("First", "", frozenset({"python"}), frozenset({gh.LOGIN}), node(sync, first)),
+        ("Second", "Its text.", frozenset(), frozenset(), node(sync, second)),
+    ]
+    assert unchanged == (True, (), listing.etag, left)
+    assert ([one.address for one in added.issues], [one.values["title"] for one in renamed.issues], [one.address for one in taken_out.issues]) == ([first, second, third], ["First, renamed", "Second", "Third"], [first, third])
+    assert len({listing.etag, added.etag, renamed.etag, taken_out.etag}) == 4 and None not in (listing.etag, added.etag, renamed.etag, taken_out.etag)
+    requests = sent(sync, before, LIST)
+    assert [(one.method, one.path, one.query, one.status) for one in requests] == [("GET", f"repos/{WORK}/issues/1/sub_issues", {"per_page": "100"}, status) for status in (200, 304, 200, 200, 200)]
+    assert [one.headers.get("if-none-match") for one in requests] == [None, listing.etag, listing.etag, added.etag, renamed.etag]
+
+
+def test_a_list_of_sub_issues_of_more_than_one_page_is_read_page_by_page_and_names_no_tag(sync):
+    """Rules 691 and 874: the list comes in pages of a hundred, each page after the first at the address that the
+    answer before it named. A first page that is full holds no later sub-issue, so the listing of such a list names
+    no tag, and the next look reads every page again."""
+    parent = hub(sync)
+    with sync.github.changing() as held:
+        made = [ghapi.make_issue(held, WORK, f"Part {number}") for number in range(130)]
+        for address in made:
+            ghapi.link(held, parent, address)
+    before = len(sync.github.requests())
+
+    listing = syncgithub.GitHub().sub_issues(parent, None)
+
+    assert ([one.address for one in listing.issues], listing.etag) == (made, None)
+    assert [(one.op, one.query) for one in sent(sync, before, LIST)] == [(LIST, {"per_page": "100"}), (LIST, {"per_page": "100", "page": "2"})]
+
+
+def test_the_parent_of_an_issue_is_asked_by_its_node_id(sync):
+    """Rule 875: the parent that an issue has is asked of GraphQL by the node id of the issue, and answered as the
+    node id and the address of that parent, in whatever repository it is, or as none."""
+    parent = hub(sync)
+    under, alone = child(sync, "Under it", repo=NOTES), sync.github.issue(WORK, "Alone")
+    github = syncgithub.GitHub()
+    before = len(sync.github.requests())
+
+    found = [github.parent_of(node(sync, address)) for address in (under, alone)]
+
+    assert found == [(node(sync, parent), parent), None]
+    assert [(one.op, variables(one)) for one in sent(sync, before)] == [(ASK, {"issue": node(sync, under)}), (ASK, {"issue": node(sync, alone)})]
+    with pytest.raises(syncgithub.Refusal) as unknown:
+        github.parent_of("I_nowhere")
+    assert unknown.value.status == 404
+
+
+def test_an_issue_is_linked_under_a_parent_and_unlinked_by_the_node_ids_of_the_two(sync):
+    """Rule 875: a link names the parent issue and the sub-issue by their node ids, puts the issue at the end of
+    the sub-issues, and answers the parent it has then; it moves the update time of neither. GitHub refuses the
+    link of an issue that is a sub-issue of that parent already, and of one that has another parent, with one
+    error of the type VALIDATION and one message for both, which the side of GitHub gives as a refusal in GitHub's
+    words. An unlink answers as done also for an issue that is no sub-issue of the parent. No request names what
+    takes an issue from its parent."""
+    parent = hub(sync)
+    other = sync.github.issue(WORK, "Another parent")
+    first, second, elsewhere = child(sync, "First"), sync.github.issue(NOTES, "Second"), child(sync, "Elsewhere", parent=other)
+    times = [sync.github.state_of(address)["updated_at"] for address in (parent, second)]
+    github = syncgithub.GitHub()
+    before = len(sync.github.requests())
+
+    linked = github.add_sub_issue(node(sync, parent), node(sync, second))
+    after_link = (sync.github.sub_issues(parent), [sync.github.state_of(address)["updated_at"] for address in (parent, second)])
+    with pytest.raises(syncgithub.Refusal) as twice:
+        github.add_sub_issue(node(sync, parent), node(sync, second))
+    with pytest.raises(syncgithub.Refusal) as taken:
+        github.add_sub_issue(node(sync, parent), node(sync, elsewhere))
+    unlinked = github.remove_sub_issue(node(sync, parent), node(sync, first))
+    no_child = github.remove_sub_issue(node(sync, parent), node(sync, elsewhere))
+
+    assert (linked, after_link) == (node(sync, parent), ([first, second], times))
+    assert [(error.value.status, error.value.answer) for error in (twice, taken)] == [
+        (422, "Failed to add sub-issue #1 to parent #1. Issue may not contain duplicate sub-issues and Sub issue may only have one parent"),
+        (422, "Failed to add sub-issue #4 to parent #1. Issue may not contain duplicate sub-issues and Sub issue may only have one parent"),
+    ]
+    assert (unlinked, no_child) == (None, node(sync, other))
+    assert (sync.github.sub_issues(parent), sync.github.sub_issues(other)) == ([second], [elsewhere])
+    assert [(one.op, variables(one)) for one in sent(sync, before)] == [
+        (LINK, {"parent": node(sync, parent), "child": node(sync, second)}),
+        (LINK, {"parent": node(sync, parent), "child": node(sync, second)}),
+        (LINK, {"parent": node(sync, parent), "child": node(sync, elsewhere)}),
+        (UNLINK, {"parent": node(sync, parent), "child": node(sync, first)}),
+        (UNLINK, {"parent": node(sync, parent), "child": node(sync, elsewhere)}),
+    ]
+    assert never_replaces(sync) and sync.github.unsent() == []
+
+
+@pytest.mark.parametrize("named", ["replaceParent", "replace_parent"])
+def test_the_stand_in_takes_no_request_that_takes_an_issue_from_its_parent(sync, named):
+    """Rule 875: a request that names what takes a sub-issue from the parent it has is none the GitHub sync sends:
+    the stand-in for GitHub does not know it, and the check after every test names it."""
+    parent = hub(sync)
+    under = child(sync, "Under another", parent=sync.github.issue(WORK, "Another parent"))
+    sync.github.on_purpose = True
+    query = "mutation SyncAddSubIssue($parent: ID!, $child: ID!) { addSubIssue(input: {issueId: $parent, subIssueId: $child, " + named + ": true}) { issue { id } subIssue { id parent { id } } } }"
+
+    with pytest.raises(syncgithub.Refusal):
+        syncgithub.GitHub().asked(query, {"parent": node(sync, parent), "child": node(sync, under)})
+
+    assert (sync.github.requests()[-1].op, sync.github.parent_of(under)) == ("unknown", f"{WORK}#2")
+    assert sync.github.unsent() == ["POST graphql: it is none of the requests the GitHub sync sends"]
+    assert not never_replaces(sync)
+
+
+# ==== the plan of the board, of Worlds made by hand
+
+BOARD = "12-the-split-view"
+P = f"{pc.REPO}#7"
+FIELDS = pc.FIELDS | {"projects"}
+
+
+def parent_sync(**changes) -> syncplan.Config:
+    """A project sync of the project BOARD in CoDuck with the parent issue P, which creates twins in the repository
+    of that issue and whose new local issues get the product of the project."""
+    return pc.config("coduck", **({"root": "project", "project": BOARD, "create_product": PRODUCT, "repo": None, "parent": P, "fields": FIELDS} | changes))
+
+
+def on_board(key: str, twin: str | None = None, **values) -> syncplan.Local:
+    return pc.local(key, twin, boards=(BOARD,), **values)
+
+
+def sub_issue(address: str, **values) -> syncplan.Remote:
+    """An issue on GitHub that is a direct sub-issue of the parent issue: the look gives it the address of the
+    parent issue among its projects."""
+    return pc.remote(address, projects=(P,), **values)
+
+
+def pair(local: syncplan.Local, twin: syncplan.Remote, projects: tuple[bool, bool] | None) -> syncplan.Cached:
+    """The pair of a local issue and its twin as the pairs cache holds it once the two were merged as they are, with
+    the two halves of the sync base of projects given, or none of it."""
+    held = pc.based(local, twin)
+    return syncplan.Cached(held.local, held.twin, dict(held.base) | ({} if projects is None else {f"projects {BOARD} {P}": Base(*projects)}), None)
+
+
+def plan_of(config, locals, remotes=(), pairs=(), **changes) -> syncplan.Plan:
+    return syncplan.plan(pc.world(config, locals, remotes, pairs, **changes))
+
+
+def test_a_parent_issue_is_what_a_project_sync_is_rooted_in_on_github():
+    """Rule 873: a sync config names one of a GitHub Project and a parent issue, and what reads the side of GitHub of
+    a project sync reads the one it names: the name under which the pairs cache keeps the sync base of projects, and
+    whether an issue on GitHub is in the project, which for a parent issue is whether its address stands among the
+    projects of the issue. A product sync is rooted in neither."""
+    with_parent, with_project, product = parent_sync(), parent_sync(parent=None, github_project="orgs/acme/projects/7"), pc.coduck_config()
+
+    assert [config.github_root for config in (with_parent, with_project, product)] == [P, "orgs/acme/projects/7", None]
+    assert [syncplan.projects_key(config) for config in (with_parent, with_project)] == [f"projects {BOARD} {P}", f"projects {BOARD} orgs/acme/projects/7"]
+    assert [syncplan.member(with_parent, remote) for remote in (sub_issue(G), pc.remote(H), pc.remote(J, projects=("orgs/acme/projects/7",)), None)] == [True, False, False, False]
+
+
+def test_an_issue_stands_on_the_board_exactly_when_its_twin_is_a_sub_issue_of_the_parent():
+    """Rules 765 and 873: what one side changed since the two were last equal reaches the other. An issue taken off
+    the board has its twin taken out of the sub-issues of the parent issue, and one put back has it put back; a twin
+    that was unlinked takes the issue off the board, and one that was linked puts it onto it. Each step names what
+    it changes, the parent issue or the project in CoDuck. A sub-issue with no local issue gets one, with the
+    product of the project, and an issue on the board with no twin gets one in the repository of the parent."""
+    taken_off, put_back, unlinked, linked = pc.local(A, G), on_board(B, H), on_board(C, J), pc.local(D, f"{pc.REPO}#44")
+    new_local, new_sub_issue = on_board("16-new"), sub_issue(f"{pc.REPO}#45")
+    remotes = [sub_issue(G), pc.remote(H), pc.remote(J), sub_issue(f"{pc.REPO}#44"), new_sub_issue]
+    pairs = [pair(taken_off, remotes[0], IN), pair(put_back, remotes[1], OUT), pair(unlinked, remotes[2], IN), pair(linked, remotes[3], OUT)]
+
+    plan = plan_of(parent_sync(), [taken_off, put_back, unlinked, linked, new_local], remotes, pairs)
+
+    assert shown(plan.steps) == [
+        step("create-github", "16-new", where=pc.REPO),
+        step("create-local", github=f"{pc.REPO}#45", where=PRODUCT),
+        step("take-out", A, G, "projects", True, False, P),
+        step("put-in", B, H, "projects", False, True, P),
+        step("take-out", C, J, "projects", True, False, BOARD),
+        step("put-in", D, f"{pc.REPO}#44", "projects", False, True, BOARD),
+    ]
+    assert (sorted(plan.sets.gh), sorted(plan.sets.local), items(plan)) == ([G, f"{pc.REPO}#44", f"{pc.REPO}#45"], [B, C, "16-new"], [])
+
+
+@pytest.mark.parametrize("local_in", [True, False], ids=["the local issue is on the board", "the twin is a sub-issue"])
+def test_a_pair_that_is_merged_for_the_first_time_with_one_issue_in_is_put_in_on_the_other_side(local_in):
+    """Rules 770 and 873: a pair whose sync base says nothing of the project, with one of its two issues in and the
+    other out, is put in on the side that is out."""
+    local = on_board(A, G) if local_in else pc.local(A, G)
+    remote = pc.remote(G) if local_in else sub_issue(G)
+
+    plan = plan_of(parent_sync(), [local], [remote], [pair(local, remote, None)])
+
+    assert shown(plan.steps) == [step("put-in", A, G, "projects", False, True, P if local_in else BOARD)]
+
+
+def test_the_filters_apply_to_the_sub_issues_as_to_the_items_of_a_github_project():
+    """Rules 667 and 873: the sync set of GitHub holds the sub-issues of the parent issue that pass the filter of
+    both sides and the GitHub filter, and a sub-issue that passes neither gets no local issue; an issue that is no
+    sub-issue is in no sync set, whatever it holds. A filter on projects still names GitHub Projects."""
+    labelled = syncplan.Filter(labels=syncplan.Choice(False, ("python",)))
+    passing, failing, elsewhere = sub_issue(G, labels=frozenset({"Python"})), sub_issue(H), pc.remote(J, labels=frozenset({"python"}))
+    in_a_project = syncplan.Filter(projects=syncplan.Choice(False, ("orgs/acme/projects/7",)))
+    listed = pc.remote(G, projects=(P, "orgs/acme/projects/7"))
+
+    plan = plan_of(parent_sync(github=labelled), [], [passing, failing, elsewhere])
+    filtered = plan_of(parent_sync(github=in_a_project), [], [listed, failing])
+
+    assert (sorted(plan.sets.gh), shown(plan.steps)) == ([G], [step("create-local", github=G, where=PRODUCT)])
+    assert sorted(filtered.sets.gh) == [G]
+
+
+# ==== a project sync with a parent issue, end to end against the stand-in for GitHub
+
+
+def test_a_first_sync_run_reads_the_parent_and_the_list_and_gives_every_issue_a_counterpart(sync, isolated, tmp_path):
+    """Rules 873 to 875, with 765 and 774. The first look reads the parent issue by its number and the list of its
+    sub-issues, and no issue of the list by its number. Every sub-issue gets a local issue with the product of the
+    project, on the board, at its end; every issue on the board that passes the default filter gets a twin in the
+    repository of the parent issue, which is then linked under the parent issue by a request of its own, after the
+    parent it has was asked for. An issue in the inbox stays local. The first entry of a create names the
+    repository and the parent issue, and no request names a GitHub Project."""
+    parent = hub(sync)
+    from_work, from_notes = child(sync, "From work"), child(sync, "From notes", repo=NOTES, status="In progress")
+    issues = {"1-fold-accents": issue("Fold accents"), "2-crash-on-paste": issue("Crash on paste", "inbox")}
+    store = started(sync, isolated, issues, ("1-fold-accents", "2-crash-on-paste"))
+    before = len(sync.github.requests())
+
+    found = report(sync, tmp_path)
+
+    made = f"{WORK}#3"
+    arrived = {one["github"]: one["local"] for one in found["created"]["local"]}
+    assert asked(sync, before)[:3] == [("user", 200), ("issue", 200), (LIST, 200)]
+    assert [one.address for one in sent(sync, before, "issue")][:1] == [parent] and from_work not in [one.address for one in sent(sync, before, "issue")]
+    assert found["created"]["github"] == [{"local": "1-fold-accents", "github": made, "where": WORK}]
+    assert (sorted(arrived), {one["where"] for one in found["created"]["local"]}) == ([from_notes, from_work], {ONE})
+    assert sync.github.sub_issues(parent) == [from_work, from_notes, made]
+    assert sf.file_at(store, BOARD_FILE) == board("1-fold-accents", "2-crash-on-paste", arrived[from_notes], arrived[from_work])
+    assert [sf.file_at(store, f"issues/{arrived[address]}.md") for address in (from_notes, from_work)] == [issue("From notes", "in progress", twin=from_notes), issue("From work", "inbox", twin=from_work)]
+    assert (sf.file_at(store, "issues/1-fold-accents.md"), sf.file_at(store, "issues/2-crash-on-paste.md")) == (issue("Fold accents", twin=made), issues["2-crash-on-paste"])
+    assert [(one.op, variables(one)) for one in sent(sync, before, *LINKS)] == [(ASK, {"issue": node(sync, made)}), (LINK, {"parent": node(sync, parent), "child": node(sync, made)})]
+    creates = [entry for entry in syncdb.Db().log(NAME) if entry["step"] == "create-github" and entry["result"] == "begun"]
+    assert [(entry["local"], entry["where"], entry["after"]["projects"]) for entry in creates] == [("1-fold-accents", WORK, parent)]
+    assert [one.op for one in sent(sync, 0) if one.op in ("project", "items", "items-of", "memberships", "update-times", "add-item", "archive-item")] == []
+    held_pair = pair_of("1-fold-accents")
+    assert held_pair is not None and held_pair.base[SLOT] == Base(True, True)
+    assert (found["status"], found["conflicts"], found["failures"], found["open_items"]) == (0, [], [], [])
+    assert never_replaces(sync) and sync.github.unsent() == []
+
+
+def test_a_look_with_nothing_changed_sends_the_two_conditional_reads_and_plans_nothing(sync, isolated, tmp_path):
+    """Rule 874: once a sync run kept what it read, a look while nothing changed on GitHub sends, after the request
+    for the login that every command of the sync starts with, exactly two reads: the parent issue by its number and
+    the list of its sub-issues, each with the tag of its last answer and each answered as not modified, which costs
+    nothing. The sub-issues are then those the list last named, with the values the database holds, so the plan
+    holds no step."""
+    hub(sync)
+    child(sync, "From work")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    report(sync, tmp_path)
+    report(sync, tmp_path)
+    before, left = len(sync.github.requests()), sync.github.remaining()
+
+    plan = planned(sync, tmp_path)
+    again = report(sync, tmp_path)
+
+    looks = sent(sync, before)
+    assert [(one.op, one.status) for one in looks] == [("user", 200), ("issue", 304), (LIST, 304)] * 2
+    assert [(one.method, one.path, one.query, "if-none-match" in one.headers) for one in looks[1:3]] == [("GET", f"repos/{WORK}/issues/1", {}, True), ("GET", f"repos/{WORK}/issues/1/sub_issues", {"per_page": "100"}, True)]
+    assert sync.github.remaining() == left - 2
+    assert (plan["steps"], plan["open_items"], [len(plan["sets"][name]) for name in ("gh", "local", "paired")]) == ([], [], [2, 1, 3])
+    assert (again["pushed"], again["pulled"], again["created"], again["status"]) == ([], [], {"local": [], "github": []}, 0)
+
+
+def test_a_change_of_a_sub_issue_arrives_through_the_list_with_no_read_by_its_number(sync, isolated, tmp_path):
+    """Rule 874: the tag of the list moves with every change of an issue in it, and the list holds each sub-issue
+    whole. So a title that a colleague changes on GitHub arrives from the list: the look reads the parent issue,
+    answered as not modified, and the list, answered anew, and reads no sub-issue by its number; of the issue that
+    changed it reads the comments, as every look does (rule 698)."""
+    hub(sync)
+    twin = child(sync, "From work")
+    store = started(sync, isolated, {}, ())
+    report(sync, tmp_path)
+    sync.github.edit(twin, title="From work, renamed")
+    before = len(sync.github.requests())
+
+    plan = planned(sync, tmp_path)
+    looked = asked(sync, before)
+    found = report(sync, tmp_path)
+
+    local = "1-from-work"
+    assert looked == [("user", 200), ("issue", 304), (LIST, 200), ("comments", 200)]
+    assert [(one["step"], one["local"], one["github"], one["attribute"], one["to"]) for one in plan["steps"]] == [("write-local", local, twin, "title", "From work, renamed")]
+    assert found["pulled"] == [{"local": local, "github": twin, "attribute": "title", "from": "From work", "to": "From work, renamed"}]
+    assert sf.file_at(store, f"issues/{local}.md") == issue("From work, renamed", "inbox", twin=twin)
+    assert [one.address for one in sent(sync, before, "issue")] == [PARENT] * len(sent(sync, before, "issue"))
+
+
+def test_a_list_of_more_than_one_page_gives_every_sub_issue_and_is_read_whole_at_each_look(sync, isolated, tmp_path):
+    """Rules 691 and 874: a look reads a list of sub-issues of more than a hundred page by page, and since a first
+    page that is full names no tag, the next look reads every page again."""
+    parent = hub(sync)
+    with sync.github.changing() as held:
+        for number in range(101):
+            ghapi.link(held, parent, ghapi.make_issue(held, WORK, f"Part {number}"))
+    started(sync, isolated, {}, ())
+    before = len(sync.github.requests())
+
+    plan = planned(sync, tmp_path)
+
+    assert [(one.op, one.query, one.status) for one in sent(sync, before, LIST)] == [(LIST, {"per_page": "100"}, 200), (LIST, {"per_page": "100", "page": "2"}, 200)]
+    assert (len(plan["sets"]["gh"]), [one["step"] for one in plan["steps"] if one["step"] != "found"]) == (101, ["create-local"] * 101)
+
+
+def test_a_pull_request_among_the_sub_issues_is_left_out_with_no_report(sync, isolated, tmp_path):
+    """Rule 874: an entry of the list that is a pull request gets no local issue, and no plan and no report names
+    it."""
+    parent = hub(sync)
+    pull = sync.github.pull_request(WORK)
+    sync.github.sub_issue(parent, pull)
+    twin = child(sync, "From work")
+    started(sync, isolated, {}, ())
+
+    plan = planned(sync, tmp_path)
+    found = report(sync, tmp_path)
+
+    assert ([one["github"] for one in plan["sets"]["gh"]], [one["github"] for one in found["created"]["local"]]) == ([twin], [twin])
+    assert pull not in json.dumps([plan, found])
+
+
+GONE = "is gone: GitHub answered 410, the issue was deleted, and the GitHub sync makes no parent issue"
+
+
+@pytest.mark.parametrize(
+    ("what", "words"),
+    [
+        ("gone", f"the parent issue {PARENT} {GONE}"),
+        ("moved", f"the parent issue {PARENT} moved to {NOTES}#1 on GitHub, and a sync config names its parent issue where it is: register one that names {NOTES}#1"),
+        ("hidden", f"gh cannot read the parent issue {PARENT}: GitHub answered 404, Not Found"),
+    ],
+    ids=["gone", "moved to another repository", "one that gh cannot read"],
+)
+def test_a_parent_issue_that_is_gone_moved_or_cannot_be_read_refuses_the_look(sync, isolated, tmp_path, what, words):
+    """Rule 874: a parent issue that was deleted, that moved to another repository or that gh cannot read refuses
+    a plan and a sync run, in words that name it and what GitHub answered, with nothing written to either side and
+    the list of its sub-issues not asked for."""
+    hub(sync)
+    child(sync, "From work")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    before_local, before = sf.main(store), len(sync.github.requests())
+    if what == "gone":
+        sync.github.delete(PARENT)
+    elif what == "moved":
+        sync.github.transfer(PARENT, NOTES)
+    else:
+        sync.github.refuse({"op": "issue", "address": PARENT}, 404, "Not Found", times=4)
+
+    refused = [sync.run(tmp_path, "gh", "sync", "plan", NAME), run(sync, tmp_path, "-y")]
+
+    assert [sf.outcome(one) for one in refused] == [(1, "", f"coduck: {words}\n")] * 2
+    assert (sf.main(store), sent(sync, before, LIST, "create", LINK)) == (before_local, [])
+
+
+def test_new_refuses_a_parent_issue_that_is_no_issue_gh_can_read(sync, isolated, tmp_path):
+    """Rules 874 and 718: coduck gh sync new reads the parent issue, and refuses a sync config whose parent issue is
+    not there, was deleted, moved to another repository or is a pull request, in words that name it; it registers
+    nothing. A sync config with a parent issue for a folder of files is refused before GitHub is asked anything."""
+    hub(sync)
+    seeded(isolated, {}, (), project=board(twin=None))
+    pull = sync.github.pull_request(WORK)
+    moved = sync.github.issue(WORK, "Moved since")
+    sync.github.transfer(moved, NOTES)
+    deleted = sync.github.issue(WORK, "Deleted since")
+    sync.github.delete(deleted)
+    folder = tmp_path / "files"
+    folder.mkdir()
+    files = f'format = 1\n\n[project.files]\nglob = "{folder}/*.md"\ncreate_in = "{folder}/{{number}}.md"\narchive = "{folder}/archive"\n\n[project.github]\nparent = "{PARENT}"\n'
+    before = len(sync.github.requests())
+
+    def refusal(text: str) -> tuple[int, str, str]:
+        ran = sync.run(tmp_path, "gh", "sync", "new", NAME, sync.written(NAME, text))
+        return sf.outcome(ran)
+
+    of_files = refusal(files)
+    asked_for_files = len(sync.github.requests()) - before
+    refused = [refusal(parent_config(parent=address)) for address in (f"{WORK}#99", deleted, moved, pull)]
+
+    assert (of_files[0], of_files[1], asked_for_files) == (1, "", 0)
+    assert "project.github.parent: a parent issue needs a project of CoDuck" in of_files[2]
+    assert refused == [
+        (1, "", f"coduck: gh cannot read the parent issue {WORK}#99: GitHub answered 404, Not Found\n"),
+        (1, "", f"coduck: the parent issue {deleted} {GONE}\n"),
+        (1, "", f"coduck: the parent issue {moved} moved to {NOTES}#1 on GitHub, and a sync config names its parent issue where it is: register one that names {NOTES}#1\n"),
+        (1, "", f"coduck: {pull} is a pull request, not an issue, and the parent of a project sync is an issue\n"),
+    ]
+    assert [row["name"] for row in syncdb.Db().configs()] == []
+
+
+def test_new_registers_a_project_sync_with_a_parent_issue_and_writes_nothing(sync, isolated, tmp_path):
+    """Rules 873 and 715: coduck gh sync new registers a sync config with a parent issue, which names no repository
+    for a new twin, and with one that names another; it prints the plan of a first sync run, lists the parent issue
+    as the side of GitHub, and writes nothing to either side."""
+    parent = hub(sync)
+    twin = child(sync, "From work")
+    store = seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    before_local, before = sf.main(store), sync.github.holds()
+
+    ran = sync.run(tmp_path, "gh", "sync", "new", NAME, sync.written(NAME, parent_config()))
+    other = sync.run(tmp_path, "gh", "sync", "new", "-r", NAME, "epic2", sync.written("epic2", parent_config(create_in=NOTES)))
+    listed = json.loads(sync.run(tmp_path, "gh", "sync", "list", "-j").out)["configs"]
+
+    assert (ran.status, ran.err, other.status, other.err) == (0, "", 0, "")
+    assert ran.out.splitlines()[:5] == [
+        f"registered sync config {NAME}: project {PROJECT} in default with {parent}",
+        f"sync config {NAME}: 1 issue on GitHub and 1 local issue in its sync sets, 1 pair",
+        f"  take the pair  {KEY}  {parent}",
+        f"  create on GitHub  1-fold-accents  in {WORK}",
+        f"  create locally  {twin}  in {ONE}",
+    ]
+    assert f"  create on GitHub  1-fold-accents  in {NOTES}" in other.out.splitlines()
+    assert f"  on GitHub        https://github.com/{WORK}/issues/1" in ran.out.splitlines()
+    assert [(one["name"], one["kind"], one["local"], one["github"], one["retired"]) for one in listed] == [(NAME, "project", PROJECT, parent, True), ("epic2", "project", PROJECT, parent, False)]
+    assert (sf.main(store), sync.github.holds()) == (before_local, before)
+
+
+def test_a_new_sub_issue_arrives_on_the_board_and_one_that_is_unlinked_leaves_it(sync, isolated, tmp_path):
+    """Rules 765 and 873, from GitHub: an issue that a colleague links under the parent issue gets a local issue on
+    the board, at its end, and one that is unlinked there has its issue taken off the board; linked again, the
+    issue is put back. The issue and its twin stay as they are, and nothing is written to GitHub."""
+    parent = hub(sync)
+    first = child(sync, "First", status="Todo")
+    store = started(sync, isolated, {}, ())
+    report(sync, tmp_path)
+    before = len(sync.github.requests())
+
+    second = child(sync, "Second", repo=NOTES)
+    arrived = report(sync, tmp_path)
+    sync.github.unlink(first)
+    unlinked = report(sync, tmp_path)
+    off = sf.file_at(store, BOARD_FILE)
+    sync.github.sub_issue(parent, first)
+    back = report(sync, tmp_path)
+
+    assert arrived["created"]["local"] == [{"local": "2-second", "github": second, "where": ONE}]
+    assert membership(unlinked) == ([], [{"local": "1-first", "github": first, "attribute": "projects", "from": True, "to": False}])
+    assert off == board("2-second")
+    assert membership(back) == ([], [{"local": "1-first", "github": first, "attribute": "projects", "from": False, "to": True}])
+    assert sf.file_at(store, BOARD_FILE) == board("2-second", "1-first")
+    assert sf.file_at(store, "issues/1-first.md") == issue("First", twin=first)
+    assert [one.op for one in sent(sync, before) if one.method != "GET" and one.op not in ("statuses",)] == []
+    assert [status for found in (arrived, unlinked, back) for status in [found["status"]]] == [0, 0, 0]
+
+
+def test_an_issue_put_onto_the_board_is_linked_and_one_taken_off_is_unlinked(sync, isolated, tmp_path):
+    """Rules 765, 774 and 875, from this machine: an issue that is put onto the board gets a twin where it has
+    none, which is linked under the parent issue, and one that has a twin has that twin linked; an issue that is
+    taken off the board has its twin taken out of the sub-issues of the parent issue. Before a link the parent that
+    the twin has is asked for, an unlink is sent as it is, nothing is archived, and the twin stays an issue as it
+    is. A twin in another repository of the same owner is linked as any."""
+    parent = hub(sync)
+    elsewhere = sync.github.issue(NOTES, "Sort by date", status="In progress")
+    issues = {"1-fold-accents": issue("Fold accents"), "2-sort-by-date": issue("Sort by date", "in progress", twin=elsewhere)}
+    store = started(sync, isolated, issues, ())
+    report(sync, tmp_path)
+    before = len(sync.github.requests())
+
+    edited(store, {BOARD_FILE: board("1-fold-accents", "2-sort-by-date")})
+    put = report(sync, tmp_path)
+    made = f"{WORK}#2"
+    linked = (sync.github.sub_issues(parent), [(one.op, variables(one)) for one in sent(sync, before, *LINKS)])
+    before = len(sync.github.requests())
+    edited(store, {BOARD_FILE: board("2-sort-by-date")})
+    taken = report(sync, tmp_path)
+
+    assert put["created"]["github"] == [{"local": "1-fold-accents", "github": made, "where": WORK}]
+    assert membership(put) == ([{"local": "2-sort-by-date", "github": elsewhere, "attribute": "projects", "from": False, "to": True}], [])
+    assert linked == (
+        [made, elsewhere],
+        [(ASK, {"issue": node(sync, made)}), (LINK, {"parent": node(sync, parent), "child": node(sync, made)}), (ASK, {"issue": node(sync, elsewhere)}), (LINK, {"parent": node(sync, parent), "child": node(sync, elsewhere)})],
+    )
+    assert membership(taken) == ([{"local": "1-fold-accents", "github": made, "attribute": "projects", "from": True, "to": False}], [])
+    assert [(one.op, variables(one)) for one in sent(sync, before, *LINKS)] == [(UNLINK, {"parent": node(sync, parent), "child": node(sync, made)})]
+    assert (sync.github.sub_issues(parent), sync.github.state_of(made)["state"], sf.file_at(store, "issues/1-fold-accents.md")) == ([elsewhere], "open", issue("Fold accents", twin=made))
+    logged = [line.partition("  step ")[2].partition("  ")[2] for line in sync.run(tmp_path, "gh", "sync", "log", NAME).out.splitlines() if "  take-out  " in line]
+    assert logged == [f"take-out  begun  1-fold-accents  {made}  projects: in to out  {parent}", f"take-out  done  1-fold-accents  {made}  projects: in to out  {parent}"]
+    assert (put["status"], taken["status"], never_replaces(sync), sync.github.unsent()) == (0, 0, True, [])
+
+
+@pytest.mark.parametrize("local_in", [True, False], ids=["the local issue is on the board", "the twin is a sub-issue"])
+def test_a_pair_made_by_hand_with_one_issue_in_is_put_in_on_the_other_side(sync, isolated, tmp_path, local_in):
+    """Rules 770 and 873: a pair that the sync merges for the first time, made by writing the twin field, with one
+    of its two issues in and the other out, is put in on the side that is out: its twin is linked under the parent
+    issue, or its issue is put onto the board."""
+    parent = hub(sync)
+    twin = sync.github.issue(WORK, "Fold accents", "Fold them.", status="Todo")
+    if not local_in:
+        sync.github.sub_issue(parent, twin)
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",) if local_in else ())
+
+    found = report(sync, tmp_path)
+
+    moved = {"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}
+    assert membership(found) == (([moved], []) if local_in else ([], [moved]))
+    assert (sync.github.sub_issues(parent), sf.file_at(store, BOARD_FILE), found["status"]) == ([twin], board("1-fold-accents"), 0)
+
+
+def test_an_issue_of_another_parent_is_never_taken_from_it(sync, isolated, tmp_path):
+    """Rule 875: GitHub gives an issue one parent. An issue put onto the board whose twin is a sub-issue of another
+    issue stays where it is on GitHub: the step fails for good, in words that name the other parent, as a failure of
+    projects of its pair, which coduck gh sync status names; it is not tried again while neither side changed, and
+    is tried again after coduck gh sync retry and once the issue left the board and came back. No request links it,
+    and none names what takes an issue from its parent."""
+    hub(sync)
+    other = sync.github.issue(WORK, "Another parent")
+    twin = child(sync, "Fold accents", parent=other, body="Fold them.", status="Todo")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",))
+    words = f"its twin is a sub-issue of {other} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {other} there, or take the local issue off the board"
+
+    first = report(sync, tmp_path, status=(3,))
+    before = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+    quiet = sent(sync, before, *LINKS)
+    status = sync.run(tmp_path, "gh", "sync", "status", NAME)
+    retried = sync.run(tmp_path, "gh", "sync", "retry", "1")
+    before = len(sync.github.requests())
+    after_retry = report(sync, tmp_path, status=(3,))
+    tried = [one.op for one in sent(sync, before, *LINKS)]
+    sync.github.unlink(twin)
+    retried_again = sync.run(tmp_path, "gh", "sync", "retry", "1", "projects")
+    mended = report(sync, tmp_path)
+
+    assert [(one["local"], one["github"], one["attribute"], one["step"], one["answer"]) for one in first["failures"]] == [("1-fold-accents", twin, "projects", "put-in", words)]
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", "1-fold-accents", "projects")], [], [])
+    assert (status.status, status.out.splitlines()[1].split()[:4]) == (3, ["F", "1-fold-accents", twin, "projects"])
+    assert (retried.status, retried_again.status, tried) == (0, 0, [ASK])
+    assert [(one["step"], one["answer"]) for one in after_retry["failures"]] == [("put-in", words)]
+    assert membership(mended) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    assert (sync.github.parent_of(twin), sf.file_at(store, BOARD_FILE), mended["status"]) == (PARENT, board("1-fold-accents"), 0)
+    assert [one.op for one in sent(sync, 0, LINK, UNLINK)] == [LINK]
+    assert never_replaces(sync) and sync.github.unsent() == []
+
+
+def test_a_failure_of_another_parent_is_tried_again_once_a_side_changed(sync, isolated, tmp_path):
+    """Rules 747 and 875: the failure of a link stays while the issue stands on the board and its twin is no
+    sub-issue of the parent issue. Once the issue was taken off the board the failure is mended, with nothing sent,
+    and an issue that is put back later is linked as any."""
+    hub(sync)
+    other = sync.github.issue(WORK, "Another parent")
+    twin = child(sync, "Fold accents", parent=other, body="Fold them.", status="Todo")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",))
+    report(sync, tmp_path, status=(3,))
+
+    edited(store, {BOARD_FILE: board()})
+    off = report(sync, tmp_path)
+    sync.github.unlink(twin)
+    edited(store, {BOARD_FILE: board("1-fold-accents")})
+    back = report(sync, tmp_path)
+
+    assert (off["open_items"], off["failures"], membership(off), syncdb.Db().failures("coduck:default")) == ([], [], ([], []), [])
+    assert membership(back) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    assert (sync.github.parent_of(twin), sync.github.sub_issues(other)) == (PARENT, [])
+
+
+def test_a_refusal_of_the_link_itself_is_a_failure_that_stays_in_the_words_of_github(sync, isolated, tmp_path):
+    """Rules 747 and 875: where GitHub refuses the link itself, as for the limit of a hundred sub-issues, the step
+    has failed for good, with what GitHub answered, and is not sent again while neither side changed. The create of
+    a twin that GitHub then refuses to link is committed all the same, and the refusal is a step of its own."""
+    hub(sync)
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    limit = {"data": {"addSubIssue": None}, "errors": [{"type": "VALIDATION", "message": "Parent issue may not have more than 100 sub-issues"}]}
+    sync.github.refuse(LINK, 200, limit)
+
+    first = report(sync, tmp_path, status=(3,))
+    before = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+
+    made = f"{WORK}#2"
+    assert first["created"]["github"] == [{"local": "1-fold-accents", "github": made, "where": WORK}]
+    assert [(one["local"], one["github"], one["attribute"], one["step"], one["answer"]) for one in first["failures"]] == [("1-fold-accents", made, "projects", "put-in", "GitHub answered 422: Parent issue may not have more than 100 sub-issues")]
+    assert ([(one["kind"], one["attribute"]) for one in again["open_items"]], sent(sync, before, *LINKS), sync.github.sub_issues(PARENT)) == ([("failure", "projects")], [], [])
+
+
+def test_a_twin_that_is_a_sub_issue_of_the_parent_already_is_sent_nothing(sync, isolated, tmp_path):
+    """Rule 875: before it links, a step asks GitHub for the parent that the twin has now. Where that is the parent
+    issue of the sync config already, as where a colleague linked the twin after the look, it writes nothing, and
+    the step counts as done."""
+    parent = hub(sync)
+    twin = sync.github.issue(WORK, "Fold accents", "Fold them.", status="Todo")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",))
+    # The look reads the list before the colleague links the twin: the request for the parent of the twin is the
+    # first one after the look, and the stand-in links the twin just before it answers.
+    with sync.github.changing() as held:
+        held["issues"][twin]["parent"], held["issues"][twin]["linked"] = held["issues"][parent]["node_id"], 1
+        held["late"] = {twin: 1}
+
+    found = report(sync, tmp_path)
+
+    assert membership(found) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    assert [one.op for one in sent(sync, 0, *LINKS)] == [ASK]
+    assert (sync.github.sub_issues(parent), sf.file_at(store, BOARD_FILE), found["status"], found["failures"]) == ([twin], board("1-fold-accents"), 0, [])
+
+
+def test_a_filter_that_passes_some_sub_issues_is_applied_by_the_sync_and_sends_nothing(sync, isolated, tmp_path):
+    """Rules 667 and 873: the filters of the sync config apply to the sub-issues as they apply to the items of a
+    GitHub Project: a sub-issue that the GitHub filter does not pass gets no local issue, and one that passes it
+    does. The list of sub-issues takes no filter, so the request for it names none."""
+    hub(sync)
+    python, docs = child(sync, "In Python", labels=["Python"]), child(sync, "In the docs", labels=["docs"])
+    more = '[project.github.filters]\nlabels = { any = ["python"] }\n'
+    store = started(sync, isolated, {}, (), config=parent_config(more))
+
+    found = report(sync, tmp_path)
+
+    assert [one["github"] for one in found["created"]["local"]] == [python]
+    assert sf.file_at(store, BOARD_FILE) == board("1-in-python")
+    assert {json.dumps(one.query) for one in sent(sync, 0, LIST)} == {'{"per_page": "100"}'}
+    assert docs not in json.dumps(found)
+
+
+def test_a_sync_run_knows_what_it_linked_itself_without_waiting_for_the_list(sync, isolated, tmp_path):
+    """Rule 875: a list of GitHub lags a write by seconds. A sync run that created a twin and linked it under the
+    parent issue reads both sides again, and where the list of that look lacks the twin still, the twin is a
+    sub-issue all the same: the issue stays on the board, and nothing is linked a second time."""
+    parent = hub(sync)
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    sync.github.lag_links(2)
+
+    found = report(sync, tmp_path)
+
+    made = f"{WORK}#2"
+    assert (found["created"]["github"], membership(found)) == ([{"local": "1-fold-accents", "github": made, "where": WORK}], ([], []))
+    assert len(sent(sync, 0, LIST)) >= 2 and [one.op for one in sent(sync, 0, LINK, UNLINK)] == [LINK]
+    assert (sync.github.sub_issues(parent), sf.file_at(store, BOARD_FILE), found["status"]) == ([made], board("1-fold-accents"), 0)

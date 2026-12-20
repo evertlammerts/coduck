@@ -74,7 +74,7 @@
       }
     },
     "project": {
-      "description": "A sync rooted in a project: the issues of one local project, or of the files of one pattern, and the issues of one project on GitHub. Membership of that project is kept equal for every pair.",
+      "description": "A sync rooted in a project: the issues of one local project, or of the files of one pattern, and the issues of one project on GitHub, or the direct sub-issues of one parent issue there. Membership of that project is kept equal for every pair.",
       "type": "object",
       "required": [ "github" ],
       "additionalProperties": false,
@@ -88,18 +88,36 @@
       ],
       "properties": {
         "github": {
-          "description": "The side of GitHub.",
+          "description": "The side of GitHub. It holds exactly one of project and parent.",
           "type": "object",
-          "required": [ "project", "create_in" ],
           "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [ "project" ]
+            },
+            {
+              "required": [ "parent" ]
+            }
+          ],
+          "if": {
+            "required": [ "project" ]
+          },
+          "then": {
+            "required": [ "create_in" ]
+          },
           "properties": {
             "project": {
               "description": "The project on GitHub whose issues are in the sync set, as orgs/NAME/projects/NUMBER or users/NAME/projects/NUMBER.",
               "type": "string",
               "pattern": "^(orgs|users)/[^/\\s]+/projects/[1-9][0-9]*$"
             },
+            "parent": {
+              "description": "The issue on GitHub whose direct sub-issues are in the sync set, as OWNER/NAME#NUMBER. The local project is paired with this issue itself. It needs a project of CoDuck as the local side.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*$"
+            },
             "create_in": {
-              "description": "The repository in which a new twin is made, as OWNER/NAME. GitHub makes no issue without one.",
+              "description": "The repository in which a new twin is made, as OWNER/NAME. GitHub makes no issue without one, so a sync config that names a project names it. Left out beside a parent, it is the repository of the parent.",
               "$ref": "#/$defs/repo"
             },
             "username": { "$ref": "#/$defs/username" },

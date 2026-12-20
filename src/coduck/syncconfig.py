@@ -83,11 +83,12 @@ class Filter:
 class Config:
     """A sync config as a sync run reads it. `data` is the TOML as read. `root` is product or project, and `store` is
     coduck or files. For CoDuck it names `product` or `project`, and in `create_product` the product a new local
-    issue gets; for files `glob`, `create_path` and `archive`, each with its `~` expanded. On GitHub it names `repo`
-    or `github_project`, and in `create_repo` the repository a new twin is made in, which is `repo` where the config
-    names no other. `fields` holds the sync attributes that are synced, `rows` the rows of each attribute value
-    mapping by its sync attribute, and `both`, `local` and `github` the three filters. `text_merge` is auto or
-    confirm."""
+    issue gets; for files `glob`, `create_path` and `archive`, each with its `~` expanded. On GitHub it names `repo`,
+    or for a project sync one of `github_project` and `parent`, the parent issue whose direct sub-issues are the
+    board (rule 873), and in `create_repo` the repository a new twin is made in, which is `repo`, or the repository
+    of the parent issue, where the config names no other. `fields` holds the sync attributes that are synced, `rows`
+    the rows of each attribute value mapping by its sync attribute, and `both`, `local` and `github` the three
+    filters. `text_merge` is auto or confirm."""
 
     data: dict
     root: str
@@ -110,6 +111,14 @@ class Config:
     github: Filter
     since: datetime.date | None
     text_merge: str
+    parent: str | None = None
+
+    @property
+    def github_root(self) -> str | None:
+        """Rule 873: what a project sync is rooted in on GitHub, as the sync config names it: its GitHub Project, or
+        its parent issue. An issue on GitHub is in the project where this name stands among its `projects`, and the
+        pairs cache, a failure and a step of the project name the side of GitHub by it. None for a product sync."""
+        return self.github_project or self.parent
 
 
 # The built-in table of states: the states of an issue in CoDuck and the issue statuses that GitHub's API names.
@@ -254,10 +263,11 @@ def side(key: str, value: object) -> None:
         raise Invalid(f"{key} must be a value or a list of values, none of them empty and none twice", key)
 
 
-def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str, str] | None = None) -> Check:
+def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str, str] | None = None, with_it: tuple[str, str] | None = None) -> Check:
     """The check of a table of the schema, in the order the schema checks it: it holds the keys it must, it holds no
-    key the schema does not name, it holds exactly one of two keys where the schema asks for that, and each value it
-    holds fits the check of its key, in the order the schema names the keys."""
+    key the schema does not name, it holds exactly one of two keys where the schema asks for that, where it holds
+    the first key of `with_it` it holds the second too, and each value it holds fits the check of its key, in the
+    order the schema names the keys."""
 
     def check(key: str, value: object) -> None:
         if not isinstance(value, dict):
@@ -270,6 +280,8 @@ def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str
                 raise Invalid(f"{under(key, name)} is no key of a sync config of format {FORMAT}", under(key, name))
         if one is not None and len(held := [name for name in one if name in value]) != 1:
             raise Invalid(f"{key or 'a sync config'} holds one of {one[0]} and {one[1]}, and this one holds {'both' if held else 'neither'}", key)
+        if with_it is not None and with_it[0] in value and with_it[1] not in value:
+            raise Invalid(f"{under(key, with_it[1])} is missing", under(key, with_it[1]))
         for name, check_of in checks.items():
             if name in value:
                 check_of(under(key, name), value[name])
@@ -284,8 +296,13 @@ def rows(key: str, value: object) -> None:
         ROW(under(key, number), row)
 
 
+# The form of a GitHub Project and of an issue on GitHub as a sync config names them, which are the forms that the
+# twin of a project takes (rule 870): issues.py, which stands before this module, holds the same two patterns.
+PROJECT_FORM = r"(orgs|users)/[^/\s]+/projects/[1-9][0-9]*"
+ISSUE_FORM = r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*"
 REPO = fitting(r"[^/\s]+/[^/\s]+", "a repository as OWNER/NAME")
-GITHUB_PROJECT = fitting(r"(orgs|users)/[^/\s]+/projects/[1-9][0-9]*", "a GitHub Project as orgs/NAME/projects/NUMBER or users/NAME/projects/NUMBER")
+GITHUB_PROJECT = fitting(PROJECT_FORM, "a GitHub Project as orgs/NAME/projects/NUMBER or users/NAME/projects/NUMBER")
+PARENT = fitting(ISSUE_FORM, "an issue on GitHub as OWNER/NAME#NUMBER")
 ROW = table(("local", "github"), {"local": side, "github": side})
 ALL_OR_ANY = table((), {"all": values, "any": values}, one=("all", "any"))
 FILTERS_BOTH: dict[str, Check] = {"state": values, "milestone": values, "labels": ALL_OR_ANY, "assignees": ALL_OR_ANY}
@@ -308,7 +325,12 @@ SHAPE = table(
         "project": table(
             ("github",),
             {
-                "github": table(("project", "create_in"), {"project": GITHUB_PROJECT, "create_in": REPO, "username": string, "poll_interval": interval, "filters": FILTERS_GITHUB}),
+                "github": table(
+                    (),
+                    {"project": GITHUB_PROJECT, "parent": PARENT, "create_in": REPO, "username": string, "poll_interval": interval, "filters": FILTERS_GITHUB},
+                    one=("project", "parent"),
+                    with_it=("project", "create_in"),
+                ),
                 "coduck": table(("project",), {"project": string, "filters": FILTERS_CODUCK}),
                 "files": table(("glob", "create_in", "archive"), {"glob": string, "create_in": string, "archive": string, "filters": table((), FILTERS_BOTH)}),
             },
@@ -414,6 +436,15 @@ def new_files_are_selected(files: str, paths: Mapping[str, str]) -> None:
                 raise Invalid(f"{key} makes a path as {path}{title}, which lies in {files}.archive", key)
 
 
+def a_parent_is_of_coduck(root: str, store: str, github: Mapping[str, object]) -> None:
+    """Rule 873: a project sync whose side of GitHub is a parent issue has a project of CoDuck as its local side:
+    the project itself is paired with the parent issue, and a folder of files has no title, no brief and no state
+    of its own to pair with one."""
+    if store == "files" and "parent" in github:
+        key = f"{root}.github.parent"
+        raise Invalid(f"{key}: a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under {root}.coduck, or a GitHub Project under {root}.github.project", key)
+
+
 def names_what_is_synced(store: str, fields: list[str], filters: Mapping[str, dict], mappings: dict) -> None:
     """Rules 624 and 625: a sync config for files names no comments in fields, since a file has no threads; and
     fields, the filters, each by the key of its table, and the attribute value mappings name no sync attribute that
@@ -441,8 +472,9 @@ def checked(data: dict, home: Path) -> Config:
     in two rows of one side of an attribute value mapping (621); for CoDuck, where a local value of a state row is
     none of the seven states (622); for files, where a path does not start at the root folder once its `~` is
     expanded, where create_in holds no {number} or a path that it makes does not match glob or lies in archive
-    (623), or where fields names comments (624); and where fields, a filter or an attribute value mapping names a
-    sync attribute that this version does not build (625), in that order. What is synced is fields without
+    (623), or where fields names comments (624); where a parent issue is named for a folder of files (873); and
+    where fields, a filter or an attribute value mapping names a sync attribute that this version does not build
+    (625), in that order. What is synced is fields without
     excluded_fields; fields left out are what this version builds, without comments for files, and a product sync
     never syncs projects."""
     shaped(data)
@@ -459,6 +491,7 @@ def checked(data: dict, home: Path) -> Config:
         for name, path in paths.items():
             rooted(f"{root}.files.{name}", local[name], path)
         new_files_are_selected(f"{root}.files", paths)
+    a_parent_is_of_coduck(root, store, github)
     filters = {"sync.filters": sync.get("filters", {}), f"{root}.{store}.filters": local.get("filters", {}), f"{root}.github.filters": github.get("filters", {})}
     names_what_is_synced(store, sync.get("fields", []), filters, mappings)
     named = sync.get("fields", BUILT - ({"comments"} if store == "files" else set()))
@@ -474,7 +507,7 @@ def checked(data: dict, home: Path) -> Config:
         archive=paths.get("archive"),
         repo=github.get("repo"),
         github_project=github.get("project"),
-        create_repo=github.get("create_in", github.get("repo")),
+        create_repo=github.get("create_in", github.get("repo") or str(github.get("parent", "")).rpartition("#")[0]),
         username=github.get("username"),
         poll_interval=int(github.get("poll_interval", POLL_INTERVAL)),
         fields=frozenset(named) - frozenset(sync.get("excluded_fields", ())) - ({"projects"} if root == "product" else set()),
@@ -484,6 +517,7 @@ def checked(data: dict, home: Path) -> Config:
         github=filter_of(github.get("filters", {})),
         since=datetime.date.fromisoformat(sync["since"]) if "since" in sync else None,
         text_merge=sync.get("text_merge", TEXT_MERGES[0]),
+        parent=github.get("parent"),
     )
 
 

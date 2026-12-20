@@ -31,6 +31,8 @@ EMPTY = "must be a string that is not empty"
 NO_SIDE = "must be a value or a list of values, none of them empty and none twice"
 NO_REPO = "must be a repository as OWNER/NAME"
 NO_PROJECT = "must be a GitHub Project as orgs/NAME/projects/NUMBER or users/NAME/projects/NUMBER"
+NO_PARENT = "must be an issue on GitHub as OWNER/NAME#NUMBER"
+ONE_ROOT = "project.github holds one of project and parent, and this one holds"
 NO_INTERVAL = "must be a whole number of seconds, 60 or more"
 NO_DATE = 'must be a date in quotes, as "2026-01-31"'
 NO_FORMAT = "format must be 1, the one format this version reads"
@@ -57,6 +59,9 @@ PROJECT_CODUCK = '\n[project.coduck]\nproject = "12-launch"\n'
 PROJECT_GITHUB = '\n[project.github]\nproject = "orgs/acme/projects/7"\ncreate_in = "acme/launch"\n'
 # The smallest project sync, for a project in CoDuck.
 PROJECT = FORMAT + PROJECT_CODUCK + PROJECT_GITHUB
+# The smallest project sync whose side of GitHub is a parent issue, rule 873.
+PARENT_GITHUB = '\n[project.github]\nparent = "acme/launch#128"\n'
+PARENT = FORMAT + PROJECT_CODUCK + PARENT_GITHUB
 PROJECT_FILES_TABLE = '\n[project.files]\nglob = "~/work/launch/*.md"\ncreate_in = "~/work/launch/{number}-{slug}.md"\narchive = "~/work/launch/archive"\n'
 GITHUB_OF_PROJECT_FILES = '\n[project.github]\nproject = "users/ada/projects/3"\ncreate_in = "ada/work"\n'
 # A product sync with each of the three filters written out, which docs/sync.md shows byte for byte.
@@ -311,6 +316,9 @@ TAKEN = (
     Case("rows of every mapped sync attribute, a side as one value and as a list", PRODUCT + EVERY_MAPPING),
     Case("a text merged without a question", PRODUCT + '\n[sync]\ntext_merge = "auto"\n'),
     Case("a GitHub Project of a user", FORMAT + PROJECT_CODUCK + GITHUB_OF_PROJECT_FILES),
+    Case("a project sync with a parent issue, which names no repository for a new twin", PARENT),
+    Case("a parent issue with another repository for a new twin", PARENT + 'create_in = "acme/triage"\n'),
+    Case("a parent issue with every other key of the side of GitHub", PARENT + 'username = "ada"\npoll_interval = 3600\n\n[project.github.filters]\nlabels = { any = ["python"] }\n'),
     Case("the sync table before the product, which TOML reads alike", 'format = 1\n\n[sync]\ntext_merge = "confirm"\n' + CODUCK + GITHUB),
 )
 
@@ -391,6 +399,19 @@ WRONG = (
         "project.github.project",
         f'project.github.project {NO_PROJECT}: "https://github.com/orgs/acme/projects/7"',
     ),
+    Case("a GitHub Project and a parent issue", PROJECT + 'parent = "acme/launch#128"\n', "project.github", f"{ONE_ROOT} both"),
+    Case("a GitHub Project and a parent issue, without a repository for a new twin", FORMAT + PROJECT_CODUCK + '\n[project.github]\nproject = "orgs/acme/projects/7"\nparent = "acme/launch#128"\n', "project.github", f"{ONE_ROOT} both"),
+    Case("neither a GitHub Project nor a parent issue", FORMAT + PROJECT_CODUCK + '\n[project.github]\ncreate_in = "acme/launch"\n', "project.github", f"{ONE_ROOT} neither"),
+    Case("a parent issue without its number", FORMAT + PROJECT_CODUCK + '\n[project.github]\nparent = "acme/launch"\n', "project.github.parent", f'project.github.parent {NO_PARENT}: "acme/launch"'),
+    Case("a parent issue with the number 0", FORMAT + PROJECT_CODUCK + '\n[project.github]\nparent = "acme/launch#0"\n', "project.github.parent", f'project.github.parent {NO_PARENT}: "acme/launch#0"'),
+    Case(
+        "a parent issue as the address of its page",
+        FORMAT + PROJECT_CODUCK + '\n[project.github]\nparent = "https://github.com/acme/launch/issues/128"\n',
+        "project.github.parent",
+        f'project.github.parent {NO_PARENT}: "https://github.com/acme/launch/issues/128"',
+    ),
+    Case("a parent issue that is a number", FORMAT + PROJECT_CODUCK + "\n[project.github]\nparent = 128\n", "project.github.parent", f"project.github.parent {NO_PARENT}: 128"),
+    Case("a parent issue in a product sync", PRODUCT + 'parent = "acme/coduck#128"\n', "product.github.parent", f"product.github.parent {NO_KEY}"),
     Case("a key of the sync table that the schema does not name", PRODUCT + "\n[sync]\ninterval = 300\n", "sync.interval", f"sync.interval {NO_KEY}"),
     Case("fields with a sync attribute twice", PRODUCT + '\n[sync]\nfields = ["title", "text", "title"]\n', "sync.fields", 'sync.fields names "title" twice'),
     Case("fields with a word that is no sync attribute", PRODUCT + '\n[sync]\nfields = ["title", "author"]\n', "sync.fields.2", f'sync.fields.2 {NO_FIELD}: "author"'),
@@ -663,6 +684,16 @@ BEYOND = (
         FIRST,
     ),
     Beyond("comments in excluded_fields, for files", PRODUCT_FILES + '\n[sync]\nexcluded_fields = ["comments"]\n'),
+    # Rule 873.
+    Beyond(
+        "a parent issue for a folder of files",
+        FORMAT + PROJECT_FILES_TABLE + PARENT_GITHUB,
+        "project.github.parent",
+        "project.github.parent: a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; "
+        "name the project under project.coduck, or a GitHub Project under project.github.project",
+    ),
+    Beyond("a parent issue for a folder of files, with a repository for a new twin", FORMAT + PROJECT_FILES_TABLE + PARENT_GITHUB + 'create_in = "acme/launch"\n', "project.github.parent", "project.github.parent: a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under project.coduck, or a GitHub Project under project.github.project"),
+    Beyond("a parent issue for a project of CoDuck", PARENT),
     Beyond("comments in fields, for CoDuck", PRODUCT + '\n[sync]\nfields = ["title", "comments"]\n'),
     # Rule 625.
     Beyond("a sync attribute in fields that this version does not build", PRODUCT + MILESTONE_IN_FIELDS, "sync.fields.3", f"sync.fields.3: {NOT_YET} milestone yet", FIRST),
@@ -721,6 +752,7 @@ MEANINGS = (
             "github": NO_FILTER,
             "since": None,
             "text_merge": "auto",
+            "parent": None,
         },
     ),
     Meaning(
@@ -776,8 +808,15 @@ MEANINGS = (
             "create_repo": "acme/launch",
             "poll_interval": 300,
             "fields": EVERY,
+            "parent": None,
         },
     ),
+    Meaning(
+        "a project sync with a parent issue, whose new twins are made in the repository of the parent",
+        PARENT,
+        {"root": "project", "store": "coduck", "product": None, "project": "12-launch", "create_product": None, "repo": None, "github_project": None, "parent": "acme/launch#128", "create_repo": "acme/launch", "fields": EVERY},
+    ),
+    Meaning("a parent issue with another repository for a new twin", PARENT + 'create_in = "acme/triage"\n', {"parent": "acme/launch#128", "github_project": None, "create_repo": "acme/triage"}),
     Meaning(
         "a project sync for files",
         EXAMPLES[4].text,

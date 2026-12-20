@@ -804,3 +804,15 @@ def test_the_states_the_github_sync_repeats_are_those_of_an_issue():
     assert syncvalues.STATES == issues.ISSUE_STATES
     assert sorted(value for row in syncvalues.BUILT_IN for value in row.local) == sorted(issues.ISSUE_STATES)
     assert sorted(value for row in syncvalues.BUILT_IN for value in row.github) == sorted(syncvalues.STATUSES)
+
+
+def test_the_forms_of_a_twin_are_those_a_sync_config_names_its_side_of_github_in():
+    """Rules 870 and 873: the twin of a project names what a project sync names on GitHub, a parent issue or a
+    GitHub Project, and a sync run writes the one into the other. issues stands before syncconfig in the order of
+    the modules and syncconfig is pure, so each holds the two forms itself, and they are the same patterns: a
+    parent issue has the form of the twin of an issue, and a GitHub Project that of the sync config."""
+    from coduck import issues, syncconfig
+
+    assert (issues.TWIN.pattern, issues.GITHUB_PROJECT.pattern) == (syncconfig.ISSUE_FORM, syncconfig.PROJECT_FORM)
+    assert all(issues.is_twin("project", value) for value in ("acme/work#128", "orgs/acme/projects/7", "users/ada/projects/3"))
+    assert [value for value in ("orgs/acme/projects/7", "users/ada/projects/3") if issues.is_twin("issue", value)] == []

@@ -292,8 +292,10 @@ def issue(title: str, state: str = "todo", **fields) -> str:
 
 
 def board(*names: str) -> str:
-    """The file of the project of the tests, with the issues given on its board."""
-    return sf.project("Parser rewrite", product=ONE, issues=list(names))
+    """The file of the project of the tests, with the issues given on its board. It names the GitHub Project of the
+    tests as its twin, as the first sync run of a project sync leaves it (rule 876), so that the sync runs of these
+    tests write no twin field."""
+    return sf.project("Parser rewrite", product=ONE, twin=SPEC, issues=list(names))
 
 
 def project_config(more: str = "") -> str:

@@ -3,10 +3,12 @@ parsed here and run through gh.api, so that gh carries each one with the login t
 no credential. It reads the login, a repository with its issue statuses, how many issues it has and its labels, the
 issues that changed since a time and that a selection passes, the update times of issues by their node ids, one
 issue by its number, its comments, and a GitHub Project with its items, all of them or those that a query selects
-(rules 860 and 861), and of issues by their node ids the update time and the items of each (rule 862); and it
-creates an issue, updates one, sets its issue status, adds and removes labels and assignees, posts a comment, and
-puts an item into a GitHub Project, archives it and brings it back. It sends no request that deletes an issue, a
-comment or an item, and none that transfers an issue.
+(rules 860 and 861), and of issues by their node ids the update time and the items of each (rule 862), the direct
+sub-issues of an issue and the parent that an issue has (rule 874); and it creates an issue, updates one, sets its
+issue status, adds and removes labels and assignees, posts a comment, puts an item into a GitHub Project, archives
+it and brings it back, and links an issue under a parent issue and unlinks it (rule 875). It sends no request that
+deletes an issue, a comment or an item, none that transfers an issue, and none that takes an issue from the parent
+it has.
 
 An issue is read into the values of its sync attributes on GitHub: `title` and `text`, the body, each a string;
 `state`, the node id of its issue status, or a word of syncvalues.PLAIN for an issue without one; `labels` and
@@ -81,6 +83,12 @@ MEMBERSHIPS = "query SyncMemberships($ids: [ID!]!) { nodes(ids: $ids) { ... on I
 ADD_ITEM = "mutation SyncAddItem($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } } }"
 ARCHIVE_ITEM = "mutation SyncArchiveItem($project: ID!, $item: ID!) { archiveProjectV2Item(input: {projectId: $project, itemId: $item}) { item { id } } }"
 UNARCHIVE_ITEM = "mutation SyncUnarchiveItem($project: ID!, $item: ID!) { unarchiveProjectV2Item(input: {projectId: $project, itemId: $item}) { item { id } } }"
+# Rules 874 and 875: the parent that an issue has, and the two writes that link an issue under a parent and unlink
+# it, each by the node ids of the two and answered with the parent the sub-issue has after. GitHub has a field that
+# takes an issue from the parent it has, and no request here names it.
+PARENT = "query SyncParent($issue: ID!) { node(id: $issue) { ... on Issue { parent { id number repository { nameWithOwner } } } } }"
+ADD_SUB_ISSUE = "mutation SyncAddSubIssue($parent: ID!, $child: ID!) { addSubIssue(input: {issueId: $parent, subIssueId: $child}) { issue { id } subIssue { id parent { id } } } }"
+REMOVE_SUB_ISSUE = "mutation SyncRemoveSubIssue($parent: ID!, $child: ID!) { removeSubIssue(input: {issueId: $parent, subIssueId: $child}) { issue { id } subIssue { id parent { id } } } }"
 
 
 @dataclass(frozen=True)
@@ -121,7 +129,8 @@ class Selection:
 class Listing:
     """The issues of a repository that changed since a time: whether the answer was not modified, the issues, the
     tag to send with the first page of the next look, and the time of the newest change. The tag is None where
-    the first page was full: a later change then shows on another page, and the next look must read them all."""
+    the first page was full: a later change then shows on another page, and the next look must read them all. The
+    direct sub-issues of an issue are given so too (rule 874), with no time."""
 
     same: bool
     issues: tuple[Remote, ...]
@@ -531,6 +540,56 @@ class GitHub:
                 items = {} if node is None else {str(item["project"]["id"]): Item(str(item["id"]), bool(item["isArchived"]), "issue", None, node_id, None) for item in node["projectItems"]["nodes"]}
                 found[node_id] = None if node is None else Membership(f"{node['repository']['nameWithOwner']}#{node['number']}", str(node["updatedAt"]), items)
         return found
+
+    def sub_issues(self, address: str, etag: str | None) -> Listing:
+        """Rule 874: the direct sub-issues of an issue, each as the whole issue that the list holds, in the order in
+        which they were added, page by page, each page after the first by the address that GitHub named for it
+        (rule 691). The first page carries the tag given, and an answer of 304 is the same list as the tag's:
+        GitHub was seen to move the tag of this list with every change of the list and of an issue in it. The list
+        takes no filter, so none is sent. Pull requests among the sub-issues are left out. The listing names a tag
+        only where its first page held fewer entries than a page takes, as for the list of the issues that
+        changed: a sub-issue added to a full first page shows on the next page, and whether the tag of the first
+        page moves then was not seen."""
+        found: list[dict] = []
+        tag: str | None = None
+        for at, answer in enumerate(self.answers(f"{issue_path(address)}/sub_issues", {"per_page": str(PER_PAGE)}, {"If-None-Match": etag} if etag else None, (304,))):
+            if answer.status == 304:
+                return Listing(True, (), etag, None)
+            more = entries(answer)
+            if at == 0 and len(more) < PER_PAGE:
+                tag = answer.headers.get("etag")
+            found += more
+        with reading():
+            return Listing(False, tuple(self.remote(entry) for entry in found if "pull_request" not in entry), tag, None)
+
+    def parent_of(self, node_id: str) -> tuple[str, str] | None:
+        """Rule 875: the parent that the issue of the node id has now, as its node id and its address; None for an
+        issue that is a sub-issue of none."""
+        found = self.asked(PARENT, {"issue": node_id}).get("node")
+        if not isinstance(found, dict):
+            raise Refusal(404, f"GitHub knows no issue of the id {node_id}")
+        with reading():
+            above = found.get("parent")
+            return None if above is None else (str(above["id"]), f"{above['repository']['nameWithOwner']}#{above['number']}")
+
+    def add_sub_issue(self, parent_id: str, node_id: str) -> str | None:
+        """Rule 875: links the issue of the node id under the parent issue, at the end of its sub-issues; answers
+        the node id of the parent that the issue has after, as GitHub's answer names it. GitHub refuses the link of
+        an issue that has a parent, this one or another, and nothing here asks it to take the issue from that
+        parent."""
+        return self.linked(ADD_SUB_ISSUE, "addSubIssue", parent_id, node_id)
+
+    def remove_sub_issue(self, parent_id: str, node_id: str) -> str | None:
+        """Rule 875: takes the issue of the node id out of the sub-issues of the parent issue, which GitHub answers
+        as done also for an issue that is no sub-issue of it; answers the node id of the parent that the issue has
+        after, None for none."""
+        return self.linked(REMOVE_SUB_ISSUE, "removeSubIssue", parent_id, node_id)
+
+    def linked(self, mutation: str, root: str, parent_id: str, node_id: str) -> str | None:
+        data = self.asked(mutation, {"parent": parent_id, "child": node_id})
+        with reading():
+            above = data[root]["subIssue"]["parent"]
+            return None if above is None else str(above["id"])
 
     def changed(self, repo: str, since: str | None, etag: str | None, selection: Selection = WHOLE) -> Listing:
         """Rules 691 to 693 and 850: the issues of a repository that changed since a time and that the selection

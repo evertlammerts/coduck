@@ -326,8 +326,9 @@ def logged(events: list[dict]) -> list[dict]:
 
 def has_twin(where: Path, main: str | None, kind: str, name: str) -> bool:
     """Rule 603: whether the thing has a twin at the commit of main given: an issue whose file there has a header
-    that holds twin, one value that issues.twin_value takes, rule 586. A project has none, and neither has a file
-    that is no text or whose header cannot be read."""
+    that holds twin, one value that issues.twin_value takes, rule 586. A project counts as having none, whatever
+    its own field twin names (rule 870), since no thread of a project is mirrored, and neither has a file that is
+    no text or whose header cannot be read."""
     if kind != "issue" or main is None:
         return False
     (data,) = git.read_blobs(where, [f"{main}:{issues.FOLDERS[kind]}/{name}.md"])

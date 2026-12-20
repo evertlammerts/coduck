@@ -38,6 +38,7 @@ REFUSED = [
     ("the address of its page", "https://github.com/a/b/issues/1"),
     ("a blank", "a/b #1"),
     ("an owner that starts with a hyphen", "-a/b#1"),
+    ("a GitHub Project, which a project alone takes as its twin", "orgs/acme/projects/7"),
 ]
 
 
@@ -395,7 +396,7 @@ def test_a_change_of_many_things_takes_the_twin_and_the_assignees(server, isolat
     refused = [
         server.changes([sf.set_change("issue", NAME, "twin", OTHER_TWIN), sf.set_change("issue", "20-y", "twin", "a/b")]),
         server.changes([sf.move_change("issue", NAME, "assignees", "ada")]),
-        server.changes([sf.set_change("project", "1-p", "twin", TWIN)]),
+        server.changes([sf.set_change("project", "1-p", "milestone", MILESTONE)]),
     ]
 
     assert [(answer.status, answer.json["results"]) for answer in (twins, assignees, removed)] == [
@@ -415,7 +416,7 @@ def test_a_change_of_many_things_takes_the_twin_and_the_assignees(server, isolat
     assert [(answer.status, answer.json) for answer in refused] == [
         (400, {"error": f"issue 20-y: {no_twin('a/b')}", "change": 1}),
         (400, {"error": f"issue {NAME}: a change of the assignees of an issue takes add or remove, a list of items", "change": 0}),
-        (400, {"error": "project 1-p: set names a value of a project: its title, state, product or text", "change": 0}),
+        (400, {"error": "project 1-p: set names a value of a project: its title, state, product, twin or text", "change": 0}),
     ]
     assert sf.main(path) == after
 

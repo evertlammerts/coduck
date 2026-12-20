@@ -45,26 +45,29 @@ REFERENCES = {
     "project": {"product": "product", "issues": "issue", "reviews": "review"},
     "issue": {"product": "product", "children": "issue", "blocked-by": "issue", "reviews": "review"},
 }
-SET = {"product": ("title", "origin"), "project": ("title", "state", "product"), "issue": ("title", "state", "product", "twin", "milestone")}
+SET = {"product": ("title", "origin"), "project": ("title", "state", "product", "twin"), "issue": ("title", "state", "product", "twin", "milestone")}
 SETS = {kind: (*fields, "text") for kind, fields in SET.items()}
 # The values a change may take away, where every other one only takes another value.
-EMPTIED = {"product": ("origin",), "project": (), "issue": ("twin", "milestone")}
+EMPTIED = {"product": ("origin",), "project": ("twin",), "issue": ("twin", "milestone")}
 # The values of EMPTIED that a user takes away, with unset and with null in a route: the GitHub sync alone takes a
 # milestone away.
-EMPTIED_BY_USERS = {"product": ("origin",), "project": (), "issue": ("twin",)}
+EMPTIED_BY_USERS = {"product": ("origin",), "project": ("twin",), "issue": ("twin",)}
 LISTS = {"product": ("labels",), "project": ("issues", "labels", "reviews"), "issue": ("labels", "assignees", "children", "blocked-by", "pull-requests", "reviews")}
 ORDERED = ("issues", "children", "reviews")
 # The fields each kind gives a meaning; show lists any other as it is written.
 KNOWN = {
     "product": ("origin", "labels"),
-    "project": ("product", "state", "labels", "issues", "reviews"),
+    "project": ("product", "state", "labels", "issues", "reviews", "twin"),
     "issue": ("product", "state", "labels", "children", "reviews", "blocked-by", "pull-requests", "twin", "milestone", "assignees"),
 }
-ONE_VALUE = {"product": ("origin",), "project": ("product", "state"), "issue": ("product", "state", "twin", "milestone")}
-# Rule 585: the fields of one value that a file may leave out.
-OPTIONAL = {"product": ("origin",), "project": (), "issue": ("twin", "milestone")}
+ONE_VALUE = {"product": ("origin",), "project": ("product", "state", "twin"), "issue": ("product", "state", "twin", "milestone")}
+# Rules 585 and 870: the fields of one value that a file may leave out.
+OPTIONAL = {"product": ("origin",), "project": ("twin",), "issue": ("twin", "milestone")}
 # Rule 586: the issue a twin names, as owner/repo#N with N of 1 or more, stricter than tasks.PULL_REQUEST in its number.
 TWIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*")
+# Rule 870: the GitHub Project that the twin of a project may name in the place of an issue, in the form a sync config
+# names one, which syncconfig.py, a module after this one, repeats.
+GITHUB_PROJECT = re.compile(r"(orgs|users)/[^/\s]+/projects/[1-9][0-9]*")
 STATES = {"project": PROJECT_STATES, "issue": ISSUE_STATES}
 WHICH = {"project": "open or closed", "issue": "one of " + ", ".join(ISSUE_STATES)}
 ARTICLE = {"product": "a product", "project": "a project", "issue": "an issue"}
@@ -274,14 +277,25 @@ def pull_request_value(value: object) -> str:
     return value
 
 
-def no_twin(value: object) -> str:
+def no_twin(value: object, kind: str = "issue") -> str:
+    """What a value that is no twin of an issue, or of a project, is told."""
+    if kind == "project":
+        return f'"{value}" is no twin of a project: an issue in the form owner/repo#N, with N of 1 or more, or a GitHub Project in the form orgs/NAME/projects/N or users/NAME/projects/N'
     return f'"{value}" is no twin in the form owner/repo#N, with N of 1 or more'
 
 
-def twin_value(value: object) -> str:
-    """Rule 586: a twin names an issue as owner/repo#N, N a number of 1 or more written without a leading zero."""
-    if not isinstance(value, str) or not TWIN.fullmatch(value):
-        raise common.Malformed(no_twin(value))
+def is_twin(kind: str, value: str) -> bool:
+    """Rules 586 and 870: whether a text names what a thing of the kind is kept equal to on GitHub: for an issue an
+    issue alone, and for a project an issue or a GitHub Project."""
+    return TWIN.fullmatch(value) is not None or (kind == "project" and GITHUB_PROJECT.fullmatch(value) is not None)
+
+
+def twin_value(value: object, kind: str = "issue") -> str:
+    """Rule 586: the twin of an issue names an issue as owner/repo#N, N a number of 1 or more written without a
+    leading zero. Rule 870: that of a project names such an issue, or a GitHub Project as orgs/NAME/projects/N or
+    users/NAME/projects/N."""
+    if not isinstance(value, str) or not is_twin(kind, value):
+        raise common.Malformed(no_twin(value, kind))
     return value
 
 
@@ -516,7 +530,8 @@ def file_problems(kind: str, header: tasks.Header) -> list[tuple[int | None, str
     """Rules 93 and 585: what makes a file of text unusable, each with its group and the field it is about, None for
     none: a header that cannot be read, about the field of its line where that line is one, for an issue and a project
     no header at all, a required field missing, a list where one value goes, a state of no kind, a twin in another
-    form than owner/repo#N, and a milestone of blanks alone."""
+    form than owner/repo#N, or for a project than that and a GitHub Project (rule 870), and a milestone of blanks
+    alone."""
     found: list[tuple[int | None, str, str, str | None]] = []
     if kind != "product" or header.unclosed or header.crlf or header.problems:
         keys = {held_field.line: held_field.key for held_field in header.fields}
@@ -533,8 +548,8 @@ def file_problems(kind: str, header: tasks.Header) -> list[tuple[int | None, str
                 found.append((1, f"the header has no {key}", "field", key))
         elif key == "state" and value[1] not in STATES[kind]:
             found.append((value[0], f'"{value[1]}" is no state; {ARTICLE[kind]}\'s state is {WHICH[kind]}', "state", key))
-        elif key == "twin" and not TWIN.fullmatch(value[1]):
-            found.append((value[0], no_twin(value[1]), "field", key))
+        elif key == "twin" and not is_twin(kind, value[1]):
+            found.append((value[0], no_twin(value[1], kind), "field", key))
         elif key == "milestone" and not value[1].strip():
             found.append((value[0], "the milestone holds no more than space", "field", key))
     return found
@@ -1402,7 +1417,11 @@ def reviews_through(cat: Catalog, thing: Thing, rows: list[dict] | None) -> list
 
 
 def project_view(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
+    """A project as show gives it. Rule 872: its twin is a field of its own where it holds one and is left out where
+    it holds none, as that of an issue is (rule 588), so that the view of a project without one is what it was
+    before 1.9.0."""
     thing, row, rows = project_parts(cat, name, said)
+    twin = thing.value("twin")
     return row | {
         "fields": fields_of(thing),
         "text": thing.text,
@@ -1412,7 +1431,7 @@ def project_view(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
         "reviewsThrough": [review_row(cat, entry["name"]) | entry for entry in reviews_through(cat, thing, rows)],
         "problems": [problem.as_dict() for problem in thing.problems],
         "offered": offered(cat, thing.value("product")),
-    }
+    } | ({"twin": twin} if twin else {})
 
 
 def product_parts(cat: Catalog, name: str) -> tuple[Thing, dict, list[Thing], list[Thing]]:
@@ -2000,8 +2019,9 @@ def set_value(by: common.Writer, kind: str, name: str, field: str, value: str | 
 
 
 def set_value_change(kind: str, name: str, field: str, value: str | None, over: str | None = None) -> store.Change:
-    """Rules 92, 391 and 586: the change that sets one value of a thing: its title, state, product or origin, or the
-    twin or the milestone of an issue, None taking the origin, the twin or the milestone away, refused before it is
+    """Rules 92, 391, 586 and 871: the change that sets one value of a thing: its title, state, product or origin, the
+    twin or the milestone of an issue, or the twin of a project, None taking the origin, the twin or the milestone
+    away, refused before it is
     made when the value is none it takes. A value the thing holds already writes nothing. A value may be set over the
     one it was read with, and is refused when the thing holds another by then, compared in the same write; made over
     none, its data names the value it read as what it was made over, so that its replay compares that. Its result is
@@ -2016,7 +2036,7 @@ def set_value_change(kind: str, name: str, field: str, value: str | None, over: 
         "state": lambda v: state_value(kind, v),
         "product": name_value,
         "origin": origin_value,
-        "twin": twin_value,
+        "twin": lambda v: twin_value(v, kind),
         "milestone": milestone_value,
     }
     new = None if value is None else checks[field](value)

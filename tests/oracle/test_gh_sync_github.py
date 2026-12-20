@@ -19,7 +19,8 @@ of a repository are read with one request, which asks for no number, since GitHu
 has none and refuses a query that names it; the issue status of an issue is matched to that list by its name. The
 update times of issues are asked by their node ids, a hundred in one query of GraphQL, and an id that names no
 issue any more is answered as none beside the others (852). How many issues a repository has comes from one search
-that asks for one entry, and its labels from the first page of their list (853).
+that asks for one entry, and its labels from the first page of their list (853). A call that the checks of one
+command share sends the request of a check once (893).
 
 The tests call syncgithub.GitHub in their own process, with the stand-in of tests/ghfixtures.py first on the
 PATH, whose gh api runs the stand-in for GitHub of tests/ghapi.py; no test sends a request to GitHub. What a rule
@@ -699,6 +700,39 @@ def test_a_pause_follows_each_write_and_no_read(hub, monkeypatch):
 
     assert slept == [0.3, 0.3, 0.3, 0.3, 0.1]
     assert [one.op for one in hub.requests() if one.method != "GET" and one.op != "statuses"] == ["create", "update", "set-status", "remove-label", "post"]
+
+
+def test_a_call_that_remembers_sends_the_request_of_a_check_once(hub):
+    """Rule 893: the call that the checks of one command share sends a request that reads one thing by its name
+    once, the login, a repository, its issue statuses, a GitHub Project and an issue by its number, and answers
+    the same request of a later check from what GitHub answered the first. Every other request it sends each
+    time: a list, a read that carries a tag, a read that GitHub refused before, and a write. Once it forgot what
+    it held, the request of a check is sent again."""
+    hub.project(PROJECT, "Ducks")
+    made = hub.issue(REPO, "Keep the split")
+    once = syncgithub.Remembered()
+    first, second = syncgithub.GitHub(once), syncgithub.GitHub(once)
+
+    answers = [(github.login(), github.repository(REPO), github.statuses(REPO), github.project(PROJECT), github.issue(made, None)) for github in (first, second)]
+    checks = [one.op for one in hub.requests()]
+    lists = [github.changed(REPO, None, None).issues for github in (first, second)]
+    tagged = [github.issue(made, answers[0][4].etag).kind for github in (first, second)]
+    refused = []
+    for github in (first, second):
+        with pytest.raises(syncgithub.Refusal) as refusal:
+            github.repository(OTHER)
+        refused.append(refusal.value.status)
+    written = [github.create(REPO, "Another", "", [], [], None).address for github in (first, second)]
+    asked = len(hub.requests())
+    again = second.repository(REPO)
+    once.forget()
+    anew = second.repository(REPO)
+
+    assert answers[0] == answers[1] and answers[0][4].kind == "ok"
+    assert checks == ["user", "repository", "statuses", "project", "issue"]
+    assert (lists[0] == lists[1], tagged, refused, written) == (True, ["same", "same"], [404, 404], [f"{REPO}#2", f"{REPO}#3"])
+    assert [one.op for one in hub.requests()[len(checks) : asked]] == ["issues", "issues", "issue", "issue", "repository", "repository", "create", "create"]
+    assert (again, anew, [one.op for one in hub.requests()[asked:]]) == (answers[0][1], answers[0][1], ["repository"])
 
 
 def test_requests_go_one_at_a_time_and_the_next_one_starts_no_sooner_than_the_pause_after_a_write(hub):

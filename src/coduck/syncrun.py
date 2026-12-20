@@ -422,7 +422,7 @@ class Registration:
     public: bool
 
 
-def registration(name: str, raw: bytes, replaces: str | None, making: str | None = None) -> Registration:
+def registration(name: str, raw: bytes, replaces: str | None, making: str | None = None, call: Callable[..., gh.ApiAnswer] | None = None) -> Registration:
     """Rules 715 to 721, section 5.12 of the design: the checks of a sync config that is to be registered under
     NAME from the bytes of its file, in the place of the sync config that replaces names. It writes nothing
     anywhere. The checks that ask GitHub nothing come first: the name, the file as syncconfig reads it, no sync
@@ -439,7 +439,10 @@ def registration(name: str, raw: bytes, replaces: str | None, making: str | None
     of a project sync for CoDuck is empty or names what the sync config names on GitHub (`record_of`). `making`
     names a local project that is not there yet and that the caller makes before it registers the sync config, as
     coduck gh sync setup does, rule 806: the check that the project of a project sync is there takes that project
-    as there (`state_repository`)."""
+    as there (`state_repository`). Rule 893: the checks send each of their requests once, as the one for the
+    issue statuses of a repository, which the read of a parent issue asks for too: through the call given, which
+    a caller shares with what else it reads of GitHub before and after them, and else through one of their own
+    (`syncgithub.Remembered`)."""
     if common.REPOSITORY_NAME.fullmatch(name) is None:
         raise common.Refused(f"{name} is no name of a sync config: a to z, digits and single hyphens, at most 40 characters")
     try:
@@ -468,7 +471,7 @@ def registration(name: str, raw: bytes, replaces: str | None, making: str | None
         record_of(config, name, issues.catalog(state.read(), stamps=False).things["project"][config.project].value("twin"), db, key)
     others = {other["name"]: db.config(other["name"])[1] for other in rows.values() if other["retired"] is None and other["store_key"] == key and other["name"] != replaces}
     alike(others, lambda other: syncconfig.clash(config, other))
-    github = syncgithub.GitHub()
+    github = syncgithub.GitHub(syncgithub.Remembered() if call is None else call)
     login = answered("the login of gh", github.login)
     reviewer = reviewer_of(config)
     alike(others, lambda other: reviewer_clash(config, other, reviewer, login))
@@ -903,12 +906,12 @@ def reached(config: Config, github: GitHub, projects: dict[str, str]) -> str:
     return login
 
 
-def sides_of(name: str, row: dict, config: Config, given: Db | None = None) -> Sides:
-    """Both sides of a sync config, reached: GitHub through gh, one request at a time with the pause of a write
-    after each write (rule 694), seeded with the issue statuses the database holds, which is the one given or else
-    one opened here."""
+def sides_of(name: str, row: dict, config: Config, given: Db | None = None, call: Callable[..., gh.ApiAnswer] | None = None) -> Sides:
+    """Both sides of a sync config, reached: GitHub through gh, or through the call given (rule 893), one request
+    at a time with the pause of a write after each write (rule 694), seeded with the issue statuses the database
+    holds, which is the one given or else one opened here."""
     db = Db() if given is None else given
-    github = GitHub(paced(gh.api, lambda: WRITE_PAUSE))
+    github = GitHub(paced(gh.api if call is None else call, lambda: WRITE_PAUSE))
     for repo, found in db.status_lists().items():
         github.known(repo, found)
     sides = Sides(name, row, config, db, github, syncstores.store_of(config, row["repository"]))
@@ -1861,10 +1864,12 @@ def plan_document(name: str) -> tuple[dict, dict[str, str]]:
     return syncplan.in_names(syncplan.plan_json(plan, links), names_by_repository(sides.github)), status_names(sides.github)
 
 
-def first_plan(found: Registration) -> dict:
+def first_plan(found: Registration, call: Callable[..., gh.ApiAnswer] | None = None) -> dict:
     """Rule 806: the document of the plan of a first sync run of a sync config that passed the checks of its
-    registration and is not registered yet, with its links. As plan_of, it writes nothing anywhere."""
-    _, plan, links = planned(sides_of(found.name, {"repository": found.repository}, found.config))
+    registration and is not registered yet, with its links. As plan_of, it writes nothing anywhere. Rule 893: with
+    the call that those checks were made through, its look sends none of their requests again; its lists it
+    reads anew."""
+    _, plan, links = planned(sides_of(found.name, {"repository": found.repository}, found.config, call=call))
     return syncplan.plan_json(plan, links)
 
 

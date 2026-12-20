@@ -5,6 +5,7 @@ its help and what it prints, as text and as JSON. cli.py holds only the rows of 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Concatenate
 
 from coduck import (
     actions,
@@ -141,6 +142,22 @@ SHOWN = 10
 
 class Again(Exception):
     """An answer that setup does not take: the words it says before it asks its question again."""
+
+
+def read_anew_after_a_no[**P, T](read: Callable[Concatenate[Setup, P], T]) -> Callable[Concatenate[Setup, P], T]:
+    """Rule 893: a read of GitHub by setup which, where it does not take what it read, forgets what GitHub answered
+    its checks so far: the user may mend on GitHub what was in the way, as a right that the login lacks, and type
+    the same answer again, which is then read anew."""
+
+    @functools.wraps(read)
+    def reading(self: Setup, *args: P.args, **kwargs: P.kwargs) -> T:
+        try:
+            return read(self, *args, **kwargs)
+        except (Again, common.Refused):
+            self.once.forget()
+            raise
+
+    return reading
 
 
 def typed() -> str:
@@ -343,7 +360,10 @@ class Setup:
     is made only after the last yes."""
 
     def __init__(self) -> None:
-        self.github = syncgithub.GitHub()
+        # Rule 893: what GitHub answered the request of a check, for the questions, the checks of new before the
+        # last question and the plan of a first sync run alike, so that each such request is sent once.
+        self.once = syncgithub.Remembered()
+        self.github = syncgithub.GitHub(self.once)
         self.root = ""
         self.store = ""
         self.local: dict[str, Any] = {}
@@ -392,6 +412,7 @@ class Setup:
     def login(self) -> str:
         return syncrun.answered("the login of gh", self.github.login)
 
+    @read_anew_after_a_no
     def repository(self, repo: str, rooted: bool = False) -> None:
         """Reads a repository with its issue statuses and shows what the login of gh may do there; refused in the
         words of new where gh cannot read it, where it has no issues and where that login may not write issues.
@@ -415,6 +436,7 @@ class Setup:
             if names:
                 print(f"  Labels: {', '.join(names[:SHOWN])}{more}.")
 
+    @read_anew_after_a_no
     def project(self, spec: str) -> None:
         """Reads a GitHub Project with its items and shows its issues by repository and what a project sync leaves
         out; refused where gh cannot read it or its login may not change it. Rule 843: where the answers of GitHub
@@ -438,6 +460,7 @@ class Setup:
         if left:
             print(f"  {joined(left)} {'is' if kinds.total() == 1 else 'are'} left out.")
 
+    @read_anew_after_a_no
     def parent(self, address: str) -> None:
         """Rule 880: reads a parent issue with the list of its sub-issues and shows what is there: what the login
         of gh may do in its repository, its title, whether it is open, and its sub-issues by repository; refused in
@@ -1078,7 +1101,10 @@ def setup_command(args: argparse.Namespace) -> int:
     local project that the user asked for is made, as coduck project new makes one, the file is written, and the
     sync config is registered from its bytes once the checks of new held again. Rule 880: a project made for a
     parent issue then gets the text of that issue as its brief, by the maker of project text, and is closed where
-    that issue is."""
+    that issue is. Rule 893: the questions, the checks before the last question and the plan of a first sync run
+    share what GitHub answered the request of a check (`Setup.once`), so that each is sent once for the three,
+    while a list is read anew by whoever asks for it; the checks after the yes ask GitHub anew, each once, since
+    they are there to find what changed while the user read and answered."""
     if not sys.stdin.isatty():
         raise common.Refused(NO_TERMINAL)
     setup = Setup()
@@ -1088,10 +1114,10 @@ def setup_command(args: argparse.Namespace) -> int:
         sys.stdout.flush()
         raw = text.encode()
         making = None if setup.making is None else setup.local["project"]
-        found = syncrun.registration(name, raw, None, making)
+        found = syncrun.registration(name, raw, None, making, setup.once)
         try:
             new_board = NEW_BOARD_OF_A_PARENT if found.config.parent is not None else NEW_BOARD
-            print(new_board.format(project=making) if making else "\n".join(syncplan.summary_lines(syncrun.first_plan(found))))
+            print(new_board.format(project=making) if making else "\n".join(syncplan.summary_lines(syncrun.first_plan(found, setup.once))))
         except common.Refused as refused:
             print(f"The plan of a first sync run cannot be made now: {refused}; once the sync config is registered, coduck gh sync plan {name} prints it.")
         public = f"The repository {found.config.create_repo} is public: anyone can read everything that is synced there. Go on?"

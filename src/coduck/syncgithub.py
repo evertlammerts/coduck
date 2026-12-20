@@ -52,6 +52,9 @@ PROJECT = re.compile(r"(orgs|users)/([A-Za-z0-9_.-]+)/projects/([1-9][0-9]*)")
 PLACE = re.compile(r"/repos/([^/]+/[^/]+)/issues/([0-9]+)")
 # One address of the header that names the pages around an answer, with what the header says of it.
 LINKED = re.compile(r"<([^>]*)>([^<]*)")
+# Rule 893: the addresses of GitHub's REST API that name one thing which a check of a registration reads: the login,
+# a repository, and an issue by its number. An address with a query names a list or a search.
+NAMED = re.compile(r"user|repos/[^/?]+/[^/?]+(?:/issues/[0-9]+)?")
 PER_PAGE = 100
 # The node ids that one query for the update times of issues carries at most, which is what GitHub takes.
 NODES = 100
@@ -266,27 +269,41 @@ def paced(call: Callable[..., ApiAnswer], pause: Callable[[], float]) -> Callabl
     return waited
 
 
-def remembered(call: Callable[..., ApiAnswer]) -> Callable[..., ApiAnswer]:
-    """Rule 893: the call, which sends a request that only reads once: a second one with the same method, address,
-    body and headers is answered from what GitHub answered the first, where that was a success. A request that
-    writes is always sent, and so is a read that failed or was answered as not modified, which carried a tag. What
-    is remembered lives as long as the call given back, which is for checks that follow each other with no
-    question between them: whoever asks the user something makes a new one after it, since GitHub may hold
-    another thing by then."""
-    answers: dict[str, ApiAnswer] = {}
+def names_one_thing(method: str, path: str, body: object) -> bool:
+    """Rule 893: whether a request reads one thing by its name, as each check of a registration does: the login,
+    a repository, an issue by its number, the issue statuses of a repository, or a GitHub Project. A list, a
+    search and a count are none: whoever asks for one wants what is there now."""
+    if method == "GET":
+        return NAMED.fullmatch(path) is not None
+    return method == "POST" and path == "graphql" and isinstance(body, dict) and body.get("query") in (STATUSES, ORG_PROJECT, USER_PROJECT)
 
-    def recalled(method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> ApiAnswer:
-        if writes(method, path, body):
-            return call(method, path, body, headers)
-        asked = json.dumps([method, path, body, None if headers is None else dict(headers)], sort_keys=True)
-        if asked not in answers:
-            answer = call(method, path, body, headers)
+
+class Remembered:
+    """Rule 893: gh.api, or the call given, as a call that sends the request of a check once: a request that reads
+    one thing by its name (`names_one_thing`) and carries no tag is answered from what GitHub answered an earlier
+    one with the same address and body, where that was a success. Every other request is sent: one that writes,
+    a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held when it
+    was asked, which may be another thing by now: so one is shared by the checks of a command that follow each
+    other, checks that are there to find what changed take a new one, and `forget` empties it."""
+
+    def __init__(self, call: Callable[..., ApiAnswer] = gh.api) -> None:
+        self.call = call
+        self.answers: dict[str, ApiAnswer] = {}
+
+    def __call__(self, method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> ApiAnswer:
+        if headers or not names_one_thing(method, path, body):
+            return self.call(method, path, body, headers)
+        asked = json.dumps([path, body], sort_keys=True)
+        if asked not in self.answers:
+            answer = self.call(method, path, body, headers)
             if answer.status >= 300:
                 return answer
-            answers[asked] = answer
-        return answers[asked]
+            self.answers[asked] = answer
+        return self.answers[asked]
 
-    return recalled
+    def forget(self) -> None:
+        """Forgets every answer, so that each request is sent once more."""
+        self.answers.clear()
 
 
 @contextlib.contextmanager

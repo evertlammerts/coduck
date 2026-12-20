@@ -3250,7 +3250,9 @@ gh, reads no screen name, and works while a sync run goes.
 #### `coduck gh sync plan`
 
 `coduck gh sync plan [-j] NAME` prints what a sync run of the sync config NAME would do, and writes nothing: not to
-GitHub, not locally, and not to the database of the sync or its sync log. It reads both sides, the local issues as
+GitHub, not locally, and not to the database of the sync or its sync log, but for what GitHub answered about the
+assignees and the milestones it can take, which the database keeps for an hour, as "What is kept of the answers"
+under [Assignees and milestone](#assignees-and-milestone) says. It reads both sides, the local issues as
 they are and of GitHub the issues of the repository that the filters of the sync config can pass and that changed
 since the sync config last read them, or for a project sync the items of the GitHub Project, or the parent issue
 and the list of its sub-issues, with each twin that these lists cannot hold read by its number.
@@ -3748,8 +3750,30 @@ one.
   sent in the spelling of the list and does not stay local, and the local issue keeps its own spelling; where
   GitHub refuses the list, the login stays local. It asks about the assignees and the milestones of the local
   issues it may write, those that have a twin or are in the local sync set, and only about a value that the rows
-  give a counterpart. `plan` and `new` ask the same. What GitHub answered is kept for that one sync run, or for
-  the one plan: the next sync run asks anew.
+  give a counterpart. `plan` and `new` ask the same.
+- **What is kept of the answers.** Each of these requests counts against GitHub's limit of requests in an hour,
+  so the database of the sync keeps what GitHub can take, for each sync config and with the time of the answer:
+  that a login can be assigned in a repository, in the spelling GitHub gave, and the milestones of a repository
+  with their numbers. A look takes such an answer in the place of the request while it is younger than an hour,
+  counted from the answer, and asks again after it, keeping the new answer; so a look with nothing changed sends
+  none of these requests within the hour. What GitHub cannot take is not kept: every look asks again about a login
+  that was answered as one that cannot be assigned, with the list of the logins after it as before, and reads the
+  milestones again where a local issue holds a milestone that the kept list lacks, so the sync run after a login
+  was given access, or a milestone was made, sends it. A look whose filters name a milestone reads the milestones
+  too, since its lists are asked for by the number of the milestone. A sync run sends nothing by a kept answer:
+  where its plan holds a create of a twin whose local issue has an assignee or a milestone, or a write of one of
+  the two to a twin, it asks GitHub again about every login and every list of milestones that its look took from
+  the database, before it carries the plan out and before it shows it for a yes; where an answer is another now,
+  it looks at both sides and plans again. So a login that lost its access within the hour, and a milestone that
+  was deleted there, stay local as any other, with no request refused. `coduck gh sync plan` does not ask again,
+  so within that hour its plan can hold a write of such a value that the sync run then does not make. A write of
+  an assignee or of a milestone that GitHub refuses or answers with another value, and a create that carried one
+  and was refused, fails as before, and what the database kept about the assignees or the milestones of that
+  repository is dropped: the next look asks again, in the same sync run where it makes another round.
+  `coduck gh sync new` and `coduck gh sync setup` take no kept answer for the plan they show: they ask afresh,
+  and keep what they get, setup before its last question. The database stays in format 1, as 1.9.0 made it: the
+  answers are kept beside the time up to which a sync config read its repository, an older version opens the
+  database as before and asks at every look, and losing the database costs these answers one request each.
 - **What stays local.** A local assignee whose login GitHub cannot assign in the repository of the twin, and a local
   milestone whose title that repository lacks, is never sent, in a create, an addition or an update, and stays in
   the local issue; the other assignees of the issue are synced as usual. The sync log names it in one entry

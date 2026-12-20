@@ -1288,7 +1288,8 @@ def show_command(args: argparse.Namespace) -> int:
 
 def plan_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
-        "Print what a sync run of the sync config NAME would do, and write nothing: not to GitHub, not locally, and not to the database of the GitHub sync or its sync log. "
+        "Print what a sync run of the sync config NAME would do, and write nothing: not to GitHub, not locally, and not to the database of the GitHub sync or its sync log, "
+        "but for what GitHub answered about the assignees and the milestones it can take, which the database keeps for an hour. "
         "It reads both sides, the local issues as they are and of GitHub what changed since the sync config last read it, and prints the sizes of the sets of the sync config and every step a sync run would take, in the order it would take them: "
         "the pairs it would take into the pairs cache or drop from it, each issue it would create, with the repository of a new twin and the product or the path of a new local issue, each sync attribute it would write to either side, with its value before and after, "
         "for a sync config rooted in a project the twin field of the project where a sync run would write it, each issue it would put into the project or take out of it on either side, and each file it would move into the archive or back, "

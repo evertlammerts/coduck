@@ -1,6 +1,7 @@
 """A sync run of the GitHub sync, rules 715 to 800: the lock that one sync run holds at a time, finishing the steps
 that an earlier sync run of the sync config left open, the look at both sides, with what a look of a product sync
-asks GitHub for (rules 850 to 852), the plan, the agreement of the user,
+asks GitHub for (rules 850 to 852) and what a look takes from the database of the answers of GitHub about
+assignees and milestones (rule 895), the plan, the agreement of the user,
 the rounds, the execution of each step with its entries in the sync log, and the report. It also holds the
 registration of a sync config with its checks against both sides, the loop of coduck gh sync watch, and the
 recording of what the user chose for an open item or asked to try again. Its constants are read from the module at
@@ -62,6 +63,9 @@ CREATES_PER_HOUR = 400
 WRITE_PAUSE = 1.0
 # Seconds the first entry of a create that was cut off must be old before the issue it may have made is looked up.
 DOUBT_SECONDS = 15
+# Seconds for which a look takes from the database that GitHub can assign a login in a repository, and which
+# milestones a repository has, before it asks GitHub again.
+ANSWER_SECONDS = 3600
 # Seconds before the newest change that a look read at which the next look starts.
 MARGIN_SECONDS = 60
 # The values at most of the one field of a sync config's filters that a look asks for with a list each.
@@ -500,7 +504,8 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
     sync config is registered with the ids of the issue statuses it knows by name, and the one it replaces is
     retired and hands over the time up to which it read the repository. After the line of the registration it
     prints the plan of a first sync run. Where that plan cannot be made, as where gh does not reach GitHub at that
-    moment, it says so in a line and ends with 0 all the same, since the sync config is registered."""
+    moment, it says so in a line and ends with 0 all the same, since the sync config is registered. Rule 895: the
+    look of that plan asks GitHub afresh what it can take."""
     try:
         raw = file.read_bytes()
     except OSError as error:
@@ -510,7 +515,7 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
         raise common.Refused(f"the repository {found.config.create_repo}, in which the sync config creates twins, is public, so anyone can read everything that is synced there; agree to that with -y")
     kept(found, out)
     try:
-        plan, links = plan_of(name)
+        plan, links = plan_of(name, True)
     except common.Refused as refused:
         print(f"the plan of a first sync run cannot be made now: {refused}; coduck gh sync plan {name} prints it", file=out)
         return 0
@@ -775,7 +780,8 @@ class Sides:
     """What a command of one sync config works with: the sync config under its name, with its row as registered,
     the database, GitHub, the local issue store, the login gh runs as and the reviewer's name, which stands for a
     login where the store is CoDuck's; the local assignees and milestones that the last look found a sync run may
-    send, None before a look; and what GitHub was asked about them in the sync run that goes."""
+    send, None before a look; and what GitHub was asked about them in the sync run that goes. Rule 895: `afresh` is
+    for a command that takes none of the answers that the database kept, as one that registers a sync config."""
 
     name: str
     row: Mapping[str, Any]
@@ -787,7 +793,8 @@ class Sides:
     found: dict[str, dict[str, ValueMap]] = field(default_factory=dict)
     reviewer: str | None = None
     sent: Mapping[str, frozenset[str]] | None = None
-    checks: Checks = field(default_factory=lambda: Checks())
+    afresh: bool = False
+    checks: Checks = field(init=False)
     # The node id of each GitHub Project that the command asked for, by the way the sync config names it.
     projects: dict[str, str] = field(default_factory=dict)
     # Rule 874: the node id of the parent issue of a project sync, once the command read it.
@@ -795,6 +802,9 @@ class Sides:
     # Rule 875: the issues on GitHub that the sync run that goes linked under the parent issue or unlinked itself, by
     # their addresses, each with whether it is a sub-issue after: a list of GitHub lags a write by seconds.
     linked: dict[str, bool] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.checks = Checks(self.db, self.name, self.afresh)
 
     def link(self, address: str, inside: bool) -> None:
         """Rule 875: keeps that the sync run that goes put the issue into the project on GitHub, or took it out:
@@ -826,10 +836,11 @@ class Sides:
         return self.found[repo]
 
     def anew(self) -> None:
-        """Rules 781 and 782: a sync run asks GitHub anew what it can take, so nothing that an earlier sync run of
-        the command asked, or made of the answers, is kept."""
+        """Rules 781, 782 and 895: a sync run holds nothing that an earlier sync run of the command asked GitHub
+        about what it can take, or made of the answers: it takes what the database kept of them, and asks GitHub
+        for the rest."""
         self.found.clear()
-        self.sent, self.checks = None, Checks()
+        self.sent, self.checks = None, Checks(self.db, self.name, self.afresh)
         self.linked.clear()
 
     def kept_statuses(self) -> None:
@@ -898,15 +909,16 @@ def reached(config: Config, github: GitHub, projects: dict[str, str]) -> str:
     return login
 
 
-def sides_of(name: str, row: dict, config: Config, given: Db | None = None) -> Sides:
+def sides_of(name: str, row: dict, config: Config, given: Db | None = None, afresh: bool = False) -> Sides:
     """Both sides of a sync config, reached: GitHub through gh, one request at a time with the pause of a write
     after each write (rule 694), seeded with the issue statuses the database holds, which is the one given or else
-    one opened here."""
+    one opened here. Rule 895: `afresh` is for a command that asks GitHub what it can take whatever the database
+    kept of it."""
     db = Db() if given is None else given
     github = GitHub(paced(gh.api, lambda: WRITE_PAUSE))
     for repo, found in db.status_lists().items():
         github.known(repo, found)
-    sides = Sides(name, row, config, db, github, syncstores.store_of(config, row["repository"]))
+    sides = Sides(name, row, config, db, github, syncstores.store_of(config, row["repository"]), afresh=afresh)
     sides.login, sides.reviewer = reached(config, github, sides.projects), reviewer_of(config)
     return sides
 
@@ -1199,11 +1211,12 @@ def asked_of(sides: Sides, repo: str) -> tuple[Selection, ...]:
     """Rule 850: the selections of a look of the sync config at the repository it is rooted in (`selections`), by
     the attribute value mappings of that repository as the sync config has them before GitHub is asked what it can
     take, which mean the same as those a plan is made with, and by the issue statuses of the repository where the
-    database holds them: the look asks for none here, and until it holds them it sends every state."""
+    database holds them: the look asks for none here, and until it holds them it sends every state. Rule 895: a
+    list is asked for by the number of a milestone as GitHub gives it now, and by none that the database kept."""
     config, github = sides.config, sides.github
     known, statuses, ids = repo in github.lists, github.lists.get(repo), sides.db.bound(sides.name, repo)
     maps = maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login))
-    return selections(config, maps, as_github_holds(config, statuses, ids) if known else None, statuses, lambda: sides.checks.milestones(github, repo))
+    return selections(config, maps, as_github_holds(config, statuses, ids) if known else None, statuses, lambda: sides.checks.milestones(github, repo, sure=True))
 
 
 def sent_since(config: Config, since: str | None) -> str | None:
@@ -1773,12 +1786,14 @@ def names_by_repository(github: GitHub | None = None, db: Db | None = None) -> d
     return {repo: {status.id: status.name for status in found or ()} for repo, found in lists.items()}
 
 
-def plan_of(name: str) -> tuple[Plan, dict]:
+def plan_of(name: str, afresh: bool = False) -> tuple[Plan, dict]:
     """Rule 733: the plan of a sync run of the sync config NAME with its links, made from one look at both sides.
-    It writes nothing: not to GitHub, not locally, and not to the database, where it keeps neither what it read nor
-    the time it read up to, and binds no issue status. It takes no lock, so it also works while a sync run goes."""
+    It writes nothing to GitHub and nothing locally, and in the database it keeps neither what it read nor the
+    time it read up to, and binds no issue status. It takes no lock, so it also works while a sync run goes. Rule
+    895: the one thing its look keeps in the database is what GitHub answered about what it can take, and `afresh`
+    is for a look that takes none of those answers from there."""
     row, config = at_home(name)
-    return planned(sides_of(name, row, config))[1:]
+    return planned(sides_of(name, row, config, afresh=afresh))[1:]
 
 
 def plan_document(name: str) -> tuple[dict, dict[str, str]]:
@@ -1794,8 +1809,10 @@ def plan_document(name: str) -> tuple[dict, dict[str, str]]:
 
 def first_plan(found: Registration) -> dict:
     """Rule 806: the document of the plan of a first sync run of a sync config that passed the checks of its
-    registration and is not registered yet, with its links. As plan_of, it writes nothing anywhere."""
-    _, plan, links = planned(sides_of(found.name, {"repository": found.repository}, found.config))
+    registration and is not registered yet, with its links. As plan_of, it writes nothing anywhere, but for what
+    GitHub answered about what it can take, which its look asks afresh and keeps under the name of the sync config
+    (rule 895)."""
+    _, plan, links = planned(sides_of(found.name, {"repository": found.repository}, found.config, afresh=True))
     return syncplan.plan_json(plan, links)
 
 
@@ -1828,18 +1845,27 @@ def merged_alone(world: World, pair: Cached, address: str) -> tuple[World, dict[
     return alone, merges, syncplan.pair_steps(alone, pair.local), items
 
 
-def planned(sides: Sides) -> tuple[Look, Plan, dict]:
+def planned(sides: Sides, sending: bool = False) -> tuple[Look, Plan, dict]:
     """One look at both sides and the plan made of it, with its links, each step that makes a file, or moves one to
     the path of a new file, with that path, and each pair that the plan found merged as a sync run merges it
-    (`as_a_sync_run_merges`), so that a plan shows the steps a sync run takes and holds the open items it leaves."""
-    try:
+    (`as_a_sync_run_merges`), so that a plan shows the steps a sync run takes and holds the open items it leaves.
+    Rule 895: `sending` is for the plan that a sync run carries out. Where it sends GitHub an assignee or a
+    milestone (`sends`), GitHub is asked again what the look took from the database (`Checks.again`), and where it
+    answers otherwise now, both sides are looked at and planned again, by those answers."""
+
+    def made() -> tuple[Look, Plan]:
         look = looked(sides)
+        plan = syncplan.plan(look.world)
+        return look, as_a_sync_run_merges(replace(plan, steps=tuple(placed(sides.config, look.world, step) for step in plan.steps)), sides.checks)
+
+    try:
+        look, plan = made()
+        if sending and sends(plan) and sides.checks.again(sides.github):
+            look, plan = made()
     except Passing as passing:
         raise Away(f"gh cannot reach GitHub: {passing.answer}") from None
     except Refusal as refusal:
         raise Unreachable(f"gh cannot read {github_side(sides.config)} on GitHub, which answered {refusal.status}: {refusal.answer}") from None
-    plan = syncplan.plan(look.world)
-    plan = as_a_sync_run_merges(replace(plan, steps=tuple(placed(sides.config, look.world, step) for step in plan.steps)), sides.checks)
     return look, plan, links_of(sides.config, plan)
 
 
@@ -2174,7 +2200,8 @@ class Run:
         round until a round wrote nothing, `MAX_ROUNDS` at most; after a yes at the terminal it makes one round. It
         makes no further round once a create is in doubt, since a look would take the issue that GitHub may have
         made for one without a local issue. Rule 842: an interrupt at the question ends the sync run with 130 and
-        one line on standard error."""
+        one line on standard error. Rule 895: the plan of each round is one that sends GitHub no assignee and no
+        milestone by an answer that the database kept (`planned`)."""
         self.sides.anew()
         self.finish_records()
         self.finish_creates()
@@ -2185,7 +2212,7 @@ class Run:
             # open items and the choices of the user, of which a sync run that read neither side can drop none.
             world = World(self.config, self.name, self.store.key, (), {}, (), {}, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts)
             return self.told(replace(syncplan.plan(world), world=replace(world, locals=tuple(self.store.read()))), self.db.open_items(self.name))
-        look, plan, found = planned(self.sides)
+        look, plan, found = planned(self.sides, True)
         self.expected = {local.key: local.twin for local in look.world.locals} | self.expected
         self.close_writes(look.world)
         self.close_edits(look.world)
@@ -2205,7 +2232,7 @@ class Run:
         for round_ in range(1, MAX_ROUNDS + 1):
             if round_ > 1:
                 try:
-                    look, plan, found = planned(self.sides)
+                    look, plan, found = planned(self.sides, True)
                 except Unreachable:
                     break
             self.keep(look)
@@ -2412,7 +2439,9 @@ class Run:
         The first entry of the step is committed before the request, with the title, and the second with the number
         of the new twin once GitHub answered. A create that got no answer is looked up before it is made again. One
         that stays without an answer is in doubt, and its step stays open: this sync run creates no further twin,
-        so that one create is in doubt at most, and the next sync run looks the issue up."""
+        so that one create is in doubt at most, and the next sync run looks the issue up. Rule 895: a create that
+        GitHub refuses and that carried an assignee or a milestone drops what the database kept of them for the
+        repository."""
         maps = world.maps.get(repo, {})
         given = sending(self.config, local.values or {}, self.sides.checks.creating(repo, maps))
         began = time.time()
@@ -2426,6 +2455,7 @@ class Run:
                 remote = self.github.create(repo, str(given["title"]), str(given["text"]), sorted(syncvalues.set_form(given["labels"])), sorted(syncvalues.set_form(given.get("assignees"))), milestone)
             except Refusal as refusal:
                 self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", shapes(given), None)
+                self.sides.checks.drop(repo, [attribute for attribute in ("assignees", "milestone") if given.get(attribute)])
                 return
             except Passing as passing:
                 answer = passing.answer
@@ -2740,7 +2770,9 @@ class Run:
         marked there, `merged`, whether the merge was written to both sides or to one, and a choice of the user for
         the sync attribute is over with that (rule 759). Rule 812: an answer of GitHub is compared with what was
         sent through `syncvalues.as_sent`, by which a label or a login that GitHub answers in another case is the
-        one that was sent, and the twin is kept in the spelling of GitHub."""
+        one that was sent, and the twin is kept in the spelling of GitHub. Rule 895: a write of the assignees or of
+        the milestone that GitHub refuses, or answers with another value, drops what the database kept of them for
+        the repository of the twin."""
         key, attribute = pair.local.key, str(step.attribute)
         to_github = step.step == "write-github"
         forms = (syncvalues.described(attribute, (pair.local.values or {}).get(attribute)), syncvalues.described(attribute, pair.remote.values.get(attribute)))
@@ -2761,6 +2793,7 @@ class Run:
                 self.db.note(step_id, "failed", answer)
             else:
                 self.fail(step_id, step, answer, *forms)
+                self.sides.checks.drop(syncplan.repository(pair.remote.address), [attribute])
             return False
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped))
@@ -2775,6 +2808,8 @@ class Run:
         self.wrote = True
         if not (syncvalues.as_sent(attribute, step.after, back) if to_github else syncvalues.form(attribute, back) == syncvalues.form(attribute, step.after)):
             self.fail(step_id, step, f"{'GitHub' if to_github else 'the local issue'} holds another {attribute} than was sent: {json.dumps(syncvalues.described(attribute, back))}", *forms)
+            if to_github:
+                self.sides.checks.drop(syncplan.repository(pair.remote.address), [attribute])
             return False
         pair.done[attribute] = pair.done.get(attribute, 0) + 1
         if to_github:
@@ -3308,50 +3343,184 @@ def as_a_sync_run_merges(plan: Plan, checks: Checks) -> Plan:
     return replace(plan, steps=steps, open_items=items)
 
 
+def sends(plan: Plan) -> bool:
+    """Rule 895: whether a plan sends GitHub an assignee or a milestone: it writes one of the two to a twin, or
+    creates the twin of a local issue that holds one."""
+    held = {local.key: local.values or {} for local in plan.world.locals}
+    for step in plan.steps:
+        if step.step == "write-github" and step.attribute in ("assignees", "milestone"):
+            return True
+        if step.step == "create-github" and any(held.get(str(step.local), {}).get(attribute) for attribute in ("assignees", "milestone")):
+            return True
+    return False
+
+
+def assignable_in(repo: str) -> str:
+    """Rule 895: the source under which the database keeps, for a sync config, the logins that GitHub said it can
+    assign to the issues of a repository: by the login asked about, how GitHub spells it and when GitHub said so,
+    in seconds since the epoch, as a JSON object in the place of a time."""
+    return f"assignable in {repo}"
+
+
+def milestones_of(repo: str) -> str:
+    """Rule 895: the source under which the database keeps, for a sync config, the milestones of a repository as
+    GitHub last listed them: when it did, in seconds since the epoch, and the number of each by its title, as a
+    JSON list in the place of a time."""
+    return f"milestones of {repo}"
+
+
 @dataclass
 class Checks:
-    """Rules 781 and 782: what one sync run asked GitHub before it sends an assignee or a milestone, each asked
-    once, so that the next sync run asks anew: whether a login can be assigned to the issues of a repository, and
-    the milestones of a repository, the number of each by its title. GitHub refuses a whole create that names a
-    login it cannot assign, and a whole update that names a milestone the repository lacks, so the sync sends
-    neither. `lacking` holds, by repository and sync attribute, the local values that GitHub cannot take there.
-    Rule 841: `logins` holds each login asked about as GitHub spells it, None for one it cannot assign, and
-    `listed` the logins that can be assigned in a repository, by `syncconfig.folded`, read only where a login was
-    answered 404."""
+    """Rules 781 and 782: what one sync run asked GitHub before it sends an assignee or a milestone: whether a login
+    can be assigned to the issues of a repository, and the milestones of a repository, the number of each by its
+    title. GitHub refuses a whole create that names a login it cannot assign, and a whole update that names a
+    milestone the repository lacks, so the sync sends neither. `lacking` holds, by repository and sync attribute,
+    the local values that GitHub cannot take there. Rule 841: `logins` holds each login asked about as GitHub
+    spells it, None for one it cannot assign, and `listed` the logins that can be assigned in a repository, by
+    `syncconfig.folded`, read only where a login was answered 404.
 
+    Rule 895: what GitHub can take is kept between looks, in the database, for the sync config of the name: that a
+    login can be assigned (`assignable_in`) and the milestones of a repository (`milestones_of`), each with the time
+    of the answer. A look takes such an answer while it is younger than `ANSWER_SECONDS`, unless its command asks
+    afresh, and asks GitHub otherwise, once, keeping the answer. `taken` holds the logins, and `kept` the
+    repositories, whose answer here is one that the database kept and GitHub was not asked for, and `unkept` the
+    logins whose answer of this sync run the database does not keep yet. That a login cannot be assigned is never
+    kept, so each look asks about it; a kept list of milestones that lacks a title asked for is read anew; and a
+    kept answer goes into no request: GitHub is asked again first (`again`, and `sure` of `milestones`). A database
+    that another process keeps busy keeps nothing, and the answer is asked for again."""
+
+    db: Db
+    name: str
+    afresh: bool = False
     logins: dict[tuple[str, str], str | None] = field(default_factory=dict)
     numbers: dict[str, Mapping[str, int]] = field(default_factory=dict)
     lacking: dict[tuple[str, str], frozenset[str]] = field(default_factory=dict)
     listed: dict[str, Mapping[str, str]] = field(default_factory=dict)
+    taken: set[tuple[str, str]] = field(default_factory=set)
+    kept: set[str] = field(default_factory=set)
+    unkept: set[tuple[str, str]] = field(default_factory=set)
+
+    def held(self, source: str) -> Any:
+        """Rule 895: what the database keeps for the sync config under a source of answers, None for nothing."""
+        said = self.db.read_of(self.name, source)[0]
+        return None if said is None else json.loads(said)
+
+    def keep(self, source: str, answers: Callable[[Any], Any]) -> None:
+        """Rule 895: keeps under a source what `answers` makes of what the database keeps there, in one
+        transaction, and nothing where that is None. A database that stayed busy keeps nothing."""
+        try:
+            with self.db.transaction() as connection:
+                found = answers(self.held(source))
+                if found is None:
+                    connection.execute("DELETE FROM reads WHERE config = ? AND source = ?", (self.name, source))
+                else:
+                    self.db.keep_read(self.name, source, json.dumps(found), None)
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+
+    def keep_logins(self, repo: str) -> None:
+        """Rule 895: keeps what GitHub answered this sync run about the logins of a repository: one that it can
+        assign, as it spells it and with the time now, in the place of what the database kept of it, and one that
+        it cannot assign no more."""
+        fresh = {login: self.logins[(repo, login)] for where, login in self.unkept if where == repo}
+        self.unkept -= {(repo, login) for login in fresh}
+        now = time.time()
+
+        def answers(had: dict[str, list] | None) -> dict[str, list]:
+            return {login: found for login, found in (had or {}).items() if login not in fresh} | {login: [spelled, now] for login, spelled in fresh.items() if spelled is not None}
+
+        if fresh:
+            self.keep(assignable_in(repo), answers)
+
+    def ask(self, github: GitHub, repo: str, login: str) -> str | None:
+        """Rules 781 and 841: asks GitHub whether the login can be assigned to the issues of the repository; answers
+        the login as GitHub assigns it, None where it cannot. GitHub answers that question exactly in case, while
+        its write takes any case. So a login that the question answers 404 for is looked up in the list of the
+        logins that can be assigned there, which is read once in a sync run and only then, and one that the list
+        holds in another case is given in the spelling of the list. A list that GitHub refuses holds no login."""
+        if attempt(lambda: github.assignable(repo, login)):
+            found: str | None = login
+        else:
+            if repo not in self.listed:
+                try:
+                    self.listed[repo] = {syncconfig.folded("assignees", one): one for one in attempt(lambda: github.assignees(repo))}
+                except Refusal:
+                    self.listed[repo] = {}
+            found = self.listed[repo].get(syncconfig.folded("assignees", login))
+        self.logins[(repo, login)] = found
+        self.taken.discard((repo, login))
+        self.unkept.add((repo, login))
+        return found
 
     def assignable(self, github: GitHub, repo: str, login: str) -> str | None:
-        """Rules 781 and 841: the login as GitHub assigns it to the issues of the repository, None where it cannot.
-        GitHub answers the question whether a login can be assigned exactly in case, while its write takes any
-        case. So a login that the question answers 404 for is looked up in the list of the logins that can be
-        assigned there, which is read once in a sync run and only then, and one that the list holds in another
-        case is given in the spelling of the list. A list that GitHub refuses holds no login."""
+        """Rules 781 and 895: the login as GitHub assigns it to the issues of the repository, None where it cannot:
+        as this sync run holds it, else as the database kept it within `ANSWER_SECONDS`, and else as GitHub answers
+        now (`ask`)."""
         if (repo, login) not in self.logins:
-            if attempt(lambda: github.assignable(repo, login)):
-                self.logins[(repo, login)] = login
-            else:
-                if repo not in self.listed:
-                    try:
-                        self.listed[repo] = {syncconfig.folded("assignees", one): one for one in attempt(lambda: github.assignees(repo))}
-                    except Refusal:
-                        self.listed[repo] = {}
-                self.logins[(repo, login)] = self.listed[repo].get(syncconfig.folded("assignees", login))
+            found = None if self.afresh else (self.held(assignable_in(repo)) or {}).get(login)
+            if found is None or time.time() - found[1] >= ANSWER_SECONDS:
+                return self.ask(github, repo, login)
+            self.logins[(repo, login)] = found[0]
+            self.taken.add((repo, login))
         return self.logins[(repo, login)]
 
-    def milestones(self, github: GitHub, repo: str) -> Mapping[str, int]:
-        """Rule 782: the number of each milestone of the repository, by its title."""
-        if repo not in self.numbers:
-            self.numbers[repo] = attempt(lambda: github.milestones(repo))
+    def read(self, github: GitHub, repo: str) -> Mapping[str, int]:
+        """Rules 782 and 895: reads the milestones of the repository on GitHub, and keeps them with the time now."""
+        found = attempt(lambda: github.milestones(repo))
+        self.numbers[repo] = found
+        self.kept.discard(repo)
+        self.keep(milestones_of(repo), lambda _: [time.time(), dict(found)])
+        return found
+
+    def milestones(self, github: GitHub, repo: str, titles: Iterable[str] = (), sure: bool = False) -> Mapping[str, int]:
+        """Rules 782 and 895: the number of each milestone of the repository, by its title: as this sync run holds
+        them, else as the database kept them within `ANSWER_SECONDS`, and else as GitHub lists them now. A list
+        that the database kept is read anew on GitHub where it lacks one of the titles given, which may have been
+        made there since, and where a request is to carry one of its numbers, `sure`."""
+        if repo not in self.numbers and not self.afresh:
+            found = self.held(milestones_of(repo))
+            if found is not None and time.time() - found[0] < ANSWER_SECONDS:
+                self.numbers[repo] = found[1]
+                self.kept.add(repo)
+        if repo not in self.numbers or (repo in self.kept and (sure or any(title not in self.numbers[repo] for title in titles))):
+            return self.read(github, repo)
         return self.numbers[repo]
+
+    def again(self, github: GitHub) -> bool:
+        """Rule 895: asks GitHub again about each login and each list of milestones that this sync run took from
+        the database, before a request carries one of them, and keeps the answers; answers whether one of them is
+        another than the database kept."""
+        changed = False
+        for repo, login in sorted(self.taken):
+            was = self.logins[(repo, login)]
+            changed = self.ask(github, repo, login) != was or changed
+        for repo in {repo for repo, _ in self.unkept}:
+            self.keep_logins(repo)
+        for repo in sorted(self.kept):
+            was = self.numbers[repo]
+            changed = self.read(github, repo) != was or changed
+        return changed
+
+    def drop(self, repo: str, attributes: Sequence[str]) -> None:
+        """Rule 895: GitHub refused a write that carried a value of these sync attributes to an issue of the
+        repository. What the database kept about the assignees or the milestones of that repository turned out
+        wrong and is dropped, with what this sync run holds of it, so that the next look asks GitHub again."""
+        if "assignees" in attributes:
+            self.logins = {key: found for key, found in self.logins.items() if key[0] != repo}
+            self.taken = {key for key in self.taken if key[0] != repo}
+            self.unkept = {key for key in self.unkept if key[0] != repo}
+            self.listed.pop(repo, None)
+            self.keep(assignable_in(repo), lambda _: None)
+        if "milestone" in attributes:
+            self.numbers.pop(repo, None)
+            self.kept.discard(repo)
+            self.keep(milestones_of(repo), lambda _: None)
 
     def number(self, github: GitHub, repo: str, title: str) -> int:
         """Rule 782: the number of the milestone of that title, by which GitHub takes it. A title the repository
         lacks is refused here and never sent, since the sync creates no milestone."""
-        found = self.milestones(github, repo).get(title)
+        found = self.milestones(github, repo, (title,)).get(title)
         if found is None:
             raise Refusal(422, f"the repository {repo} has no milestone {title}, and the GitHub sync creates none")
         return found
@@ -3370,8 +3539,9 @@ class Checks:
             lacking = [name for name, (_, held) in asked.items() if held is None]
             respelled = {name: held for name, (login, held) in asked.items() if held is not None and held != login}
             found["assignees"], self.lacking[(repo, "assignees")] = without(as_github_spells(people, respelled), lacking), frozenset(lacking)
+            self.keep_logins(repo)
         if milestone is not None:
-            self.lacking[(repo, "milestone")] = frozenset(name for name in sent["milestone"] if (title := milestone.github_of(name)) is not None and title not in self.milestones(github, repo))
+            self.lacking[(repo, "milestone")] = frozenset(name for name in sent["milestone"] if (title := milestone.github_of(name)) is not None and title not in self.milestones(github, repo, (title,)))
         return found
 
     def lacks(self, remote: Remote, milestone: object) -> bool:

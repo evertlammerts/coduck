@@ -4042,7 +4042,15 @@ request of its own once its `twin` field is written and before its pair is commi
 Project is put in. A list of GitHub shows a write some seconds later, so an issue that a sync run linked or
 unlinked itself is a sub-issue, or none, whatever the list of a later look of that sync run says; the database
 keeps each such write with its time, and a look of a sync run that starts within 15 seconds of it reads it so
-too. An open step is finished as that of a GitHub Project is, by asking for the parent that the twin has.
+too; a write that the database keeps with a time ahead of the clock is not read so. An open step is finished as
+that of a GitHub Project is, by asking for the parent that the twin has.
+
+**What the database keeps.** For a parent issue the sync keeps three things in the table `reads` of its database,
+each as JSON for the sync config: the sub-issues that the list last named, the links and unlinks of the last
+seconds, and the parents of the twins beside the list. The database stays in format 1, so every version that
+shares it reads these rows. One that is in another form than this version writes, as a later version may leave
+it, is read as nothing kept: the list of sub-issues is read anew with no tag, no write is taken as made lately,
+and the twin of a failure is read with no tag. The next sync run keeps each of them in the form of this version.
 
 **The pair of the project.** The project and the parent issue are a pair, with the local key `project:` and the
 full name of the project, as `project:4-the-split-view`, and the parent issue as its twin. It is in `paired` of

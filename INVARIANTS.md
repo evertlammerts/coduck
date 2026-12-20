@@ -1799,6 +1799,17 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`Run.finish_memberships`). No step that wrote is left out of a report that way, and one that did not write may be
   listed. This holds for a parent issue alone: a step that finds an item of a GitHub Project as it was to leave it is
   listed as it was, since nothing was decided for it.
+- What a project sync with a parent issue keeps in the table `reads` as JSON, in the place of a time, is read as
+  nothing kept where it is in another form than this version writes (rule 894, `syncrun.kept_json`): the list of
+  sub-issues as last named (`sub_issues_kept`, read by `read_children` and `sets_as_last_read`), the links that its
+  sync runs made lately (`linked_lately`) and the parents of the twins beside the list (`parents_kept`). The database
+  stays in format 1, so the versions that share it share these rows, and one that this version cannot read must not
+  end a look with a traceback: no JSON, as the time that the other rows of the table hold, a value of another kind, or
+  an entry of another shape. The list of sub-issues is then read anew, with no tag; nothing is taken as linked lately;
+  and the twin of a failure is read with no tag. The next keep writes each row anew in the form of this version.
+  `linked_lately` takes a write only where its time is neither older than `DOUBT_SECONDS` nor ahead of the clock (rule
+  875): one ahead of the clock, as one kept before the clock of the machine was set back, would be taken until the
+  clock caught up with it. Read another row of this kind through `kept_json`, with what says its form.
 - The twin field of the project is the record of the pairing of a project sync for CoDuck, with a parent issue and
   with a GitHub Project alike (rule 876): what the sync config names on GitHub, `Config.github_root`, is the twin
   of its project. `syncrun.record_of` is the one judgement: an empty field is to be written, a field that names it

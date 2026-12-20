@@ -1161,7 +1161,11 @@ GitHub takes a hundred sub-issues of one issue at most, and the sync keeps no ta
 full: a parent issue with a hundred sub-issues has its list read anew at every look, which is one request that
 counts. A list of GitHub shows a write only some seconds later, so a sync run takes what it linked or unlinked
 itself as done, whatever the list of its next look says, and so does a sync run that starts within 15 seconds of
-that write. Each of these requests was tried on GitHub by itself; a whole sync run with a parent issue was made
+that write, but not for a write that the database holds with a time ahead of the clock. What the database holds
+for a parent issue, the sub-issues as last listed, those writes and the parents of the twins beside the list, is
+read as nothing where it is in another form than this version writes, as a later version may leave it: the list is
+then read anew, and the next sync run keeps it in the form of this version. Each of these requests was tried on
+GitHub by itself; a whole sync run with a parent issue was made
 against the stand-in for GitHub alone, so try it first on an issue you can afford to mend by hand.
 
 ## Assignees and milestone

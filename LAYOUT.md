@@ -247,7 +247,8 @@ page file or fixtures file an entry of its own.
   issue as the twin of its project, `as_twin_of_project`, why an issue can be no parent issue, `no_parent`, what
   its sync runs linked or unlinked lately, `linked_under` and `linked_lately`, the parent of each twin that it
   read by its number, `parents_beside`, with what the failure of a link keeps of it and whether it stays, `under`
-  and `as_it_failed`, the twins of the pairs that were in
+  and `as_it_failed`, what the database keeps of these as JSON, read as nothing where it is in another form,
+  `kept_json`, `sub_issues_kept` and `parents_kept`, the twins of the pairs that were in
   the project, which a look reads also outside the sync sets, `standing_in`, the projects that other sync configs
   of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
   `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`, which

@@ -1896,6 +1896,37 @@ def test_an_issue_that_waits_for_its_local_issue_is_planned_again_with_no_read_b
     assert found["created"]["local"] == [{"local": "1-search-is-slow", "github": waits, "where": PRODUCT}]
 
 
+WAITING = [
+    ("a label of both sides by its row", BOTH_FILTER + 'labels = { all = ["bug"] }\n', '[[sync.value_mappings.labels]]\nlocal = "bug"\ngithub = "defect"\n', {"labels": ["defect"]}, {"labels": ["bug"]}),
+    ("an issue status of the GitHub filter", GITHUB_FILTER + 'state = ["Todo"]\nlabels = { all = ["bug"] }\n', "", {"status": "Todo", "labels": ["bug"]}, {"labels": ["bug"]}),
+]
+
+
+@pytest.mark.parametrize(("filters", "rows", "passing", "failing"), [case[1:] for case in WAITING], ids=[case[0] for case in WAITING])
+def test_an_issue_that_waits_is_known_by_the_mappings_and_the_issue_statuses_that_the_database_holds(sync, isolated, tmp_path, monkeypatch, filters: str, rows: str, passing: dict, failing: dict):
+    """Rule 852: whether an issue that the database holds waits for its local issue is read with the attribute
+    value mappings of the sync config and the issue statuses of the repository as the database holds them, with no
+    request. A filter of both sides names a local label, which an issue on GitHub passes by the label that the row
+    of its attribute value mapping names; and a GitHub filter names an issue status, which the database holds by
+    its id. In each case the look takes the issue that passes from the database, asks for its update time and plans
+    its local issue, and neither takes nor asks about the one that does not pass."""
+    sync.github.repo(REPO)
+    waits = sync.github.issue(REPO, "Search is slow", **passing)
+    other = sync.github.issue(REPO, "Export to PDF", **failing)
+    started(sync, isolated, {}, gs.coduck_config(more=rows), name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.registered(NAME, gs.coduck_config(more=filters + ("\n" + rows if rows else "")))
+    watched(sync, monkeypatch, times=2)
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert sorted(syncrun.last_read(syncdb.Db())) == [waits, other]
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[waits]])
+    assert (set(plan.world.remotes), plan.sets.gh, plan.sets.missing_local, [(step.step, step.github) for step in plan.steps]) == ({waits}, {waits}, (waits,), [("create-local", waits)])
+
+
 def test_a_look_at_the_whole_list_asks_about_no_issue_and_plans_as_before(sync, isolated, tmp_path, monkeypatch):
     """Rules 850 and 852: a sync config whose filters give GitHub's list nothing to select by, as a choice of more
     labels than a look splits, reads the whole list, which holds every issue that changed, so it asks for no update

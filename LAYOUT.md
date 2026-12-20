@@ -213,7 +213,9 @@ page file or fixtures file an entry of its own.
 - `src/coduck/syncdb.py`: what the GitHub sync keeps on a machine, in `gh-sync/` of the state folder (`home`),
   outside every state repository: the database `sync.db` (`Db`, sqlite3, which raises its own schema), with the
   registered sync configs, the pairs cache, the issues read on GitHub, the issue statuses, the sync log, which only
-  grows, and the choices and failures that wait; beside it the sync configs as registered, the lock of a sync run
+  grows, the choices and failures that wait, and in the table `reads`, by sync config and source, the time up to
+  which a source was read and what else `syncrun.py` keeps of GitHub with a time, as that a login can be assigned
+  and the milestones of a repository; beside it the sync configs as registered, the lock of a sync run
   (`lock`, `Busy`) and the folder of open items (`open_folder`, `write_open_folder`). It runs no git and no gh.
 - `src/coduck/syncstores.py`: the two local issue stores, each a `Store` (`store_of`): CoDuck's (`CoduckStore`),
   which writes through the makers of `issues.py` and the actions of `comments.py` under the name `WRITER`, and that
@@ -255,7 +257,10 @@ page file or fixtures file an entry of its own.
   names the sync config that pairs the project otherwise, `pairing`), the plan
   (`plan_of`, with its links, `links_of`), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, and the report;
-  what GitHub can take of the assignees and the milestone of an issue, asked before either is sent (`Checks`);
+  what GitHub can take of the assignees and the milestone of an issue, asked before either is sent (`Checks`),
+  kept in the database between looks under two sources (`assignable_in`, `milestones_of`, read through `kept_json`
+  as well), asked again before a plan that sends one is carried out (`sends`, `Checks.again`) and dropped where a
+  write was refused (`Checks.drop`);
   also the registration of a sync config (`register`), the loop of `coduck gh sync watch`
   (`watch`), with what starts a sync run of it (`heard`), its one sync run (`turn`), the database that prints each
   entry of the sync log as it is written (`Told`), the output it prints to, which keeps that it was closed
@@ -263,8 +268,8 @@ page file or fixtures file an entry of its own.
   names (`located`, and `found` with its pair), what `coduck gh sync diff` shows of a pair (`differences`), and the
   recording of a choice or a try again for an open item (`take`, `retry`), with what a sync run does with them and
   the folder of open items it leaves.
-  `MAX_ROUNDS`, `CREATES_PER_HOUR`, `WRITE_PAUSE`, `DOUBT_SECONDS`, `MARGIN_SECONDS`, `SPLIT`, `ORIGIN` and
-  `POLL_SECONDS` are read from the module at each use.
+  `MAX_ROUNDS`, `CREATES_PER_HOUR`, `WRITE_PAUSE`, `DOUBT_SECONDS`, `ANSWER_SECONDS`, `MARGIN_SECONDS`, `SPLIT`,
+  `ORIGIN` and `POLL_SECONDS` are read from the module at each use.
 - `src/coduck/synccommands.py`: the commands of `coduck gh sync`: for each, the function that adds its arguments
   and the one that runs it, with its texts and what it prints as JSON, and the questions of `setup` (`Setup`), a
   parent issue among what it takes on GitHub (`parent_named`). `cli.py` holds only their rows. None of the

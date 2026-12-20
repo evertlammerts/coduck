@@ -2,7 +2,8 @@
 
 setup asks one question at a time at a terminal, from the side the user starts from, and shows before each what both
 sides hold. It is refused without a terminal, in words that name coduck gh sync new. Nothing is written before the
-last yes: the checks of new run before that question, a local project that the user asked for is made after it, and
+last yes, but for what GitHub answered about the assignees and the milestones it can take (rule 895): the checks of
+new run before that question, a local project that the user asked for is made after it, and
 a public repository gets a question of its own. Both ways in give the same sync config. A question that earlier
 answers settled is not asked, and the defaults are those of the design. Every sync config that the schema of format
 1 takes can be built. Rule 893: up to its last question setup sends the request of each check once, for its
@@ -544,6 +545,38 @@ def test_setup_writes_nothing_where_it_is_stopped_at_its_last_question(sync, sta
     assert (ran.status, ran.err) == ((0, "") if how == "no" else (1, STOPPED))
     assert ran.out.endswith(NOTHING) == (how == "no")
     assert everything(isolated, sync, tmp_path) == before and writes(sync.github) == []
+
+
+def test_setup_and_new_ask_github_afresh_what_it_can_take_and_keep_the_answers(sync, started, isolated, tmp_path):
+    """Rule 895: the look that setup makes before its last question, and the look of the plan that new prints, take
+    no answer that the database kept about what GitHub can take. Each asks whether the login of a local issue can
+    be assigned and reads the milestones of the repository, also where a setup of the same name asked the same a
+    moment before and registered nothing. Each keeps what it got under the name of its sync config: the plan of the
+    sync config that new registered asks neither."""
+    gs.seeded(isolated, {"1-fold-accents": sf.issue("Fold accents", product=PRODUCT, state="todo", assignees=["ada"], milestone="1.8.0")}, {PRODUCT: sf.product("Work"), "2-notes": sf.product("Notes")})
+    sync.github.repo(REPO, assignable=(LOGIN, "ada"), milestones=("1.8.0",))
+    asked = []
+
+    def looked(mark: int) -> None:
+        asked.append(sorted((one.op, one.path.rpartition("/")[2]) for one in sync.github.requests()[mark:] if one.op in ("assignable", "milestones")))
+
+    for _ in range(2):
+        mark = len(sync.github.requests())
+        setup = started()
+        setup.answers(*FROM_THIS_MACHINE, (LAST[0], "no"))
+        ran = setup.closed()
+        assert (ran.status, ran.err, ran.out.endswith(NOTHING)) == (0, "", True)
+        looked(mark)
+    mark = len(sync.github.requests())
+    sync.registered("work", gs.coduck_config())
+    looked(mark)
+    mark = len(sync.github.requests())
+    planned = sync.run(tmp_path, "gh", "sync", "plan", "work")
+    looked(mark)
+
+    assert (planned.status, planned.err) == (0, "")
+    assert asked == [[("assignable", "ada"), ("milestones", "milestones")]] * 3 + [[]]
+    assert (list(registered()), writes(sync.github)) == (["work"], [])
 
 
 @pytest.mark.parametrize("how", ["the end of the input", "an interrupt"])

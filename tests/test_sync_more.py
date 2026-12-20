@@ -341,6 +341,53 @@ def test_an_acceptance_never_moves_what_the_remote_holds_back_past_a_fetch(isola
     assert [g.rev_parse(store, each) for each in (sf.MAIN, lf.copy_of(sf.MAIN), lf.incoming_of(sf.MAIN))] == [taken, taken, later]
 
 
+# A git that applies the first line of a transaction of update-ref on its own and waits while the file hold is there,
+# as git, which moves the refs of a transaction one by one in the order given, shows them to a reader between two moves.
+BETWEEN_MOVES_GIT = """#!/bin/sh
+case " $* " in
+    *" update-ref "*stdin*) ;;
+    *) exec {git} "$@" ;;
+esac
+body=$(grep -v -x -e start -e prepare -e commit)
+first=$(printf '%s\\n' "$body" | head -n 1)
+rest=$(printf '%s\\n' "$body" | tail -n +2)
+printf 'start\\n%s\\nprepare\\ncommit\\n' "$first" | {git} "$@" || exit $?
+printf '%s\\n' "$first" > {folder}/held
+waited=0
+while [ -e {folder}/hold ] && [ $waited -lt 600 ]; do sleep 0.05; waited=$((waited + 1)); done
+[ -z "$rest" ] || printf 'start\\n%s\\nprepare\\ncommit\\n' "$rest" | {git} "$@"
+"""
+
+
+def test_a_read_between_the_ref_moves_of_an_acceptance_names_no_ref_rewritten_at_the_remote(isolated, coduck, start_server, tmp_path):
+    """Rules 368 and 388: an acceptance moves what the remote is seen to hold before the copy, so that a read of the
+    problems between its ref moves, which a request of the server and coduck state problems make with no lock, never
+    finds a copy ahead of what the remote holds, which names a ref rewritten by hand at the remote."""
+    store = rf.seeded(isolated)
+    coduck.ok(tmp_path, "state", "remote", "set", rf.bare(tmp_path), env=rf.configured())
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Taken by the remote")
+    taken = g.commit_of(store, sf.MAIN)
+    server = start_server(argv=gs.quiet_server())
+    folder = tmp_path / "between-moves-git"
+    folder.mkdir()
+    (folder / "git").write_text(BETWEEN_MOVES_GIT.format(git=shutil.which("git"), folder=folder))
+    (folder / "git").chmod(0o755)
+    (folder / "hold").touch()
+    script = "import sys\nfrom coduck import actions, cli, common\nwith common.chosen():\n    actions.accepted({sys.argv[1]: sys.argv[2]})\n"
+    env = environment(rf.configured()) | {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
+    accepting = subprocess.Popen([sys.executable, "-c", script, sf.MAIN, taken], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        rf.until(lambda: (folder / "held").exists(), timeout=SLACK, what="the acceptance between its ref moves")
+        problems = server.get("/api/problems").expect_ok().json["problems"]
+    finally:
+        (folder / "hold").unlink()
+        _, err = accepting.communicate(timeout=60)
+
+    assert accepting.returncode == 0, err
+    assert [found["words"] for found in problems if found["path"] == sf.MAIN] == []
+    assert [g.rev_parse(store, each) for each in (sf.MAIN, lf.copy_of(sf.MAIN), lf.incoming_of(sf.MAIN))] == [taken] * 3
+
+
 def test_a_head_the_server_records_moves_no_activity_and_one_a_person_records_does(repo, coduck, start_server, isolated, note):
     """Rule 354 as amended: the head the server records by itself, for neither side, moves no review's activity, so
     that every instance reads the same one, the commit time of the branch's head counting already; a head a person

@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime
 
 import gitfixtures as g
+import gitstarts as gs
 import statefixtures as sf
 from coduck import cli, common
 from conftest import AGENT, PRODUCT, REVIEWER, WEBUSER, Result, git_config
@@ -285,13 +286,14 @@ def written(repo, isolated) -> dict:
     return {"git": git_files, "state": state}
 
 
-def test_news_writes_nothing(repo, coduck, server, note, isolated):
+def test_news_writes_nothing(repo, coduck, start_server, note, isolated):
+    # A server whose sync takes no turn, so that it pushes nothing and records no head the branch moved to, rule 354.
+    server = start_server(argv=gs.quiet_server())
     name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     seen = server.entry(name)
     coduck.ok(repo.worktree, "review", "reply", "conversation", note("Ready for review."))
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted reply.")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
-    server.settled()
     before = written(repo, isolated)
 
     asked = [

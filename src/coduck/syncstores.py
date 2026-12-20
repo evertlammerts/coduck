@@ -226,7 +226,7 @@ class CoduckStore:
     def project_local(self, cat: issues.Catalog) -> Local | None:
         """Rules 876 to 879: the project of a project sync with a parent issue as the local side of its pair, under
         the key `project:NAME`: its title, its brief and its state, open or closed, as `title`, `text` and `state`,
-        on no board, and as its twin what its twin field names, or the parent issue where the field is empty, since
+        on no board and of no product, since it is no issue, and as its twin what its twin field names, or the parent issue where the field is empty, since
         the sync config pairs the two and a sync run writes the field. None for any other sync config, and where
         the project is gone or cannot be read, which refuses a sync run before it reads the store."""
         thing = cat.things["project"].get(str(self.config.project)) if self.config.parent is not None else None
@@ -234,7 +234,7 @@ class CoduckStore:
             return None
         stamp = issues.changed_of(cat, thing)
         values = {attribute: held_by(thing, attribute) for attribute in OF_A_PROJECT}
-        return Local(syncplan.project_key(thing.name), thing.value("twin") or self.config.parent, values, None, 0.0 if stamp is None else float(common.seconds(stamp.at)), thing.value("product"), frozenset(), False)
+        return Local(syncplan.project_key(thing.name), thing.value("twin") or self.config.parent, values, None, 0.0 if stamp is None else float(common.seconds(stamp.at)), None, frozenset(), False)
 
     def twin_now(self, local: str) -> str | None:
         kind, name = thing_of(local)

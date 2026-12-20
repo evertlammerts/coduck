@@ -712,7 +712,7 @@ def list_description(kind: str) -> str:
 def show_description(kind: str) -> str:
     known = {
         "product": "its origin, the labels it offers and those in use, how many of its issues and projects are open",
-        "project": "its product, its state, its labels, its board, its reviews, each with its state or not here",
+        "project": "its product, its state, its labels, its board, its twin, its reviews, each with its state or not here",
         "issue": "its product, its state, its labels, its assignees, its milestone, what it is a part of, its children, what blocks it and what it blocks, its pull requests, its twin and its reviews, each with its state or not here",
     }[kind]
     return f"Show {issues.ARTICLE[kind]}: {known}, its other fields, who created and changed it, its problems and its text; the last line is the version of the state repository. One that cannot be read shows its problems and its file as it is."

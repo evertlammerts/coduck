@@ -346,6 +346,12 @@ def is_project(key: str | None) -> bool:
     return key is not None and key.startswith(PROJECT)
 
 
+def own_project(config: Config, key: str) -> bool:
+    """Rule 878: whether a local key is that of the pair of the project of the sync config with its parent issue,
+    which a sync run of that sync config always merges."""
+    return config.parent is not None and config.project is not None and key == project_key(config.project)
+
+
 def place(world: World, twin: str) -> str:
     """The address an issue on GitHub has now. A twin that moved is read under the address its twin field names, and
     holds the address it moved to."""
@@ -537,7 +543,7 @@ def sets(world: World, reading: Reading) -> Sets:
     gh = frozenset(remote.address for remote in world.remotes.values() if selected_on_github(world, remote)) - {place(world, twin) for twin in reading.named_twice}
     local = frozenset(found.key for found in world.locals if found.key not in twice and selected_locally(world.config, found))
     issues = sorted((found for found in world.locals if found.values is not None and found.key not in twice), key=lambda found: order(found.key))
-    paired = {found.key: found.twin for found in issues if found.twin is not None and (found.key in local or place(world, found.twin) in gh or is_project(found.key))}
+    paired = {found.key: found.twin for found in issues if found.twin is not None and (found.key in local or place(world, found.twin) in gh or own_project(world.config, found.key))}
     return Sets(gh, local, paired, tuple(sorted(local - set(paired), key=order)), tuple(sorted(gh - named, key=order)))
 
 

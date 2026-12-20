@@ -145,7 +145,10 @@ it reads: the item as a string, and no field at all for one with no value, so th
 brackets, where one value goes stays a list, which the schema refuses.
 
 An issue of CoDuck's own state repository needs `product` as well, and may hold more fields, which the reference
-lists under [The format, version 1](reference.md#the-format-version-1). To this schema they are other fields.
+lists under [The format, version 1](reference.md#the-format-version-1). To this schema they are other fields. A
+project of the state repository may hold `twin` too, one value read in the same way, which names an issue in the
+form above or a GitHub Project, as `orgs/NAME/projects/NUMBER` or `users/NAME/projects/NUMBER`; the last of the
+cases is such a header.
 
 ## How CoDuck writes a header
 

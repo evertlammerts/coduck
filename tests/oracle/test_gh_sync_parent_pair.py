@@ -52,6 +52,7 @@ from test_gh_sync_parent import (
 import ghfixtures as gh
 import ghsyncfixtures as gs
 import statefixtures as sf
+import syncpaircases as pc
 from coduck import syncdb
 from coduck.syncvalues import Base
 from conftest import environment
@@ -639,3 +640,41 @@ def test_setup_takes_a_parent_issue_from_this_machine_and_offers_it_no_folder_of
     assert f"  The new project takes the title and the text of the parent issue: it is made as {MADE}." in said[7].splitlines()
     assert su.config_in(ran.out) == parent_config().replace(PROJECT, MADE)
     assert sorted(su.registered()) == []
+
+
+def test_a_text_of_the_parent_issue_that_opens_with_a_heading_goes_below_the_title_of_the_project(sync, isolated, tmp_path):
+    """Rules 877 and 711: the text of the parent issue is the brief of the project as it is, also where it opens
+    with a heading of level one of its own: it is written below the title of the project, as the text of a twin is
+    written below the title of its issue, and reads back as the same text, so the next sync run writes nothing."""
+    store = synced(sync, isolated, tmp_path)
+    headed = "# Goals\n\nShip it."
+    sync.github.edit(PARENT, body=headed)
+
+    found = report(sync, tmp_path)
+    again = report(sync, tmp_path)
+
+    assert written(found) == ([], [("text", digest(BRIEF), digest(headed))])
+    line = "-" * 3
+    assert project_file(store) == f"{line}\nproduct: {ONE}\nstate: open\ntwin: {PARENT}\n{line}\n# {TITLE}\n\n{headed}\n"
+    assert (written(again), again["status"], base_of("text")) == (([], []), 0, Base(headed, headed))
+
+
+def test_the_plan_of_a_world_made_by_hand_merges_the_pair_of_the_project_by_no_mapping():
+    """Rules 877 and 878, in a World made by hand: the pair of the project of a project sync with a parent issue is
+    among the pairs a plan merges whatever its filters pass, in no sync set, and merged in its title, its text and
+    its state by no attribute value mapping: open and closed are compared as they are written. It gets no step of
+    the project and none of the comments, and the plan of another sync config leaves the key alone."""
+    board_name, parent = "12-the-split-view", f"{pc.REPO}#7"
+    key = f"project:{board_name}"
+    config = pc.config("coduck", root="project", project=board_name, create_product=pc.PRODUCT, repo=None, parent=parent, fields=pc.FIELDS | {"projects", "comments"}, github=pc.syncconfig.Filter(author=("nobody",)))
+    project = pc.syncplan.Local(key, parent, {"title": "The split view", "text": "The brief.", "state": "closed"}, None, pc.CHANGED, None, frozenset(), False)
+    issue_on_github = pc.syncplan.Remote(parent, {"title": "The split view, renamed", "text": "The brief.", "state": "open"}, "node of the parent", "octocat", pc.UPDATED, frozenset())
+    held = pc.syncplan.Cached(key, parent, {attribute: Base(value, value) for attribute, value in (("title", "The split view"), ("text", "The brief."), ("state", "open"))}, None)
+
+    plan = pc.syncplan.plan(pc.world(config, [project], [issue_on_github], [held], maps={pc.REPO: {"state": pc.STATES}}))
+    other = pc.syncplan.plan(pc.world(pc.coduck_config(repo="acme/elsewhere"), [project], [issue_on_github], [held]))
+
+    assert (dict(plan.sets.paired), sorted(plan.sets.gh), sorted(plan.sets.local)) == ({key: parent}, [], [])
+    assert pc.shown(plan.steps) == [pc.step("write-github", key, parent, "state", "open", "closed"), pc.step("write-local", key, parent, "title", "The split view", "The split view, renamed")]
+    assert (dict(other.sets.paired), other.steps) == ({}, ())
+    assert [pc.syncplan.project_key(board_name), pc.syncplan.is_project(key), pc.syncplan.is_project("12-the-split-view"), pc.syncplan.is_project(None)] == [key, True, False, False]

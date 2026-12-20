@@ -231,7 +231,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `milestone`, one value; and `assignees`, a list of texts. They made no new format: a version that does not name
   them keeps them as written, and the state repository stays in format 1. The tables of `issues.py` hold them,
   `SET`, `LISTS`, `KNOWN` and `ONE_VALUE`, with `OPTIONAL` for the values a file may leave out and `EMPTIED` for
-  those a change may take away with None, the origin of a product and the twin and the milestone of an issue. A file
+  those a change may take away with None, the origin of a product, the twin of a project (rule 871) and the twin
+  and the milestone of an issue. A file
   whose twin has another form, whose twin or milestone holds two values or a value in brackets, or whose milestone holds blanks
   alone is unusable, a problem of the group `field` as a state of no kind is one of the group `state`
   (`issues.file_problems`), so that no reader takes an issue for paired by a twin it cannot read. The twin and the
@@ -249,6 +250,25 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   578, `tests/oracle/test_upgrade.py`), and a key that every view gained would be a change of every such read. The
   page's own table of the fields it knows, `KNOWN` in `page/issue.js`, does not name the three: the page shows them
   as it shows every field it does not know, as written.
+- The header of a project may hold `twin`, one value, which it may also leave out (rules 870 to 872, which
+  `tests/oracle/test_projects.py` pins): what the project is kept equal to on GitHub, an issue as `owner/repo#N`,
+  the form of the twin of an issue (`issues.TWIN`), or a GitHub Project as `orgs/NAME/projects/N` or
+  `users/NAME/projects/N` (`issues.GITHUB_PROJECT`). `issues.is_twin` says which forms the twin of each kind takes,
+  and the twin of an issue still takes an issue alone. The form of a GitHub Project is the one a sync config names
+  one in: `issues.py` stands before `syncconfig.py` in the order of the modules and `syncconfig.py` is pure, so
+  each holds the two patterns, `syncconfig.ISSUE_FORM` and `syncconfig.PROJECT_FORM` being the same texts, which
+  `tests/test_seam.py` holds. The field made no new format: a version before 1.9.0 keeps it as written and shows it
+  among the fields it does not name, and the state repository stays in format 1. The tables of `issues.py` hold it
+  for a project as they hold the twin of an issue, `SET`, `KNOWN`, `ONE_VALUE`, `OPTIONAL`, `EMPTIED` and
+  `EMPTIED_BY_USERS`: a project whose twin has another form, or holds two values or a value in brackets, is
+  unusable, a problem of the group `field` (rule 870); `project set` takes the twin and prints it, and `project
+  unset`, a command of its own, empties it and takes no other field (rule 871); and the view of a project
+  (`issues.project_view`), what `project show -j` prints and what the page reads, holds `twin` only where the
+  project holds one, as that of an issue does, `project show` prints it in a line `twin: VALUE` after the board,
+  and the routes take it as they take the twin of an issue, null taking it away (rule 872). The page shows nothing
+  new: the field stands among the fields of the header, as written. No thread of a project is mirrored, whatever
+  its twin names (`comments.has_twin`). The core reads and writes the field with no module of the GitHub sync, and
+  what it names is checked by its form alone.
 - A change of a value (a title, a state, a product, an origin, a twin or a milestone), a text or a list may name the
   value or the list it was made over (`over`), and is refused when the thing holds another by then, for a list
   another sequence of items where the change would change it; a text over another text is merged by lines with it
@@ -1120,7 +1140,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `syncgithub.GitHub` builds every request and reads every answer, and sends nothing
   but the requests its methods name (rule 697). None deletes an issue, a comment or an item of a GitHub Project,
   the only removals being those of a label and of assignees of an issue, and none transfers an issue (rules 686 and
-  687). Labels and assignees go as additions and removals and never in an update (rule 695). A create names no
+  687). None takes a sub-issue from the parent it has: no request names `replaceParent` or `replace_parent` (rule
+  875), which the stand-in takes for no request of the GitHub sync and the check after every test names. Labels and assignees go as additions and removals and never in an update (rule 695). A create names no
   issue status and no state, and an issue status is written by its node id in a request of its own, which
   `set_status` sends only for one that the issue statuses it read or was given with `known` name: one of the
   category duplicate, and one that no list names, whose category it cannot tell, are refused before they are sent
@@ -1594,6 +1615,102 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   items as GitHub was seen to, and answers every other word of a query with no item and no error. The request by node
   ids is that of rule 852 with the field `projectItems` of GitHub's published schema, which the request for the items
   of one issue asks for as well, and was not run against GitHub with it.
+- A project sync names one of two things on GitHub (rule 873): a GitHub Project, `project.github.project`, or a
+  parent issue, `project.github.parent`, an issue as `OWNER/NAME#N` (`syncconfig.PARENT`), whose direct sub-issues
+  are the board of the project. The schema and the checks by hand take exactly one of the two; with `project`,
+  `create_in` stays required, which the schema says with `if` and `then` and `syncconfig.table` with `with_it`, so
+  that the two name the same key, and with `parent` it may be left out and is the repository of the parent issue
+  (`Config.create_repo`). A parent issue with `[project.files]` is refused beyond the schema, with the key
+  `project.github.parent` (`syncconfig.a_parent_is_of_coduck`): a folder of files has no title, no brief and no
+  state to pair with an issue. The format of a sync config stays 1. `Config` holds the parent issue as `parent`,
+  and `Config.github_root` is what a project sync is rooted in on GitHub, the one of the two that the sync config
+  names. Everything that reads the side of GitHub of a project sync reads that name: `syncplan.projects_key`,
+  `syncplan.member`, `syncplan.selected_on_github`, the `where` of a step `put-in` and `take-out`, the login of an
+  entry (`Run.begin`), the failure name and `syncrun.github_side`. A look gives each direct sub-issue of the parent
+  issue the address of that issue among its `Remote.projects`, where the name of a GitHub Project stands, so that
+  the merge of `projects`, the sync sets, the sync base and the failures of rules 765 to 777 hold for both with no
+  second code path. A filter on `projects` still names GitHub Projects alone, whose items a look lists as a
+  product sync lists them. Add a third thing a project sync can be rooted in by giving `github_root` its name, and
+  never by a branch on `config.parent` in the plan.
+- A look of a project sync with a parent issue reads two things, and while nothing changed on GitHub nothing else
+  (rule 874, `syncrun.read_children`): the parent issue by its number, with the tag the database holds for it, and
+  the list of its direct sub-issues, `GET repos/OWNER/NAME/issues/N/sub_issues` (`GitHub.sub_issues`), with the tag
+  that the database keeps for this sync config and this list, each page after the first at the address GitHub
+  named (rule 691). Both are answered as not modified at no cost. `reached` asks nothing about a parent issue, so
+  that the look's own read of it is the one request; the request for the login stays, as for every command. The
+  list holds each sub-issue as a whole issue and its tag moves with every change of the list and of an issue in
+  it, which was seen on GitHub: answered anew, each issue is taken from the list with no read by its number,
+  and the look gives the list and its tag to `Run.keep`, as it gives a time read up to; answered as not modified,
+  the sub-issues are those the list last named, with the values the database holds. What the list last named is
+  kept in the table `reads`, under the source `syncrun.sub_issues_of`, as the JSON list of the addresses in the
+  place of a time, and never read from the column `projects` of an issue, which every sync config that keeps the
+  issue writes over with its own. The tag is sent only while the database holds every issue of that list, and a
+  list whose first page was full names no tag (rule 692), so that the next look reads it whole. The list takes no
+  filter, so nothing of the filters is sent, and no request of `update_times`, `memberships`, `items` or `project`
+  is sent for the parent issue. A pull request among the sub-issues is left out with no report. A parent issue
+  that gh cannot read, that is gone, that moved to another repository or that is a pull request refuses the look,
+  `new` and `setup` in the words of `syncrun.no_parent`. The stand-in for GitHub holds sub-issues as GitHub was
+  seen to: one parent for an issue, the list in the order added and paged by number, the parent named in the JSON
+  of a sub-issue alone, so that the tag of the parent issue stays when a sub-issue is added, and no update time
+  moved by a link.
+- A twin is linked under the parent issue and unlinked by the node ids of the two, in GraphQL (rule 875,
+  `Run.set_child`, which `Run.set_member` calls for a parent issue). Before it links, the step asks GitHub for the
+  parent that the twin has now (`GitHub.parent_of`): with none it sends `addSubIssue`; with this parent it sends
+  nothing and is done; with another parent it is refused, in words that name that parent, as a failure of
+  `projects` of the pair that stays until a side changes or the user asks to try again, since GitHub gives an
+  issue one parent and the sync never takes an issue from another. GitHub answers a link of an issue that is a
+  sub-issue already, of this parent or of another, with one message for both, so the sync asks first and never
+  reads that message to tell them apart. An unlink sends `removeSubIssue`, which GitHub answers as done also for an
+  issue that is no sub-issue; nothing is archived. Each write answers the parent that the twin has after, and a
+  write after which that is another than was sent has failed. A list of GitHub shows a write only some seconds
+  later, so a sync run keeps what it linked and unlinked itself (`Sides.linked`, emptied by `Sides.anew`), and a
+  later look of that sync run takes those issues as sub-issues, or as none, whatever its list says: without that,
+  a round after a create would read the new twin as unlinked and take its issue off the board. An open step of
+  the project is finished by asking for the parent that the twin has (`Run.is_member`).
+- The twin field of the project is the record of the pairing of a project sync for CoDuck, with a parent issue and
+  with a GitHub Project alike (rule 876): what the sync config names on GitHub, `Config.github_root`, is the twin
+  of its project. `syncrun.record_of` is the one judgement: an empty field is to be written, a field that names it
+  is left, an owner and a repository read without regard to case, and a field that names anything else refuses
+  the command, in `syncrun.ANOTHER_TWIN`. `registration` makes it, so `new` and `setup` refuse; `at_home` makes
+  it, before GitHub is asked anything, so a plan, a sync run and a turn of a watch refuse; and `looked` makes it
+  again and tells the World (`World.record`), from which `syncplan.record_steps` makes the step `pair-project`
+  (`syncplan.RECORD`), the first of the plan. That step is one of `syncplan.WRITES`, since it writes the local
+  side: `Run.record` commits `begun` before the write, which the store makes by the maker of `project set`
+  (`CoduckStore.pair_project`), and `done` after it, and `Run.finish_records` ends one that an earlier sync run
+  left open. The report lists it under `pulled`, with `twin` in the place of a sync attribute, so that the keys of
+  a report stay what they were. `retire` leaves the field. With a GitHub Project the field is this record and
+  nothing else of the project is synced. A project sync whose project holds the field already plans no such step,
+  which is how the tests of a project sync that are about something else seed their project.
+- With a parent issue the project and that issue are a pair of the sync (rules 877 to 879), merged by the machinery
+  of every pair and by no second one. The store of CoDuck gives the project as a local issue of the key
+  `project:NAME`, NAME its full name (`syncplan.project_key`, `CoduckStore.project_local`), with its title, its
+  brief and its state as `title`, `text` and `state`, on no board and of no product, and as its twin what its
+  field names or, where that is empty, the parent issue, since the sync config pairs the two; the look gives the
+  parent issue as its twin with the same three sync attributes (`syncrun.as_twin_of_project`), the state as `open`
+  or `closed`, the two states of a project, an issue being closed whatever its issue status and its reason. So
+  `read_pairs`, `merged`, `steps_of`, the sync base, `take`, `diff`, `retry`, the failures, the open items and the
+  folder of open items hold for it as they are. What is of this pair alone is said where it differs: it is merged
+  by no attribute value mapping (`syncplan.merged`); it is in `paired` whatever the filters and `since` say and in
+  no other set (`syncplan.own_project`, rule 878), so it gets no create and counts as no issue; it has no step of
+  the project and none of the comments; `Run.send` writes its state as an update of the issue with the plain
+  state, closed as completed or open, and sets no issue status; and the database keeps the parent issue as the
+  issue it is (`Paired.whole`), never as the twin of a project, since a product sync of its repository reads the
+  same row. Labels, assignees, milestone and comments are never merged for it: neither side of the pair holds
+  them. A text is written by the makers of `project text` and `project set`, headed as for an issue. The pairs
+  cache of a state repository holds the pairs of every sync config of it, and a sync config whose store gives no
+  such project would read this pair as one whose local issue is gone and drop it: a look reads the pairs through
+  `syncrun.own_pairs`, which leaves the pair of the project of another sync config out. The ISSUE of `diff`, `take`
+  and `retry` is `project:` and a project, in full, by its id or by its words (`syncrun.located`), and a bare id
+  names an issue (rule 879). A local issue whose twin field names the parent issue names the twin of the project,
+  and the two are named twice, as two local issues that name one twin are.
+- `new` takes a sync config with a parent issue, and `setup` takes a parent issue where it asks what to sync with
+  on GitHub (rule 880), as `OWNER/NAME#N` or as the address of its page (`synccommands.parent_named`), wherever a
+  project of CoDuck is or can be the local side; a line says so once, above the question, and the lines of the
+  questions stay what they were. It then goes the way of a project sync with a project of CoDuck and offers no
+  folder of files. A project that it makes for a parent issue takes the title of that issue, its text as the brief
+  and its state, written after the last yes by the makers of `project new`, `project text` and `project set`, so
+  that the first sync run finds a pair whose values are equal and has nothing to settle. The repository of the
+  parent issue is the default for a new twin, and the sync config then leaves `create_in` out.
 - The GitHub sync sends GitHub no assignee and no milestone that it cannot take (rules 780 to 782): GitHub refuses a
   whole create that names a login it cannot assign, and a whole update that names a milestone the repository lacks.
   What GitHub can take is asked and never assumed (`syncrun.Checks`): whether a login can be assigned to the issues

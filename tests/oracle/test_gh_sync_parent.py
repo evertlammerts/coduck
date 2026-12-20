@@ -1093,6 +1093,31 @@ def test_list_with_an_issue_reads_the_sub_issues_as_the_list_last_named_them(syn
     assert sets_of(PARENT) == {}
 
 
+@pytest.mark.parametrize("other", ["able", "work"])
+def test_list_with_an_issue_reads_the_store_anew_for_a_project_sync_with_a_parent_issue(sync, isolated, tmp_path, other):
+    """Rules 722 and 879: coduck gh sync list ISSUE reads the local issue store once for the sync configs of a state
+    repository that name no parent issue, and anew for a project sync with a parent issue, whose read holds its
+    project as a local issue. So a product sync of the repository of the parent issue is worked out with its own
+    local issues, among which that project is none, and with the project as one that another sync config pairs:
+    the parent issue is in no set of it, whichever of the two sync configs comes first by its name. A sub-issue of
+    that repository is in a set of both."""
+    hub(sync)
+    twin = child(sync, "Fold accents", status="Todo")
+    started(sync, isolated, {}, ())
+    sync.registered(other, gs.coduck_config(product=ONE, repo=WORK))
+    report(sync, tmp_path)
+    report(sync, tmp_path, name=other)
+
+    def sets_of(named: str) -> dict[str, list[str]]:
+        ran = sync.run(tmp_path, "gh", "sync", "list", "-j", named)
+        assert ran.status == 0, (ran.status, ran.out, ran.err)
+        return {one["name"]: one["sets"] for one in json.loads(ran.out)["configs"]}
+
+    assert sets_of(PARENT) == {}
+    assert sets_of(twin) == {NAME: ["gh"], other: ["gh"]}
+    assert sets_of("1-fold-accents") == {NAME: ["local", "paired"], other: ["local", "paired"]}
+
+
 def test_a_sync_run_right_after_another_takes_what_that_one_linked_as_made(sync, isolated, tmp_path):
     """Rule 875: a list of GitHub shows a write only some seconds later, and the database keeps what a sync run
     linked under the parent issue or unlinked, with the time. A sync run that starts within the seconds of doubt

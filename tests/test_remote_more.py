@@ -270,6 +270,8 @@ def test_a_failed_push_is_not_tried_again_but_the_next_change_and_try_again_push
 
     assert (again.status, again.json["url"], again.json["pending"], again.json["last"]) == (200, str(remote), True, failed["last"])
     rf.landed(remote, store, SLACK, "the push of Try again")
+    # A turn already under way when Try again was asked may push first, while the turn of Try again is still due.
+    rf.until_view(server, lambda found: not found["pending"], SLACK, "the turn of Try again")
     assert rf.until_view(server, rf.went, SLACK, "Try again went through")["pending"] is False
 
 

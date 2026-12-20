@@ -3105,7 +3105,14 @@ to the state repository, no file, and no sync config. After it, in this order, i
 asked for, open and about the product named, under the name of the command user as `coduck project new` makes one,
 and prints `created project NAME, open`; writes the file, which it never writes over, and prints `wrote FILE`; and
 runs the checks of `new` once more and registers the sync config with the bytes of that file, printing `registered
-sync config NAME: LOCAL with GITHUB` and no plan again. Where a file came to be at the path since its question,
+sync config NAME: LOCAL with GITHUB` and no plan again. Up to its last question `setup` sends the request of a
+check once: the questions, the checks of `new` and the plan each read the login, the repository, the parent issue
+or the GitHub Project, and the issue statuses of a repository, and each of these requests, which reads one thing
+by its name, is answered from what GitHub answered the first one. A list, a search and a count are sent by each
+that asks for one. Where `setup` does not take an answer because of what it read of a repository, a GitHub Project
+or a parent issue, it forgets what GitHub answered, so that the same answer, typed again, is read anew. The checks
+after the yes ask GitHub again, each thing once, since they are there to find what changed since the first ones:
+`new` sends each request of its checks once as well. Where a file came to be at the path since its question,
 `setup` is refused with `the sync config cannot be written to FILE: File exists; nothing was registered`. Where the
 checks refuse the sync config then, or the repository in which twins are made turned public since they first ran,
 the file stays, and the refusal names `coduck gh sync new NAME FILE` as what registers it once that is mended. A no
@@ -3686,7 +3693,9 @@ write, and `found`, `renamed`, `drop`, `conflict`, `waits`, `merged`, which mark
 and that was merged by lines and written, to each side that held another text, `gone`, `skip`, `left`, `back`,
 `stays-local`, `take` and `retry`, which do not.
 `left` says that a pair is in no sync set of the sync config any more, and `back` that it came into one: after it
-had left, or, for a pair that the sync config did not make, the first time the sync config merges it. An entry
+had left, or, for a pair that the sync config did not make, the first time the sync config merges it. Each is said
+once: a step of the project, `put-in`, `take-out` or `move`, says nothing of the sync sets, since a sync run also
+takes one for a pair in no sync set, as for an issue in `inbox` whose twin was unlinked. An entry
 `take` names a choice of `coduck gh sync take` that the sync run took out of those that wait: it holds the side as
 `{"side": SIDE}`, SIDE being `local`, `github`, `merged` or `file`, in `to` where the choice was written, and in
 `from` where it was dropped because it had nothing left to settle. An entry `retry` names a failure that
@@ -3908,7 +3917,9 @@ which GitHub holds another than was sent has failed. A file is moved only to a p
 is as the sync run read it. No other project of either issue changes, and neither issue is closed or deleted. A plan
 shows such a step as `put into`, `take out of` or `move to`, with the project or the path, and a report holds it in
 `pushed`, for the GitHub Project, or in `pulled`, for the board or the file, with the attribute `projects` and
-`from` and `to` as `true` and `false`. A plan takes the steps of the project after the writes of every pair. Once
+`from` and `to` as `true` and `false`; with a parent issue, a step that found the twin as it was to leave it and
+sent nothing is in neither (see [A project sync with a parent issue](#a-project-sync-with-a-parent-issue)). A plan
+takes the steps of the project after the writes of every pair. Once
 both issues are out, the pair is in no sync set of the sync config, and a sync run leaves it alone. A pair for
 which the pairs cache holds that an issue of it was in the project is merged in `projects` also where it is in no
 sync set, as one whose local issue is in `inbox`, which the default filter does not pass, as far as the look knows
@@ -3975,7 +3986,12 @@ none, so that it is read whole at the next look. The list takes no filter, so th
 nothing of them is sent. A pull request in the list is left out with no report. A twin that a local issue of the
 sync set names and that the list lacks is read by its number, and so is the twin of a pair in no sync set for
 which the pairs cache holds that it was in the project, where the database holds it, so that the plan knows that
-it is no sub-issue any more. GitHub takes a hundred sub-issues of one issue at most: the list of a parent issue
+it is no sub-issue any more. Such a read carries the tag of the last answer for the twin, and its answer names the
+parent that the twin has, as `parent_issue_url`: the database keeps that parent for the sync config, with the tag,
+so that an answer of not modified says which parent the twin has still. The twin of a failure that names a parent
+(see "The board" below) is read with its tag only while the database holds the parent of the read which that tag
+is of, and else with none, which is answered anew: the database holds one tag for an issue, and every read of it
+by its number renews it, also one of another sync config. GitHub takes a hundred sub-issues of one issue at most: the list of a parent issue
 that holds a hundred fills its first page, names no tag, and is read anew at every look, by one request that
 counts. No list of items, no GitHub Project and no update times are asked for, but for the GitHub Projects that a
 filter on `projects` names, whose items are listed as a product sync lists them. `coduck gh sync list ISSUE`, which
@@ -3986,13 +4002,23 @@ that the twin has now, by the node id of the twin. With none, it sends `addSubIs
 parent issue and the twin. With this parent, it sends nothing, and the step is done. With another parent, the step
 has failed for good: `its twin is a sub-issue of OTHER on GitHub, which gives an issue one parent, and the GitHub
 sync never takes an issue from another parent: unlink it from OTHER there, or take the local issue off the board`,
-a failure of `projects` of the pair that stays until the issue leaves the board or its twin becomes a sub-issue of
-the parent issue, or until `coduck gh sync retry ISSUE`. No request of the sync names `replaceParent` or
-`replace_parent`, by which GitHub takes a sub-issue from its parent. A link that GitHub refuses is the same
-failure, with what GitHub answered. `take-out` to GitHub asks for the parent of the twin first as well, and sends
+a failure of `projects` of the pair. No request of the sync names `replaceParent` or `replace_parent`, by which
+GitHub takes a sub-issue from its parent. A link that GitHub refuses is the same failure, with what GitHub
+answered. The failure of a link keeps the parent that the step found the twin under, none for a link that GitHub
+refused, and stays while the issue stands on the board, its twin is no sub-issue of the parent issue, and the twin
+has that very parent, as far as the look knows which it has, or until `coduck gh sync retry ISSUE`. So a twin that
+someone unlinked from OTHER is linked by the next sync run, with no `retry`, and one that was moved under a third
+issue fails anew, in the words for that issue. A failure of a link that CoDuck 1.9.0 kept names no parent: it
+stays while the read of its twin is answered as not modified, and is tried again once that answer is new,
+whatever changed on the twin. `take-out` to GitHub asks for the parent of the twin first as well, and sends
 `removeSubIssue` with the same two node ids only where that is the parent issue: a twin that has no parent, or
 another one by then, is no sub-issue of the parent issue already, nothing is sent, and the step is done, so no
-unlink reaches an issue of another parent. Nothing is archived. The answer of each write names the parent that the
+unlink reaches an issue of another parent. A step that sent nothing, since it found the twin as it was to leave
+it, moves the sync base as one that wrote, and its last entry of the sync log says in its `answer` what it found:
+`the twin was a sub-issue of the parent issue already, so nothing was sent`, `the twin was no sub-issue of the
+parent issue any more, so nothing was sent`, or `the twin was no sub-issue of the parent issue any more but one of
+OTHER, so nothing was sent`. A report lists such a step in no list, neither in `pushed` nor in another, and prints
+no line for it. Nothing is archived. The answer of each write names the parent that the
 twin has after, and a write after which that is another than was sent has failed. A new twin is linked by a
 request of its own once its `twin` field is written and before its pair is committed, as a new twin of a GitHub
 Project is put in. A list of GitHub shows a write some seconds later, so an issue that a sync run linked or

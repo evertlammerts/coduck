@@ -3101,7 +3101,9 @@ read, it prints in their place that the board starts empty, so that a first sync
 and a local issue for each issue of the GitHub Project that the filters pass. Where the repository in which twins
 are made is public it asks `The repository OWNER/NAME is public: anyone can read everything that is synced there. Go
 on? [no]`, and last `Register it? [yes]`. Up to the yes to that last question it writes nothing: not to GitHub, not
-to the state repository, no file, and no sync config. After it, in this order, it makes the local project the user
+to the state repository, no file, and no sync config, but for what GitHub answered about the assignees and the
+milestones it can take, which the database of the sync keeps. After it, in this order, it makes the local project
+the user
 asked for, open and about the product named, under the name of the command user as `coduck project new` makes one,
 and prints `created project NAME, open`; writes the file, which it never writes over, and prints `wrote FILE`; and
 runs the checks of `new` once more and registers the sync config with the bytes of that file, printing `registered
@@ -3756,7 +3758,10 @@ one.
   that a login can be assigned in a repository, in the spelling GitHub gave, and the milestones of a repository
   with their numbers. A look takes such an answer in the place of the request while it is younger than an hour,
   counted from the answer, and asks again after it, keeping the new answer; so a look with nothing changed sends
-  none of these requests within the hour. What GitHub cannot take is not kept: every look asks again about a login
+  none of these requests within the hour. An answer whose time is ahead of the clock, as one kept before the clock
+  was set back, is asked again, and so is one that the database holds in a form this version does not keep, as
+  another version or an edit by hand may leave it: the look asks GitHub, never fails for it, and keeps the answer
+  in its place. What GitHub cannot take is not kept: every look asks again about a login
   that was answered as one that cannot be assigned, with the list of the logins after it as before, and reads the
   milestones again where a local issue holds a milestone that the kept list lacks, so the sync run after a login
   was given access, or a milestone was made, sends it. A look whose filters name a milestone reads the milestones

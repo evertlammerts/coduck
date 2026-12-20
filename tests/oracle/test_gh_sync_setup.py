@@ -2,7 +2,8 @@
 
 setup asks one question at a time at a terminal, from the side the user starts from, and shows before each what both
 sides hold. It is refused without a terminal, in words that name coduck gh sync new. Nothing is written before the
-last yes: the checks of new run before that question, a local project that the user asked for is made after it, and
+last yes, but for what GitHub answered about the assignees and the milestones it can take (rule 895): the checks of
+new run before that question, a local project that the user asked for is made after it, and
 a public repository gets a question of its own. Both ways in give the same sync config. A question that earlier
 answers settled is not asked, and the defaults are those of the design. Every sync config that the schema of format
 1 takes can be built.

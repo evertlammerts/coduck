@@ -1872,6 +1872,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   holds them and reads none of them. A look takes such an answer while it is younger than `syncrun.ANSWER_SECONDS`,
   an hour, counted from the answer and not from the last look that took it, and asks GitHub otherwise, keeping
   what it gets (`Checks.assignable`, `Checks.milestones`); so `plan_of` keeps these answers too, and nothing else.
+  An answer of a time ahead of the clock, as one kept before the clock was set back, is not taken either: it is
+  asked again (`syncrun.young`), since it would else be taken until the clock reached that time and for an hour
+  more. No format number tells the versions that write these rows apart, so a row, or the answer about one
+  login in it, that holds another form than this version keeps there is nothing kept, and never an error of the
+  look: no JSON, as the time that the other sources hold, another JSON value, a time that is no number, a spelling
+  that is no text, a number of a milestone that is no whole number (`Checks.kept_logins`,
+  `Checks.kept_milestones`). The look asks GitHub, and what it keeps takes the place of what was there.
   Only what GitHub can take is kept. That a login cannot be assigned is asked by every look, and a kept list of
   milestones that lacks a title asked for is read anew, since the login may have been given access and the
   milestone made since: the sync run after that sends them, as before. A kept answer goes into no request. A look
@@ -1971,8 +1978,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   why `coduck watch` names it though the sync wrote it; an address and an edit are written as `syncstores.WRITER`.
 - `coduck gh sync setup` is the guided way to a sync config, for a person at a terminal (rules 805 to 809): it is
   refused where its standard input is none, in words that name `new`. It reads both sides to show what is there and
-  writes nothing, anywhere, before the yes to its last question: no file, no project, no sync config, and no request
-  that writes to GitHub. Before that question it runs `syncrun.registration`, the checks of `new` and no others, on
+  writes nothing, anywhere, before the yes to its last question, but for the answers of rule 895 in the database of
+  the GitHub sync: no file, no project, no sync config, and no request that writes to GitHub. Before that question
+  it runs `syncrun.registration`, the checks of `new` and no others, on
   the text it built, so that a sync config that `new` refuses makes no project and no file, and prints the end of
   the plan of a first sync run (`syncrun.first_plan`, `syncplan.summary_lines`), which writes nothing as `plan_of`
   writes nothing, and keeps in the database of the GitHub sync what `plan_of` keeps there, the answers of rule 895;

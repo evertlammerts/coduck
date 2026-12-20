@@ -3369,6 +3369,13 @@ def milestones_of(repo: str) -> str:
     return f"milestones of {repo}"
 
 
+def young(at: float) -> bool:
+    """Rule 895: whether a look takes an answer that the database kept at that time, in seconds since the epoch:
+    it is younger than `ANSWER_SECONDS`, and not of a time ahead of the clock, as one kept before the clock was set
+    back, which would else be taken until the clock reached that time and for `ANSWER_SECONDS` more."""
+    return 0 <= time.time() - at < ANSWER_SECONDS
+
+
 @dataclass
 class Checks:
     """Rules 781 and 782: what one sync run asked GitHub before it sends an assignee or a milestone: whether a login
@@ -3381,8 +3388,9 @@ class Checks:
 
     Rule 895: what GitHub can take is kept between looks, in the database, for the sync config of the name: that a
     login can be assigned (`assignable_in`) and the milestones of a repository (`milestones_of`), each with the time
-    of the answer. A look takes such an answer while it is younger than `ANSWER_SECONDS`, unless its command asks
-    afresh, and asks GitHub otherwise, once, keeping the answer. `taken` holds the logins, and `kept` the
+    of the answer. A look takes such an answer while it is younger than `ANSWER_SECONDS` (`young`), unless its
+    command asks afresh, and asks GitHub otherwise, once, keeping the answer; what the database holds there in
+    another form is no answer (`kept_logins`, `kept_milestones`). `taken` holds the logins, and `kept` the
     repositories, whose answer here is one that the database kept and GitHub was not asked for, and `unkept` the
     logins whose answer of this sync run the database does not keep yet. That a login cannot be assigned is never
     kept, so each look asks about it; a kept list of milestones that lacks a title asked for is read anew; and a
@@ -3401,16 +3409,35 @@ class Checks:
     unkept: set[tuple[str, str]] = field(default_factory=set)
 
     def held(self, source: str) -> Any:
-        """Rule 895: what the database keeps for the sync config under a source of answers, None for nothing."""
+        """Rule 895: what the database keeps for the sync config under a source of answers, None for nothing and
+        for what is no JSON."""
         said = self.db.read_of(self.name, source)[0]
-        return None if said is None else json.loads(said)
+        try:
+            return None if said is None else json.loads(said)
+        except ValueError:
+            return None
 
-    def keep(self, source: str, answers: Callable[[Any], Any]) -> None:
-        """Rule 895: keeps under a source what `answers` makes of what the database keeps there, in one
-        transaction, and nothing where that is None. A database that stayed busy keeps nothing."""
+    def kept_logins(self, repo: str) -> dict[str, list]:
+        """Rule 895: the logins that the database keeps as ones GitHub can assign in the repository, each with how
+        GitHub spells it and the time of that answer. The rows of the database are read and written by every
+        version of its format, so what the row holds in another form than that is no answer."""
+        found = self.held(assignable_in(repo))
+        return {login: kept for login, kept in found.items() if isinstance(kept, list) and len(kept) == 2 and isinstance(kept[0], str) and type(kept[1]) in (int, float)} if isinstance(found, dict) else {}
+
+    def kept_milestones(self, repo: str) -> tuple[float, dict[str, int]] | None:
+        """Rule 895: the time at which the database kept the milestones of the repository, and the number of each by
+        its title; None for nothing, and for a row in another form than that, as `kept_logins` reads one."""
+        found = self.held(milestones_of(repo))
+        if isinstance(found, list) and len(found) == 2 and type(found[0]) in (int, float) and isinstance(found[1], dict) and all(type(number) is int for number in found[1].values()):
+            return found[0], found[1]
+        return None
+
+    def keep(self, source: str, answers: Callable[[], Any]) -> None:
+        """Rule 895: keeps under a source what `answers` gives, which it makes inside the transaction of the write,
+        and nothing where that is None. A database that stayed busy keeps nothing."""
         try:
             with self.db.transaction() as connection:
-                found = answers(self.held(source))
+                found = answers()
                 if found is None:
                     connection.execute("DELETE FROM reads WHERE config = ? AND source = ?", (self.name, source))
                 else:
@@ -3427,8 +3454,8 @@ class Checks:
         self.unkept -= {(repo, login) for login in fresh}
         now = time.time()
 
-        def answers(had: dict[str, list] | None) -> dict[str, list]:
-            return {login: found for login, found in (had or {}).items() if login not in fresh} | {login: [spelled, now] for login, spelled in fresh.items() if spelled is not None}
+        def answers() -> dict[str, list]:
+            return {login: found for login, found in self.kept_logins(repo).items() if login not in fresh} | {login: [spelled, now] for login, spelled in fresh.items() if spelled is not None}
 
         if fresh:
             self.keep(assignable_in(repo), answers)
@@ -3458,8 +3485,8 @@ class Checks:
         as this sync run holds it, else as the database kept it within `ANSWER_SECONDS`, and else as GitHub answers
         now (`ask`)."""
         if (repo, login) not in self.logins:
-            found = None if self.afresh else (self.held(assignable_in(repo)) or {}).get(login)
-            if found is None or time.time() - found[1] >= ANSWER_SECONDS:
+            found = None if self.afresh else self.kept_logins(repo).get(login)
+            if found is None or not young(found[1]):
                 return self.ask(github, repo, login)
             self.logins[(repo, login)] = found[0]
             self.taken.add((repo, login))
@@ -3470,7 +3497,7 @@ class Checks:
         found = attempt(lambda: github.milestones(repo))
         self.numbers[repo] = found
         self.kept.discard(repo)
-        self.keep(milestones_of(repo), lambda _: [time.time(), dict(found)])
+        self.keep(milestones_of(repo), lambda: [time.time(), dict(found)])
         return found
 
     def milestones(self, github: GitHub, repo: str, titles: Iterable[str] = (), sure: bool = False) -> Mapping[str, int]:
@@ -3479,8 +3506,8 @@ class Checks:
         that the database kept is read anew on GitHub where it lacks one of the titles given, which may have been
         made there since, and where a request is to carry one of its numbers, `sure`."""
         if repo not in self.numbers and not self.afresh:
-            found = self.held(milestones_of(repo))
-            if found is not None and time.time() - found[0] < ANSWER_SECONDS:
+            found = self.kept_milestones(repo)
+            if found is not None and young(found[0]):
                 self.numbers[repo] = found[1]
                 self.kept.add(repo)
         if repo not in self.numbers or (repo in self.kept and (sure or any(title not in self.numbers[repo] for title in titles))):
@@ -3511,11 +3538,11 @@ class Checks:
             self.taken = {key for key in self.taken if key[0] != repo}
             self.unkept = {key for key in self.unkept if key[0] != repo}
             self.listed.pop(repo, None)
-            self.keep(assignable_in(repo), lambda _: None)
+            self.keep(assignable_in(repo), lambda: None)
         if "milestone" in attributes:
             self.numbers.pop(repo, None)
             self.kept.discard(repo)
-            self.keep(milestones_of(repo), lambda _: None)
+            self.keep(milestones_of(repo), lambda: None)
 
     def number(self, github: GitHub, repo: str, title: str) -> int:
         """Rule 782: the number of the milestone of that title, by which GitHub takes it. A title the repository

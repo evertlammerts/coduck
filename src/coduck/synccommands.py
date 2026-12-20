@@ -1064,7 +1064,7 @@ def setup_arguments(sub: argparse.ArgumentParser) -> None:
         "which product or project in CoDuck, or which folder of Markdown files; where a new issue is made; which issues, all of them or those that the filters pass; what is synced; "
         "which state and which issue status mean the same, where the built-in table has no counterpart for one; more settings, only after a yes; the name; and the file the sync config is kept in, which is yours to keep. "
         "The return key takes the default where a question has one, which it shows; a question that names a thing has none and is asked again. It then prints the sync config, runs the checks of coduck gh sync new, prints what a first sync run would create on each side with the links of coduck gh sync plan, "
-        "asks once more where the repository in which twins are made is public, and asks whether to register. It writes nothing before the yes to that last question: after it, it makes a local project that you asked for, "
+        "asks once more where the repository in which twins are made is public, and asks whether to register. It writes nothing before the yes to that last question, but for what GitHub answered about the assignees and the milestones it can take, which the database of the GitHub sync keeps for an hour: after it, it makes a local project that you asked for, "
         "for a parent issue with the title and the text of that issue, writes the file, and registers the sync config. "
         "A no ends it with 0, and an end of the input or an interrupt with 1, each with nothing written. It makes no product, no repository and no GitHub Project. "
         "It needs gh, GitHub's command line program, on the PATH."
@@ -1074,11 +1074,12 @@ def setup_arguments(sub: argparse.ArgumentParser) -> None:
 def setup_command(args: argparse.Namespace) -> int:
     """Rules 805 and 806: asks the questions of setup at a terminal, prints the sync config their answers give, runs
     the checks of new, prints what a first sync run would create with the links of plan, and asks, for a public
-    repository once more, whether to register it. Nothing is written before the yes to its last question: then the
-    local project that the user asked for is made, as coduck project new makes one, the file is written, and the
-    sync config is registered from its bytes once the checks of new held again. Rule 880: a project made for a
-    parent issue then gets the text of that issue as its brief, by the maker of project text, and is closed where
-    that issue is."""
+    repository once more, whether to register it. Nothing is written before the yes to its last question, but for
+    what GitHub answered about the assignees and the milestones it can take, which the look of that plan keeps in
+    the database of the GitHub sync (rule 895): then the local project that the user asked for is made, as coduck
+    project new makes one, the file is written, and the sync config is registered from its bytes once the checks
+    of new held again. Rule 880: a project made for a parent issue then gets the text of that issue as its brief,
+    by the maker of project text, and is closed where that issue is."""
     if not sys.stdin.isatty():
         raise common.Refused(NO_TERMINAL)
     setup = Setup()

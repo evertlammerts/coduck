@@ -26,6 +26,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -1016,6 +1017,80 @@ def test_a_look_within_the_hour_takes_what_github_can_take_from_the_database(syn
     assert syncrun.ANSWER_SECONDS == 3600
 
 
+def test_a_look_within_the_hour_takes_a_login_in_the_spelling_github_gave(sync, isolated, tmp_path):
+    """Rules 841 and 895: the database keeps a login that can be assigned as GitHub spells it, under the login that
+    was asked about. A login that a local issue writes in another case than its account is answered 404, and the
+    look finds it in the list of the logins that can be assigned. A look within the hour sends neither that question
+    nor the list, and its plan is that of the look that asked: the add of the login as GitHub spells it. The sync run
+    after it asks again, and sends that spelling."""
+    sync.github.repo(REPO, assignable=(LOGIN, "Mallard"))
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    twin = f"{REPO}#1"
+    report(sync, tmp_path)
+    edited(store, "1-fold-accents", issue("Fold accents", assignees=["MALLARD"], twin=twin))
+    looks = []
+
+    for _ in range(2):
+        mark = len(sync.github.requests())
+        document, _ = plan_of(sync, tmp_path)
+        looks.append((document, sent(sync, "assignable", "assignees", since=mark)))
+    mark = len(sync.github.requests())
+    report(sync, tmp_path)
+
+    assert [found for _, found in looks] == [[("assignable", "MALLARD"), ("assignees", "assignees")], []]
+    assert looks[1][0] == looks[0][0]
+    assert [(step["step"], step["attribute"], step["to"]) for step in looks[0][0]["steps"]] == [("write-github", "assignees", ["Mallard"])]
+    assert sent(sync, "assignable", "assignees", *CARRY, since=mark) == [("assignable", "MALLARD"), ("assignees", "assignees"), ("add-assignees", {"assignees": ["Mallard"]})]
+    assert (on_github(sync, twin), held(store, "1-fold-accents"), refused(sync)) == ((["Mallard"], None), (["MALLARD"], None), [])
+
+
+def test_an_answer_of_a_time_ahead_of_the_clock_is_asked_again(sync, isolated, tmp_path):
+    """Rule 895: the hour counts forwards from the answer. An answer that was kept while the clock was a day ahead,
+    as before the clock was set back, is no answer for a look by the clock as it is now: that look asks GitHub again
+    and keeps what it gets with its own time, the look after it asks nothing, and a look two hours later asks
+    again."""
+    sync.github.repo(REPO, assignable=(LOGIN, "ada"), milestones=(MILESTONE,))
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    edited(store, "1-fold-accents", issue("Fold accents", assignees=["ada"], milestone=MILESTONE))
+
+    looks = [plan_of(sync, tmp_path, ahead)[1] for ahead in (86400, 0, 0, 7200)]
+
+    everything = [("assignable", "ada"), ("milestones", "milestones")]
+    assert looks == [everything, everything, [], everything]
+
+
+@pytest.mark.parametrize("form", ["a time", "another JSON value", "a time that is no number", "a spelling and a number that are none"])
+def test_a_kept_answer_in_another_form_is_no_answer_and_is_written_anew(sync, isolated, tmp_path, form):
+    """Rule 895: the rows of the answers are read and written by every version of format 1, with nothing that says
+    which wrote them. Where the database holds, under the source of the logins or of the milestones of a
+    repository, something else than this version keeps there, as the time that other sources hold, another JSON
+    value, or an answer whose time, spelling or number is of another kind, the look takes it for nothing kept: it
+    asks GitHub, prints the plan it printed before with exit 0, and keeps the answers in the place of the row, so
+    that the look after it asks nothing."""
+    sync.github.repo(REPO, assignable=(LOGIN, "ada"), milestones=(MILESTONE,))
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    edited(store, "1-fold-accents", issue("Fold accents", assignees=["ada"], milestone=MILESTONE))
+    now = time.time()
+    logins, milestones = {
+        "a time": ("2026-12-20T10:00:00Z", "2026-12-20T10:00:00Z"),
+        "another JSON value": (json.dumps([["ada", now]]), json.dumps({MILESTONE: 1})),
+        "a time that is no number": (json.dumps({"ada": ["ada", "2026-12-20T10:00:00Z"]}), json.dumps(["2026-12-20T10:00:00Z", {MILESTONE: 1}])),
+        "a spelling and a number that are none": (json.dumps({"ada": [True, now]}), json.dumps([now, {MILESTONE: "1"}])),
+    }[form]
+    first = plan_of(sync, tmp_path)
+    db = syncdb.Db()
+    db.keep_read(NAME, syncrun.assignable_in(REPO), logins, None)
+    db.keep_read(NAME, syncrun.milestones_of(REPO), milestones, None)
+    db.close()
+
+    looks = [plan_of(sync, tmp_path) for _ in range(2)]
+
+    everything = [("assignable", "ada"), ("milestones", "milestones")]
+    assert (first[1], [found for _, found in looks]) == (everything, [everything, []])
+    assert [document for document, _ in looks] == [first[0]] * 2
+    assert [step["step"] for step in first[0]["steps"]] == ["create-github"]
+
+
 def test_what_github_cannot_take_is_asked_again_at_every_look(sync, isolated, tmp_path):
     """Rule 895: only what GitHub can take is kept. A login that cannot be assigned is asked about by every look,
     and a list of milestones that lacks one a local issue holds is read by every look, within the hour too, so that
@@ -1066,13 +1141,57 @@ def test_a_sync_run_asks_again_before_it_sends_what_the_database_kept(sync, isol
     assert (quiet["status"], quiet["stays_local"], sent(sync, *CARRY, since=mark), planned, refused(sync)) == (0, [], [], [], [])
 
 
+def test_a_sync_run_that_sends_no_assignee_and_no_milestone_asks_nothing_within_the_hour(sync, isolated, tmp_path):
+    """Rule 895: only a plan that sends GitHub an assignee or a milestone has GitHub asked again about what the look
+    took from the database. A sync run within the hour that creates the twin of a local issue which holds neither,
+    and writes the title of a local issue which holds both, sends neither value: it asks about no login and reads
+    no milestones."""
+    sync.github.repo(REPO, assignable=(LOGIN, "ada"), milestones=(MILESTONE,))
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", assignees=["ada"], milestone=MILESTONE)})
+    first = f"{REPO}#1"
+    report(sync, tmp_path)
+    edited(store, "1-fold-accents", issue("Fold all accents", assignees=["ada"], milestone=MILESTONE, twin=first))
+    edited(store, "2-sort-by-date", issue("Sort by date"))
+    mark = len(sync.github.requests())
+
+    found = report(sync, tmp_path)
+
+    assert asked(sync, mark) == []
+    assert sorted(sent(sync, *CARRY, since=mark), key=str) == [("create", {"title": "Sort by date", "body": "", "labels": [], "assignees": []}), ("update", {"title": "Fold all accents"})]
+    assert (found["status"], on_github(sync, first), on_github(sync, f"{REPO}#2"), refused(sync)) == (0, (["ada"], MILESTONE), ([], None), [])
+
+
+def test_a_login_is_asked_about_once_in_a_sync_run_whose_rounds_both_send_it(sync, isolated, tmp_path):
+    """Rules 781 and 895: a login that the look took from the database is asked about once in a sync run, before
+    the first plan that sends it, whatever the number of rounds that send it. Here gh does not reach GitHub for the
+    add of the first round, which wrote a title as well, so the sync run makes a second round, whose plan holds the
+    add again: that round asks nothing about the login, and adds it."""
+    sync.github.repo(REPO, assignable=(LOGIN, "ada"))
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents"), "2-sort-by-date": issue("Sort by date")})
+    first, second = f"{REPO}#1", f"{REPO}#2"
+    report(sync, tmp_path)
+    edited(store, "1-fold-accents", issue("Fold accents", assignees=["ada"], twin=first))
+    edited(store, "2-sort-by-date", issue("Sort by date, newest first", twin=second))
+    kept = [plan_of(sync, tmp_path)[1] for _ in range(2)]
+    sync.github.refuse("add-assignees", 0, "error connecting to api.github.com", times=syncrun.TRIES)
+    mark = len(sync.github.requests())
+
+    found = report(sync, tmp_path)
+
+    assert kept == [[("assignable", "ada")], []]
+    assert sent(sync, "assignable", "add-assignees", since=mark) == [("assignable", "ada")] + [("add-assignees", {"assignees": ["ada"]})] * (syncrun.TRIES + 1)
+    assert (found["status"], found["failures"], on_github(sync, first), sync.github.state_of(second)["title"]) == (0, [], (["ada"], None), "Sort by date, newest first")
+
+
 def test_a_write_that_github_refuses_drops_what_the_database_kept_of_its_repository(sync, isolated, tmp_path):
-    """Rules 745 and 895: an answer that turned out wrong is kept no longer. Where GitHub leaves a login out of an
-    add of assignees, the step fails as it did, and what the database kept about the logins of that repository is
-    dropped: the next look of the sync run, which makes one more round since it wrote, asks about the login again.
-    Where GitHub refuses the update that names a milestone, the step fails as it did, the kept milestones of the
-    repository are dropped, and the next look reads them again, within the hour too. A create that GitHub refuses
-    and that carried a login drops what was kept about the logins as well, so the next look asks about it again."""
+    """Rules 745 and 895: an answer that turned out wrong is kept no longer, by the database and by the sync run
+    that goes. Where GitHub leaves a login out of an add of assignees, the step fails as it did, and what was kept
+    about the logins of that repository is dropped: the next look of the sync run, which makes one more round since
+    it wrote, asks about the login again. Where GitHub refuses the update that names a milestone, the step fails as
+    it did and the kept milestones of the repository are dropped: the look of the next round, which the sync run
+    makes since it wrote a title as well, reads them again and keeps them, so the plan after it reads none. A
+    create that GitHub refuses, and that carried a login and a milestone, drops what was kept about both, so the
+    next look, within the hour, asks about the login and reads the milestones."""
     sync.github.repo(REPO, assignable=(LOGIN, "ada"), milestones=(MILESTONE,))
     store = started(sync, isolated, {"1-fold-accents": issue("Fold accents"), "2-sort-by-date": issue("Sort by date")})
     report(sync, tmp_path)
@@ -1086,25 +1205,28 @@ def test_a_write_that_github_refuses_drops_what_the_database_kept_of_its_reposit
     people = report(sync, tmp_path, status=3)
     asked_and_added = sent(sync, "assignable", "add-assignees", since=mark)
     kept = plan_of(sync, tmp_path)[1]
-    sync.github.refuse("update", 422, "Validation Failed")
-    edited(store, "2-sort-by-date", issue("Sort by date", milestone=MILESTONE, twin=second))
+    sync.github.refuse({"op": "update", "body": {"milestone": 1}}, 422, "Validation Failed")
+    edited(store, "2-sort-by-date", issue("Sort by date, newest first", milestone=MILESTONE, twin=second))
     mark = len(sync.github.requests())
     milestone = report(sync, tmp_path, status=3)
     read_and_updated = sent(sync, "milestones", "update", since=mark)
-    read_again = plan_of(sync, tmp_path)[1]
+    kept_again = plan_of(sync, tmp_path)[1]
     sync.github.refuse("create", 422, "Validation Failed")
-    edited(store, "3-crash-on-paste", issue("Crash on paste", assignees=["ada"]))
+    edited(store, "3-crash-on-paste", issue("Crash on paste", assignees=["ada"], milestone=MILESTONE))
+    mark = len(sync.github.requests())
     create = report(sync, tmp_path, status=3)
+    carried = sent(sync, "create", since=mark)
     asked_again = plan_of(sync, tmp_path)[1]
 
     assert asked_and_added == [("assignable", "ada"), ("add-assignees", {"assignees": ["ada"]}), ("assignable", "ada")]
     assert people["failures"] == [{"local": "1-fold-accents", "github": first, "attribute": "assignees", "step": "write-github", "answer": "GitHub holds another assignees than was sent: []"}]
     assert kept == []
-    assert read_and_updated == [("milestones", "milestones"), ("update", {"milestone": 1})]
+    assert read_and_updated == [("milestones", "milestones"), ("update", {"title": "Sort by date, newest first"}), ("update", {"milestone": 1}), ("milestones", "milestones")]
     assert [(one["local"], one["attribute"], one["step"]) for one in milestone["failures"]] == [("2-sort-by-date", "milestone", "write-github")]
-    assert read_again == [("milestones", "milestones")]
+    assert kept_again == []
+    assert carried == [("create", {"title": "Crash on paste", "body": "", "labels": [], "assignees": ["ada"], "milestone": 1})]
     assert [(one["local"], one["step"]) for one in create["failures"]] == [("3-crash-on-paste", "create-github")]
-    assert asked_again == [("assignable", "ada")]
+    assert asked_again == [("assignable", "ada"), ("milestones", "milestones")]
     assert (on_github(sync, first), on_github(sync, second)) == (([], None), ([], None))
 
 

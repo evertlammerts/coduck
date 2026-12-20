@@ -296,7 +296,8 @@ def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, not
 
     def sleep(seconds: float) -> None:
         looks.append(seconds)
-        if len(looks) == 3:
+        # At the third look, whatever else of the command slept before it, as git's reader does in shorter steps.
+        if seconds == cli.LOOK_SECONDS and looks.count(cli.LOOK_SECONDS) == 3:
             server.act_ok(name, "direct", "reply", thread="conversation", body="Eva answers decades later.")
 
     version = coduck.version(repo.worktree)

@@ -227,12 +227,17 @@ def test_a_project_whose_twin_names_something_else_refuses_new_a_plan_and_a_sync
 
 def test_a_twin_that_names_the_parent_issue_in_another_case_is_the_record(sync, isolated, tmp_path):
     """Rule 876: GitHub reads an owner and a repository without regard to case, so a twin field that names the
-    parent issue in other capitals names what the sync config names: nothing is refused, and nothing is written."""
+    parent issue in other capitals names what the sync config names: nothing is refused, the field is left as it
+    is written, and the project is paired with the parent issue as the sync config names it, so that a change of
+    its title is carried."""
     store = started(sync, isolated, {}, (), project=board(twin=PARENT.upper()))
 
     found = report(sync, tmp_path)
+    edited(store, {BOARD_FILE: board(twin=PARENT.upper(), title="Split view")})
+    changed = report(sync, tmp_path)
 
-    assert ([one for one in found["pulled"] if one["attribute"] == "twin"], found["status"], project_file(store)) == ([], 0, board(twin=PARENT.upper()))
+    assert ([one for one in found["pulled"] if one["attribute"] == "twin"], found["edits"], found["status"]) == ([], [{"local": KEY, "github": PARENT}], 0)
+    assert (written(changed), sync.github.state_of(PARENT)["title"], project_file(store)) == (([("title", TITLE, "Split view")], []), "Split view", board(twin=PARENT.upper(), title="Split view"))
 
 
 def test_retire_leaves_the_twin_of_the_project(sync, isolated, tmp_path):

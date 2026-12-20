@@ -394,7 +394,9 @@ def test_the_filters_apply_to_the_sub_issues_as_to_the_items_of_a_github_project
 
 def test_a_first_sync_run_reads_the_parent_and_the_list_and_gives_every_issue_a_counterpart(sync, isolated, tmp_path):
     """Rules 873 to 875, with 765 and 774. The first look reads the parent issue by its number and the list of its
-    sub-issues, and no issue of the list by its number. Every sub-issue gets a local issue with the product of the
+    sub-issues, and no issue of the list by its number: after the request for the login these are its only
+    requests, but for the issue statuses of a repository that the list brings and the sync has not met. Every
+    sub-issue gets a local issue with the product of the
     project, on the board, at its end; every issue on the board that passes the default filter gets a twin in the
     repository of the parent issue, which is then linked under the parent issue by a request of its own, after the
     parent it has was asked for. An issue in the inbox stays local. The first entry of a create names the
@@ -404,11 +406,15 @@ def test_a_first_sync_run_reads_the_parent_and_the_list_and_gives_every_issue_a_
     issues = {"1-fold-accents": issue("Fold accents"), "2-crash-on-paste": issue("Crash on paste", "inbox")}
     store = started(sync, isolated, issues, ("1-fold-accents", "2-crash-on-paste"))
     before = len(sync.github.requests())
+    planned(sync, tmp_path)
+    first_look = [(one.op, one.address, one.status) for one in sent(sync, before)]
+    before = len(sync.github.requests())
 
     found = report(sync, tmp_path)
 
     made = f"{WORK}#3"
     arrived = {one["github"]: one["local"] for one in found["created"]["local"]}
+    assert first_look == [("user", None, 200), ("issue", parent, 200), (LIST, parent, 200), ("statuses", None, 200)]
     assert asked(sync, before)[:3] == [("user", 200), ("issue", 200), (LIST, 200)]
     assert [one.address for one in sent(sync, before, "issue")][:1] == [parent] and from_work not in [one.address for one in sent(sync, before, "issue")]
     assert found["created"]["github"] == [{"local": "1-fold-accents", "github": made, "where": WORK}]

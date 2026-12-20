@@ -226,22 +226,31 @@ class CoduckStore:
     def project_local(self, cat: issues.Catalog) -> Local | None:
         """Rules 876 to 879: the project of a project sync with a parent issue as the local side of its pair, under
         the key `project:NAME`: its title, its brief and its state, open or closed, as `title`, `text` and `state`,
-        on no board and of no product, since it is no issue, and as its twin what its twin field names, or the parent issue where the field is empty, since
-        the sync config pairs the two and a sync run writes the field. None for any other sync config, and where
-        the project is gone or cannot be read, which refuses a sync run before it reads the store."""
+        on no board and of no product, since it is no issue, and as its twin the parent issue (`twin_of_project`).
+        None for any other sync config, and where the project is gone or cannot be read, which refuses a sync run
+        before it reads the store."""
         thing = cat.things["project"].get(str(self.config.project)) if self.config.parent is not None else None
         if thing is None or not thing.usable:
             return None
         stamp = issues.changed_of(cat, thing)
         values = {attribute: held_by(thing, attribute) for attribute in OF_A_PROJECT}
-        return Local(syncplan.project_key(thing.name), thing.value("twin") or self.config.parent, values, None, 0.0 if stamp is None else float(common.seconds(stamp.at)), None, frozenset(), False)
+        return Local(syncplan.project_key(thing.name), self.twin_of_project(thing), values, None, 0.0 if stamp is None else float(common.seconds(stamp.at)), None, frozenset(), False)
+
+    def twin_of_project(self, thing: issues.Thing) -> str | None:
+        """Rule 876: the twin of the project of a project sync with a parent issue, as a sync run reads it: the
+        parent issue as the sync config names it, where the twin field of the project is empty, since the sync
+        config pairs the two and a sync run writes the field, and where the field names that issue, in whatever
+        case of its owner and its repository, which GitHub reads without regard to case; and what the field names
+        where that is another thing, which refuses a sync run."""
+        held, parent = (thing.value("twin") if thing.usable else None), self.config.parent
+        return parent if held is None or (parent is not None and held.casefold() == parent.casefold()) else held
 
     def twin_now(self, local: str) -> str | None:
         kind, name = thing_of(local)
         thing = self.catalog().things[kind].get(name)
         if thing is None:
             return None
-        return ((thing.value("twin") if thing.usable else None) or self.config.parent) if kind == "project" else twin_in(thing.header)
+        return self.twin_of_project(thing) if kind == "project" else twin_in(thing.header)
 
     def text(self, local: str) -> str:
         kind, name = thing_of(local)

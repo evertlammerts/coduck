@@ -7,6 +7,7 @@ with an open review gets its worktree and no second review, and CoDuck never tak
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -90,8 +91,27 @@ def test_help_before_add_is_coducks_and_after_it_is_gits(repo, coduck, isolated)
     assert ours.out.startswith("usage: coduck worktree")
     assert [option for option in ("-b BASE", "-p PRODUCT", "-l LABEL", "-i PROJECT", "-c ISSUE", "add") if option not in ours.out] == []
     assert DOUBLE not in ours.out
-    assert git_help.returncode == 129
-    assert sf.outcome(theirs) == (129, git_help.stdout, git_help.stderr + "coduck: git worktree add exited with 129, so no review was opened\n")
+    # git ends this help with 129, and a newer one, as 2.56, with 0, having made no worktree for CoDuck to find.
+    said = f"git worktree add exited with {git_help.returncode}" if git_help.returncode else "git made no worktree that coduck can find"
+    assert sf.outcome(theirs) == (git_help.returncode or 1, git_help.stdout, git_help.stderr + f"coduck: {said}, so no review was opened\n")
+    assert kept(repo, isolated) == before
+
+
+@pytest.mark.parametrize("status", [129, 0], ids=["a git that ends its help with 129", "a newer git, which ends it with 0"])
+def test_the_help_of_git_ends_as_git_ends_it_and_with_1_where_git_ended_with_0(repo, coduck, isolated, tmp_path, status):
+    """What follows add is git's: CoDuck ends as git ended, and where git ended with 0 and made no worktree, as a
+    newer git does for its help, with 1 and the words of a git that made none."""
+    real = shutil.which("git")
+    standin = tmp_path / "bin" / "git"
+    standin.parent.mkdir()
+    standin.write_text(f'#!/bin/sh\nif [ "$1 $2 $3" = "worktree add -h" ]; then echo "the usage of the stand-in"; exit {status}; fi\nexec "{real}" "$@"\n')
+    standin.chmod(0o755)
+    before = kept(repo, isolated)
+
+    theirs = coduck(repo.root, "worktree", "add", "-h", env={"PATH": f"{standin.parent}{os.pathsep}{os.environ['PATH']}"})
+
+    said = f"git worktree add exited with {status}" if status else "git made no worktree that coduck can find"
+    assert sf.outcome(theirs) == (status or 1, "the usage of the stand-in\n", f"coduck: {said}, so no review was opened\n")
     assert kept(repo, isolated) == before
 
 

@@ -1,6 +1,7 @@
 """Rules 22 and 23: an edit can add or remove a file, and can replace pending edits of its file."""
 
 import gitfixtures as g
+import gitstarts as gs
 import statefixtures as sf
 
 NEW = "tasks/notes.md"
@@ -395,7 +396,10 @@ def test_pull_takes_a_removal_when_a_folder_took_the_files_place(repo, coduck, s
     assert g.status(repo.worktree) == ""
 
 
-def test_an_edit_is_not_current_when_its_path_is_no_plain_file_or_the_branch_is_gone(repo, coduck, server, note):
+def test_an_edit_is_not_current_when_its_path_is_no_plain_file_or_the_branch_is_gone(repo, coduck, start_server, note):
+    # A server whose sync takes no turn, since a turn after the commit records the head the review shows once its branch
+    # is gone, rule 354.
+    server = start_server(argv=gs.quiet_server())
     name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     pending_edit(server, repo, name, NEW, NEW_TEXT)

@@ -1059,14 +1059,27 @@ def test_an_answer_of_a_time_ahead_of_the_clock_is_asked_again(sync, isolated, t
     assert looks == [everything, everything, [], everything]
 
 
-@pytest.mark.parametrize("form", ["a time", "another JSON value", "a time that is no number", "a spelling and a number that are none"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        "a time",
+        "another JSON value",
+        "a time that is no number",
+        "a spelling and a number that are none",
+        "an object of two where a list is kept",
+        "an answer of one part",
+        "an answer of three parts",
+        "a number where a list or an object is kept",
+    ],
+)
 def test_a_kept_answer_in_another_form_is_no_answer_and_is_written_anew(sync, isolated, tmp_path, form):
     """Rule 895: the rows of the answers are read and written by every version of format 1, with nothing that says
     which wrote them. Where the database holds, under the source of the logins or of the milestones of a
     repository, something else than this version keeps there, as the time that other sources hold, another JSON
-    value, or an answer whose time, spelling or number is of another kind, the look takes it for nothing kept: it
-    asks GitHub, prints the plan it printed before with exit 0, and keeps the answers in the place of the row, so
-    that the look after it asks nothing."""
+    value, an answer whose time, spelling or number is of another kind, an answer of one part or of three, or an
+    object or a number where this version keeps a list or an object, the look takes it for nothing kept: it asks
+    GitHub, prints the plan it printed before with exit 0, and keeps the answers in the place of the row, so that
+    the look after it asks nothing."""
     sync.github.repo(REPO, assignable=(LOGIN, "ada"), milestones=(MILESTONE,))
     store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
     edited(store, "1-fold-accents", issue("Fold accents", assignees=["ada"], milestone=MILESTONE))
@@ -1076,6 +1089,10 @@ def test_a_kept_answer_in_another_form_is_no_answer_and_is_written_anew(sync, is
         "another JSON value": (json.dumps([["ada", now]]), json.dumps({MILESTONE: 1})),
         "a time that is no number": (json.dumps({"ada": ["ada", "2026-12-20T10:00:00Z"]}), json.dumps(["2026-12-20T10:00:00Z", {MILESTONE: 1}])),
         "a spelling and a number that are none": (json.dumps({"ada": [True, now]}), json.dumps([now, {MILESTONE: "1"}])),
+        "an object of two where a list is kept": (json.dumps({"ada": {"as": "ada", "at": now}}), json.dumps({MILESTONE: 1, "2.0": 2})),
+        "an answer of one part": (json.dumps({"ada": ["ada"]}), json.dumps([now])),
+        "an answer of three parts": (json.dumps({"ada": ["ada", now, now]}), json.dumps([now, {MILESTONE: 1}, now])),
+        "a number where a list or an object is kept": (json.dumps({"ada": 5}), json.dumps([now, 5])),
     }[form]
     first = plan_of(sync, tmp_path)
     db = syncdb.Db()

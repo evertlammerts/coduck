@@ -3102,11 +3102,10 @@ and a local issue for each issue of the GitHub Project that the filters pass. Wh
 are made is public it asks `The repository OWNER/NAME is public: anyone can read everything that is synced there. Go
 on? [no]`, and last `Register it? [yes]`. Up to the yes to that last question it writes nothing: not to GitHub, not
 to the state repository, no file, and no sync config, but for what GitHub answered about the assignees and the
-milestones it can take, which the database of the sync keeps. After it, in this order, it makes the local project
-the user
-asked for, open and about the product named, under the name of the command user as `coduck project new` makes one,
-and prints `created project NAME, open`; writes the file, which it never writes over, and prints `wrote FILE`; and
-runs the checks of `new` once more and registers the sync config with the bytes of that file, printing `registered
+milestones it can take, which the database of the sync keeps. After it, in this order, it makes the local project the
+user asked for, open and about the product named, under the name of the command user as `coduck project new` makes
+one, and prints `created project NAME, open`; writes the file, which it never writes over, and prints `wrote FILE`;
+and runs the checks of `new` once more and registers the sync config with the bytes of that file, printing `registered
 sync config NAME: LOCAL with GITHUB` and no plan again. Where a file came to be at the path since its question,
 `setup` is refused with `the sync config cannot be written to FILE: File exists; nothing was registered`. Where the
 checks refuse the sync config then, or the repository in which twins are made turned public since they first ran,

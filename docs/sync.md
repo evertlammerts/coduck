@@ -347,8 +347,8 @@ nothing written: run the command again.
 
 ## What the sync keeps on this machine
 
-The sync keeps its own files in the folder `gh-sync` of CoDuck's state folder, `$XDG_STATE_HOME/coduck/gh-sync/`,
-else `~/.local/state/coduck/gh-sync/`:
+The sync keeps its own files in the folder `gh-sync` of CoDuck's [state folder](reference.md#where-the-state-folder-is), by default
+`~/.local/state/coduck/gh-sync/`:
 
 - `sync.db`, one SQLite database for every sync config and every local issue store of the machine. It holds the
   registered sync configs, the pairs with what both issues of each held when they were last equal, what the sync
@@ -429,9 +429,19 @@ the filters itself to what comes back, so what it asks for may pass more than th
   alike ask GitHub for nothing.
 
 An issue that passes what the sync asked for no more, as a twin that lost its label or was closed, is in none of
-these lists. So every such look also asks GitHub when the issues it knows of the repository last changed, a
-hundred of them in one request, and reads by its number each one that changed, was deleted or was transferred
-since, and that its lists lack.
+these lists. So every such look also asks GitHub when the issues that its sync can act on last changed, a hundred
+of them in one request, and reads by its number each one that changed, was deleted or was transferred since, and
+that its lists lack. Those are the twins that the local issues and the pairs cache of the local issue store name,
+and the issues that passed the filters when the sync last read them and wait for their local issue. The sync asks
+about no other issue, whatever else it once read of the repository, as where another sync config read the whole
+repository: such an issue is no twin and did not pass the filters, and once it changes on GitHub so that it
+passes them, it is in a list.
+
+A sync config with `since` is the exception. Its lists start at that day, so an issue that came to pass the
+filters before it is in none of them; it gets no local issue, and counts among the issues on GitHub of the sync
+set once the sync read it. So such a sync config also asks about every issue of the repository that the sync
+last read with an update time before that day. Where another sync config read the whole repository, that can be
+most of its issues, a request for each hundred at every look.
 
 A sync config whose filters ask GitHub for nothing but a time reads the whole repository at its first look, a
 hundred issues and pull requests at a request, and what changed since at each later one. On a repository of tens

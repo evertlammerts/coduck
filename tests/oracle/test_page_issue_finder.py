@@ -856,11 +856,11 @@ def test_moving_the_caret_away_closes_it(server, example_state, tab):
     # The caret is still in the query.
     expect(finder(tab)).to_be_visible()
 
-    tab.keyboard.press("Home")
+    tab.keyboard.press(pf.HOME)
 
     expect_no_finder(tab)
 
-    tab.keyboard.press("End")
+    tab.keyboard.press(pf.END)
     tab.wait_for_timeout(300)
 
     # Moving back to the # opens nothing; typing does.
@@ -872,7 +872,7 @@ def test_moving_the_caret_away_closes_it(server, example_state, tab):
 
     expect_no_finder(tab)
 
-    tab.keyboard.press("End")
+    tab.keyboard.press(pf.END)
     tab.keyboard.type(" #keep")
     expect_finder(tab, [KEEP, "35-keep-a-database"])
     box = rp.box(field)
@@ -880,14 +880,14 @@ def test_moving_the_caret_away_closes_it(server, example_state, tab):
 
     expect_no_finder(tab)
 
-    tab.keyboard.press("End")
+    tab.keyboard.press(pf.END)
     tab.keyboard.type(" #drag")
     expect_finder(tab, [DRAG])
     set_caret(field, 0)
 
     expect_no_finder(tab)
 
-    tab.keyboard.press("End")
+    tab.keyboard.press(pf.END)
     tab.keyboard.type(" #sections")
     expect_finder(tab, [FOLD])
     tab.locator(cd("comments")).locator(cd("comments-head")).click()
@@ -1148,8 +1148,8 @@ def test_the_finder_never_changes_what_is_typed_but_on_a_choice(server, example_
     tab.keyboard.type(" two #zzz ")
     tab.keyboard.type("#lock")
     expect_finder(tab, [LOCK])
-    tab.keyboard.press("Home")
-    tab.keyboard.press("End")
+    tab.keyboard.press(pf.HOME)
+    tab.keyboard.press(pf.END)
 
     expect(field).to_have_value("One #pins two #zzz #lock")
     expect_no_finder(tab)

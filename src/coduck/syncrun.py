@@ -928,13 +928,54 @@ class Look:
     retried: list[tuple[str, str | None]] = field(default_factory=list)
 
 
-def kept_issues(db: Db, repo: str) -> dict[str, tuple[Remote, str | None]]:
-    """Every issue of a repository as the database holds it since it was last read, with the tag of that read."""
+def kept_issues(sides: Sides, repo: str, locals_: Sequence[Local], cached: Sequence[Cached], whole: bool) -> dict[str, tuple[Remote, str | None]]:
+    """Rule 852: the issues of the repository of a product sync that a look takes from the database, each as the
+    database holds it since it was last read, with the tag of that read, by their addresses; `whole` says that the
+    look reads the whole list. The database holds every issue that a look of any sync config once read, as each
+    issue of a look at the whole list, so a look is held to the issues that its sync can act on:
+
+    - the twins: each issue that a local issue of the store names in its twin field, and the twin of each pair of
+      the pairs cache of the store, whatever sync config made the pair. A twin is one issue on GitHub (rule 656), so
+      one that was transferred into the repository and that no plan followed yet is among them at the address the
+      database holds it under now, by the node id that the database keeps for the address its field names: the
+      look knows it again from there with no request (`known_again`, rule 826);
+    - the issues that wait for their local issue: each one that is in the sync set of GitHub by the values the
+      database holds of it (`syncplan.selected_on_github`), read by the attribute value mappings and the issue
+      statuses that the database holds, with no request. The GitHub Projects that the GitHub filter names are left
+      out of that question, since the look reads the items of each anew and takes the GitHub Projects of an issue
+      from those lists alone (rule 775);
+    - for a sync config that names `since`, in a look that asks for update times: each issue whose update time
+      the database holds is before the start of that day (`syncplan.since_of`). The lists are asked from that day
+      on, so they lack one of these that came to pass the filters before it. It gets no local issue (rule 665) and
+      is in the sync set of GitHub all the same, and a sync config that takes the place of this one with an
+      earlier day goes on from its time and plans a local issue for it from what the database holds. So the look
+      asks about these as every look did before, and a sync run keeps what it reads of them.
+
+    Of any other issue that the database holds a plan reads nothing: it is no twin and passed the filters no more
+    when it was last read, and where it changes on GitHub so that it passes them, the lists of the look hold it.
+    They are asked with what the filters can pass, from the later of the day `since` and the time the sync config
+    read up to, and such a change is later than both: the database holds the issue with an update time of that day
+    or later, and each look that the time was kept from listed the issue, asked about it, or was made before the
+    database held it. A look at the whole list asks about no issue, so it takes none of the third kind: an issue
+    that it takes as the database holds it and that does not pass is in no set."""
+    config, db, github = sides.config, sides.db, sides.github
+    start = None if whole else syncplan.since_of(config)
+    named = {local.twin for local in locals_ if local.twin is not None}
+    twins = named | {pair.twin for pair in cached}
+    nodes = {row["node_id"] for twin in named for row in db.connection.execute("SELECT node_id FROM github_issues WHERE address = ?", (twin,)) if row["node_id"]}
+    statuses, ids = github.lists.get(repo), db.bound(sides.name, repo)
+    maps = {repo: maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login))}
+    held_as = as_github_holds(replace(config, github=replace(config.github, projects=None)), statuses, ids)
+    world = World(held_as, sides.name, sides.store.key, (), {}, (), maps, {}, {}, frozenset(), 0, 0, syncstores.merge_texts)
     found = {}
     for row in db.connection.execute("SELECT address FROM github_issues WHERE repo = ? ORDER BY address", (repo,)).fetchall():
         held = db.remote(row["address"])
-        if held is not None:
-            found[held["address"]] = (remote_of(held), held["etag"])
+        if held is None:
+            continue
+        remote = remote_of(held)
+        before = start is not None and common.seconds(remote.updated) < start
+        if remote.address in twins or remote.node_id in nodes or before or syncplan.selected_on_github(world, remote):
+            found[remote.address] = (remote, held["etag"])
     return found
 
 
@@ -1295,11 +1336,16 @@ def looked(sides: Sides) -> Look:
     `MARGIN_SECONDS` as for one list; it is kept under what they were asked with (`source_of`), and the tag of
     rule 692 is kept only where the look read one list. Rule 852: a list that is asked with more than a time lacks
     an issue that passes it no more, as a twin that lost its label or was closed. So such a look asks GitHub for
-    the update time of every issue of the repository that the database holds and that its lists lack
+    the update time of each issue of the repository that its sync can act on and that its lists lack
     (`GitHub.update_times`), and reads by its number each one whose update time is another, that GitHub cannot
     resolve, or that is in another repository now, as it reads a twin: with the tag of its last read, and with what
     that read does for an issue that moved, was deleted or cannot be read. A look that reads the whole list asks
-    for none. Each issue is given with the GitHub Projects it is an item of, of those the sync config names.
+    for none. The issues that its sync can act on are the twins that the local issues and the pairs cache of the
+    store name, the issues that the database holds in the sync set of GitHub, and for a sync config that names
+    `since`, in a look that asks for update times, the issues that the database holds from before that day
+    (`kept_issues`): those alone a look takes from the database, whatever list it reads, and any other issue that
+    the database holds of the repository is neither taken into the look nor asked about. Each issue is given with
+    the GitHub Projects it is an item of, of those the sync config names.
     Rule 874: a project sync with a parent issue reads the parent issue and the list of its direct sub-issues in
     the place of the items of a GitHub Project (`read_children`), and gives each sub-issue with the parent issue
     among its `projects`, so that everything that reads whether an issue is in the project reads it for both. Rule
@@ -1349,11 +1395,11 @@ def looked(sides: Sides) -> Look:
         asked = asked_of(sides, repo)
         source = source_of(repo, asked)
         since, tag = db.read_of(sides.name, source)
-        sent, tagged = sent_since(config, since), tag if len(asked) == 1 else None
+        sent, tagged, whole = sent_since(config, since), tag if len(asked) == 1 else None, tuple(asked) == (WHOLE,)
         began = time.monotonic()
         listings = [attempt(lambda one=one: github.changed(repo, sent, tagged, one)) for one in asked]
         took = int(time.monotonic() - began) + 1 if len(asked) > 1 else 0
-        kept_before = kept_issues(db, repo)
+        kept_before = kept_issues(sides, repo, locals_, look.world.cached, whole)
         for address, (issue, etag) in kept_before.items():
             remotes[address], look.tags[address] = issue, etag
         listed = {issue.address: issue for listing in listings for issue in listing.issues}
@@ -1365,7 +1411,7 @@ def looked(sides: Sides) -> Look:
             newest, etag = stamp(max(times) - took - MARGIN_SECONDS) if times else since, listings[0].etag if len(asked) == 1 else None
             if newest is not None and (newest, etag) != (since, tag):
                 look.since[source] = (newest, etag if newest == since else None)
-        unlisted = [(address, issue) for address, (issue, _) in kept_before.items() if address not in listed] if tuple(asked) != (WHOLE,) else []
+        unlisted = [] if whole else [(address, issue) for address, (issue, _) in kept_before.items() if address not in listed]
         if unlisted:
             now = attempt(lambda: github.update_times([issue.node_id for _, issue in unlisted]))
             for address, issue in unlisted:

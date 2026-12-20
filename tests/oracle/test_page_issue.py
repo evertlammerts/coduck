@@ -1036,7 +1036,7 @@ def test_what_is_typed_while_the_text_is_saved_stays_in_the_open_editor(server, 
 
     tab.locator(cd("text-save")).click()
     pf.until(lambda: tab.evaluate("true") and first.seen == 1, what="the save on its way")
-    field.press("End")
+    field.press(pf.END)
     tab.keyboard.type(" Typed while it was saved.")
     first.release()
 
@@ -1065,7 +1065,7 @@ def test_what_is_typed_while_the_title_is_saved_stays_in_the_open_field(server, 
     field.fill(saved)
     field.press("Enter")
     pf.until(lambda: tab.evaluate("true") and first.seen == 1, what="the save on its way")
-    field.press("End")
+    field.press(pf.END)
     tab.keyboard.type(" and typed while it was saved")
     first.release()
 

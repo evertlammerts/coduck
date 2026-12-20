@@ -220,7 +220,7 @@ def test_while_the_write_is_on_its_way_the_composer_says_so_and_sends_once(what,
     field.press("Meta+Enter")
     field.press("Control+Enter")
     composer.locator(cd("cmp-submit")).click(force=True)
-    field.press("End")
+    field.press(pf.END)
     tab.keyboard.type(" More.")
     expect_sending(composer, f"{BODY} More.")
     tab.wait_for_timeout(600)

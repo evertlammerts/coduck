@@ -16,8 +16,11 @@ refused where it cannot work (731), and prints a report made from the sync log (
 Rules 850 to 852: every look of a product sync asks GitHub for what the filters of its sync config can pass, in the
 parameters that GitHub's list takes, and its plan is the plan that the whole list gives (850); at most one field is
 split into several lists, which are united, and the time a look read up to is kept for what its lists were asked
-with (851); and a look that asks for more than a time asks for the update times of the issues it knows, a hundred in
-a request, and reads by its number each one that changed and that its lists lack (852).
+with (851); and a look that asks for more than a time asks for the update times of the issues that its sync can act
+on, a hundred in a request, and reads by its number each one that changed and that its lists lack: the twins that
+the local issues and the pairs cache of the store name, the issues that wait for their local issue, and for a sync
+config that names since the issues that the database holds from before that day, which are all that a look takes
+from the database, whatever else the database holds of the repository (852).
 
 Every command runs in the child Python of tests/ghsyncfixtures.py, with no pause after a write, against the stand-in
 for GitHub of tests/ghapi.py; no test reaches GitHub."""
@@ -25,6 +28,7 @@ for GitHub of tests/ghapi.py; no test reaches GitHub."""
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import pty
@@ -1588,10 +1592,10 @@ def paired_under(sync: gs.Sync, isolated, more: str, **held: Any) -> tuple[Path,
 
 def test_a_twin_that_lost_the_label_of_the_filter_is_found_by_its_update_time_and_leaves_the_sync_set(sync, isolated, tmp_path):
     """Rule 852: a twin that loses the label a filter asks for has changed, and passes what the look sends no more,
-    so no list holds it. The look asks GitHub for the update times of the issues that the database holds and its
-    lists lack, in one request, finds that the twin changed, and reads it by its number. The label is taken off
-    the local issue as well, and then neither issue is in a sync set: the pair is named as left, as before. The
-    look after that finds the update time it kept and reads nothing."""
+    so no list holds it. The look asks GitHub for the update times of the twins that its lists lack, in one
+    request, finds that the twin changed, and reads it by its number. The label is taken off the local issue as
+    well, and then neither issue is in a sync set: the pair is named as left, as before. The look after that finds
+    the update time it kept and reads nothing."""
     store, fold, _ = paired_under(sync, isolated, BOTH_FILTER + 'labels = { all = ["shared"] }\n', status="Todo", labels=["shared"])
     report(sync, tmp_path, status=(0,))
     before = len(sync.github.requests())
@@ -1696,6 +1700,347 @@ def test_a_sync_config_that_sends_nothing_but_a_time_asks_what_it_asked_before_a
     assert lists_asked(sent)[0] | {"since": ""} == {"state": "all", "since": ""}
     assert [one.op for one in sync.github.requests() if one.op == "update-times"] == []
     assert text_of(store, "1-fold-accents") == issue("Fold all accents", twin=twin)
+
+
+def watched(sync: gs.Sync, monkeypatch, name: str = NAME, times: int = 1) -> None:
+    """Sync runs of a watch of the sync config, made in the test's own process, one after another. Each keeps in the
+    database what its look read, and while no sync run of the sync config was agreed to it creates no issue on
+    either side (rule 785), so that the database comes to hold issues that no local issue names. The second keeps
+    the tag of its list (rule 692): a look after it gets that list as not modified while nothing changed."""
+    in_process(sync, monkeypatch)
+    monkeypatch.setattr(syncrun, "WRITE_PAUSE", 0)
+    for _ in range(times):
+        syncrun.turn(name, False, syncrun.Output(io.StringIO()), syncdb.Db())
+
+
+def asked_about(sync: gs.Sync, requests: Sequence[gh.Request]) -> list[list[str]]:
+    """The issues that each query for update times among the requests named, by their addresses in their order."""
+    addresses = {held["node_id"]: address for address, held in sync.github.holds()["issues"].items()}
+    return [sorted((addresses[node] for node in one.body["variables"]["ids"]), key=syncplan.order) for one in requests if one.op == "update-times" and isinstance(one.body, dict)]
+
+
+def test_a_look_asks_about_its_twins_and_the_issues_that_wait_whatever_the_database_holds(sync, isolated, tmp_path, monkeypatch):
+    """Rule 852: the database holds every issue that a look of any sync config read. Here a sync config without a
+    filter read a repository of 300 issues whole, of which three hold the label that a second sync config of the same
+    local issue store asks for: two are twins that local issues name, and the third waits for its local issue. A
+    look of the second sync config sends one list and one query for update times, which names those three and no
+    other issue, and reads no issue by its number. Its plan is made of those three, and is the plan that the whole
+    list of the repository gives."""
+    sync.github.repo(REPO)
+    made = [sync.github.issue(REPO, f"Issue {number}", status="Todo", labels=["shared"] if number in (7, 150, 290) else []) for number in range(1, 301)]
+    files = {"1-fold-accents": issue("Issue 7", labels=["shared"], twin=made[6]), "2-sort-by-date": issue("Issue 150", labels=["shared"], twin=made[149])}
+    started(sync, isolated, files, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.registered(NAME, gs.coduck_config(more=GITHUB_FILTER + 'labels = { all = ["shared"] }\n'))
+    watched(sync, monkeypatch, times=2)
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+    sent = sync.github.requests()[before:]
+    monkeypatch.setattr(syncrun, "selections", lambda *given: (syncgithub.WHOLE,))
+    whole, _ = syncrun.plan_of(NAME)
+
+    known = [made[number - 1] for number in (7, 150, 290)]
+    assert len(syncrun.last_read(syncdb.Db())) == 300
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [known])
+    assert (plan.sets, plan.steps) == (whole.sets, whole.steps)
+    assert (set(plan.world.remotes), plan.sets.gh) == (set(known), set(known))
+    assert (plan.sets.paired, plan.sets.missing_local) == ({"1-fold-accents": made[6], "2-sort-by-date": made[149]}, (made[289],))
+    assert [(step.step, step.github) for step in plan.steps] == [("create-local", made[289])]
+
+
+def test_an_issue_that_the_sync_cannot_act_on_is_not_asked_about_and_arrives_once_a_list_holds_it(sync, isolated, tmp_path, monkeypatch):
+    """Rule 852: an issue that the database holds, that is no twin and that does not pass the filters is neither
+    taken into a look nor asked about, and no plan names it: the look asks about the twin alone. Once the issue
+    gets the label of the filter on GitHub it has changed and passes what the look sends, so the list of the next
+    look holds it and the plan gives it a local issue."""
+    sync.github.repo(REPO)
+    twin, other = sync.github.issue(REPO, "Fold accents", status="Todo", labels=["shared"]), sync.github.issue(REPO, "Sort by date", status="Todo")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", labels=["shared"], twin=twin)}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.registered(NAME, gs.coduck_config(more=GITHUB_FILTER + 'labels = { all = ["shared"] }\n'))
+    for _ in range(2):
+        report(sync, tmp_path, status=(0,))
+    before = len(sync.github.requests())
+
+    quiet, _ = syncrun.plan_of(NAME)
+    between = len(sync.github.requests())
+    sync.github.edit(other, labels=["shared"])
+    later, _ = syncrun.plan_of(NAME)
+
+    look, after = sync.github.requests()[before:between], sync.github.requests()[between:]
+    assert sorted(syncrun.last_read(syncdb.Db())) == [twin, other]
+    assert (looked(look), asked_about(sync, look)) == ([("issues", None), ("update-times", None)], [[twin]])
+    assert (set(quiet.world.remotes), quiet.sets.gh, quiet.steps) == ({twin}, {twin}, ())
+    assert (looked(after), asked_about(sync, after)) == ([("issues", None)], [])
+    assert (later.sets.gh, later.sets.missing_local, [(step.step, step.github) for step in later.steps]) == ({twin, other}, (other,), [("create-local", other)])
+
+
+def test_a_twin_that_lost_its_label_is_asked_about_beside_an_issue_that_the_sync_cannot_act_on(sync, isolated, tmp_path, monkeypatch):
+    """Rule 852: the twin of a pair that loses the label of the filter is one of the issues that a look asks about,
+    whatever else the database holds of the repository: the look finds that it changed and reads it by its number,
+    the label is taken off its local issue, and the pair leaves the sync sets, as before. Each look asks about the
+    twins that its list lacks, the first about the one that lost its label, since the list holds the other, and the
+    two after it about both: also once neither issue of the first pair is in a sync set, since a local issue names
+    its twin. None asks about the issue that is no twin and holds no label."""
+    sync.github.repo(REPO)
+    fold, sort = sync.github.issue(REPO, "Fold accents", status="Todo", labels=["shared"]), sync.github.issue(REPO, "Sort by date", status="Todo", labels=["shared"])
+    sync.github.issue(REPO, "Export to PDF")
+    store = started(sync, isolated, {}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.registered(NAME, gs.coduck_config(more=BOTH_FILTER + 'labels = { all = ["shared"] }\n'))
+    report(sync, tmp_path, status=(0,))
+    before = len(sync.github.requests())
+    sync.github.edit(fold, labels=[])
+
+    found = report(sync, tmp_path, status=(0,))
+    again = len(sync.github.requests())
+    quiet = report(sync, tmp_path, status=(0,))
+
+    assert len(syncrun.last_read(syncdb.Db())) == 3
+    assert looked(sync.github.requests()[before:again]) == [("issues", None), ("update-times", None), ("issue", fold), ("issues", None), ("update-times", None)]
+    assert asked_about(sync, sync.github.requests()[before:]) == [[fold], [fold, sort], [fold, sort]]
+    assert (found["pulled"], found["left"]) == ([{"local": "1-fold-accents", "github": fold, "attribute": "labels", "from": ["shared"], "to": []}], [{"local": "1-fold-accents", "github": fold}])
+    assert "labels:" not in text_of(store, "1-fold-accents") and "labels:\n  - shared\n" in text_of(store, "2-sort-by-date")
+    assert (looked(sync.github.requests()[again:]), quiet["left"], quiet["pulled"]) == ([("issues", None), ("update-times", None)], [], [])
+
+
+def test_the_twin_of_a_pair_that_another_sync_config_made_is_asked_about(sync, isolated, tmp_path, monkeypatch):
+    """Rule 852: the pairs cache of a local issue store holds the pairs of every sync config of it. A look asks
+    about the twin of each pair that is in its repository, whatever sync config made the pair and whether or not
+    one of its issues is in a sync set of this one: here the pair of another sync config, whose issues hold another
+    label. It does not ask about the issue that is no twin and holds neither label."""
+    sync.github.repo(REPO)
+    fold, far = sync.github.issue(REPO, "Fold accents", status="Todo", labels=["shared"]), sync.github.issue(REPO, "Search is slow", status="Todo", labels=["search"])
+    sync.github.issue(REPO, "Export to PDF")
+    started(sync, isolated, {}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.registered("search", gs.coduck_config(more=BOTH_FILTER + 'labels = { all = ["search"] }\n'))
+    sync.registered(NAME, gs.coduck_config(more=BOTH_FILTER + 'labels = { all = ["shared"] }\n'))
+    report(sync, tmp_path, name="search", status=(0,))
+    report(sync, tmp_path, status=(0,))
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert (len(syncrun.last_read(syncdb.Db())), pairs()) == (3, {"1-search-is-slow": far, "2-fold-accents": fold})
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[fold, far]])
+    assert (set(plan.world.remotes), plan.sets.gh, plan.sets.paired, plan.steps) == ({fold, far}, {fold}, {"2-fold-accents": fold}, ())
+
+
+def test_a_twin_that_a_twin_field_names_before_any_pair_is_taken_from_the_database(sync, isolated, tmp_path, monkeypatch):
+    """Rule 852: a look takes from the database the twin that a local issue names in its twin field, also where the
+    pairs cache holds no pair of it yet and the twin passes no filter: here a twin field that was written by hand
+    names an issue that the database holds since the whole repository was read. The look asks for its update time
+    and reads no issue by its number, and the plan finds the pair."""
+    sync.github.repo(REPO)
+    twin = sync.github.issue(REPO, "Fold accents", status="Todo")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", "inbox")}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.registered(NAME, gs.coduck_config(more=GITHUB_FILTER + 'labels = { all = ["shared"] }\n'))
+    edited(store, "1-fold-accents", issue("Fold accents", twin=twin))
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert (sorted(syncrun.last_read(syncdb.Db())), pairs()) == ([twin], {})
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[twin]])
+    assert (plan.sets.gh, plan.sets.paired, [(step.step, step.local, step.github) for step in plan.steps]) == (set(), {"1-fold-accents": twin}, [("found", "1-fold-accents", twin)])
+
+
+def test_the_twin_of_a_pair_whose_twin_field_was_emptied_is_asked_about(sync, isolated, tmp_path, monkeypatch):
+    """Rule 852: a look asks about the twin of each pair of the pairs cache, also of one that no twin field names
+    any more. Here the twin lost the label of the filter, which a sync run brought to its local issue, and then the
+    twin field of that local issue was emptied: the twin passes no filter and no local issue names it, and the pairs
+    cache holds its pair until a sync run drops it. The look asks about it, and the plan drops the pair."""
+    sync.github.repo(REPO)
+    twin = sync.github.issue(REPO, "Fold accents", status="Todo", labels=["shared"])
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", labels=["shared"], twin=twin)}, gs.coduck_config(more=GITHUB_FILTER + 'labels = { all = ["shared"] }\n'))
+    for _ in range(2):
+        report(sync, tmp_path, status=(0,))
+    sync.github.edit(twin, labels=[])
+    for _ in range(2):
+        report(sync, tmp_path, status=(0,))
+    edited(store, "1-fold-accents", issue("Fold accents", "inbox"))
+    in_process(sync, monkeypatch)
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert (syncrun.last_read(syncdb.Db())[twin].values["labels"], pairs()) == (frozenset(), {"1-fold-accents": twin})
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[twin]])
+    assert (plan.sets.gh, [(step.step, step.local, step.github, step.after) for step in plan.steps]) == (set(), [("drop", "1-fold-accents", twin, "unpaired")])
+
+
+def test_an_issue_that_waits_for_its_local_issue_is_planned_again_with_no_read_by_its_number(sync, isolated, tmp_path, monkeypatch):
+    """Rule 852: an issue that passes the filters and that a look kept in the database before its local issue was
+    created, as the look of a watch that may not create yet, waits for its local issue. It did not change since, so
+    the list of a later look lacks it: the look takes it from the database, asks for its update time with no read
+    by its number, and plans its local issue again, which a sync run that the user agrees to creates."""
+    sync.github.repo(REPO)
+    waits = sync.github.issue(REPO, "Search is slow", labels=["bug"])
+    sync.github.issue(REPO, "Export to PDF")
+    started(sync, isolated, {}, gs.coduck_config(more=GITHUB_FILTER + 'labels = { all = ["bug"] }\n'))
+    watched(sync, monkeypatch, times=2)
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+    sent = sync.github.requests()[before:]
+    found = report(sync, tmp_path, status=(0,))
+
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[waits]])
+    assert (plan.sets.gh, plan.sets.missing_local, [(step.step, step.github) for step in plan.steps]) == ({waits}, (waits,), [("create-local", waits)])
+    assert found["created"]["local"] == [{"local": "1-search-is-slow", "github": waits, "where": PRODUCT}]
+
+
+WAITING = [
+    ("a label of both sides by its row", BOTH_FILTER + 'labels = { all = ["bug"] }\n', '[[sync.value_mappings.labels]]\nlocal = "bug"\ngithub = "defect"\n', {"labels": ["defect"]}, {"labels": ["bug"]}),
+    ("an issue status of the GitHub filter", GITHUB_FILTER + 'state = ["Todo"]\nlabels = { all = ["bug"] }\n', "", {"status": "Todo", "labels": ["bug"]}, {"labels": ["bug"]}),
+]
+
+
+@pytest.mark.parametrize(("filters", "rows", "passing", "failing"), [case[1:] for case in WAITING], ids=[case[0] for case in WAITING])
+def test_an_issue_that_waits_is_known_by_the_mappings_and_the_issue_statuses_that_the_database_holds(sync, isolated, tmp_path, monkeypatch, filters: str, rows: str, passing: dict, failing: dict):
+    """Rule 852: whether an issue that the database holds waits for its local issue is read with the attribute
+    value mappings of the sync config and the issue statuses of the repository as the database holds them, with no
+    request. A filter of both sides names a local label, which an issue on GitHub passes by the label that the row
+    of its attribute value mapping names; and a GitHub filter names an issue status, which the database holds by
+    its id. In each case the look takes the issue that passes from the database, asks for its update time and plans
+    its local issue, and neither takes nor asks about the one that does not pass."""
+    sync.github.repo(REPO)
+    waits = sync.github.issue(REPO, "Search is slow", **passing)
+    other = sync.github.issue(REPO, "Export to PDF", **failing)
+    started(sync, isolated, {}, gs.coduck_config(more=rows), name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.registered(NAME, gs.coduck_config(more=filters + ("\n" + rows if rows else "")))
+    watched(sync, monkeypatch, times=2)
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert sorted(syncrun.last_read(syncdb.Db())) == [waits, other]
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[waits]])
+    assert (set(plan.world.remotes), plan.sets.gh, plan.sets.missing_local, [(step.step, step.github) for step in plan.steps]) == ({waits}, {waits}, (waits,), [("create-local", waits)])
+
+
+def test_a_look_at_the_whole_list_asks_about_no_issue_and_plans_as_before(sync, isolated, tmp_path, monkeypatch):
+    """Rules 850 and 852: a sync config whose filters give GitHub's list nothing to select by, as a choice of more
+    labels than a look splits, reads the whole list, which holds every issue that changed, so it asks for no update
+    times and reads no issue by its number, as before. Of the database it takes the twins and every issue that
+    passes its filters, which is what its plan is made of: the twin is merged and the issue that waits gets its
+    local issue. The issue that holds none of the labels is not taken into the look."""
+    sync.github.repo(REPO)
+    twin, waits, other = sync.github.issue(REPO, "Fold accents", status="Todo", labels=["bug"]), sync.github.issue(REPO, "Search is slow", labels=["search"]), sync.github.issue(REPO, "Export to PDF")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", labels=["bug"], twin=twin)}, gs.coduck_config(more=GITHUB_FILTER + f"labels = {{ any = {json.dumps(ELEVEN)} }}\n"))
+    watched(sync, monkeypatch, times=2)
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert sorted(syncrun.last_read(syncdb.Db())) == [twin, waits, other]
+    assert (lists_asked(sent)[0] | {"since": ""}, looked(sent)) == ({"state": "all", "since": ""}, [("issues", None)])
+    assert (set(plan.world.remotes), plan.sets.gh, plan.sets.paired) == ({twin, waits}, {twin, waits}, {"1-fold-accents": twin})
+    assert [(step.step, step.github) for step in plan.steps] == [("create-local", waits)]
+
+
+SINCE = '[sync]\nsince = "2026-06-01"\n\n'
+BEFORE_SINCE = [
+    ("a look that asks for update times", 'labels = { all = ["bug"] }\n', True),
+    ("a look at the whole list", f"labels = {{ any = {json.dumps(ELEVEN)} }}\n", False),
+]
+
+
+@pytest.mark.parametrize(("labels", "asks"), [case[1:] for case in BEFORE_SINCE], ids=[case[0] for case in BEFORE_SINCE])
+def test_the_issues_from_before_since_are_asked_about_as_before_and_one_that_came_to_pass_is_in_the_sync_set(sync, isolated, tmp_path, monkeypatch, labels: str, asks: bool):
+    """Rules 665 and 852: the lists of a sync config that names since are asked from the start of that day, so they
+    lack an issue that got the label of the filter before it. Such an issue gets no local issue, and it is in the
+    sync set of GitHub once a look read it. So a look that asks for update times takes from the database, and asks
+    about, each issue whose update time the database holds is before that day, as every look did before: here two
+    that another sync config read, of which the one that got the label is read by its number and counts among the
+    issues on GitHub of the plan, with no step. It asks about no issue that the database holds from that day on
+    and that does not pass. A look at the whole list asks about no issue, as before, so it takes none of them: it
+    takes the issue that got the label as the database holds it, which is in no set."""
+    sync.github.repo(REPO)
+    early, old, recent, new = (sync.github.issue(REPO, title, labels=held) for title, held in (("Export to PDF", []), ("Dark mode", []), ("Sort by date", []), ("Search is slow", ["bug"])))
+    for address in (early, old):
+        sync.github.edit(address, updated_at="2026-03-02T01:00:00Z")
+    started(sync, isolated, {}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.github.edit(early, labels=["bug"], updated_at="2026-03-05T01:00:00Z")
+    sync.registered(NAME, gs.coduck_config(more=SINCE + GITHUB_FILTER + labels))
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert sorted(syncrun.last_read(syncdb.Db())) == [early, old, recent, new]
+    assert lists_asked(sent)[0]["since"] == "2026-06-01T00:00:00Z"
+    assert (looked(sent), asked_about(sync, sent)) == (([("issues", None), ("update-times", None), ("issue", early)], [[early, old]]) if asks else ([("issues", None)], []))
+    assert (set(plan.world.remotes), plan.sets.gh, plan.sets.missing_local) == (({early, old, new}, {early, new}, (early, new)) if asks else ({recent, new}, {new}, (new,)))
+    assert [(step.step, step.github) for step in plan.steps] == [("create-local", new)]
+
+
+def test_a_sync_config_that_replaces_one_with_a_later_since_plans_the_issue_from_between_the_two_days(sync, isolated, tmp_path, monkeypatch):
+    """Rules 851 and 852: a sync config that takes the place of another and asks the same goes on from its time,
+    also where its day since is the earlier one, so its lists lack an issue that came to pass the filters between
+    the two days. The sync config before it asked about that issue, as one from before its own day, and its sync
+    run kept what it read of it. So the database holds the issue with values that pass, the look of the sync
+    config that took its place takes it from there as one that waits, and the plan gives it its local issue, as
+    before."""
+    sync.github.repo(REPO)
+    early, new = sync.github.issue(REPO, "Export to PDF"), sync.github.issue(REPO, "Search is slow", labels=["bug"])
+    sync.github.edit(early, updated_at="2026-03-02T01:00:00Z")
+    started(sync, isolated, {}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.github.edit(early, labels=["bug"], updated_at="2026-04-02T01:00:00Z")
+    filtered = GITHUB_FILTER + 'labels = { all = ["bug"] }\n'
+    sync.registered("later", gs.coduck_config(more=SINCE + filtered))
+    watched(sync, monkeypatch, "later")
+    kept = syncrun.last_read(syncdb.Db())[early]
+    sync.registered(NAME, gs.coduck_config(more='[sync]\nsince = "2026-01-01"\n\n' + filtered), "-r", "later")
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert (kept.values["labels"], kept.updated) == (frozenset({"bug"}), "2026-04-02T01:00:00Z")
+    assert ghapi.seconds(lists_asked(sent)[0]["since"]) == ghapi.seconds(sync.github.state_of(new)["updated_at"]) - 60
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[early]])
+    assert (plan.sets.gh, [(step.step, step.github) for step in plan.steps]) == ({early, new}, [("create-local", early), ("create-local", new)])
+
+
+def test_a_twin_that_was_transferred_into_the_repository_is_known_again_from_the_database(sync, isolated, tmp_path, monkeypatch):
+    """Rules 826 and 852: a twin of another repository was transferred into the repository of the sync config
+    while its local issue was in no sync set, as one in inbox is, and it passes no filter there, so no plan followed
+    it: the database holds it under the address it has now, and the twin field names the address it left. That
+    issue is the twin that the local issue names, so a look takes it from the database, by the node id that the
+    database keeps for the address of the field. Once the local issue is in the sync set, the plan follows the
+    twin with no request for the address it left, which GitHub may not answer any more."""
+    sync.github.repo(REPO)
+    sync.github.repo(OTHER)
+    far = sync.github.issue(OTHER, "Fold accents", status="Todo")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", twin=far)}, gs.coduck_config(more=GITHUB_FILTER + f"labels = {{ any = {json.dumps(ELEVEN)} }}\n"))
+    report(sync, tmp_path, status=(0,))
+    edited(store, "1-fold-accents", issue("Fold accents", "inbox", twin=far))
+    moved = sync.github.transfer(far, REPO)
+    for _ in range(2):
+        report(sync, tmp_path, status=(0,))
+    edited(store, "1-fold-accents", issue("Fold accents", twin=far))
+    in_process(sync, monkeypatch)
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert (text_of(store, "1-fold-accents"), sorted(syncrun.last_read(syncdb.Db()))) == (issue("Fold accents", twin=far), sorted([far, moved]))
+    assert (looked(sent), [one.op for one in sent if one.address == far]) == ([("issues", None)], [])
+    assert (plan.sets.gh, plan.sets.paired) == (set(), {"1-fold-accents": far})
+    assert [(step.step, step.local, step.github, step.after) for step in plan.steps] == [("follow", "1-fold-accents", far, moved)]
 
 
 def test_the_lists_of_a_split_field_carry_no_tag_and_the_time_is_that_of_the_newest_change_of_any(sync, isolated, tmp_path):

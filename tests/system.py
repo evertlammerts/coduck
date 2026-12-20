@@ -1,8 +1,9 @@
-"""What the tests ask the system about processes and sockets, answered from /proc where there is one and from ps and
-lsof where there is not."""
+"""What the tests ask the system about processes, sockets and open files, answered from /proc where there is one and
+from ps, lsof and fcntl where there is not."""
 
 from __future__ import annotations
 
+import fcntl
 import os
 import subprocess
 import sys
@@ -15,6 +16,14 @@ LISTEN = "0A"
 
 def on_proc() -> bool:
     return PROC.joinpath("self").exists()
+
+
+def path_of(handle: int) -> str:
+    """The path of the file or folder that an open handle of this process is of, with its links followed."""
+    if sys.platform == "darwin":
+        # macOS has no /proc: fcntl answers the path there.
+        return os.path.realpath(os.fsdecode(fcntl.fcntl(handle, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")))
+    return os.path.realpath(f"/proc/self/fd/{handle}")
 
 
 def run(*argv: str) -> str:

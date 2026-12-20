@@ -51,8 +51,10 @@ jobs:
       # whole suite would print its errors only at its end, which a time limit can cut off.
       - name: Run a few tests of the server first
         run: uv run pytest -x -v tests/oracle/test_activity.py
+      # Each test is named with its outcome as it ends, so that a job that is cut off at its time limit still says
+      # which tests had failed by then; the failures themselves are printed at the end, as before.
       - name: Run the tests
-        run: uv run pytest -q -n auto
+        run: uv run pytest -q -n auto -o verbosity_test_cases=1
       - name: Check the types
         if: ${{ !cancelled() }}
         run: uv run ty check

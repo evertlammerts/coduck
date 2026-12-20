@@ -141,8 +141,9 @@ flaky: a failure that depends on load is worth knowing. The page tests drive Chr
 missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
 
 The suite runs on Linux and on macOS, and CI runs it on both, every night on `main` and by hand
-(`.github/workflows/tests.yml`). `tests/system.py` is the one place that asks the system about processes and sockets:
-`/proc` on Linux, `ps` and `lsof` on macOS, so a test that needs such an answer calls it and reads no `/proc` itself.
+(`.github/workflows/tests.yml`). `tests/system.py` is the one place that asks the system about processes, sockets
+and open files: `/proc` on Linux, `ps`, `lsof` and `fcntl` on macOS, so a test that needs such an answer calls it and
+reads no `/proc` itself.
 The tests that need systemd's user manager or a DuckDB release are skipped where the machine has none, as on macOS.
 Chromium needs system libraries on a fresh Linux machine, which `uv run playwright install-deps chromium` installs; on
 macOS `uv run playwright install chromium` is enough. The tests that build the package offline find the build backend
@@ -173,12 +174,12 @@ invalid review or comments ref on purpose opts out by name, in `INVALID_ON_PURPO
 that leaves pins this version cannot read in `UNREADABLE_PINS_ON_PURPOSE`.
 
 The tests run in a home and a state folder of their own. When you try CoDuck by hand, do the same: set
-`XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
-path, `<checkout>/.venv/bin/coduck`, which `uv sync` makes; start the server with its `server run -p 0`. A bare
-`coduck` is the installed release, not this checkout, and so is a server that runs as the service. Without the
-scratch state folder, a command writes into the real state repository: an open makes a review there, which the
-server pushes to its remote. Run `coduck state migrate` by hand from a folder inside no git repository, or it brings the
-reviews of the repo it runs in along.
+`CODUCK_STATE_HOME` to a scratch folder (it wins over the config file, which `XDG_STATE_HOME` does not), work in a
+scratch repo, and run the checkout's own command there by its full path, `<checkout>/.venv/bin/coduck`, which `uv
+sync` makes; start the server with its `server run -p 0`. A bare `coduck` is the installed release, not this checkout,
+and so is a server that runs as the service. Without the scratch state folder, a command writes into the real state
+repository: an open makes a review there, which the server pushes to its remote. Run `coduck state migrate` by hand
+from a folder inside no git repository, or it brings the reviews of the repo it runs in along.
 
 ## Rules on text and form
 

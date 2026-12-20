@@ -19,6 +19,8 @@ page file or fixtures file an entry of its own.
   bare; and what one operation, a command or one request of the server, reads once (`operation`, rule 427): the refs
   of each repository and the configuration of each git directory.
 - `src/coduck/common.py`: what every module shares: the refusals, the state folder of the machine (`state_dir`),
+  found once as a command starts where the variable `CODUCK_STATE_HOME` or CoDuck's config file names it
+  (`state_place`, `config_path`, `tool_config`),
   its state repositories (`repositories`, `is_repository`), the current one, read once as a command starts
   (`current`, `chosen`, `make_current`), the folder of each (`repository_dir`, `located`) and the path of the state
   repository in it, the signal of a change there, written and read (`signal`, `signalled`), the settings, read there
@@ -235,15 +237,15 @@ page file or fixtures file an entry of its own.
   the call that waits after each write (`paced`).
 - `src/coduck/syncrun.py`: a sync run (`run`, a `Run`): the lock, finishing the open steps, the look at both sides
   (`looked`, a `Look`, through the `Sides` of a sync config, with what a look of a product sync asks the list of
-  its repository with, `selections`, `asked_of` and `sent_since`, and the source its time is kept under,
-  `source_of`, and with the items of each GitHub Project the sync config
-  names, `read_items`, the queries that a project sync asks the list of its items with, `item_queries`, and the
-  issues it asks about where that list lacks them, `known_to`, and for a project sync with a parent issue that
-  issue and the list of its sub-issues, `read_children`, with the parent issue as the twin of its project,
-  `as_twin_of_project`, why an issue can be no parent issue, `no_parent`, what its sync runs linked or unlinked
-  lately, `linked_under` and `linked_lately`, the twins of the pairs that were in the project, which a look reads
-  also outside the sync sets, `standing_in`, the projects that other sync configs of the store pair with an issue,
-  `paired_projects` and `as_read`, and the pairs a sync config reads,
+  its repository with, `selections`, `asked_of` and `sent_since`, the source its time is kept under,
+  `source_of`, and the issues of the database that it takes and asks about, `kept_issues`, and with the items of
+  each GitHub Project the sync config names, `read_items`, the queries that a project sync asks the list of its
+  items with, `item_queries`, and the issues it asks about where that list lacks them, `known_to`, and for a
+  project sync with a parent issue that issue and the list of its sub-issues, `read_children`, with the parent
+  issue as the twin of its project, `as_twin_of_project`, why an issue can be no parent issue, `no_parent`, what
+  its sync runs linked or unlinked lately, `linked_under` and `linked_lately`, the twins of the pairs that were in
+  the project, which a look reads also outside the sync sets, `standing_in`, the projects that other sync configs
+  of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
   `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`, which
   names the sync config that pairs the project otherwise, `pairing`), the plan
   (`plan_of`, with its links, `links_of`), the
@@ -470,8 +472,10 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   product's origin, which the tests of the migration read, and `tests/filecases.py` the cases of a thread on a file as a
   whole following its path.
 - `tests/pagefixtures.py` holds what the tests of the pages of products, projects and issues share: a Chromium of each
-  test's own and a tab that fails the test on any error the page raises, the example state, the state of 500 issues, and
-  the helpers that find the `data-cd` hooks.
+  test's own and a tab that fails the test on any error the page raises, the example state, the state of 500 issues,
+  the helpers that find the `data-cd` hooks, and the keys that put the caret at the end and at the start of its line
+  (`END`, `HOME`), which a test presses in the place of End and Home, since on macOS those scroll what can scroll
+  and move the caret only where nothing can.
 - `tests/listcases.py` is the table of the list bar on Issues, and `tests/boardcases.py` the table of a project's board
   in its two layouts.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the

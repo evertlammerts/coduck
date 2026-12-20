@@ -1369,10 +1369,12 @@ def looked(sides: Sides) -> Look:
     modified, which says that the twin has the parent it had at the read whose tag was sent, gives its parent too.
     The failure of a link stays only while the twin has the parent that the failure names (`as_it_failed`), so
     that a twin which a colleague unlinked from another parent is linked by the sync run of this look, with no
-    request more than a look sent before. The twin of such a failure is read with its tag only where the database
-    holds the parent of that very read: an issue has one tag in the database, which every read by its number
-    renews, also one of another sync config, and with such a tag an answer of not modified would say nothing of
-    the parent.
+    request more than a look sent before. The twin of a failure of a step of the project is read with its tag only
+    where the database holds the parent of that very read, and else with no tag, a read that counts: an issue has
+    one tag in the database, which every read by its number renews, also one of another sync config, and with such
+    a tag an answer of not modified would say nothing of the parent. CoDuck 1.9.0 kept no parent, so the first
+    look of this version reads the twin of each failure that 1.9.0 kept with no tag, and that failure is judged by
+    a new answer.
     The World it gives holds the sync config with the state of its GitHub filter in the values an issue read on
     GitHub holds (rule 667), the choices of the user, the failures that stay while neither side changed and the user
     did not ask to try them again (rule 760), but for those of the pair of a project that another sync config
@@ -1464,11 +1466,12 @@ def looked(sides: Sides) -> Look:
     # Rule 890: for a parent issue, the parent of each twin that is read by its number here, with the tag of the
     # answer that named it: `had` as the database keeps them from the last look that was kept, `above` as this
     # look knows them, and `anew` the twins whose answer was new. An answer of not modified says that the twin has
-    # the parent it had at the read whose tag was sent, so the twin of a failure that names a parent is read with
-    # its tag only where `had` holds the parent of that very read, and else with none, which GitHub answers anew.
+    # the parent it had at the read whose tag was sent, so the twin of a failure of a step of the project is read
+    # with its tag only where `had` holds the parent of that very read, and else with none, which GitHub answers
+    # anew: so also the twin of a failure that CoDuck 1.9.0 kept, which kept no parent beside it.
     beside = None if config.parent is None else parents_beside(str(config.parent))
     had: dict[str, list] = {} if beside is None else json.loads(db.read_of(sides.name, beside)[0] or "{}")
-    judged = {failure["local"] for failure in kept if failure["attribute"] == own and isinstance(failure["github_form"], Mapping)}
+    judged = set() if beside is None else {failure["local"] for failure in kept if failure["attribute"] == own}
     above: dict[str, list] = {}
     anew: set[str] = set()
     for local in locals_:
@@ -1574,10 +1577,11 @@ def as_it_failed(form: object, inside: bool, above: Sequence | None, anew: bool)
     A failure of a link under a parent issue names the parent that the twin had (`under`): the side is as it was
     while the twin is no sub-issue of the parent issue and has that very parent, or none as it had none, and where
     the look does not know its parent. Any other failure holds whether the twin was in the project, and the side
-    is as it was while that is so still. A failure of a link that CoDuck 1.9.0 kept is of that form too, and names
-    no parent: a look cannot say whether its twin has the parent it had, so the side counts as changed once the
-    answer for the twin is new, whatever changed there, and the step that is then tried again is judged by the
-    parent that the twin has."""
+    is as it was while that is so still. A failure of a link that names no parent is of that form too: one that
+    CoDuck 1.9.0 kept, and one whose step got no answer for the parent of the twin (`Run.found_out`). A look
+    cannot say whether its twin has the parent it had, so the side counts as changed once the answer for the twin
+    is new, whatever changed there, and the step that is then tried again is judged by the parent that the twin
+    has."""
     if isinstance(form, Mapping):
         was, now = form.get("parent"), None if above is None else above[0]
         return not inside and (above is None or (now is None and was is None) or (now is not None and was is not None and syncgithub.same_place(str(now), str(was))))
@@ -1973,6 +1977,9 @@ class Run:
         # Rule 890: the parent that the last step of the project found each twin under when it asked GitHub for it,
         # by the node id of the twin, None for a twin that is a sub-issue of none.
         self.above: dict[str, str | None] = {}
+        # Rule 891: the twins, by node id, that the last step of the project sent a link or an unlink for, answered
+        # or not: GitHub may have taken a request that got no answer.
+        self.sent_for: set[str] = set()
 
     # The sync log.
 
@@ -2959,7 +2966,9 @@ class Run:
         with such a request. The answer of a write names the parent that the issue has after, and a write after
         which GitHub holds another than was sent has failed. Rule 890: the parent that GitHub answered is kept for
         the failure of a link (`Run.above`). Rule 891: where nothing was sent, it answers in words what it found,
-        `ALREADY_UNDER` or `NOT_UNDER` with the other parent where the issue has one, and where it wrote, None."""
+        `ALREADY_UNDER` or `NOT_UNDER` with the other parent where the issue has one, and where it wrote, None; an
+        issue that it sends a write for is kept before the request goes out (`Run.sent_for`), since GitHub may have
+        taken a request that gets no answer."""
         parent = self.parent_node()
         above = self.github.parent_of(node_id)
         self.above[node_id] = None if above is None else above[1]
@@ -2967,6 +2976,7 @@ class Run:
             return ALREADY_UNDER if inside else NOT_UNDER.format(where="" if above is None else f" but one of {above[1]}")
         if inside and above is not None:
             raise common.Refused(f"its twin is a sub-issue of {above[1]} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {above[1]} there, or take the local issue off the board")
+        self.sent_for.add(node_id)
         after = self.github.add_sub_issue(parent, node_id) if inside else self.github.remove_sub_issue(parent, node_id)
         if (after == parent) != inside:
             raise Refusal(422, f"GitHub holds the issue as {'no sub-issue' if inside else 'a sub-issue'} of the parent issue after the request that {'linked' if inside else 'unlinked'} it")
@@ -2975,7 +2985,8 @@ class Run:
     def found_out(self, node_id: str) -> object:
         """Rule 890: the form of the side of GitHub that the failure of a step which was to put a twin into the
         project is kept with: for a parent issue the parent that the step found the twin under when it asked
-        (`under`), and else that the twin was out of the project."""
+        (`under`), and else that the twin was out of the project, as for a GitHub Project and for a step whose
+        request for the parent GitHub refused."""
         return under(self.above[node_id]) if node_id in self.above else False
 
     def is_member(self, node_id: str) -> bool:
@@ -3047,15 +3058,20 @@ class Run:
         Rule 890: the failure of a link under a parent issue is kept with the parent that the step found the twin
         under (`under`) in the place of whether the twin was in the project, so that it stays only while the twin
         has that parent. Rule 891: a step that found the twin as it was to leave it and sent nothing is done all the
-        same, with the sync base it leaves, and its last entry says what it found."""
+        same, with the sync base it leaves, and its last entry says what it found. That holds only where no request
+        of the step can have made it so: an open step that is taken up here may have written before it was left
+        open, and so may a try of this call whose link or unlink got no answer (`Run.sent_for`), so the last entry
+        of such a step holds no answer and a report lists the step as written."""
         key, inside = local.key, bool(step.after)
         run = self.numbered()
         remote = world.remotes[str(local.twin)]
         to_github = step.where == self.config.github_root
         said = (kept_form("projects", step.before), kept_form("projects", step.after))
         left_open = self.unanswered.pop((key, step.step, "projects"), None)
-        step_id = left_open[0] if left_open is not None and left_open[1:] == said else self.begin(step)
+        taken_up = left_open is not None and left_open[1:] == said
+        step_id = left_open[0] if left_open is not None and taken_up else self.begin(step)
         self.above.pop(remote.node_id, None)
+        self.sent_for.discard(remote.node_id)
         found: str | None = None
 
         def forms() -> tuple[object, object]:
@@ -3083,7 +3099,8 @@ class Run:
         self.wrote = True
         if to_github:
             self.sides.link(remote.address, inside)
-        self.settled(step_id, key, str(local.twin), str(step.where) if step.step == "move" else None, inside, step.base, run, found)
+        may_have_written = taken_up or remote.node_id in self.sent_for
+        self.settled(step_id, key, str(local.twin), str(step.where) if step.step == "move" else None, inside, step.base, run, None if may_have_written else found)
 
     def membership(self, look: Look, plan: Plan) -> None:
         """Rules 765 to 770: carries out the steps of the plan that keep an issue in or out of the project of a

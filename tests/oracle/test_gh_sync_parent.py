@@ -27,7 +27,8 @@ import ghfixtures as gh
 import ghsyncfixtures as gs
 import statefixtures as sf
 import syncpaircases as pc
-from coduck import syncdb, syncgithub, syncplan, syncrun
+from coduck import cli, syncdb, syncgithub, syncplan, syncrun
+from coduck import gh as coduck_gh
 from coduck.syncvalues import Base
 from conftest import Result, environment
 from syncpaircases import PRODUCT, A, B, C, D, G, H, J, items, shown, step
@@ -865,7 +866,8 @@ def test_a_twin_freed_from_another_parent_is_linked_by_the_next_sync_run(sync, i
     """Rule 890: the failure of a link keeps the parent that the twin had, and stays only while the twin has that
     parent. A look learns which parent it has with the requests it sends anyway: the twin of an issue on the board
     that the list of sub-issues lacks is read by its number at every look, with the tag of its last answer, and
-    GitHub moves that tag when the issue is linked or unlinked. So while nothing changed the look is the three
+    that tag moves when the issue is linked, as was seen on GitHub, and when it is unlinked, which the stand-in
+    holds and which was not seen there. So while nothing changed the look is the three
     reads it was, each answered as not modified, and the failure stays, over as many sync runs as are made; once a
     colleague unlinked the twin from the other parent, the read of the twin is answered anew and names no parent,
     the look sends no request more than before, and the sync run of that look links the twin under the parent
@@ -923,32 +925,54 @@ def test_a_twin_moved_under_a_third_parent_fails_anew_in_the_words_for_that_pare
     assert never_replaces(sync) and sync.github.unsent() == []
 
 
-def test_the_tag_of_a_twin_is_sent_only_while_the_database_holds_the_parent_of_that_read(sync, isolated, tmp_path):
+def read_by_another_sync_config(twin: str) -> str | None:
+    """Reads the twin by its number and keeps the answer in the database, as the look of another sync config of the
+    store does: the database then holds the tag of that answer for the twin. Answers that tag."""
+    renewed = syncgithub.GitHub().issue(twin, None)
+    assert renewed.issue is not None
+    syncdb.Db().keep_remote(renewed.issue, renewed.etag)
+    return renewed.etag
+
+
+@pytest.mark.parametrize("freed", [True, False], ids=["the twin was freed", "the twin has the parent it had"])
+def test_the_tag_of_a_twin_is_sent_only_while_the_database_holds_the_parent_of_that_read(sync, isolated, tmp_path, freed):
     """Rule 890: an answer of not modified says that the twin has the parent it had at the read whose tag was sent,
-    so the database keeps that parent for the sync config, with the tag, and a look sends the tag of a twin whose
-    failure names a parent only while it holds the parent of that very read. The database holds one tag for an
-    issue, which every read of it by its number renews, also one of another sync config: after such a read of a
-    twin that was freed meanwhile, the tag is that of an answer which names no parent, and a look that sent it
-    would be answered as not modified and keep the failure for good. So that look reads the twin with no tag, the
-    answer names the parent that the twin has now, and the twin is linked."""
+    so the database keeps that parent for the sync config, with the tag, and a look sends the tag of the twin of a
+    failure only while it holds the parent of that very read. The database holds one tag for an issue, which every
+    read of it by its number renews, also one of another sync config: after such a read of a twin that was freed
+    meanwhile, the tag is that of an answer which names no parent, and a look that sent it would be answered as
+    not modified and keep the failure for good. So that look reads the twin with no tag, and the answer names the
+    parent that the twin has now: a twin that was freed is linked, and one that changed in another way and has
+    the parent it had keeps its failure, with no request about its parent, after which the look is the quiet one
+    again, the twin answered as not modified."""
     store, other, twin = another_parent(sync, isolated)
     report(sync, tmp_path, status=(3,))
     report(sync, tmp_path, status=(3,))
     kept = json.loads(syncdb.Db().read_of(NAME, syncrun.parents_beside(PARENT))[0] or "{}")
 
-    sync.github.unlink(twin)
-    renewed = syncgithub.GitHub().issue(twin, None)
-    assert renewed.issue is not None
-    syncdb.Db().keep_remote(renewed.issue, renewed.etag)
+    if freed:
+        sync.github.unlink(twin)
+    else:
+        sync.github.edit(twin, updated_at="2026-12-19T08:00:00Z")
+    renewed = read_by_another_sync_config(twin)
     before = len(sync.github.requests())
-    mended = report(sync, tmp_path)
-
+    after = report(sync, tmp_path, status=(0,) if freed else (3,))
     reads = [(one.status, one.headers.get("if-none-match")) for one in sent(sync, before, "issue") if one.address == twin]
-    held = syncdb.Db().remote(twin)
-    assert held is not None and kept == {twin: [other, kept[twin][1]]} and kept[twin][1] not in (None, renewed.etag)
+    asked_about = [one.op for one in sent(sync, before, *LINKS)]
+    before = len(sync.github.requests())
+    then = report(sync, tmp_path, status=(0,) if freed else (3,))
+
+    assert kept == {twin: [other, kept[twin][1]]} and kept[twin][1] not in (None, renewed)
     assert reads[0] == (200, None)
-    assert membership(mended) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
-    assert (sync.github.parent_of(twin), sf.file_at(store, BOARD_FILE), mended["status"], kept_failures()) == (PARENT, board("1-fold-accents"), 0, [])
+    if freed:
+        assert asked_about == [ASK, LINK]
+        assert membership(after) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+        assert (sync.github.parent_of(twin), sf.file_at(store, BOARD_FILE), kept_failures()) == (PARENT, board("1-fold-accents"), [])
+    else:
+        assert (asked_about, after["failures"], [(one["kind"], one["attribute"]) for one in after["open_items"]]) == ([], [], [("failure", "projects")])
+        assert (kept_failures(), sync.github.parent_of(twin)) == ([("1-fold-accents", SLOT, True, {"parent": other})], other)
+        assert came(sync, before) == [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304), ("issue", twin, 304)]
+        assert (then["failures"], [(one["kind"], one["attribute"]) for one in then["open_items"]]) == ([], [("failure", "projects")])
 
 
 def as_1_9_0_kept_it(local: str, answer: str) -> None:
@@ -960,39 +984,71 @@ def as_1_9_0_kept_it(local: str, answer: str) -> None:
         connection.execute("DELETE FROM reads WHERE config = ? AND source = ?", (NAME, syncrun.parents_beside(PARENT)))
 
 
-@pytest.mark.parametrize("change", ["freed", "moved", "changed"])
-def test_a_failure_that_names_no_parent_stays_until_the_answer_for_its_twin_is_new(sync, isolated, tmp_path, change):
-    """Rule 890: a failure of a link that CoDuck 1.9.0 kept names no parent. It stays while the read of its twin is
-    answered as not modified, with the requests of a look as they were, and is tried again in the sync run whose
-    look got a new answer for the twin, whatever changed there, since only the parent that the twin has then can
-    judge it: a twin that was freed is linked, and one that has a parent, a third one or the one it had, fails
-    anew, in the words for that parent, as a failure that names it."""
+@pytest.mark.parametrize("change", ["nothing", "freed", "freed and read since", "moved"])
+def test_a_failure_that_coduck_1_9_0_kept_is_judged_at_the_first_sync_run_of_this_version(sync, isolated, tmp_path, change):
+    """Rule 890: a failure of a link that CoDuck 1.9.0 kept names no parent, and 1.9.0 kept no parent of a twin
+    either, so no answer of not modified could say whether the twin has the parent it had. The first look of this
+    version therefore reads the twin of such a failure with no tag: the answer is new, and the step is tried again
+    in that sync run and judged by the parent that the twin has then. A twin that was freed is linked, also where
+    the database holds the tag of a read made after the unlink, as a sync run of 1.9.0 or the look of another sync
+    config left it, with which the read would be answered as not modified for good. A twin that has a parent, the
+    one it had or a third one, fails anew, in the words for that parent, as a failure that names it; after that
+    the look is the quiet one, the twin answered as not modified, and the failure stays."""
     store, other, twin = another_parent(sync, isolated)
     third = sync.github.issue(NOTES, "A third parent")
     first = report(sync, tmp_path, status=(3,))
-    as_1_9_0_kept_it("1-fold-accents", first["failures"][0]["answer"])
-
-    before = len(sync.github.requests())
-    stays = report(sync, tmp_path, status=(3,))
-    quiet = came(sync, before)
-    if change == "changed":
-        sync.github.edit(twin, updated_at="2026-12-19T08:00:00Z")
-    else:
+    if change != "nothing":
         sync.github.unlink(twin)
     if change == "moved":
         sync.github.sub_issue(third, twin)
-    before = len(sync.github.requests())
-    after = report(sync, tmp_path, status=(0,) if change == "freed" else (3,))
+    if change == "freed and read since":
+        read_by_another_sync_config(twin)
+    as_1_9_0_kept_it("1-fold-accents", first["failures"][0]["answer"])
+    now = {"nothing": other, "freed": None, "freed and read since": None, "moved": third}[change]
 
-    now = {"freed": None, "moved": third, "changed": other}[change]
-    assert (stays["failures"], [(one["kind"], one["attribute"]) for one in stays["open_items"]]) == ([], [("failure", "projects")])
-    assert quiet == [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304), ("issue", twin, 304)]
-    assert came(sync, before)[:4] == [*quiet[:3], ("issue", twin, 200)]
-    assert [one.op for one in sent(sync, before, *LINKS)] == ([ASK, LINK] if now is None else [ASK])
-    assert [(one["step"], one["answer"]) for one in after["failures"]] == ([] if now is None else [("put-in", refused_under(now))])
-    assert kept_failures() == ([] if now is None else [("1-fold-accents", SLOT, True, {"parent": now})])
-    assert (sync.github.parent_of(twin), sf.file_at(store, BOARD_FILE)) == (PARENT if now is None else now, board("1-fold-accents"))
+    before = len(sync.github.requests())
+    after = report(sync, tmp_path, status=(3,) if now else (0,))
+    judged = came(sync, before)
+    before = len(sync.github.requests())
+    then = report(sync, tmp_path, status=(3,) if now else (0,))
+
+    assert judged[:4] == [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304), ("issue", twin, 200)]
+    assert [op for op, _, _ in judged if op in LINKS] == ([ASK] if now else [ASK, LINK])
+    assert [(one["step"], one["answer"]) for one in after["failures"]] == ([("put-in", refused_under(now))] if now else [])
+    assert kept_failures() == ([("1-fold-accents", SLOT, True, {"parent": now})] if now else [])
+    assert (sync.github.parent_of(twin), sf.file_at(store, BOARD_FILE)) == (now or PARENT, board("1-fold-accents"))
+    if now:
+        assert came(sync, before) == [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304), ("issue", twin, 304)]
+        assert (then["failures"], [(one["kind"], one["attribute"]) for one in then["open_items"]]) == ([], [("failure", "projects")])
     assert never_replaces(sync) and sync.github.unsent() == []
+
+
+def test_a_failure_whose_step_got_no_parent_stays_until_the_answer_for_its_twin_is_new(sync, isolated, tmp_path):
+    """Rule 890: a step whose request for the parent of the twin GitHub refused could keep no parent with its
+    failure, which then holds whether each of the two issues was in the project, as a failure that CoDuck 1.9.0
+    kept. The database holds the parent of the read that the look of that sync run made, with its tag: so the
+    failure stays while the read of the twin is answered as not modified, the look being the quiet one, and is
+    tried again in the sync run whose look got a new answer for the twin, here that of a twin that was freed,
+    which is linked."""
+    store, _, twin = another_parent(sync, isolated)
+    sync.github.refuse(ASK, 200, {"data": {"node": None}, "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]})
+
+    first = report(sync, tmp_path, status=(3,))
+    kept = kept_failures()
+    before = len(sync.github.requests())
+    stays = report(sync, tmp_path, status=(3,))
+    quiet = came(sync, before)
+    sync.github.unlink(twin)
+    before = len(sync.github.requests())
+    mended = report(sync, tmp_path)
+
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("put-in", "GitHub answered 403: Resource not accessible by integration")]
+    assert kept == [("1-fold-accents", SLOT, True, False)]
+    assert quiet == [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304), ("issue", twin, 304)]
+    assert (stays["failures"], [(one["kind"], one["attribute"]) for one in stays["open_items"]]) == ([], [("failure", "projects")])
+    assert came(sync, before)[:4] == [*quiet[:3], ("issue", twin, 200)] and [one.op for one in sent(sync, before, *LINKS)] == [ASK, LINK]
+    assert membership(mended) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    assert (sync.github.parent_of(twin), sf.file_at(store, BOARD_FILE), kept_failures()) == (PARENT, board("1-fold-accents"), [])
 
 
 def test_a_failure_of_another_parent_is_tried_again_once_a_side_changed(sync, isolated, tmp_path):
@@ -1212,6 +1268,65 @@ def test_a_link_that_was_cut_off_is_made_once(sync, isolated, tmp_path, when):
     held_pair = pair_of("1-fold-accents")
     assert held_pair is not None and held_pair.base[SLOT] == Base(True, True)
     assert (sync.github.sub_issues(parent), syncdb.Db().open_steps(NAME), found["status"]) == ([twin], [], 0)
+
+
+def test_an_open_link_that_the_plan_takes_up_is_listed_where_it_finds_the_twin_linked(sync, isolated, tmp_path):
+    """Rules 776 and 891: a sync run stopped after GitHub took its link and before it read the answer, so its step
+    is open. The next sync run cannot finish it before its plan, since its request for the parent of the twin gets
+    no answer, so the plan takes the step up under its number. That step then finds the twin under the parent issue
+    and sends nothing: but the request of the step itself may have made the link, as it did here, so the report
+    lists the step as written and its last entry holds no answer, as for an open step that is finished before the
+    plan. Only a step that sent no request of its own is listed in no group."""
+    parent = hub(sync)
+    twin = sync.github.issue(WORK, "Fold accents", "Fold them.", status="Todo")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",))
+    sync.github.lag_links(9)
+    sync.github.cut(LINK, "after")
+
+    killed = run(sync, tmp_path, "-y")
+    sync.github.refuse(ASK, 0, "", times=syncrun.TRIES)
+    before = len(sync.github.requests())
+    found = report(sync, tmp_path)
+
+    assert (killed.status, sync.github.parent_of(twin)) == (KILLED, parent)
+    assert [(one.op, one.status) for one in sent(sync, before, *LINKS)] == [(ASK, 0)] * syncrun.TRIES + [(ASK, 200)]
+    assert membership(found) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    assert [(result, answer is None) for result, answer in steps_logged("put-in")] == [("begun", True), ("begun", False), ("done", True)]
+    held_pair = pair_of("1-fold-accents")
+    assert held_pair is not None and held_pair.base[SLOT] == Base(True, True)
+    assert (syncdb.Db().open_steps(NAME), found["status"], found["failures"]) == ([], 0, [])
+
+
+def test_a_link_whose_answer_was_lost_is_listed_where_the_next_try_finds_the_twin_linked(sync, isolated, tmp_path, monkeypatch, capsys):
+    """Rules 747 and 891: GitHub took the link of a step and its answer never came, so the step sends its request
+    again: it asks for the parent of the twin first, finds the twin under the parent issue, and sends nothing more.
+    The step wrote all the same, by its first request, so the report lists it as written and its last entry holds
+    no answer: what a step found is its answer only where no request of that step can have made it so."""
+    parent = hub(sync)
+    twin = sync.github.issue(WORK, "Fold accents", "Fold them.", status="Todo")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",))
+    monkeypatch.setattr(syncrun, "WRITE_PAUSE", 0)
+    api = coduck_gh.api
+    lost = []
+
+    def losing(method, path, body=None, headers=None):
+        answer = api(method, path, body, headers)
+        if not lost and isinstance(body, dict) and "addSubIssue" in str(body.get("query")):
+            lost.append(path)
+            raise coduck_gh.Unreached("gh api got no answer: the connection was closed")
+        return answer
+
+    monkeypatch.setattr(coduck_gh, "api", losing)
+
+    status = cli.main(["gh", "sync", "run", "-j", "-y", NAME])
+
+    said = capsys.readouterr()
+    found = json.loads(said.out)
+    assert (status, said.err, lost) == (0, "", ["graphql"])
+    assert [one.op for one in sent(sync, 0, *LINKS)] == [ASK, LINK, ASK]
+    assert membership(found) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    assert steps_logged("put-in") == [("begun", None), ("done", None)]
+    assert (sync.github.sub_issues(parent), found["failures"], syncdb.Db().open_steps(NAME)) == ([twin], [], [])
 
 
 def test_a_create_that_stopped_before_its_twin_was_linked_is_finished(sync, isolated, tmp_path):

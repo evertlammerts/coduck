@@ -1695,6 +1695,25 @@ def test_a_write_to_the_github_project_that_github_refuses_is_a_failure_that_sta
     assert held(sync) == {}
 
 
+def test_the_twin_of_a_failure_of_a_github_project_is_read_with_its_tag(sync, isolated, tmp_path):
+    """Rules 747 and 890: the twin of a step that GitHub refused is no item of the GitHub Project, so each look
+    reads it by its number, with the tag of its last answer, and while nothing changed that read is answered as
+    not modified, which costs nothing. A read with no tag, by which a project sync with a parent issue learns the
+    parent of such a twin, is never made for a GitHub Project."""
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    twin = f"{WORK}#1"
+    with sync.github.changing() as kept:
+        kept["projects"][SPEC]["can_update"] = False
+    report(sync, tmp_path, status=(3,))
+    report(sync, tmp_path, status=(3,))
+
+    asked = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+
+    reads = [(one.status, "if-none-match" in one.headers) for one in sync.github.requests()[asked:] if one.op == "issue" and one.address == twin]
+    assert (reads, [(one["kind"], one["attribute"]) for one in again["open_items"]]) == ([(304, True)], [("failure", "projects")])
+
+
 @pytest.mark.parametrize("side", ["the board", "the GitHub Project"])
 def test_a_refused_step_of_the_project_is_tried_again_once_a_side_changed(sync, isolated, tmp_path, side):
     """Rule 747, for a step of the project: a failure that stays is kept with whether each of the two issues was in

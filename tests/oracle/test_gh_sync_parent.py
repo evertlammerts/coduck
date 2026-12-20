@@ -810,3 +810,50 @@ def test_a_sync_run_knows_what_it_linked_itself_without_waiting_for_the_list(syn
     assert (found["created"]["github"], membership(found)) == ([{"local": "1-fold-accents", "github": made, "where": WORK}], ([], []))
     assert len(sent(sync, 0, LIST)) >= 2 and [one.op for one in sent(sync, 0, LINK, UNLINK)] == [LINK]
     assert (sync.github.sub_issues(parent), sf.file_at(store, BOARD_FILE), found["status"]) == ([made], board("1-fold-accents"), 0)
+
+
+KILLED = -9
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_link_that_was_cut_off_is_made_once(sync, isolated, tmp_path, when):
+    """Rules 776 and 875: a sync run that stopped at the request which links a twin under the parent issue left its
+    step open. The next sync run asks GitHub for the parent that the twin has now, and sends the link only where
+    the twin is no sub-issue of the parent issue yet: so the twin is linked once, whether GitHub took the request
+    before the stop or not, and the pair is committed as in on both sides."""
+    parent = hub(sync)
+    twin = sync.github.issue(WORK, "Fold accents", "Fold them.", status="Todo")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", twin=twin)}, ("1-fold-accents",))
+    sync.github.cut(LINK, when)
+
+    killed = run(sync, tmp_path, "-y")
+    left = [(step[0]["step"], [entry["result"] for entry in step]) for step in syncdb.Db().open_steps(NAME)]
+    before = len(sync.github.requests())
+    found = report(sync, tmp_path)
+
+    assert (killed.status, left) == (KILLED, [("put-in", ["begun"])])
+    assert [one.op for one in sent(sync, before, *LINKS)] == ([ASK, ASK, LINK] if when == "before" else [ASK])
+    assert membership(found) == ([{"local": "1-fold-accents", "github": twin, "attribute": "projects", "from": False, "to": True}], [])
+    held_pair = pair_of("1-fold-accents")
+    assert held_pair is not None and held_pair.base[SLOT] == Base(True, True)
+    assert (sync.github.sub_issues(parent), syncdb.Db().open_steps(NAME), found["status"]) == ([twin], [], 0)
+
+
+def test_a_create_that_stopped_before_its_twin_was_linked_is_finished(sync, isolated, tmp_path):
+    """Rules 774 and 875: a new twin is linked under the parent issue by a request of its own, once its twin field
+    is written and before its pair is committed. A sync run that stopped before that request left its create open:
+    the next sync run finishes it, links the twin, which has no parent, and commits the pair as in on both sides,
+    so that no second twin is made."""
+    parent = hub(sync)
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    sync.github.cut(LINK, "before")
+
+    killed = run(sync, tmp_path, "-y")
+    found = report(sync, tmp_path)
+
+    made = f"{WORK}#2"
+    assert (killed.status, found["created"]["github"]) == (KILLED, [{"local": "1-fold-accents", "github": made, "where": WORK}])
+    assert (sync.github.sub_issues(parent), sf.file_at(store, "issues/1-fold-accents.md"), [one.op for one in sent(sync, 0, "create")]) == ([made], issue("Fold accents", twin=made), ["create"])
+    held_pair = pair_of("1-fold-accents")
+    assert held_pair is not None and held_pair.base[SLOT] == Base(True, True)
+    assert (found["status"], found["failures"], syncdb.Db().open_steps(NAME)) == (0, [], [])

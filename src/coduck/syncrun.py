@@ -771,7 +771,9 @@ def at_home(name: str) -> tuple[dict, Config]:
     of the state repository that is current, checked before anything else, with the product or the project it names
     still there, read after the recovery of the log of actions and with two screen names that differ, as every
     command that reads them; and for files, with the folder that its pattern starts from. A project sync for CoDuck
-    is given with the product of its project as the product that a new local issue gets."""
+    is given with the product of its project as the product that a new local issue gets. Rule 876: it is refused
+    where the twin field of that project names another thing than the sync config names on GitHub (`record_of`),
+    before GitHub is asked anything."""
     row, config = active(name)
     if config.store == "files":
         root = syncconfig.glob_root(str(config.glob))
@@ -786,7 +788,11 @@ def at_home(name: str) -> tuple[dict, Config]:
     things = issues.catalog(state.read(), stamps=False).things[kind]
     if thing not in things:
         raise common.Refused(f"the {kind} {thing}, which the sync config {name} names, is not there any more")
-    return row, config if kind == "product" else with_product(config, things[str(thing)])
+    if kind == "product":
+        return row, config
+    found = with_product(config, things[str(thing)])
+    record_of(config, name, things[str(thing)].value("twin"))
+    return row, found
 
 
 def reached(config: Config, github: GitHub, projects: dict[str, str]) -> str:

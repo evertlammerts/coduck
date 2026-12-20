@@ -31,11 +31,11 @@ what CoDuck does.
    ```
 
    From a clone, install from a tag, never from the working files, so that the server never runs code that is
-   still changing. uv builds the command from the tagged commit, here with the newest tag in place of `v1.8.3`:
+   still changing. uv builds the command from the tagged commit, here with the newest tag in place of `v1.9.0`:
 
    ```sh
    git clone <the URL of CoDuck's repository> coduck
-   uv tool install -p 3.12 "git+file://$PWD/coduck@v1.8.3"
+   uv tool install -p 3.12 "git+file://$PWD/coduck@v1.9.0"
    ```
 
    `coduck version` then prints the version installed.
@@ -207,11 +207,11 @@ uvx coduck@latest upgrade
 ```
 
 From 1.6.0, 1.6.1 or 1.7.0, installed from a tag of a clone, once a fetch in the clone brought the new tag, with the
-clone's full path in place of `CLONE` and the newest tag in place of `v1.8.3`. uv names the source of the command it
+clone's full path in place of `CLONE` and the newest tag in place of `v1.9.0`. uv names the source of the command it
 runs with a long option, which has no short form:
 
 ```sh
-uvx --from "git+file://CLONE@v1.8.3" coduck upgrade
+uvx --from "git+file://CLONE@v1.9.0" coduck upgrade
 ```
 
 From 1.6.0 on, installed from a wheel file or a folder, from the new file or folder, with its path in place of
@@ -752,8 +752,8 @@ Losing the folder is accepted, and costs four things:
 
 - the sync log, the record of what every sync run did;
 - the sync bases, the values that each pair of issues last had in common: the pairs come back from the `twin` fields
-  of the local issues, and the first sync run after the loss makes a conflict, once, of every sync attribute that
-  differs between two paired issues;
+  of the local issues, and that of a project and its parent issue from the sync config, and the first sync run
+  after the loss makes a conflict, once, of every sync attribute that differs between the two of a pair;
 - a choice made with `coduck gh sync take` that no sync run had written yet, and the time up to which each sync config
   had read GitHub, so that its next sync run reads again everything that it asks GitHub for;
 - the pair of a file whose `twin` field cannot be read, whose twin then gets a new file.

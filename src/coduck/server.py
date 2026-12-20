@@ -680,9 +680,9 @@ def created(kind: str, fields: dict) -> dict:
 
 
 def changed_value(kind: str, name: str, field: str, fields: dict) -> dict:
-    """Rules 96, 391 and 589: one value of a thing set, its title, state, product, origin or text, or the twin or the
-    milestone of an issue, as the reviewer; null takes away the origin of a product and the twin of an issue, and no
-    other value. Each may name the value it was made over, as the view gave it, and is refused when the thing holds
+    """Rules 96, 391, 589 and 872: one value of a thing set, its title, state, product, origin or text, the twin or the
+    milestone of an issue, or the twin of a project, as the reviewer; null takes away the origin of a product and the
+    twin of an issue or of a project, and no other value. Each may name the value it was made over, as the view gave it, and is refused when the thing holds
     another by then, a text merged by lines where it can be."""
     value, over = value_of(kind, field, fields)
     by = state.reviewer()
@@ -692,7 +692,7 @@ def changed_value(kind: str, name: str, field: str, fields: dict) -> dict:
 def value_of(kind: str, field: str, fields: dict) -> tuple[str | None, str | None]:
     """Rules 96, 391 and 589: what a change of one value of a thing takes from the fields of its request: the value,
     text, or null for a value that a user can take away (issues.EMPTIED_BY_USERS, the origin of a product and the
-    twin of an issue), and the value it was made over, None where it names none."""
+    twin of an issue or of a project), and the value it was made over, None where it names none."""
     overs = "over" in fields
     over = fields.pop("over") if overs else None
     value = fields.get("value")

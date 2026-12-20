@@ -101,6 +101,7 @@ TREE = tuple(
             "coduck project show [-u] [-j] PROJECT",
             "coduck project new -p PRODUCT [-l LABEL] (-t TITLE [FILE] | FILE)",
             "coduck project set PROJECT FIELD VALUE [VALUE ...]",
+            "coduck project unset PROJECT FIELD",
             "coduck project add [-b ITEM] PROJECT FIELD ITEM [ITEM ...]",
             "coduck project remove PROJECT FIELD ITEM [ITEM ...]",
             "coduck project move [-b ITEM] PROJECT FIELD ITEM",

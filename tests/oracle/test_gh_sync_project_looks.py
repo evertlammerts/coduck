@@ -292,8 +292,10 @@ def issue(title: str, state: str = "todo", **fields) -> str:
 
 
 def board(*names: str) -> str:
-    """The file of the project of the tests, with the issues given on its board."""
-    return sf.project("Parser rewrite", product=ONE, issues=list(names))
+    """The file of the project of the tests, with the issues given on its board. It names the GitHub Project of the
+    tests as its twin, as the first sync run of a project sync leaves it (rule 876), so that the sync runs of these
+    tests write no twin field."""
+    return sf.project("Parser rewrite", product=ONE, twin=SPEC, issues=list(names))
 
 
 def project_config(more: str = "") -> str:
@@ -579,13 +581,13 @@ def test_a_local_issue_whose_twin_the_list_lacks_is_not_put_into_the_github_proj
     assert sf.file_at(store, BOARD_FILE) == board("1-fold-accents", "2-sort-by-date")
 
 
-def test_a_pair_outside_the_sync_sets_is_asked_about_so_that_its_sync_base_of_the_project_stays(sync, isolated, tmp_path):
-    """Rule 862: a pair whose local issue the user took off the board and whose twin lost the label of the filter
-    is in no sync set, and the list of items lacks its twin. The look asks about the twin all the same, since the
-    pairs cache keeps the sync base of the project for the pair: GitHub says that it is an item, so the sync base
-    stays as it is, and is not taken for a pair whose two issues both left the project. Once the twin holds the
-    label again, the plan reads that the local issue left the project, and takes the twin out, as a look at the
-    whole list does."""
+def test_a_pair_outside_the_sync_sets_is_asked_about_and_its_twin_follows_its_issue_out_of_the_project(sync, isolated, tmp_path):
+    """Rules 862 and 881: a pair whose local issue the user took off the board and whose twin lost the label of the
+    filter is in no sync set, and the list of items lacks its twin. The look asks about the twin all the same, since
+    the pairs cache keeps the sync base of the project for the pair: GitHub says that it is an item, so the pair is
+    not taken for one whose two issues both left the project. Its sync base says that both were in, so the pair is
+    merged in whether it is in the project although it is in no sync set: the plan reads that the local issue left
+    the project, and takes the twin out. Once the twin holds the label again, nothing is left to do."""
     first, second, third = three_python(sync)
     store = started(sync, isolated, {}, (), PYTHON)
     made = report(sync, tmp_path)
@@ -599,8 +601,9 @@ def test_a_pair_outside_the_sync_sets_is_asked_about_so_that_its_sync_base_of_th
     sync.github.edit(first, labels=["Python"])
     labelled = report(sync, tmp_path)
 
-    assert (after_outside[:3], membership(outside)) == ([("items", 'label:"Python"'), ("memberships", None), ("issue", first)], ([], []))
-    assert membership(labelled) == ([{"local": new[first], "github": first, "attribute": "projects", "from": True, "to": False}], [])
+    assert after_outside[:3] == [("items", 'label:"Python"'), ("memberships", None), ("issue", first)]
+    assert membership(outside) == ([{"local": new[first], "github": first, "attribute": "projects", "from": True, "to": False}], [])
+    assert (membership(labelled), labelled["status"]) == (([], []), 0)
     assert (held(sync)[first], sf.file_at(store, BOARD_FILE)) == (True, board(new[second], new[third]))
 
 

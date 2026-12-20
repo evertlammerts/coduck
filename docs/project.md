@@ -142,6 +142,28 @@ coduck -n planner project set offline-mode state closed
 state of project 1-offline-mode: closed
 ```
 
+## The twin
+
+A project can name what it is kept equal to on GitHub, in the field `twin` of its header: a parent issue, as
+`owner/repo#128`, whose sub-issues are then the issues of the board, or a GitHub Project, as
+`orgs/NAME/projects/7`. A project sync of the [GitHub sync](sync.md#a-project-sync) writes the field at its first
+sync run, and refuses a project whose twin names something else, so that a project has one counterpart on GitHub.
+The page shows the field among the fields of the header, as written, and the command reads and writes it:
+
+```sh
+coduck -n planner project set offline-mode twin owner/repo#128
+coduck -n planner project unset offline-mode twin
+```
+
+```
+twin of project 1-offline-mode: owner/repo#128
+twin of project 1-offline-mode: none
+```
+
+`coduck project show` prints it in a line `twin: owner/repo#128`. With a parent issue, the title, the brief and
+the state of the project are synced with that issue too: [A project synced with a parent
+issue](sync.md#a-project-synced-with-a-parent-issue) says how.
+
 ## Keys
 
 `1`, `2` and `3` choose the tabs. On the board, `j` and `k` move the cursor, `Enter` opens the issue under it, `x`

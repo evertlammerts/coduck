@@ -114,9 +114,11 @@ def synced(sync: gs.Sync, isolated, cwd: Path, issues: dict[str, str] = TWO) -> 
 
 def project_synced(sync: gs.Sync, isolated) -> Path:
     """A state repository with the two issues and two projects, and a project sync of the first project with a
-    GitHub Project, registered as NAME with coduck gh sync new; answers the state repository."""
+    GitHub Project, registered as NAME with coduck gh sync new; answers the state repository. The first project
+    names that GitHub Project as its twin, as the first sync run of a project sync leaves it (rule 876), so that a
+    sync run of the watch writes no twin field."""
     store = gs.seeded(isolated, TWO)
-    sf.hand_commit(store, {f"projects/{BOARD}.md": sf.project("Search", product=PRODUCT), "projects/2-export.md": sf.project("Export", product=PRODUCT)}, when=None)
+    sf.hand_commit(store, {f"projects/{BOARD}.md": sf.project("Search", product=PRODUCT, twin=ON_GITHUB), "projects/2-export.md": sf.project("Export", product=PRODUCT)}, when=None)
     sync.github.repo(REPO)
     sync.github.project(ON_GITHUB, "Search")
     sync.registered(NAME, f'format = 1\n\n[project.coduck]\nproject = "{BOARD}"\n\n[project.github]\nproject = "{ON_GITHUB}"\ncreate_in = "{REPO}"\n')

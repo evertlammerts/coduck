@@ -10,7 +10,12 @@ A text is merged by lines through git.py.
 
 Both give each value in the one form that syncvalues.form makes, rule 651, of what rule 710 bounds: a title as its
 heading holds it, and a text as everything below the title. A write names the value it was made over in that form,
-and a store's key is the one that syncconfig.store_key gives its sync config."""
+and a store's key is the one that syncconfig.store_key gives its sync config.
+
+For a project sync with a parent issue the store of CoDuck also gives the project itself as the local side of a
+pair, rules 876 to 879: under the key `project:NAME`, with its title, its brief and whether it is open, which it
+writes through the makers of project set and project text; and for every project sync it reads and writes the twin
+field of the project, which names what the sync config names on GitHub."""
 
 from __future__ import annotations
 
@@ -25,7 +30,17 @@ from functools import cached_property
 from pathlib import Path
 from typing import Protocol, cast
 
-from coduck import comments, common, git, issues, state, syncconfig, syncvalues, tasks
+from coduck import (
+    comments,
+    common,
+    git,
+    issues,
+    state,
+    syncconfig,
+    syncplan,
+    syncvalues,
+    tasks,
+)
 from coduck.syncconfig import Config
 from coduck.syncplan import Comment, Local, Message, Thread
 from coduck.syncvalues import SETS, STATES
@@ -36,6 +51,8 @@ WRITER = "gh-sync"
 SIDES = ("local", "sync base", "GitHub")
 # The sync attributes a store gives and writes.
 VALUES = ("title", "text", "state", "labels", "assignees", "milestone")
+# Rule 877: the sync attributes of the pair of a project: its title, its brief and whether it is open or closed.
+OF_A_PROJECT = ("title", "text", "state")
 
 
 class Skipped(Exception):
@@ -150,6 +167,12 @@ def nothing(snapshot: state.Snapshot) -> None:
     """A change of nothing."""
 
 
+def thing_of(local: str) -> tuple[str, str]:
+    """Rule 879: the kind and the name of what a local key of the store of CoDuck names: the project of the pair of
+    a project, whose key starts with `project:`, and else an issue."""
+    return ("project", local.removeprefix(syncplan.PROJECT)) if syncplan.is_project(local) else ("issue", local)
+
+
 class CoduckStore:
     """Rules 705 and 710 to 712: the issues of one state repository, which must be the current one. It reads them
     from the catalog of main as it is now, and changes main only by the makers of issues.py, as the commands issue
@@ -197,15 +220,68 @@ class CoduckStore:
                 found.append(Local(name, twin, values, None, changed, thing.value("product"), frozenset(cat.projects_of.get(name, ())), False))
             else:
                 found.append(Local(name, twin, None, said(thing.problems[0].line, thing.problems[0].words), changed, None, frozenset(), False))
-        return found
+        project = self.project_local(cat)
+        return found if project is None else [*found, project]
+
+    def project_local(self, cat: issues.Catalog) -> Local | None:
+        """Rules 876 to 879: the project of a project sync with a parent issue as the local side of its pair, under
+        the key `project:NAME`: its title, its brief and its state, open or closed, as `title`, `text` and `state`,
+        on no board and of no product, since it is no issue, and as its twin the parent issue (`twin_of_project`).
+        None for any other sync config, and where the project is gone or cannot be read, which refuses a sync run
+        before it reads the store."""
+        thing = cat.things["project"].get(str(self.config.project)) if self.config.parent is not None else None
+        if thing is None or not thing.usable:
+            return None
+        stamp = issues.changed_of(cat, thing)
+        values = {attribute: held_by(thing, attribute) for attribute in OF_A_PROJECT}
+        return Local(syncplan.project_key(thing.name), self.twin_of_project(thing), values, None, 0.0 if stamp is None else float(common.seconds(stamp.at)), None, frozenset(), False)
+
+    def twin_of_project(self, thing: issues.Thing) -> str | None:
+        """Rule 876: the twin of the project of a project sync with a parent issue, as a sync run reads it: the
+        parent issue as the sync config names it, where the twin field of the project is empty, since the sync
+        config pairs the two and a sync run writes the field, and where the field names that issue, in whatever
+        case of its owner and its repository, which GitHub reads without regard to case; and what the field names
+        where that is another thing, which refuses a sync run."""
+        held, parent = (thing.value("twin") if thing.usable else None), self.config.parent
+        return parent if held is None or (parent is not None and held.casefold() == parent.casefold()) else held
 
     def twin_now(self, local: str) -> str | None:
-        thing = self.catalog().things["issue"].get(local)
-        return None if thing is None else twin_in(thing.header)
+        kind, name = thing_of(local)
+        thing = self.catalog().things[kind].get(name)
+        if thing is None:
+            return None
+        return self.twin_of_project(thing) if kind == "project" else twin_in(thing.header)
 
     def text(self, local: str) -> str:
-        thing = issues.found_thing(self.catalog(), "issue", local)
+        kind, name = thing_of(local)
+        thing = issues.found_thing(self.catalog(), kind, name)
         return text_of(thing.raw or "", thing.header)
+
+    def project_twin(self) -> str | None:
+        """Rule 876: what the twin field of the project of a project sync names, None where it is empty."""
+        return issues.found_thing(self.catalog(), "project", self.board()[0]).value("twin")
+
+    def twins_of_projects(self) -> dict[str, str | None]:
+        """Rule 879: what the twin field of each project of the state repository names, by the name of the project,
+        None where the field is empty. A project that CoDuck cannot read is left out."""
+        return {name: thing.value("twin") for name, thing in self.catalog().things["project"].items() if thing.usable}
+
+    def pair_project(self, twin: str) -> None:
+        """Rule 876: writes what the sync config names on GitHub into the twin field of its project, by the maker of
+        project set, over an empty field; a field that names it already is not written, and the write is skipped
+        where the project has come to name another twin."""
+        self.here()
+        project = self.board()[0]
+
+        def change(snapshot: state.Snapshot) -> state.Made | None:
+            held = issues.changeable(issues.change_catalog(snapshot), "project", project).value("twin")
+            if held == twin:
+                return None
+            if held:
+                raise Skipped(f"project {project} has come to name {held} as its twin")
+            return issues.set_value_change("project", project, "twin", twin, over="")(snapshot)
+
+        self.written([change])
 
     def create(self, values: Mapping[str, object], twin: str, where: str) -> str:
         """Rules 711 and 765: a new issue of the product `where`, made by the maker of issue new, with its twin, its
@@ -230,19 +306,21 @@ class CoduckStore:
         """Rules 705 and 711: one sync attribute of an issue written by its maker, over the value the sync read: the
         write is skipped where the issue holds another by then, compared under the lock of the write, and a text
         that is another by then is merged by lines by CoDuck, and skipped only where the two clash. Answers the
-        value read back."""
+        value read back. Rule 877: the title, the brief and the state of the project of the pair of a project are
+        written so too, by the makers of project set and project text."""
         self.here()
-        if attribute not in VALUES:
-            raise ValueError(f"the store of CoDuck writes no {attribute}")
+        kind, name = thing_of(local)
+        if attribute not in (OF_A_PROJECT if kind == "project" else VALUES):
+            raise ValueError(f"the store of CoDuck writes no {attribute} of {issues.ARTICLE[kind]}")
         if attribute in SETS:
             self.written(self.set_changes(local, attribute, over, frozenset(many(attribute, value))))
         elif attribute == "text":
             text, base = one(attribute, value), one(attribute, over)
-            self.written([self.made_over(local, attribute, over, text, lambda thing: issues.set_text_change("issue", local, text, over=(thing.text or "") if held_by(thing, "text") == base else base, headed=True))])
+            self.written([self.made_over(local, attribute, over, text, lambda thing: issues.set_text_change(kind, name, text, over=(thing.text or "") if held_by(thing, "text") == base else base, headed=True))])
         else:
             new = None if value is None else one(attribute, value)
-            self.written([self.made_over(local, attribute, over, new, lambda thing: issues.set_value_change("issue", local, attribute, new, over=(thing.title if attribute == "title" else thing.value(attribute)) or ""))])
-        return held_by(issues.changeable(self.catalog(), "issue", local), attribute)
+            self.written([self.made_over(local, attribute, over, new, lambda thing: issues.set_value_change(kind, name, attribute, new, over=(thing.title if attribute == "title" else thing.value(attribute)) or ""))])
+        return held_by(issues.changeable(self.catalog(), kind, name), attribute)
 
     def write_twin(self, local: str, over: str | None, twin: str | None) -> None:
         """Rules 705 and 711: the twin of an issue written by the maker of issue set, or taken away, over the twin
@@ -348,12 +426,13 @@ class CoduckStore:
         form, and a change of nothing where it is the value of the write in that form. A text is not compared with
         `over` here: its maker merges it."""
         wanted = formed(attribute, value)
+        kind, name = thing_of(local)
 
         def change(snapshot: state.Snapshot) -> state.Made | None:
-            thing = issues.changeable(issues.change_catalog(snapshot), "issue", local)
+            thing = issues.changeable(issues.change_catalog(snapshot), kind, name)
             held = held_by(thing, attribute)
             if attribute != "text" and held != over:
-                raise Skipped(f"issue {local} holds another {attribute} than the sync read")
+                raise Skipped(f"{kind} {name} holds another {attribute} than the sync read")
             return None if held == wanted else make(thing)(snapshot)
 
         return change

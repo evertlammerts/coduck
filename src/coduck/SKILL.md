@@ -463,6 +463,12 @@ and an issue paired with the wrong twin is kept equal to the wrong issue. When t
 assignees with `coduck -n NAME issue add 447 assignees PERSON` and `coduck -n NAME issue remove 447 assignees PERSON`,
 when the user or your instructions say who works on the issue. No command sets the milestone.
 
+A project may hold a `twin` too, which `coduck project show` prints in a line `twin: VALUE`: what the project is kept
+equal to on GitHub, a parent issue as `owner/repo#N` or a GitHub Project as `orgs/NAME/projects/N`. A project sync
+of the GitHub sync writes it, and refuses a project whose twin names something else. Leave it alone unless the user
+tells you otherwise; when the user asks, set it with `coduck -n NAME project set PROJECT twin VALUE` and empty it
+with `coduck -n NAME project unset PROJECT twin`.
+
 `coduck state problems` lists what does not fit in the state repository, such as a name that leads nowhere; it
 changes nothing. A command that refuses a file that cannot be read names the problem: tell the user, and do not mend
 the file yourself.
@@ -641,6 +647,22 @@ program, where that is installed, and the rest of CoDuck works without it.
   the change is carried: the next sync run takes the twin of an issue you took off the board out of the GitHub
   Project, by archiving its item there, and puts the twin of one you put onto the board in. The other way round, a
   sync run takes an issue off the board, or puts one onto it, when a colleague did so on GitHub; do not undo that.
+- A project sync can name a parent issue on GitHub in the place of a GitHub Project: `parent = "OWNER/NAME#N"`
+  under `[project.github]`. The board is then the list of the direct sub-issues of that issue: an issue put onto
+  the board has its twin linked under the parent issue, and one taken off has it unlinked; an issue in `inbox`
+  or `proposed` gets no twin until it is taken on, as with `coduck issue set ISSUE state todo`. The project itself is
+  paired with the parent issue: its title, its brief and whether it is open are synced with the title, the text
+  and the state of that issue, so a change you make with `coduck project set` or `coduck project text` reaches
+  GitHub at the next sync run. That pair is named `project:` and the name of the project, as
+  `project:4-the-split-view`, in every plan, report and log, and `coduck gh sync diff`, `take` and `retry` take
+  `project:4` where they take ISSUE. An issue whose twin is a sub-issue of another issue is never taken from that
+  parent: its step fails, `coduck gh sync status NAME` names it, and the user decides which parent it belongs to.
+  The parent issue is taken by the project: give it no local issue of its own, and set no issue's `twin` to it.
+- A project sync writes what its sync config names on GitHub, the GitHub Project or the parent issue, into the
+  field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
+  names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with
+  `coduck project unset PROJECT twin` or retires the sync config that is not to sync the project, which the
+  refusal names where one is registered for what the field names.
 
 ## A discussion of one thread, with herdr
 

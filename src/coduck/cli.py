@@ -379,7 +379,10 @@ def thing_set_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
     if kind == "product":
         sub.description = "Change the title or the origin of a product, and print the value; unset drops the origin."
     elif kind == "project":
-        sub.description = "Change the title, the state (open, closed) or the product of a project, and print the value."
+        sub.description = (
+            "Change the title, the state (open, closed), the product or the twin of a project, and print the value. "
+            "The twin is what the project is kept equal to on GitHub: an issue, as OWNER/NAME#N, or a GitHub Project, as orgs/NAME/projects/N or users/NAME/projects/N; unset empties it."
+        )
     else:
         states = "inbox, proposed, todo, in progress, paused, complete, cancelled"
         sub.description = f"Change the title, the state ({states}), the product or the twin of an issue, and print the value. The twin is the issue on GitHub that the issue is paired with, as OWNER/NAME#N; unset empties it."
@@ -390,7 +393,7 @@ def thing_set_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
 
 
 # What unset says it does to the one value of a kind that can be taken away.
-UNSET = {"product": "Drop the origin of a product, and print it as none.", "issue": "Empty the twin of an issue, and print it as none."}
+UNSET = {"product": "Drop the origin of a product, and print it as none.", "project": "Empty the twin of a project, and print it as none.", "issue": "Empty the twin of an issue, and print it as none."}
 
 
 def thing_unset_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
@@ -714,7 +717,7 @@ def list_description(kind: str) -> str:
 def show_description(kind: str) -> str:
     known = {
         "product": "its origin, the labels it offers and those in use, how many of its issues and projects are open",
-        "project": "its product, its state, its labels, its board, its reviews, each with its state or not here",
+        "project": "its product, its state, its labels, its board, its twin, its reviews, each with its state or not here",
         "issue": "its product, its state, its labels, its assignees, its milestone, what it is a part of, its children, what blocks it and what it blocks, its pull requests, its twin and its reviews, each with its state or not here",
     }[kind]
     return f"Show {issues.ARTICLE[kind]}: {known}, its other fields, who created and changed it, its problems and its text; the last line is the version of the state repository. One that cannot be read shows its problems and its file as it is."
@@ -1850,6 +1853,8 @@ def project_lines(view: dict) -> list[str]:
         lines.append(f"labels: {', '.join(view['labels'])}")
     if view["board"]:
         lines += ["board:", *board_lines(view["board"])]
+    if "twin" in view:
+        lines.append(f"twin: {view['twin']}")
     return lines
 
 
@@ -2452,7 +2457,8 @@ COMMANDS = (
     Command(("project", "list"), "list the open projects", partial(thing_list_arguments, "project"), partial(state_list, "project"), names=False),
     Command(("project", "show"), "show a project, its brief and its board, or what waits on the caller", partial(thing_show_arguments, "project"), partial(thing_show, "project"), names=False),
     Command(("project", "new"), "make a project, open", partial(thing_new_arguments, "project"), partial(thing_new, "project"), usage=new_usage),
-    Command(("project", "set"), "change the title, state or product", partial(thing_set_arguments, "project"), partial(thing_set, "project")),
+    Command(("project", "set"), "change the title, state, product or twin", partial(thing_set_arguments, "project"), partial(thing_set, "project")),
+    Command(("project", "unset"), "empty the twin", partial(thing_unset_arguments, "project"), partial(thing_unset, "project")),
     Command(("project", "add"), "name issues, labels or reviews", partial(thing_items_arguments, "project", False), partial(thing_add, "project"), usage=before_usage),
     Command(("project", "remove"), "take issues, labels or reviews out", partial(thing_items_arguments, "project", True), partial(thing_remove, "project")),
     Command(("project", "move"), "move an issue on the board or a review", partial(thing_move_arguments, "project"), partial(thing_move, "project"), usage=before_usage),

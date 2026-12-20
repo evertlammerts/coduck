@@ -1498,7 +1498,7 @@ class Robot:
         if asked.startswith("Where do you start?"):
             return "1" if self.way == "github" else "2"
         if asked.startswith(("Which repository or GitHub Project", "Which repository on GitHub", "Which GitHub Project")):
-            return self.github.get("repo") or self.github["project"]
+            return self.github.get("repo") or self.github.get("project") or self.github["parent"]
         if asked.startswith(("Where do its issues go", "Where are the local issues")):
             return numbered(block, "A folder of Markdown files" if self.store == "files" else f"A {self.root} in CoDuck")
         if asked.startswith(("Which product?", "Which project?")):
@@ -1506,7 +1506,7 @@ class Robot:
         if asked.startswith("Which files?"):
             return self.local["glob"]
         if asked.startswith("In which repository is a twin made"):
-            return self.github["create_in"]
+            return self.github.get("create_in", "") if "parent" in self.github else self.github["create_in"]
         if asked.startswith("Where is the file of a new issue made?"):
             return self.local["create_in"]
         if asked.startswith("Into which folder is a file moved"):
@@ -1609,7 +1609,8 @@ def said(data: object) -> object:
 
 def world_of(data: dict, isolated, sync: gs.Sync) -> None:
     """Makes what a sync config names on both sides: the products or the project in CoDuck, or the folder that the
-    pattern of its files starts from, and on GitHub its repositories and its GitHub Project."""
+    pattern of its files starts from, and on GitHub its repositories and its GitHub Project, or its parent issue,
+    which has the title of the project in CoDuck."""
     root = "product" if "product" in data else "project"
     sides = data[root]
     products = {PRODUCT: sf.product("Work")}
@@ -1621,9 +1622,14 @@ def world_of(data: dict, isolated, sync: gs.Sync) -> None:
     else:
         syncconfig.glob_root(syncconfig.expanded(sides["files"]["glob"], isolated.home)).mkdir(parents=True, exist_ok=True)
     sf.seed(isolated, {f"products/{name}.md": text for name, text in products.items()} | {f"projects/{name}.md": text for name, text in projects.items()})
-    for repo in {sides["github"].get("repo"), sides["github"].get("create_in")} - {None}:
+    parent = sides["github"].get("parent")
+    for repo in {sides["github"].get("repo"), sides["github"].get("create_in"), parent and parent.rpartition("#")[0]} - {None}:
         sync.github.repo(repo)
-    if root == "project":
+    if parent is not None:
+        with sync.github.changing() as hub:
+            hub["repos"][parent.rpartition("#")[0]]["next"] = int(parent.rpartition("#")[2])
+        assert sync.github.issue(parent.rpartition("#")[0], "Launch") == parent
+    elif root == "project":
         sync.github.project(sides["github"]["project"], "Launch")
 
 

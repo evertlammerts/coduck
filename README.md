@@ -29,12 +29,12 @@ process groups it uses.
    If your shell says `coduck: command not found`, uv has linked the command into a folder your path lacks. Run
    `uv tool update-shell` and open a new shell.
 
-   Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v1.8.3`. An install from a
+   Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v1.9.0`. An install from a
    tag, not from the working files, keeps a running server on code that does not change under it.
 
    ```sh
    git clone https://github.com/evertlammerts/coduck coduck
-   uv tool install -p 3.12 "git+file://$PWD/coduck@v1.8.3"
+   uv tool install -p 3.12 "git+file://$PWD/coduck@v1.9.0"
    ```
 
    To upgrade later, run `coduck upgrade`; [Upgrading](https://github.com/evertlammerts/coduck/blob/main/docs/upgrading.md)
@@ -188,11 +188,12 @@ The pages of CoDuck's documentation are in `docs/` and ship with the package: `c
 - [Finding things](https://github.com/evertlammerts/coduck/blob/main/docs/finding-things.md): the top bar, Home and its
   pins, the stars, the search, the lists and the way back.
 - [The GitHub sync](https://github.com/evertlammerts/coduck/blob/main/docs/sync.md): keeping the issues of a product,
-  the board of a project, or the Markdown files of a folder, equal to the issues of a repository or of a GitHub
-  Project with `coduck gh sync`: a sync config, setting one up by questions with `coduck gh sync setup`,
+  the board of a project, or the Markdown files of a folder, equal to the issues of a repository, of a GitHub
+  Project or to the sub-issues of a parent issue with `coduck gh sync`: a sync config, setting one up by questions
+  with `coduck gh sync setup`,
   registering, listing, reading and retiring one, a sync run with its plan, its report and its log, what a sync run
-  leaves for you to settle, a project sync, assignees and milestones, the watch that makes a sync run whenever
-  something changed, and the comments of a mirrored thread.
+  leaves for you to settle, a project sync, a project synced with a parent issue, assignees and milestones, the
+  watch that makes a sync run whenever something changed, and the comments of a mirrored thread.
 - [Upgrading](https://github.com/evertlammerts/coduck/blob/main/docs/upgrading.md): the line that upgrades CoDuck, what
   the upgrade does in order, what it refuses and how to go back.
 - [Issue File Header Specification](https://github.com/evertlammerts/coduck/blob/main/docs/headers.md): the form of

@@ -225,9 +225,9 @@ page file or fixtures file an entry of its own.
   the call that waits after each write (`paced`).
 - `src/coduck/syncrun.py`: a sync run (`run`, a `Run`): the lock, finishing the open steps, the look at both sides
   (`looked`, a `Look`, through the `Sides` of a sync config, with what a look of a product sync asks the list of
-  its repository with, `selections`, `asked_of` and `sent_since`, and the source its time is kept under,
-  `source_of`, and with the items of each GitHub Project the sync config
-  names, `read_items`, the queries that a project sync asks the list of its items with, `item_queries`, and the
+  its repository with, `selections`, `asked_of` and `sent_since`, the source its time is kept under,
+  `source_of`, and the issues of the database that it takes and asks about, `kept_issues`, and with the items of
+  each GitHub Project the sync config names, `read_items`, the queries that a project sync asks the list of its items with, `item_queries`, and the
   issues it asks about where that list lacks them, `known_to`), the plan (`plan_of`, with its links, `links_of`), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, and the report;
   what GitHub can take of the assignees and the milestone of an issue, asked before either is sent (`Checks`);

@@ -1236,8 +1236,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   for, and `syncrun.kept` hands over to a sync config that replaces another each time of the repository under the
   source it was kept under.
   A list that is asked with more than a time lacks an issue that passes it no more, as a twin that lost its
-  label or was closed (rule 852). So such a look asks GitHub for the update time of every issue of the repository
-  that the database holds and that its lists lack, by their node ids, `syncgithub.NODES` in one query of GraphQL
+  label or was closed (rule 852). So such a look asks GitHub for the update time of each issue of the repository
+  that its sync can act on and that its lists lack, by their node ids, `syncgithub.NODES` in one query of GraphQL
   (`GitHub.update_times`), which GitHub counts as one point whatever the number of ids, and reads by its number
   each one whose update time is another than the database holds, that resolves to nothing, or that is in another
   repository now, as the look reads a twin: with the tag of its last read, and with what that read does for an
@@ -1245,9 +1245,36 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the type NOT_FOUND beside the data of the others, for which gh ends with 1 and prints the answer; `update_times`
   takes that one error and no other. A twin that a local issue of the sync set names and that neither the
   database nor a list holds is read by its number, as before. A look that reads the whole list sends no such
-  query. The database holds every issue that a list of any sync config of the repository held, so where a sync
-  config without a filter read a whole repository, a sync config with a filter of the same repository asks for
-  the update times of all of them, a request for each hundred.
+  query. The database holds every issue that a list of any sync config of the repository held, as each issue of a
+  repository that a sync config without a filter read whole. So a look takes from the database, and asks about,
+  only the issues of the repository that its sync can act on (`syncrun.kept_issues`), whatever list it reads. They
+  are the twins: each issue that a local issue of the store names in its twin field, and the twin of each pair of
+  the pairs cache of the store, whatever sync config made the pair. And they are the issues that wait for their
+  local issue: each one that is in the sync set of GitHub by the values the database holds of it
+  (`syncplan.selected_on_github`, with the attribute value mappings and the issue statuses that the database
+  holds, and no request). And for a sync config that names `since`, in a look that asks for update times, they
+  are the issues from before that day: each one whose update time the database holds is before its start
+  (`syncplan.since_of`). Any other issue that the database holds is neither taken into the look nor asked about,
+  and stays in the database as it is. The plan of a look is the plan that every issue of the database gave: such
+  an issue is no twin and passed the filters no more when it was last read, so no plan names it, and where it
+  changes on GitHub so that it passes them, the lists of the look hold it, since they are asked with what the
+  filters can pass, from the later of the day `since` and the time the sync config read up to. Three things
+  belong to that. A twin is one issue on GitHub (rule 656): one that was transferred into the repository and that
+  no plan followed yet is taken at the address the database holds it under now, by the node id that the database
+  keeps for the address its twin field names, so that `known_again` knows it with no request (rule 826) and
+  nothing is asked of the address it left. The GitHub Projects that the GitHub filter names are left out of the
+  question whether an issue passes, since a look takes the GitHub Projects of an issue from the lists of their
+  items alone (rule 775). And the lists lack an issue that came to pass the filters before the day `since`. Such
+  an issue gets no local issue (rule 665) and is in the sync set of GitHub all the same, which `plan` counts, and
+  a sync config that takes the place of this one with an earlier day goes on from its time (rule 851) and plans a
+  local issue for it from what the database holds. So the issues from before that day are taken and asked about
+  as every look did before, and a sync run keeps what it reads of them; an issue that the database holds with an
+  update time of that day or later changed after it, and after every look that the time read up to was kept
+  from, each of which listed it, asked about it, or was made before the database held it. A look at the whole
+  list asks about no issue, so it takes none of them: it takes an issue as the database holds it, and one that
+  does not pass by those values is in no set. So what a look asks about, and what its plan is made over, follows
+  the sync set and the pairs, and for a sync config that names `since` also what the database holds of the
+  repository from before that day.
   `setup` reads no list of issues for what it shows of a repository (rule 853): the number of its issues is the
   `total_count` of one search that asks for one entry (`GitHub.count`), and its labels are those of the first page
   of their list (`GitHub.labels`), of which it shows `synccommands.SHOWN` and says how many more there are, with no

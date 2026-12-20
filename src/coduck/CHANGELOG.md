@@ -9,8 +9,10 @@ A project sync, a sync config of `coduck gh sync` that is rooted in a project, c
 GitHub in the place of a GitHub Project: an issue with sub-issues, often called an epic. The board of the project
 is then the list of the direct sub-issues of that issue, and the project itself is synced with the issue: its
 title, its brief and whether it is open. A project has a new field, `twin`, which names what it is synced with,
-and one new command, `coduck project unset`. Nothing is to be done after the upgrade, but where two sync configs
-sync one project, which the last point below is about: 1.8.3 and 1.9.0 read and write the same state, and a
+and one new command, `coduck project unset`. Beside that, a look of a product sync asks GitHub about fewer
+issues, and the state folder can be named in a config file or by an environment variable, with the new command
+`coduck state folder`. Nothing is to be done after the upgrade, but where two sync configs sync one project,
+which the last point on every project sync below is about: 1.8.3 and 1.9.0 read and write the same state, and a
 project that holds a `twin` is read by 1.8.3 as before, with the field among its other fields.
 
 **A project has a `twin`:**
@@ -75,6 +77,32 @@ project that holds a `twin` is read by 1.8.3 as before, with the field among its
   them to make a sync run under 1.9.0 writes its GitHub Project into the `twin` of the project, and the other is
   refused from then on. Say which one stays before either makes a sync run: `coduck project set PROJECT twin VALUE`
   with what that one names, and `coduck gh sync retire NAME` for the other.
+
+**`coduck gh sync`, a product sync:**
+
+- A look of a product sync whose filters narrow its list asks GitHub only about the issues that its sync can act
+  on: the twins of its pairs, and the issues that passed the filters when the sync last read them and that wait
+  for their local issue. Until now such a look asked when every issue last changed that the sync had ever read of
+  the repository, a hundred of them in one request. So beside a database that holds a whole repository, as where
+  another sync config with no filter read it, a look no longer asks about every issue of it: what it asks about
+  follows the sync set and the pairs. A sync config that names `since` still asks about the issues that the sync
+  read with an update time before that day, since its lists start at that day and lack them. The plan of a look
+  is the one it was, and nothing is to be done.
+
+**The state folder:**
+
+- The state folder, which holds every state repository of the machine, can now be named by an environment
+  variable of CoDuck's own and in a config file. Every command, the server and `deploy/backup.sh` find it in this
+  order: the folder that `CODUCK_STATE_HOME` names, for one process and those it starts, as a scratch run; else
+  the key `folder` of the table `[state]` in CoDuck's config file, `$XDG_CONFIG_HOME/coduck/config.toml`, else
+  `~/.config/coduck/config.toml`, for every process of the user, the service among them; else
+  `$XDG_STATE_HOME/coduck`, else `~/.local/state/coduck`, as before. Both name an absolute path, the key also
+  with a `~` at its start for the home folder, and anything else is refused. The new command `coduck state
+  folder` prints the folder, and with `-j` also what put it there: `env`, `config` or `default`. Where the config
+  file names the folder, `XDG_STATE_HOME` moves it no more, so a scratch run that must not touch the real state
+  sets `CODUCK_STATE_HOME`. To move a state folder that exists, stop the server, move the folder, set the key and
+  start the server again, and take `deploy/backup.sh` of this version, since an older copy looks in the default
+  folder alone. Nothing changes for who sets neither: the state folder is where it was.
 
 ## 1.8.3, 2026-12-18
 

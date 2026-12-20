@@ -1754,8 +1754,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that parent. The look learns the parent with no request beyond those it sent before. A twin that a local issue of the
   sync set names and that the list of sub-issues lacks is read by its number at every look, with the tag of its last
   answer; the answer for an issue names its parent, `parent_issue_url` (`syncgithub.parent_named`, `Read.parent`); and
-  GitHub was seen to move the tag of an issue that is linked under a parent. That it moves the tag of an issue that is
-  unlinked was not seen: it is taken from the answer, which names no parent any more after the unlink, and the stand-in
+  on GitHub a link under a parent and an unlink were each seen to give the issue a new tag, the answer after the
+  unlink naming no parent any more, and the stand-in
   moves the tag for both. So an answer of not modified says that the twin has the parent it had at the read whose tag
   was sent, and a new answer says which it has now. The database keeps the parent of each twin that the last look which
   was kept read by its number, with the tag of that answer, for the sync config: in the table `reads`, under the source

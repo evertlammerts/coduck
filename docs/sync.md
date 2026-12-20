@@ -1087,8 +1087,8 @@ done.
 
 The sync learns that a twin was freed with the requests it sends anyway. A twin of an issue on the board that is
 no sub-issue of the parent issue is read by its number at every look, with the tag of its last answer; GitHub's
-answer for an issue names its parent, and on GitHub an issue was seen to get a new tag when it is linked under a
-parent, which the sync takes to hold for an unlink too, since the answer then names no parent any more. So an
+answer for an issue names its parent, and on GitHub a link under a parent and an unlink were each seen to give the
+issue a new tag, the answer after the unlink naming no parent any more. So an
 answer of not modified, which costs nothing, says that the twin has the parent it had, and a new answer says which
 one it has now. The sync keeps that parent with the tag. The twin of a failure is read with its tag only while the
 sync holds the parent of the very read that the tag is of, and once with no tag where it does not, a read that

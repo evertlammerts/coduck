@@ -867,8 +867,8 @@ def test_a_twin_freed_from_another_parent_is_linked_by_the_next_sync_run(sync, i
     """Rule 890: the failure of a link keeps the parent that the twin had, and stays only while the twin has that
     parent. A look learns which parent it has with the requests it sends anyway: the twin of an issue on the board
     that the list of sub-issues lacks is read by its number at every look, with the tag of its last answer, and
-    that tag moves when the issue is linked, as was seen on GitHub, and when it is unlinked, which the stand-in
-    holds and which was not seen there. So while nothing changed the look is the three
+    that tag moves when the issue is linked and when it is unlinked, each as was seen on GitHub. So while nothing
+    changed the look is the three
     reads it was, each answered as not modified, and the failure stays, over as many sync runs as are made; once a
     colleague unlinked the twin from the other parent, the read of the twin is answered anew and names no parent,
     the look sends no request more than before, and the sync run of that look links the twin under the parent

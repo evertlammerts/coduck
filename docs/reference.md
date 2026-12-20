@@ -4021,9 +4021,9 @@ sync set names and that the list lacks is read by its number, and so is the twin
 which the pairs cache holds that it was in the project, where the database holds it, so that the plan knows that
 it is no sub-issue any more. Such a read carries the tag of the last answer for the twin, and its answer names the
 parent that the twin has, as `parent_issue_url`: the database keeps that parent for the sync config, with the tag,
-so that an answer of not modified says which parent the twin has still. On GitHub an issue was seen to get a new
-tag when it is linked under a parent; that it gets one when it is unlinked was not seen, and is taken from the
-answer, which then names no parent any more. The twin of a failure of a step of the project (see "The board"
+so that an answer of not modified says which parent the twin has still. On GitHub a link under a parent and an
+unlink were each seen to give the issue a new tag, and the answer after the unlink names no parent any more. The
+twin of a failure of a step of the project (see "The board"
 below) is read with its tag only while the database holds the parent of the read which that tag is of, and else
 with none, which is answered anew: the database holds one tag for an issue, and every read of it by its number
 renews it, also one of another sync config. Such a read with no tag counts as a request, where an answer of not

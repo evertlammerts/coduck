@@ -678,10 +678,10 @@ class GitHub:
         transferred issue shows as an answer of 301, or as an issue of another repository than the one asked for,
         which is what gh gives after it followed GitHub; either way it is read at its new place. A pull request,
         which GitHub answers where an issue is asked for by its number, is unreadable: the GitHub sync reads and
-        writes none. Rule 890: the read names the parent that the answer gives the issue. GitHub was seen to move
-        the tag of an issue that is linked under a parent, and is taken to move it for one that is unlinked, which
-        was not seen, since the answer then names no parent: so an answer of not modified says that the issue has
-        the parent it had at the read whose tag was sent."""
+        writes none. Rule 890: the read names the parent that the answer gives the issue. On GitHub a link under a
+        parent and an unlink were each seen to give the issue a new tag, and the answer after an unlink names no
+        parent: so an answer of not modified says that the issue has the parent it had at the read whose tag was
+        sent."""
         return self.read(address, etag, True)
 
     def read(self, address: str, etag: str | None, follow: bool) -> Read:

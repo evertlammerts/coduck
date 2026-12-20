@@ -3994,7 +3994,10 @@ value mapping: the title of the project and of the issue; the brief of the proje
 and the text of the issue, written by the makers of `coduck project text` and `coduck project set`, a text that
 opens with a heading of level one going below the title of the project as it does for an issue, with `text_merge`
 as for every text; and the state, `open` or `closed`, an issue being `closed` whatever its issue status and the
-reason it was closed for. `closed` is written to GitHub as an update of the issue with the state closed and the
+reason it was closed for. Of an issue that holds an issue status, the sync reads whether it is closed from the
+category of that issue status, to which GitHub gives a state, as it does for every issue: an issue status of the
+category completed, not planned or duplicate is one of a closed issue, and one of any other category one of an
+open issue. `closed` is written to GitHub as an update of the issue with the state closed and the
 reason completed, and `open` as one with the state open; no issue status is set. The first sync run takes the pair
 with the step `found`, without a sync base: values that are equal become the sync base, and values that differ are
 conflicts. Every write is a step `write-github` or `write-local` with the key of the pair as `local`, and the open

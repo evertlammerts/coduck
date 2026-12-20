@@ -1141,8 +1141,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   but the requests its methods name (rule 697). None deletes an issue, a comment or an item of a GitHub Project,
   the only removals being those of a label and of assignees of an issue, and none transfers an issue (rules 686 and
   687). None takes a sub-issue from the parent it has: no request names `replaceParent` or `replace_parent` (rule
-  875), which the stand-in takes for no request of the GitHub sync and the check after every test names. Labels and assignees go as additions and removals and never in an update (rule 695). A create names no
-  issue status and no state, and an issue status is written by its node id in a request of its own, which
+  875), which the stand-in takes for no request of the GitHub sync and the check after every test names. Labels and
+  assignees go as additions and removals and never in an update (rule 695). A create names no issue status and no state,
+  and an issue status is written by its node id in a request of its own, which
   `set_status` sends only for one that the issue statuses it read or was given with `known` name: one of the
   category duplicate, and one that no list names, whose category it cannot tell, are refused before they are sent
   (rule 696). That list of requests is kept twice, built in `syncgithub.py` and answered in `tests/ghapi.py`,
@@ -1658,14 +1659,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   parent that the twin has now (`GitHub.parent_of`): with none it sends `addSubIssue`; with this parent it sends
   nothing and is done; with another parent it is refused, in words that name that parent, as a failure of
   `projects` of the pair that stays until a side changes or the user asks to try again, since GitHub gives an
-  issue one parent and the sync never takes an issue from another. GitHub answers a link of an issue that is a
-  sub-issue already, of this parent or of another, with one message for both, so the sync asks first and never
-  reads that message to tell them apart. An unlink sends `removeSubIssue`, which GitHub answers as done also for an
-  issue that is no sub-issue; nothing is archived. Each write answers the parent that the twin has after, and a
-  write after which that is another than was sent has failed. A list of GitHub shows a write only some seconds
-  later, so a sync run keeps what it linked and unlinked itself (`Sides.linked`, emptied by `Sides.anew`), and a
-  later look of that sync run takes those issues as sub-issues, or as none, whatever its list says: without that,
-  a round after a create would read the new twin as unlinked and take its issue off the board. An open step of
+  issue one parent and the sync never takes an issue from another. GitHub refuses a link of an issue that is a
+  sub-issue already, of this parent or of another, and of one that the parent is a sub-issue of, each in words of
+  its own, which the stand-in gives as they were seen; the sync asks first all the same, and tells the cases apart
+  by that answer and never by the words of a refusal. An unlink sends `removeSubIssue`, which GitHub answers as
+  done also for an issue that is no sub-issue; nothing is archived. Each write answers the parent that the twin
+  has after, and a write after which that is another than was sent has failed. A list of GitHub shows a write only some
+  seconds later, so a sync run keeps what it linked and unlinked itself (`Sides.linked`, emptied by `Sides.anew`), and a
+  later look of that sync run takes those issues as sub-issues, or as none, whatever its list says: without that, a
+  round after a create would read the new twin as unlinked and take its issue off the board. An open step of
   the project is finished by asking for the parent that the twin has (`Run.is_member`).
 - The twin field of the project is the record of the pairing of a project sync for CoDuck, with a parent issue and
   with a GitHub Project alike (rule 876): what the sync config names on GitHub, `Config.github_root`, is the twin

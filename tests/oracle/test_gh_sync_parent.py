@@ -237,10 +237,10 @@ def test_the_parent_of_an_issue_is_asked_by_its_node_id(sync):
 def test_an_issue_is_linked_under_a_parent_and_unlinked_by_the_node_ids_of_the_two(sync):
     """Rule 875: a link names the parent issue and the sub-issue by their node ids, puts the issue at the end of
     the sub-issues, and answers the parent it has then; it moves the update time of neither. GitHub refuses the
-    link of an issue that is a sub-issue of that parent already, and of one that has another parent, with one
-    error of the type VALIDATION and one message for both, which the side of GitHub gives as a refusal in GitHub's
-    words. An unlink answers as done also for an issue that is no sub-issue of the parent. No request names what
-    takes an issue from its parent."""
+    link of an issue that is a sub-issue of that parent already, of one that has another parent, and of one that
+    the parent is itself a sub-issue of, each with one error of the type VALIDATION and words of its own, which
+    the side of GitHub gives as a refusal in GitHub's words. An unlink answers as done also for an issue that is
+    no sub-issue of the parent. No request names what takes an issue from its parent."""
     parent = hub(sync)
     other = sync.github.issue(WORK, "Another parent")
     first, second, elsewhere = child(sync, "First"), sync.github.issue(NOTES, "Second"), child(sync, "Elsewhere", parent=other)
@@ -254,13 +254,16 @@ def test_an_issue_is_linked_under_a_parent_and_unlinked_by_the_node_ids_of_the_t
         github.add_sub_issue(node(sync, parent), node(sync, second))
     with pytest.raises(syncgithub.Refusal) as taken:
         github.add_sub_issue(node(sync, parent), node(sync, elsewhere))
+    with pytest.raises(syncgithub.Refusal) as loop:
+        github.add_sub_issue(node(sync, second), node(sync, parent))
     unlinked = github.remove_sub_issue(node(sync, parent), node(sync, first))
     no_child = github.remove_sub_issue(node(sync, parent), node(sync, elsewhere))
 
     assert (linked, after_link) == (node(sync, parent), ([first, second], times))
-    assert [(error.value.status, error.value.answer) for error in (twice, taken)] == [
+    assert [(error.value.status, error.value.answer) for error in (twice, taken, loop)] == [
         (422, "Failed to add sub-issue #1 to parent #1. Issue may not contain duplicate sub-issues and Sub issue may only have one parent"),
-        (422, "Failed to add sub-issue #4 to parent #1. Issue may not contain duplicate sub-issues and Sub issue may only have one parent"),
+        (422, "Failed to add sub-issue #4 to parent #1. Sub issue may only have one parent"),
+        (422, "Failed to add sub-issue #1 to parent #1. Sub issue may not create a circular dependency"),
     ]
     assert (unlinked, no_child) == (None, node(sync, other))
     assert (sync.github.sub_issues(parent), sync.github.sub_issues(other)) == ([second], [elsewhere])
@@ -268,6 +271,7 @@ def test_an_issue_is_linked_under_a_parent_and_unlinked_by_the_node_ids_of_the_t
         (LINK, {"parent": node(sync, parent), "child": node(sync, second)}),
         (LINK, {"parent": node(sync, parent), "child": node(sync, second)}),
         (LINK, {"parent": node(sync, parent), "child": node(sync, elsewhere)}),
+        (LINK, {"parent": node(sync, second), "child": node(sync, parent)}),
         (UNLINK, {"parent": node(sync, parent), "child": node(sync, first)}),
         (UNLINK, {"parent": node(sync, parent), "child": node(sync, elsewhere)}),
     ]

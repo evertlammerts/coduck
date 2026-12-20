@@ -128,10 +128,11 @@ page file or fixtures file an entry of its own.
   thing along a commit of `main` (`attached`, `attached_at`, from a log read by `attaches_in`), which the server's
   catalog keeps with its commit, and what the download serves (`served`, `read_served`, `download_headers`, `GUARDS`).
 - `src/coduck/issues.py`: products, projects and issues: names, ids and words, titles and texts, the fields of each
-  kind, the twin of an issue and of a project among them (`TWIN`, `GITHUB_PROJECT`, `is_twin`), references, `reviews` among them, the board, what blocks an issue, the problems, the views the command and
-  the server show, and every change, each made by a maker (`set_value_change`, `create_issue_change`,
-  `add_items_change` and the like) that the command, the single routes and `POST /api/changes` all run, each giving
-  its data, the maker's name and the arguments that make it again over what it read, which `change_of` makes back,
+  kind, the twin of an issue and of a project among them (`TWIN`, `GITHUB_PROJECT`, `is_twin`), references, `reviews`
+  among them, the board, what blocks an issue, the problems, the views the command and the server show, and every
+  change, each made by a maker (`set_value_change`, `create_issue_change`, `add_items_change` and the like) that the
+  command, the single routes and `POST /api/changes` all run, each giving its data, the maker's name and the arguments
+  that make it again over what it read, which `change_of` makes back,
   and a text merged by lines (`merged_text`), with the catalog a change reads, which a batch
   keeps up to date between its changes by reading again only the files written (`change_catalog`). The catalog
   knows the reviews too: their records read, the refs that are no review this version reads, who names each review
@@ -182,10 +183,10 @@ page file or fixtures file an entry of its own.
   (`glob_root`, `selects`, `in_archive`, `new_path`). A project sync names a GitHub Project or a parent issue
   (`GITHUB_PROJECT`, `PARENT`, whose forms `PROJECT_FORM` and `ISSUE_FORM` are those of the twin of a project in
   `issues.py`), and `Config.github_root` is the one it names. `ATTRIBUTES` are the sync attributes, `MAPPED` those a
-  config can map the values of, and `BUILT` those this version syncs. `folded` is what a value is compared by, a label and
-  a login without regard to case (`CASELESS`), for this module and the two after it. It is pure (rule 582): it
-  runs no git and reads no file, no clock, no setting and no database, and of CoDuck's modules it imports `common`,
-  without its names that run git or read outside, `model` and `tasks` alone.
+  config can map the values of, and `BUILT` those this version syncs. `folded` is what a value is compared by, a label
+  and a login without regard to case (`CASELESS`), for this module and the two after it. It is pure (rule 582): it runs
+  no git and reads no file, no clock, no setting and no database, and of CoDuck's modules it imports `common`, without
+  its names that run git or read outside, `model` and `tasks` alone.
 - `src/coduck/syncvalues.py`: the values of the sync attributes of the GitHub sync: the built-in table of states
   (`STATES`, which repeats `issues.ISSUE_STATES`, `STATUSES`, `BUILT_IN`, and `PLAIN` for a repository without issue
   statuses), the attribute value mapping of one sync attribute (`ValueMap`, made by `value_map`), the form in which

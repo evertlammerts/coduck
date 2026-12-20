@@ -54,9 +54,10 @@ sub-issues of an issue holds each as a whole issue in the form of the REST API, 
 order in which they were added, in pages by number, and takes no filter; a sub-issue names its parent in its own
 JSON, so its tag moves when it is linked or unlinked, while the JSON of the parent holds nothing of its sub-issues,
 so its tag stays; linking and unlinking move the update time of neither. GraphQL answers the parent of an issue by
-its node id, links an issue under a parent by the two node ids, answers one error of the type VALIDATION for an
-issue that is a sub-issue of that parent already and for one that has another parent, in the one message GitHub
-was seen to give for both, and unlinks an issue, with the same success for one that is no sub-issue of the parent.
+its node id, links an issue under a parent by the two node ids, and refuses a link with one error of the type
+VALIDATION, in the words GitHub was seen to give each: for an issue that is a sub-issue of that parent already,
+for one that has another parent, and for one that the parent is itself a sub-issue of, at any depth. It unlinks an
+issue, with the same success for one that is no sub-issue of the parent.
 While a lag of links is set, the next lists of a parent lack an issue that a request linked under it, as a list of
 GitHub shows a write only some seconds after it was made.
 A read with the tag of what it would answer is answered 304 with no body and
@@ -146,9 +147,12 @@ OPERATION = re.compile(r"\s*(query|mutation)\s+(\w+)")
 # What no request of the GitHub sync may ask of GraphQL, rules 686 and 687, and rule 875: it never takes an issue
 # from another parent.
 FORBIDDEN = ("deleteProjectV2Item", "transferIssue", "deleteIssue", "deleteIssueComment", "replaceParent", "replace_parent")
-# What GitHub answers a link of an issue that is a sub-issue of that parent already, and of one that has another
-# parent: one message for both.
-NOT_LINKED = "Failed to add sub-issue #{child} to parent #{parent}. Issue may not contain duplicate sub-issues and Sub issue may only have one parent"
+# What GitHub answers a link that it refuses, after the words that name the two issues: of an issue that is a
+# sub-issue of that parent already, of one that has another parent, and of one that the parent is a sub-issue of.
+NOT_LINKED = "Failed to add sub-issue #{child} to parent #{parent}. "
+DUPLICATE = "Issue may not contain duplicate sub-issues and Sub issue may only have one parent"
+ONE_PARENT = "Sub issue may only have one parent"
+CIRCULAR = "Sub issue may not create a circular dependency"
 ITEM_KINDS = ("ISSUE", "PULL_REQUEST", "DRAFT_ISSUE", "REDACTED")
 # Rule 860: a query of the items of a GitHub Project as words with blanks between them, in which quotes keep a
 # blank, and the names of a `label:`, each in quotes, with commas between them.
@@ -430,6 +434,17 @@ def link(hub: dict, parent: str, child: str) -> None:
 def unlink(hub: dict, child: str) -> None:
     """Takes the issue out of the sub-issues of its parent, as a colleague does on GitHub."""
     hub["issues"][child]["parent"] = None
+
+
+def ancestry(hub: dict, address: str) -> list[str]:
+    """The node ids of the issue and of every issue it is a sub-issue of, from the issue up."""
+    found: list[str] = []
+    node = hub["issues"][address]["node_id"]
+    while node is not None and node not in found:
+        found.append(node)
+        at = node_issue(hub, node)
+        node = None if at is None else hub["issues"][at].get("parent")
+    return found
 
 
 def sub_issues(hub: dict, parent: str) -> list[str]:
@@ -806,10 +821,11 @@ def graphql(hub: dict, op: str, name: str, query: str, given: Mapping[str, objec
         parent, child = node_issue(hub, given.get("parent")), node_issue(hub, given.get("child"))
         if parent is None or child is None:
             return unresolved(given.get("parent") if parent is None else given.get("child"), root)
-        above, below = hub["issues"][parent], hub["issues"][child]
+        above, below, ancestors = hub["issues"][parent], hub["issues"][child], ancestry(hub, parent)
         if op == "add-sub-issue":
-            if below.get("parent"):
-                return graphql_error("VALIDATION", NOT_LINKED.format(child=below["number"], parent=above["number"]), {root: None})
+            why = (DUPLICATE if below["parent"] == above["node_id"] else ONE_PARENT) if below.get("parent") else CIRCULAR if below["node_id"] in ancestors else None
+            if why is not None:
+                return graphql_error("VALIDATION", NOT_LINKED.format(child=below["number"], parent=above["number"]) + why, {root: None})
             link(hub, parent, child)
             if hub.get("link_lag"):
                 hub.setdefault("late", {})[child] = hub["link_lag"]

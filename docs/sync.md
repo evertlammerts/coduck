@@ -431,6 +431,12 @@ about no other issue, whatever else it once read of the repository, as where ano
 repository: such an issue is no twin and did not pass the filters, and once it changes on GitHub so that it
 passes them, it is in a list.
 
+A sync config with `since` is the exception. Its lists start at that day, so an issue that came to pass the
+filters before it is in none of them; it gets no local issue, and counts among the issues on GitHub of the sync
+set once the sync read it. So such a sync config also asks about every issue of the repository that the sync
+last read with an update time before that day. Where another sync config read the whole repository, that can be
+most of its issues, a request for each hundred at every look.
+
 A sync config whose filters ask GitHub for nothing but a time reads the whole repository at its first look, a
 hundred issues and pull requests at a request, and what changed since at each later one. On a repository of tens
 of thousands of issues, give the sync config a filter that GitHub can take.

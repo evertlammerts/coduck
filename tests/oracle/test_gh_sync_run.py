@@ -18,8 +18,9 @@ parameters that GitHub's list takes, and its plan is the plan that the whole lis
 split into several lists, which are united, and the time a look read up to is kept for what its lists were asked
 with (851); and a look that asks for more than a time asks for the update times of the issues that its sync can act
 on, a hundred in a request, and reads by its number each one that changed and that its lists lack: the twins that
-the local issues and the pairs cache of the store name and the issues that wait for their local issue, which are
-all that a look takes from the database, whatever else the database holds of the repository (852).
+the local issues and the pairs cache of the store name, the issues that wait for their local issue, and for a sync
+config that names since the issues that the database holds from before that day, which are all that a look takes
+from the database, whatever else the database holds of the repository (852).
 
 Every command runs in the child Python of tests/ghsyncfixtures.py, with no pause after a write, against the stand-in
 for GitHub of tests/ghapi.py; no test reaches GitHub."""
@@ -1914,6 +1915,72 @@ def test_a_look_at_the_whole_list_asks_about_no_issue_and_plans_as_before(sync, 
     assert (lists_asked(sent)[0] | {"since": ""}, looked(sent)) == ({"state": "all", "since": ""}, [("issues", None)])
     assert (set(plan.world.remotes), plan.sets.gh, plan.sets.paired) == ({twin, waits}, {twin, waits}, {"1-fold-accents": twin})
     assert [(step.step, step.github) for step in plan.steps] == [("create-local", waits)]
+
+
+SINCE = '[sync]\nsince = "2026-06-01"\n\n'
+BEFORE_SINCE = [
+    ("a look that asks for update times", 'labels = { all = ["bug"] }\n', True),
+    ("a look at the whole list", f"labels = {{ any = {json.dumps(ELEVEN)} }}\n", False),
+]
+
+
+@pytest.mark.parametrize(("labels", "asks"), [case[1:] for case in BEFORE_SINCE], ids=[case[0] for case in BEFORE_SINCE])
+def test_the_issues_from_before_since_are_asked_about_as_before_and_one_that_came_to_pass_is_in_the_sync_set(sync, isolated, tmp_path, monkeypatch, labels: str, asks: bool):
+    """Rules 665 and 852: the lists of a sync config that names since are asked from the start of that day, so they
+    lack an issue that got the label of the filter before it. Such an issue gets no local issue, and it is in the
+    sync set of GitHub once a look read it. So a look that asks for update times takes from the database, and asks
+    about, each issue whose update time the database holds is before that day, as every look did before: here two
+    that another sync config read, of which the one that got the label is read by its number and counts among the
+    issues on GitHub of the plan, with no step. It asks about no issue that the database holds from that day on
+    and that does not pass. A look at the whole list asks about no issue, as before, so it takes none of them: it
+    takes the issue that got the label as the database holds it, which is in no set."""
+    sync.github.repo(REPO)
+    early, old, recent, new = (sync.github.issue(REPO, title, labels=held) for title, held in (("Export to PDF", []), ("Dark mode", []), ("Sort by date", []), ("Search is slow", ["bug"])))
+    for address in (early, old):
+        sync.github.edit(address, updated_at="2026-03-02T01:00:00Z")
+    started(sync, isolated, {}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.github.edit(early, labels=["bug"], updated_at="2026-03-05T01:00:00Z")
+    sync.registered(NAME, gs.coduck_config(more=SINCE + GITHUB_FILTER + labels))
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert sorted(syncrun.last_read(syncdb.Db())) == [early, old, recent, new]
+    assert lists_asked(sent)[0]["since"] == "2026-06-01T00:00:00Z"
+    assert (looked(sent), asked_about(sync, sent)) == (([("issues", None), ("update-times", None), ("issue", early)], [[early, old]]) if asks else ([("issues", None)], []))
+    assert (set(plan.world.remotes), plan.sets.gh, plan.sets.missing_local) == (({early, old, new}, {early, new}, (early, new)) if asks else ({recent, new}, {new}, (new,)))
+    assert [(step.step, step.github) for step in plan.steps] == [("create-local", new)]
+
+
+def test_a_sync_config_that_replaces_one_with_a_later_since_plans_the_issue_from_between_the_two_days(sync, isolated, tmp_path, monkeypatch):
+    """Rules 851 and 852: a sync config that takes the place of another and asks the same goes on from its time,
+    also where its day since is the earlier one, so its lists lack an issue that came to pass the filters between
+    the two days. The sync config before it asked about that issue, as one from before its own day, and its sync
+    run kept what it read of it. So the database holds the issue with values that pass, the look of the sync
+    config that took its place takes it from there as one that waits, and the plan gives it its local issue, as
+    before."""
+    sync.github.repo(REPO)
+    early, new = sync.github.issue(REPO, "Export to PDF"), sync.github.issue(REPO, "Search is slow", labels=["bug"])
+    sync.github.edit(early, updated_at="2026-03-02T01:00:00Z")
+    started(sync, isolated, {}, name="whole")
+    watched(sync, monkeypatch, "whole")
+    sync.github.edit(early, labels=["bug"], updated_at="2026-04-02T01:00:00Z")
+    filtered = GITHUB_FILTER + 'labels = { all = ["bug"] }\n'
+    sync.registered("later", gs.coduck_config(more=SINCE + filtered))
+    watched(sync, monkeypatch, "later")
+    kept = syncrun.last_read(syncdb.Db())[early]
+    sync.registered(NAME, gs.coduck_config(more='[sync]\nsince = "2026-01-01"\n\n' + filtered), "-r", "later")
+    before = len(sync.github.requests())
+
+    plan, _ = syncrun.plan_of(NAME)
+
+    sent = sync.github.requests()[before:]
+    assert (kept.values["labels"], kept.updated) == (frozenset({"bug"}), "2026-04-02T01:00:00Z")
+    assert ghapi.seconds(lists_asked(sent)[0]["since"]) == ghapi.seconds(sync.github.state_of(new)["updated_at"]) - 60
+    assert (looked(sent), asked_about(sync, sent)) == ([("issues", None), ("update-times", None)], [[early]])
+    assert (plan.sets.gh, [(step.step, step.github) for step in plan.steps]) == ({early, new}, [("create-local", early), ("create-local", new)])
 
 
 def test_a_twin_that_was_transferred_into_the_repository_is_known_again_from_the_database(sync, isolated, tmp_path, monkeypatch):

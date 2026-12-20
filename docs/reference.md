@@ -3274,6 +3274,13 @@ other issue is no twin and did not pass the filters when it was last read, so no
 on GitHub so that it passes them, a list holds it. So what a look asks about follows the sync set and the pairs,
 whatever the database holds.
 
+A sync config that names `since` is the exception. Its lists are asked from the start of that day, so they lack
+an issue that came to pass the filters before it; such an issue gets no local issue, and it counts among the
+issues on GitHub of the sync set once the sync read it. So a look of such a sync config that asks for update
+times also takes, and asks about, each issue of the repository that the database holds with an update time
+before that day, whether it passes or not. Where the database holds a whole repository, that can be most of its
+issues, a request for each hundred at every look.
+
 `plan` prints:
 
 - a first line, `sync config NAME: N issues on GitHub and M local issues in its sync sets, P pairs`;

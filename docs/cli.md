@@ -230,9 +230,9 @@ without the program, a command that runs it says so, and everything else works a
   the sub-issues of one issue, the parent issue, in both directions. With a parent issue the project itself is
   synced with that issue too: its title, its brief and whether it is open. A project names what it is synced with
   in its field `twin`, which a sync run writes, and which `coduck project set PROJECT twin VALUE` and `coduck
-  project unset PROJECT twin` write by hand. A sync config, a TOML file, says which issues and how. `coduck gh sync setup` builds one by
-  questions at a terminal, and registers it after your yes. `coduck gh sync new NAME FILE` checks one that you
-  wrote against both sides and registers it under a name,
+  project unset PROJECT twin` write by hand. A sync config, a TOML file, says which issues and how.
+  `coduck gh sync setup` builds one by questions at a terminal, and registers it after your yes.
+  `coduck gh sync new NAME FILE` checks one that you wrote against both sides and registers it under a name,
   writing nothing to either side; `coduck gh sync list` and `coduck gh sync show NAME` print what is registered,
   `coduck gh sync list ISSUE` says which sync configs select an issue, and `coduck gh sync retire NAME` ends one.
   `coduck gh sync run NAME` makes one sync run: it prints its plan and asks before it writes, or with `-y` writes

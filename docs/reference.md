@@ -3030,9 +3030,10 @@ order, each left out where the answers so far settled it:
   with the repositories that hold issues of the GitHub Project, the one with most of them first and the default, and
   `another repository`, which is typed, there or at the question that follows, and shown as a repository is, without
   its issues, which are in no sync set; for a parent issue the repository of that issue is the first option and the
-  default, which the sync config then leaves out, and the others are those that hold sub-issues of it; for files `Where is the file of a new issue made?`, by default
-  `FOLDER/{number}-{slug}.md` in the folder of the pattern, and for a project sync for files `Into which folder is a
-  file moved when its twin is taken out of the GitHub Project?`, by default `FOLDER/archive`.
+  default, which the sync config then leaves out, and the others are those that hold sub-issues of it; for files
+  `Where is the file of a new issue made?`, by default `FOLDER/{number}-{slug}.md` in the folder of the pattern, and
+  for a project sync for files `Into which folder is a file moved when its twin is taken out of the GitHub
+  Project?`, by default `FOLDER/archive`.
 - `Which issues?`, with `of PRODUCT` for a product in CoDuck: `all of them`, the default, or `a part of them`. A
   part is set by `Which filter do you set?`, with the filter of both sides, the local filter, the GitHub filter and
   `no more filters`, the default. Above that question, the first time it is asked, a line each says what the three
@@ -3196,8 +3197,8 @@ the time its last sync run ended; `no open items`,
 
 With `-j`: `format`, and `configs`, a list with for each sync config its `name`, its `kind` (`product` or
 `project`), its `store` (`coduck` or `files`), `local` (the product, the project or the pattern), `github` (the
-repository, the GitHub Project or the parent issue), `retired`, true or false, `registered`, the time it was registered, `last_run`,
-the time its last sync run ended or null, and `open_items`, a number.
+repository, the GitHub Project or the parent issue), `retired`, true or false, `registered`, the time it was
+registered, `last_run`, the time its last sync run ended or null, and `open_items`, a number.
 
 A sync config whose file in `configs/` is gone, cannot be read or no longer has the digest it was registered with
 is a problem of that sync config alone. It is listed with what is wrong in the place of its local side, `its file

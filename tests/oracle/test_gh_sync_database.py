@@ -83,6 +83,32 @@ from coduck import syncdb
 with syncdb.lock(True):
     Path(sys.argv[1]).write_text("got")
 """
+# What commits an entry, writes a second one inside a transaction, and is interrupted as that transaction ends: the
+# interrupt is raised at the first line of what ends the block, before the transaction is resumed, which is where
+# Python raises one that arrives then. The database, that of a command or that of the sync run of a watch, is closed
+# next, as a watch closes it, and the interrupt is caught last, so that standard error holds nothing but what
+# Python says of the block when it throws it away.
+INTERRUPTED = """
+import contextlib, io, sys
+from coduck import syncdb, syncrun
+from coduck.syncplan import Step
+ENDS = contextlib._GeneratorContextManager.__exit__.__code__
+def interrupt(frame, event, arg):
+    if event == "call" and frame.f_code is ENDS:
+        sys.settrace(None)
+        raise KeyboardInterrupt
+db = syncrun.Told("work", True, syncrun.Output(io.StringIO())) if sys.argv[1] == "a watch" else syncdb.Db()
+db.begin(8, "work", "5d" * 32, Step("write-github", "12-fix-x", "acme/work#41", "title", "Fix x", "Fix x and y", None, None), "ada")
+try:
+    try:
+        with db.transaction():
+            db.begin(9, "work", "5d" * 32, Step("write-github", "14-other", "acme/work#42", "title", "Old", "New", None, None), "ada")
+            sys.settrace(interrupt)
+    finally:
+        db.close()
+except KeyboardInterrupt:
+    print("interrupted")
+"""
 
 
 @pytest.fixture
@@ -583,6 +609,22 @@ def test_an_entry_and_what_the_pairs_cache_holds_are_committed_together(isolated
     assert refused == ([(step, ["begun"])], [Cached("12-fix-x", "acme/work#41", {}, None)])
     assert inside and not db.connection.in_transaction
     assert (db.open_steps("work"), [pair.local for pair in db.pairs(STORE)]) == ([], ["12-fix-x", "13-add-y"])
+
+
+@pytest.mark.parametrize("of", ["a command", "a watch"])
+def test_an_interrupt_as_a_transaction_ends_prints_nothing_and_the_transaction_is_undone(isolated, of):
+    """Rule 677: an interrupt that arrives as an outermost transaction ends leaves the block before the transaction
+    is committed or undone, and the database is closed after it, as a watch closes that of its sync run. The close
+    undoes the transaction, as SQLite undoes one that was not committed: the database holds what was committed
+    before it and nothing of it. Python throws the block away after the close, and the block then touches the
+    closed connection no more, so nothing is printed on standard error: for the database of a watch, which prints
+    each entry once its transaction is committed, and for that of every other command."""
+    done = subprocess.run([sys.executable, "-c", INTERRUPTED, of], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
+
+    db = syncdb.Db()
+    assert (done.returncode, done.stdout, done.stderr) == (0, "interrupted\n", "")
+    assert [(entry["step_id"], entry["local"], entry["result"]) for entry in db.log("work")] == [(1, "12-fix-x", "begun")]
+    assert results(db.open_steps(None)) == [(1, ["begun"])]
 
 
 # Rule 678: one sync run at a time, through the lock, and a process that only reads is not refused meanwhile.

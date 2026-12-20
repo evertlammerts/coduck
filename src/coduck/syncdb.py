@@ -211,12 +211,13 @@ class Db:
         self.path = home() / DATABASE if path is None else path
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.depth = 0
+        self.closed = False
         self.connection = sqlite3.connect(self.path, timeout=TIMEOUT, isolation_level=None)
         self.connection.row_factory = sqlite3.Row
         try:
             self.raised()
         except BaseException:
-            self.connection.close()
+            self.close()
             raise
 
     def raised(self) -> None:
@@ -255,6 +256,9 @@ class Db:
         return found == FORMAT and self.connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
     def close(self) -> None:
+        """Closes the database. A transaction that is open then is undone, as SQLite undoes one that was not
+        committed when its connection closes."""
+        self.closed = True
         self.connection.close()
 
     @contextmanager
@@ -262,7 +266,10 @@ class Db:
         """One transaction of the database, which holds every write made inside it, those of this class among them:
         it is committed when the block ends and undone as a whole when the block fails, as the entry that says a
         step is done with what the pairs cache holds for its pair then, rule 677. A transaction inside one is a
-        part of it. It answers the connection, for a write of a table that has no method here."""
+        part of it. It answers the connection, for a write of a table that has no method here. An interrupt that
+        arrives as the block ends can leave it before the transaction is ended either way: the transaction is then
+        undone when the database is closed or, where that comes first, when Python throws the block away, which
+        after the close touches the connection no more."""
         if self.depth:
             self.depth += 1
             try:
@@ -275,7 +282,7 @@ class Db:
         try:
             yield self.connection
         except BaseException:
-            if self.connection.in_transaction:
+            if not self.closed and self.connection.in_transaction:
                 self.connection.execute("ROLLBACK")
             raise
         else:

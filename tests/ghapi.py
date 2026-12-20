@@ -299,7 +299,9 @@ def put_status(issue: dict, status: dict | None) -> None:
 
 def put_state(repo: dict, issue: dict, state: str, reason: str | None) -> None:
     """Opens or closes the issue by its state alone: where the repository has issue statuses, an issue opened again
-    is in Backlog, and a closed one in Done, Not planned or Duplicate by its reason."""
+    is in Backlog, and a closed one in Done, Not planned or Duplicate by its reason. GitHub was seen to give Backlog
+    to an issue opened again by its state, and Done to one closed as completed or with no reason; that it gives Not
+    planned and Duplicate by the other reasons follows from that and was not seen."""
     if state == "open":
         if issue["state"] == "closed":
             issue["state"], issue["state_reason"] = "open", "reopened"

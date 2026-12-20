@@ -3998,8 +3998,9 @@ reason it was closed for. Of an issue that holds an issue status, the sync reads
 category of that issue status, to which GitHub gives a state: an issue status of the category completed, not
 planned or duplicate is one of a closed issue, and one of any other category one of an open issue; an issue
 without an issue status is read by its own state. `closed` is written to GitHub as an update of the issue with
-the state closed and the
-reason completed, and `open` as one with the state open; no issue status is set. The first sync run takes the pair
+the state closed and the reason completed, and `open` as one with the state open; no issue status is set, and in
+a repository with issue statuses GitHub itself then gives the issue one of the category of its state, which was
+seen to be Done for an issue closed so and Backlog for one opened again. The first sync run takes the pair
 with the step `found`, without a sync base: values that are equal become the sync base, and values that differ are
 conflicts. Every write is a step `write-github` or `write-local` with the key of the pair as `local`, and the open
 items, the failures, `status`, `log` and the folder of open items, whose folder of a pair is named by the key, hold

@@ -1722,11 +1722,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   issue read on GitHub holds one value of its state, the id of its issue status or, without one, a word of
   `syncvalues.PLAIN`, and no plain state beside an issue status; so of an issue with an issue status, whether it
   is closed is read from the category of that status (`syncrun.CLOSED`), to which GitHub gives a state, as
-  `local_state` and `openness` read it for every issue. That is the plain state of the issue as long as GitHub
-  keeps the issue status of an issue in a category of its plain state, as the stand-in does on an update by the
-  plain state (`put_state`): an issue status of an open category on an issue that the sync closed would be read
-  back as open, and the step would be a failure that stays, in the words of a value read back that is not the one
-  sent. So
+  `local_state` and `openness` read it for every issue. That gives what the plain state gives, since GitHub keeps
+  the issue status of an issue in the category of its plain state, which was seen there in a repository with
+  issue statuses and which the stand-in holds (`put_state`): an issue closed by its plain state, as completed or
+  with no reason, then holds Done, and one opened again by its plain state holds Backlog. So
   `read_pairs`, `merged`, `steps_of`, the sync base, `take`, `diff`, `retry`, the failures, the open items and the
   folder of open items hold for it as they are. What is of this pair alone is said where it differs: it is merged
   by no attribute value mapping (`syncplan.merged`); it is in `paired` whatever the filters and `since` say and in

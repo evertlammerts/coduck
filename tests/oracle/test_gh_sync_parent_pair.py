@@ -352,7 +352,9 @@ def test_a_closed_parent_closes_the_project_and_a_reopened_project_reopens_the_p
     """Rule 877: the state of the pair is open or closed. A parent issue that is closed, whatever the reason and
     whatever its issue status, closes the project, and one that is open opens it. Written to GitHub, closed closes
     the issue as completed and open reopens it, by the plain state of an update: no issue status is set, and the
-    attribute value mapping of states takes no part."""
+    attribute value mapping of states takes no part. In a repository with issue statuses GitHub itself then gives
+    the issue one of the category of its state, Backlog or Done, as it was seen to, so the state read back from
+    that issue status is the one sent."""
     store = synced(sync, isolated, tmp_path)
 
     sync.github.edit(PARENT, status="Not planned")
@@ -363,13 +365,15 @@ def test_a_closed_parent_closes_the_project_and_a_reopened_project_reopens_the_p
     on_github = sync.github.state_of(PARENT)
     edited(store, {BOARD_FILE: board(state="closed")})
     closed_here = report(sync, tmp_path)
+    at_last = sync.github.state_of(PARENT)
 
     assert written(closed) == ([], [("state", "open", "closed")])
     assert after_close == board(state="closed")
     assert written(reopened) == ([("state", "closed", "open")], [])
-    assert (on_github["state"], on_github["state_reason"]) == ("open", "reopened")
+    assert (on_github["state"], on_github["state_reason"], on_github["status"]) == ("open", "reopened", "Backlog")
     assert written(closed_here) == ([("state", "open", "closed")], [])
-    assert (sync.github.state_of(PARENT)["state"], sync.github.state_of(PARENT)["state_reason"], base_of("state")) == ("closed", "completed", Base("closed", "closed"))
+    assert (at_last["state"], at_last["state_reason"], at_last["status"], base_of("state")) == ("closed", "completed", "Done", Base("closed", "closed"))
+    assert (closed["status"], reopened["status"], closed_here["status"], closed_here["failures"]) == (0, 0, 0, [])
     assert [one.body for one in sent(sync, 0, "update")] == [{"state": "open"}, {"state": "closed", "state_reason": "completed"}]
     assert sent(sync, 0, "set-status") == []
 

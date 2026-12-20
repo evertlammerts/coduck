@@ -1073,7 +1073,8 @@ you, and every write in the sync log.
   or `closed`: a parent issue that is closed, whatever the reason and whatever its issue status, closes the
   project, and one that is open opens it. Written to GitHub, `closed` closes the issue as completed and `open`
   reopens it; no issue status is set, and the rows of `sync.value_mappings.state` and the built-in table of states
-  take no part.
+  take no part. Where the repository has issue statuses, GitHub itself then gives the issue one that fits: Done
+  for an issue that the sync closed, and Backlog for one that it reopened.
 - The labels, the assignees, the milestone and the comments of the parent issue are not synced, and the project
   has no mirrored thread.
 - The filters and `since` of the sync config do not apply to this pair: it is always in the sync. It is never

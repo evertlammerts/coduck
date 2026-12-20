@@ -4030,7 +4030,9 @@ sync config, not retired, that names the project and the issue as its parent iss
 state repository counts that issue in none of its sets and gives it no local issue: a product sync of its
 repository, and a project sync that finds it among the sub-issues of its own parent issue. The pairs cache holds
 the pair for the sync config that pairs the project: another sync config does not merge it, and leaves its
-failures and what the user asked to try again for it as they are. A pair of a project whose field names another
+failures and what the user asked to try again for it as they are. Nor is that issue a twin for the look of another
+sync config: a product sync of its repository takes it from the database, and asks GitHub about it, only where a
+local issue names it or where it passes the filters. A pair of a project whose field names another
 thing or nothing, with no sync config left that pairs the two, is dropped by the next sync run of any sync config
 of the state repository, with the step `drop`, after which the issue is an issue as any other.
 

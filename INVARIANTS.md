@@ -1784,7 +1784,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   project out of what the look reads, since the sync config holds no such project among its local issues and
   would drop the pair as one whose local issue is gone; a pair of a project that is paired with its twin no more,
   the field naming another thing or nothing and no sync config pairing the two, is read by every sync config,
-  which drops it so, and its twin is free again. A failure of the pair of a project, and what the user asked to
+  which drops it so, and its twin is free again. The twins that a look of a product sync takes from the database
+  (`syncrun.kept_issues`, rule 852) are those of the pairs it reads, so the issue of a project that another sync
+  config pairs is none of them: the look takes it, and asks about it, only where a local issue names it or where
+  the database holds it in the sync set of GitHub, and the plan counts it in no set. A failure of the pair of a
+  project, and what the user asked to
   try again for it, are left to the sync config that pairs the project (`syncplan.another_project`, in `looked`):
   the failures and the choices of a store are those of every sync config of it, and another one, which holds no
   such local issue, would read the failure as mended and drop it, after which the write that GitHub refused would

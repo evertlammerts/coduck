@@ -160,7 +160,8 @@ def test_wait_and_show_count_the_given_name_as_the_caller(repo, coduck, server, 
 
     assert waiting(coduck, repo.worktree, *AS_SESSION) == []
 
-    ending = coduck.spawn(repo.worktree, *AS_SESSION, "review", "wait", "-s", version(store, name), "-t", "30")
+    # Named with -r, since the done can land before the wait has looked for the open review of its branch.
+    ending = coduck.spawn(repo.worktree, *AS_SESSION, "review", "wait", "-r", name, "-s", version(store, name), "-t", "30")
     coduck.ok(repo.worktree, *AS_SESSION, "review", "done")
     ended = coduck.finish(ending, timeout=20)
 

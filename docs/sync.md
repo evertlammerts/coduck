@@ -423,9 +423,13 @@ the filters itself to what comes back, so what it asks for may pass more than th
   alike ask GitHub for nothing.
 
 An issue that passes what the sync asked for no more, as a twin that lost its label or was closed, is in none of
-these lists. So every such look also asks GitHub when the issues it knows of the repository last changed, a
-hundred of them in one request, and reads by its number each one that changed, was deleted or was transferred
-since, and that its lists lack.
+these lists. So every such look also asks GitHub when the issues that its sync can act on last changed, a hundred
+of them in one request, and reads by its number each one that changed, was deleted or was transferred since, and
+that its lists lack. Those are the twins that the local issues and the pairs cache of the local issue store name,
+and the issues that passed the filters when the sync last read them and wait for their local issue. The sync asks
+about no other issue, whatever else it once read of the repository, as where another sync config read the whole
+repository: such an issue is no twin and did not pass the filters, and once it changes on GitHub so that it
+passes them, it is in a list.
 
 A sync config whose filters ask GitHub for nothing but a time reads the whole repository at its first look, a
 hundred issues and pull requests at a request, and what changed since at each later one. On a repository of tens

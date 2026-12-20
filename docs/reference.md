@@ -3258,12 +3258,21 @@ hold more.
   other filters, the look starts from no time and reads everything that it asks for.
 
 An issue that passes what was sent no more, as a twin that lost its label or was closed, is in no such list. So a
-look that sent more than a time also asks GitHub for the update time of every issue of the repository that the
-database of the sync holds and that its lists lack, a hundred in one request, and reads by its number each one
-whose update time is another, that GitHub knows no more, or that is in another repository now; what that read
-finds is treated as for any twin that moved, was deleted or cannot be read. A sync config that sends nothing but
-a time reads the whole list of the repository at its first look and what changed since at every later one, and
-asks for no update times.
+look that sent more than a time also asks GitHub for the update time of each issue of the repository that its
+sync can act on and that its lists lack, a hundred in one request, and reads by its number each one whose update
+time is another, that GitHub knows no more, or that is in another repository now; what that read finds is treated
+as for any twin that moved, was deleted or cannot be read. A sync config that sends nothing but a time reads the
+whole list of the repository at its first look and what changed since at every later one, and asks for no update
+times.
+
+The database of the sync holds every issue that a look of any sync config read, as each issue of a repository
+that a sync config without a filter read whole. Of those, a look takes the issues of its repository that its
+sync can act on, and asks about no other, whatever list it reads: the twins that the local issues of the local
+issue store name in `twin`, the twins of the pairs of its pairs cache, whatever sync config made the pair, and
+the issues that the database holds with values that pass the filters, which wait for their local issue. Any
+other issue is no twin and did not pass the filters when it was last read, so no plan names it; once it changes
+on GitHub so that it passes them, a list holds it. So what a look asks about follows the sync set and the pairs,
+whatever the database holds.
 
 `plan` prints:
 

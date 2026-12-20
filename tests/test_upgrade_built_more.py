@@ -336,9 +336,14 @@ def machine(tmp_path: Path, isolated) -> Iterator[Machine]:
 @pytest.fixture
 def dead_port() -> Iterator[int]:
     held = socket.socket()
-    held.bind(("127.0.0.1", 0))
     try:
-        yield held.getsockname()[1]
+        held.bind(("127.0.0.1", 0))
+        port = held.getsockname()[1]
+        # Linux refuses a connection to a port that is bound and not listened on, so the port is held against other
+        # tests. macOS drops it unanswered, so there the port is given up, and only chance keeps another from it.
+        if sys.platform == "darwin":
+            held.close()
+        yield port
     finally:
         held.close()
 

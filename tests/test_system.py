@@ -42,6 +42,19 @@ def until(found, timeout: float = 10):
     return answer
 
 
+def test_an_open_handle_names_its_file_or_folder_with_its_links_followed(tmp_path):
+    folder = tmp_path / "kept"
+    folder.mkdir()
+    (folder / "file").write_text("x")
+    (tmp_path / "link").symlink_to(folder)
+    of_file, of_folder = os.open(tmp_path / "link" / "file", os.O_RDONLY), os.open(tmp_path / "link", os.O_RDONLY)
+    try:
+        assert (system.path_of(of_file), system.path_of(of_folder)) == (os.path.realpath(folder / "file"), os.path.realpath(folder))
+    finally:
+        os.close(of_file)
+        os.close(of_folder)
+
+
 def test_a_process_has_the_folder_it_works_in(children, tmp_path):
     child = start(children, tmp_path)
 

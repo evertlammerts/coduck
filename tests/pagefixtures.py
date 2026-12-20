@@ -7,6 +7,7 @@ page through."""
 from __future__ import annotations
 
 import html
+import sys
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -28,6 +29,11 @@ from playwright.sync_api import (
 import pinsfixtures as pins
 import statefixtures as sf
 from statecases import F
+
+# The keys that put the caret at the end and at the start of its line. On macOS End and Home scroll what can scroll,
+# and move the caret only where nothing can.
+END = "Meta+ArrowRight" if sys.platform == "darwin" else "End"
+HOME = "Meta+ArrowLeft" if sys.platform == "darwin" else "Home"
 
 expect.set_options(timeout=10_000)
 

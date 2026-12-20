@@ -189,7 +189,7 @@ def test_a_ctrl_click_on_a_link_to_a_thread_of_the_shown_issue_is_the_browsers(i
     link = thread(tab, linking).locator(cd("thing-link", kind="issue", name=ISSUE))
     expect(link).to_be_visible()
     with tab.context.expect_page() as opened:
-        link.click(modifiers=["Control"])
+        link.click(modifiers=["ControlOrMeta"])
     opened.value.close()
     expect(tab).to_have_url(re.compile(rf"/issues/{ISSUE}$"))
     expect(thread(tab, target)).not_to_have_class(ADDRESSED)

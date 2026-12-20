@@ -6,7 +6,6 @@ command and keeping what is being written; and what a refusal keeps; through the
 
 import json
 import re
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -1046,7 +1045,7 @@ def test_what_is_typed_while_a_comment_is_posted_stays_in_its_field(server, stat
 
     new_composer(tab).locator(cd("cmp-submit")).click()
     pf.until(lambda: tab.evaluate("true") and first.seen == 1, what="the post on its way")
-    field.press("End")
+    field.press(pf.END)
     tab.keyboard.type(" Typed while it was posted.")
     first.release()
 
@@ -1157,7 +1156,7 @@ def test_a_post_on_one_issue_leaves_the_composer_of_another_as_it_is(server, sta
     expect(pf.toast(tab)).to_contain_text(f"the comments ref of issue {INBOXED}: a new comment")
     settled(tab)
     expect(field).to_have_value("Kept for the badge issue.")
-    field.press("Meta+ArrowRight" if sys.platform == "darwin" else "End")
+    field.press(pf.END)
     tab.keyboard.type(" More.")
     later.release()
     settled(tab)
@@ -1252,7 +1251,7 @@ def test_an_issue_that_leaves_the_inbox_keeps_its_words_for_its_page_and_takes_n
     tab.locator(cd("inbox-row", name=INBOXED)).click()
     shown_in_preview(tab, INBOXED)
     expect(field).to_have_value(words)
-    field.press("End")
+    field.press(pf.END)
     expect(field).to_be_focused()
 
     coduck.ok(tmp_path, "issue", "set", INBOXED, "state", "todo")

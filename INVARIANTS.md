@@ -445,8 +445,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   step under the lock fails because a fetch moved it: an acceptance and recovery move it on to the commit the remote
   took only where that comes after it, never back past what a fetch brought, each move on the condition of the tip just
   read, and the transaction is made again on what a fetch moved meanwhile (`actions.forwarded`); the migration empties
-  it by deletes that name no tip. A mark that cannot be appended refuses nothing: the write stands, and the next
-  holder's recovery writes it (b). Once a step's records may be in the file, as after a rename of the log or an fsync
+  it by deletes that name no tip. Git moves the refs of a transaction one by one in the order given, and a reader with
+  no lock, as `coduck state problems` and a request of the server, lists the copies before `refs/incoming/` in one
+  `for-each-ref`, so that transaction moves `refs/incoming/` before the copies: no reader finds a copy ahead of what the
+  remote is seen to hold, which names the ref rewritten by hand at the remote. A mark that cannot be appended refuses
+  nothing: the write stands, and the next holder's recovery writes it (b). Once a step's records may be in the file, as
+  after a rename of the log or an fsync
   that failed, a failure cuts them back out, durable, and refuses the write; where the cut fails too, the process says
   that the log may hold a write it refused and writes or recovers no more there (`actions.POISONED`, (c)); so does a
   holder whose withdrawal of its unmarked entry fails, in the place of its own refusal. A ref is durable before its mark

@@ -1356,8 +1356,8 @@ def accepted(taken: Mapping[str, str]) -> None:
     """Rules 384, items 10 and (a) and (e), and 388: the remote took each commit given for its ref, by a push it
     reported as sent or up to date: under the lock, one record accepted, durable, that names every pending part on
     each ref whose commit the pushed one holds, read from the whole chain between the copy and that commit, or the ref
-    alone where it holds none; then one transaction that puts each copy at the commit, and what the remote is seen to
-    hold of each ref there too where that comes after it (forwarded); then the mark. An entry none of whose parts
+    alone where it holds none; then one transaction that puts what the remote is seen to hold of each ref at the commit
+    where that comes after it, and then each copy there (forwarded); then the mark. An entry none of whose parts
     is pending or held leaves. A copy moves only forward: a commit that is no descendant of the copy, as a slower
     push's, is passed over, and so is one the state repository does not hold, as one of a state repository made anew
     meanwhile."""
@@ -1390,7 +1390,10 @@ def forwarded(lines: Sequence[str], commits: Mapping[str, str]) -> None:
     commits put at the commit given, one the remote took, where it holds none or an ancestor of it, never back past
     what a fetch brought meanwhile. A fetch moves those refs outside the lock, so each of their moves names the tip it
     read, and where a fetch moved one first, or held its lock, they are read again and the transaction is made again,
-    at most common.ATTEMPTS times; the lines given name refs no fetch moves."""
+    at most common.ATTEMPTS times; the lines given name refs no fetch moves. Git moves the refs of a transaction one
+    by one in the order given, and a reader with no lock lists the copies before what the remote is seen to hold, so
+    what the remote is seen to hold moves first: no reader finds a copy ahead of it, which reads as a ref a hand
+    rewrote at the remote (rule 368)."""
     wanted = {incoming_of(ref): commit for ref, commit in commits.items()}
     for attempt in range(common.ATTEMPTS):
         now = git.read_anew(store(), sorted(wanted))
@@ -1398,7 +1401,7 @@ def forwarded(lines: Sequence[str], commits: Mapping[str, str]) -> None:
         if not lines and not ahead:
             return
         try:
-            git.transaction(store(), [*lines, *ahead])
+            git.transaction(store(), [*ahead, *lines])
             return
         except git.GitError:
             if attempt + 1 == common.ATTEMPTS:

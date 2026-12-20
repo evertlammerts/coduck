@@ -447,6 +447,10 @@ A sync config whose filters ask GitHub for nothing but a time reads the whole re
 hundred issues and pull requests at a request, and what changed since at each later one. On a repository of tens
 of thousands of issues, give the sync config a filter that GitHub can take.
 
+A sync config that syncs assignees or the milestone also asks GitHub what it can take of them, at most once in an
+hour while GitHub can take them; "What these questions cost" under
+[Assignees and milestone](#assignees-and-milestone) says when it asks.
+
 **The plan and the question.** A sync run writes nothing before you agreed, but for what an earlier sync run
 began.
 
@@ -493,8 +497,10 @@ would take into the pairs cache or drop from it, each issue it would create,
 with the repository of a new twin and the product or the path of a new local issue, each sync attribute it would
 write, with its value before and after, for a project sync each issue it would put into the project or take out of
 it, and for issues in CoDuck each message it would post and each comment it would bring in. It writes nothing: not
-to GitHub, not locally, and not to the database of the sync or its log. It takes no lock, so it also works while a
-sync run goes.
+to GitHub, not locally, and not to the database of the sync or its log, but for what GitHub answered about the
+assignees and the milestones it can take, which the database keeps for an hour
+("What these questions cost" under [Assignees and milestone](#assignees-and-milestone)). It takes no lock, so it
+also works while a sync run goes.
 
 After the steps, `plan` lists the open items that a sync run would leave, each in the line that the report of a
 sync run prints for it: a mark, the local issue, the twin and the sync attribute. The mark is `C` for a conflict,
@@ -1191,6 +1197,29 @@ neither.
 - It reads the milestones of that repository, once in a sync run, and sends a milestone by the number GitHub gave
   it. It creates no milestone.
 
+**What these questions cost.** Each of them is a request that counts against GitHub's limit of requests in an
+hour, so the sync keeps what GitHub can take, for each sync config and with the time of the answer: that a login
+can be assigned in a repository, and the milestones of a repository. A look within an hour of that answer asks
+about no such login and reads no milestones, so a look with nothing changed, as each poll of
+`coduck gh sync watch`, sends none of these requests. After the hour the look asks again and keeps the new answer.
+
+- What GitHub cannot take is not kept. Every look asks again about a login that cannot be assigned, and reads the
+  milestones again where a local issue holds one that the kept list lacks. So a login that was given access, and
+  a milestone that was made on GitHub, are sent by the next sync run, as before.
+- A look reads the milestones as well where a filter of the sync config names one, since it asks GitHub for the
+  issues by the number of that milestone.
+- A sync run sends nothing by a kept answer. Where its plan sends an assignee or a milestone, in a new twin or
+  to one that exists, it asks GitHub again first about what it took from the kept answers, and plans by what
+  GitHub says now. So a login that lost its access within the hour, and a milestone that was deleted there, stay
+  local as any other. `coduck gh sync plan` does not ask again: within that hour its plan can show a write of
+  such a login or milestone, which the sync run then does not make.
+- A write of an assignee or of a milestone that GitHub refuses all the same fails as any write does, and the
+  sync drops what it kept about the assignees or the milestones of that repository, so the next look asks again.
+- `coduck gh sync new` and `coduck gh sync setup` always ask, for the plan they show, and keep what they get.
+
+The answers are kept in the database of the sync, which stays in the format that 1.9.0 made: an older version
+opens it as before and asks at every look.
+
 A local assignee that GitHub cannot assign, and a local milestone that the repository lacks, is not sent. It
 stays in the local issue, the twin is created and written without it, and everything else of the issue is synced
 as usual. The sync run that first finds it says so in its report, in a line `stays local`, and with `-j` in
@@ -1499,7 +1528,8 @@ again.
 sync config that `new` would refuse is refused here, with nothing written. It prints how many issues a first sync
 run would create on each side, with the links of `coduck gh sync plan` to look at those issues first. Where the
 repository in which twins are made is public, it asks about that in a question of its own, whose default is no. Its
-last question is `Register it? [yes]`. Nothing is written anywhere before the yes to it. After the yes it makes the
+last question is `Register it? [yes]`. Nothing is written anywhere before the yes to it, but for what GitHub
+answered about assignees and milestones, which the database of the sync keeps. After the yes it makes the
 local project you asked for, as `coduck project new` makes one, writes the file, and registers the sync config, as
 `new` would register that file. A no ends `setup` with 0, and an end of the input or an interrupt at any question
 with 1, each with nothing written and nothing registered. No issue is created by any of this: `coduck gh sync run

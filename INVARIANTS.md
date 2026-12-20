@@ -1386,7 +1386,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that sync run was agreed to: a look at both sides (`looked`) keeps nothing, not what it read of GitHub, not the
   time it read up to, and it binds no issue status; only `Run.keep` does, after the agreement, or where the plan
   holds no step of `syncplan.WRITES`, which needs none. So `plan_of` writes nothing anywhere, the database of the
-  GitHub sync among it. The World of a look holds the sync config with the state of its GitHub filter in the values
+  GitHub sync among it, but for what GitHub answered about what it can take, which every look keeps there (rule
+  895). The World of a look holds the sync config with the state of its GitHub filter in the values
   an issue read on GitHub holds (`syncrun.as_github_holds`, rule 667): the id that a status name was bound to, and
   for a name that is bound to none the id it has in the list of the repository, since only the names of the rows of
   states and of the built-in table are bound, and a filter can name any issue status that the repository has, as
@@ -1407,9 +1408,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   again before each pair and each create (`Run.changed`), and skips for all its rounds an issue whose field reads
   otherwise. The exit status is read from the report (`syncplan.left_over`): 3 where an open item remains, a step
   failed or stayed open, an issue was skipped or creates are left, and where a plan that holds a write was not
-  carried out. `MAX_ROUNDS`, `CREATES_PER_HOUR`, `WRITE_PAUSE`, `DOUBT_SECONDS`, `MARGIN_SECONDS`, `SPLIT` and
-  `ORIGIN` are read from the module each time they are used and copied nowhere while it loads: a test sets them on
-  the module in the child Python that runs the command.
+  carried out. `MAX_ROUNDS`, `CREATES_PER_HOUR`, `WRITE_PAUSE`, `DOUBT_SECONDS`, `ANSWER_SECONDS`, `MARGIN_SECONDS`,
+  `SPLIT` and `ORIGIN` are read from the module each time they are used and copied nowhere while it loads: a test
+  sets them on the module in the child Python that runs the command.
 - A step of a sync run is in the sync log before it is taken (rules 739 to 744). Before a write to GitHub or to a
   local issue, the first entry of the step, `begun`, is committed. For a create on GitHub the second, `answered`,
   holds the number of the new twin once GitHub answered; then the twin field of the local issue is written; and
@@ -1806,9 +1807,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - The GitHub sync sends GitHub no assignee and no milestone that it cannot take (rules 780 to 782): GitHub refuses a
   whole create that names a login it cannot assign, and a whole update that names a milestone the repository lacks.
   What GitHub can take is asked and never assumed (`syncrun.Checks`): whether a login can be assigned to the issues
-  of a repository, and the milestones of a repository with the number of each, each asked once for a sync run, which
-  starts with nothing asked (`Sides.anew`), so that the next sync run asks anew, also where one command makes
-  several. Only what the sync would send stays local, and what GitHub holds is read as ever. For an assignee the
+  of a repository, and the milestones of a repository with the number of each, each asked once at most for a sync
+  run, which starts with nothing that an earlier one held (`Sides.anew`), also where one command makes several;
+  what a look takes from the database in the place of asking, and when GitHub is asked again, is rule 895, below.
+  Only what the sync would send stays local, and what GitHub holds is read as ever. For an assignee the
   answer goes into the attribute value mappings of that repository (`Checks.fitted`, which `Sides.maps` calls): a
   local assignee whose login cannot be assigned there has no counterpart (`syncrun.without`), while the login an
   issue on GitHub holds still means that name. GitHub answers the question exactly in case and assigns a login
@@ -1860,6 +1862,43 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that names the login takes it over on the side it names it on, as it takes any value (rule 637). A sync base
   that an earlier version left with the login in its local half alone gives it up as one that stayed local does
   (`syncrun.without_what_stayed`), so the next sync run writes it to the twin.
+- What GitHub answered about what it can take is kept between looks (rule 895), since each such request counts
+  against the hourly limit while the lists of a look with nothing changed are answered as not modified: a watch
+  would else ask about every assignee at every poll. The database keeps, for a sync config, that a login can be
+  assigned to the issues of a repository, as GitHub spells it, and the milestones of a repository with their
+  numbers, each with the time of the answer (`syncrun.assignable_in`, `syncrun.milestones_of`). They are rows of the
+  table `reads`, a JSON value in the place of a time, as what a sync run linked lately is (rule 875): the database
+  stays in format 1, so one that an earlier version made is used as it is, and an earlier version opens one that
+  holds them and reads none of them. A look takes such an answer while it is younger than `syncrun.ANSWER_SECONDS`,
+  an hour, counted from the answer and not from the last look that took it, and asks GitHub otherwise, keeping
+  what it gets (`Checks.assignable`, `Checks.milestones`); so `plan_of` keeps these answers too, and nothing else.
+  An answer of a time ahead of the clock, as one kept before the clock was set back, is not taken either: it is
+  asked again (`syncrun.young`), since it would else be taken until the clock reached that time and for an hour
+  more. No format number tells the versions that write these rows apart, so a row, or the answer about one
+  login in it, that holds another form than this version keeps there is nothing kept, and never an error of the
+  look: no JSON, as the time that the other sources hold, another JSON value, a time that is no number, a spelling
+  that is no text, a number of a milestone that is no whole number (`Checks.kept_logins`,
+  `Checks.kept_milestones`). The look asks GitHub, and what it keeps takes the place of what was there.
+  Only what GitHub can take is kept. That a login cannot be assigned is asked by every look, and a kept list of
+  milestones that lacks a title asked for is read anew, since the login may have been given access and the
+  milestone made since: the sync run after that sends them, as before. A kept answer goes into no request. A look
+  asks for a list by the number of a milestone as GitHub gives it now (`syncrun.asked_of`), and a sync run whose
+  plan sends GitHub an assignee or a milestone, in a create, an add or an update (`syncrun.sends`), asks GitHub
+  again what its look took from the database before it carries the plan out, or shows it for the agreement
+  (`syncrun.planned`, `Checks.again`); where GitHub answers otherwise now, both sides are looked at and planned
+  again by those answers. So a sync run asks about each login it sends, as rule 781 says, a login that lost its
+  access and a milestone that was deleted within the hour stay local as any other, and only the plan of
+  `coduck gh sync plan` can hold a write of one that the sync run then does not make. The one write that goes by
+  a kept answer all the same is that to a twin which moved, between the look and its write, to a repository that
+  the look did not meet. A write of an assignee or of a milestone that GitHub refuses or answers with another
+  value, and a create that carried one and that GitHub refuses, fails as before, and drops what the database kept
+  about the assignees or the milestones of that repository, with what the sync run holds of them (`Checks.drop`),
+  so that the next look, of the same sync run where it makes another round, asks GitHub again.
+  `coduck gh sync new` and `coduck gh sync setup` take no kept
+  answer for the plan they show (`Sides.afresh`): they ask GitHub afresh and keep what they get under the name of
+  their sync config, setup before its last question. Keeping an answer never fails a look: where another process
+  holds a write of the database open for longer than the database waits, nothing is kept, and the next look asks
+  again (`Checks.keep`).
 - `coduck gh sync watch` is a loop of sync runs of one sync config for issues in CoDuck (`syncrun.watch`, rules 785
   to 790), refused for files. It reads the state repository that its command chose as it started, so a switch
   changes nothing of what it works on. It starts a sync run only for what changed: as it starts; for a line that
@@ -1939,11 +1978,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   why `coduck watch` names it though the sync wrote it; an address and an edit are written as `syncstores.WRITER`.
 - `coduck gh sync setup` is the guided way to a sync config, for a person at a terminal (rules 805 to 809): it is
   refused where its standard input is none, in words that name `new`. It reads both sides to show what is there and
-  writes nothing, anywhere, before the yes to its last question: no file, no project, no sync config, and no request
-  that writes to GitHub. Before that question it runs `syncrun.registration`, the checks of `new` and no others, on
+  writes nothing, anywhere, before the yes to its last question, but for the answers of rule 895 in the database of
+  the GitHub sync: no file, no project, no sync config, and no request that writes to GitHub. Before that question
+  it runs `syncrun.registration`, the checks of `new` and no others, on
   the text it built, so that a sync config that `new` refuses makes no project and no file, and prints the end of
   the plan of a first sync run (`syncrun.first_plan`, `syncplan.summary_lines`), which writes nothing as `plan_of`
-  writes nothing; a public repository gets a question of its own before the last one. A local project that the user
+  writes nothing, and keeps in the database of the GitHub sync what `plan_of` keeps there, the answers of rule 895;
+  a public repository gets a question of its own before the last one. A local project that the user
   asked for is not there when those checks run, so `registration` is given its name (`making`), and the check that
   the project of a project sync is there takes that one as there (`syncrun.state_repository`); no look can read
   the board of a project that is not there, so setup says that its board starts empty in the place of the plan.

@@ -18,12 +18,14 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 import test_gh_sync_parent as tp
 import test_gh_sync_setup as su
+import test_gh_sync_watch as tw
 from test_gh_sync_parent import (
     BOARD_FILE,
     BRIEF,
@@ -520,6 +522,35 @@ def test_a_bare_id_names_an_issue_and_a_project_without_a_pair_is_refused(sync, 
     assert sf.outcome(nowhere) == (1, "", "coduck: there is no project 99\n")
     assert sf.outcome(unpaired) == (1, "", "coduck: the GitHub sync holds no pair of project:2-other: a sync run of a project sync with a parent issue pairs its project with that issue\n")
     assert sf.outcome(equal) == (0, f"{KEY} and {PARENT}: no sync attribute differs\n", "")
+
+
+def test_the_watch_carries_a_change_of_the_project_to_the_parent_issue(sync, isolated, tmp_path):
+    """Rules 877 and 787: the watch of a project sync hears a change of the file of its project, and with a parent
+    issue the title of the project is a sync attribute of the pair of the project: a title changed with coduck
+    project set starts a sync run at once, which writes it to the parent issue, and the watch prints the line of
+    that step with the key of the pair."""
+    synced(sync, isolated, tmp_path)
+
+    def ended(count: int) -> list[int]:
+        deadline = time.monotonic() + tw.WAIT
+        while True:
+            found = tw.read(lambda db: [row["status"] for row in db.connection.execute("SELECT status FROM runs WHERE config = ? AND ended IS NOT NULL ORDER BY run", (NAME,))])
+            if len(found) >= count or time.monotonic() > deadline:
+                return found
+            time.sleep(0.1)
+
+    running = tw.Watching(sync, tmp_path, tmp_path / "watch.err", (NAME,), tw.NEVER)
+    try:
+        at_start = ended(2)
+        changed = sync.run(tmp_path, "project", "set", PROJECT, "title", "Split", "view")
+        after = ended(3)
+        line = running.line()
+    finally:
+        running.stop()
+
+    assert (at_start, changed.status, after) == ([0, 0], 0, [0, 0, 0])
+    assert line is not None and line.partition("  step ")[2].partition("  ")[2] == f'write-github  done  {KEY}  {PARENT}  title: "{TITLE}" to "Split view"'
+    assert (sync.github.state_of(PARENT)["title"], tw.lock_is_free()) == ("Split view", True)
 
 
 # ==== setup with a parent issue

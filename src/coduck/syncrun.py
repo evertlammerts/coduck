@@ -784,11 +784,11 @@ def kept_issues(sides: Sides, repo: str, locals_: Sequence[Local], cached: Seque
     config, db, github = sides.config, sides.db, sides.github
     named = {local.twin for local in locals_ if local.twin is not None}
     twins = named | {pair.twin for pair in cached}
-    nodes = {row["node_id"] for twin in sorted(named) for row in db.connection.execute("SELECT node_id FROM github_issues WHERE address = ?", (twin,)) if row["node_id"]}
+    nodes = {row["node_id"] for twin in named for row in db.connection.execute("SELECT node_id FROM github_issues WHERE address = ?", (twin,)) if row["node_id"]}
     statuses, ids = github.lists.get(repo), db.bound(sides.name, repo)
     maps = {repo: maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login))}
-    passed = as_github_holds(replace(config, github=replace(config.github, projects=None)), statuses, ids)
-    world = World(passed, sides.name, sides.store.key, (), {}, (), maps, {}, {}, frozenset(), 0, 0, syncstores.merge_texts)
+    held_as = as_github_holds(replace(config, github=replace(config.github, projects=None)), statuses, ids)
+    world = World(held_as, sides.name, sides.store.key, (), {}, (), maps, {}, {}, frozenset(), 0, 0, syncstores.merge_texts)
     found = {}
     for row in db.connection.execute("SELECT address FROM github_issues WHERE repo = ? ORDER BY address", (repo,)).fetchall():
         held = db.remote(row["address"])

@@ -219,7 +219,8 @@ page file or fixtures file an entry of its own.
   skips a write where the file changed (`Skipped`); what puts an issue into the project of a project sync and takes
   it out (`put`), onto the board and off it, or for a file into the archive and back; for a project sync with a
   parent issue the project itself as the local side of a pair (`CoduckStore.project_local`, `thing_of`), and for
-  every project sync the twin field of its project (`project_twin`, `pair_project`); and a text merged by lines
+  every project sync the twin field of its project (`project_twin`, `pair_project`), with that of every project
+  of the state repository (`twins_of_projects`); and a text merged by lines
   through `git.py` (`merge_texts`).
 - `src/coduck/syncgithub.py`: the side of GitHub (`GitHub`): every request the GitHub sync sends, built and parsed
   here and run through `gh.api`, with what it reads (`Read`, `Listing`, `Comment`, `Item`, `Membership`,
@@ -239,8 +240,12 @@ page file or fixtures file an entry of its own.
   names, `read_items`, the queries that a project sync asks the list of its items with, `item_queries`, and the
   issues it asks about where that list lacks them, `known_to`, and for a project sync with a parent issue that
   issue and the list of its sub-issues, `read_children`, with the parent issue as the twin of its project,
-  `as_twin_of_project`, why an issue can be no parent issue, `no_parent`, and the pairs a sync config reads,
-  `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`), the plan
+  `as_twin_of_project`, why an issue can be no parent issue, `no_parent`, what its sync runs linked or unlinked
+  lately, `linked_under` and `linked_lately`, the twins of the pairs that were in the project, which a look reads
+  also outside the sync sets, `standing_in`, the projects that other sync configs of the store pair with an issue,
+  `paired_projects` and `as_read`, and the pairs a sync config reads,
+  `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`, which
+  names the sync config that pairs the project otherwise, `pairing`), the plan
   (`plan_of`, with its links, `links_of`), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, and the report;
   what GitHub can take of the assignees and the milestone of an issue, asked before either is sent (`Checks`);
@@ -529,6 +534,7 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   filters the items of a GitHub Project by the query of their list as GitHub was seen to (`queried`),
   holds sub-issues as GitHub was seen to, an issue with one parent and the list of a parent's sub-issues in the
   order added (`link`, `unlink`, `sub_issues`), with a lag of that list after a link for a test that asks for one,
+  and fails on an unlink of an issue that has another parent, which the GitHub sync never sends,
   and notes each request in `requests.jsonl`, with why under `failed` for a start that is no request as
   the GitHub sync makes one and for a request it failed on. It is run by its path and imports nothing of the tests.
 - `tests/ghsyncfixtures.py` holds what the tests of the GitHub sync share: a state repository with a product and
@@ -536,10 +542,12 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   `coduck.syncrun` to 0 first.
 - `tests/oracle/test_gh_sync_parent.py` and `tests/oracle/test_gh_sync_parent_pair.py` are the oracle tests of a
   project sync with a parent issue: the first holds the requests of sub-issues, the plan of the board, the look
-  and the board end to end, with the helpers the two share, a state repository whose project names the parent
-  issue of the stand-in; the second the twin field of a project as the record of the pairing, in both modes, the
-  pair of the project and the parent issue, and `setup` with a parent issue, for which it starts the `Setup` of
-  `tests/oracle/test_gh_sync_setup.py`.
+  and the board end to end, a pair in no sync set and what `coduck gh sync list` reads, with the helpers the two
+  share, a state repository whose project names the parent issue of the stand-in; the second the twin field of a
+  project as the record of the pairing, in both modes, the pair of the project and the parent issue, that pair
+  beside the other sync configs of its state repository, and `setup` with a parent issue, for which it starts the
+  `Setup` of `tests/oracle/test_gh_sync_setup.py`. A pair in no sync set of a project sync with a GitHub Project
+  is in `tests/oracle/test_gh_sync_project.py` and `tests/oracle/test_gh_sync_project_looks.py`.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

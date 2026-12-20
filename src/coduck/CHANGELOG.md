@@ -9,9 +9,9 @@ A project sync, a sync config of `coduck gh sync` that is rooted in a project, c
 GitHub in the place of a GitHub Project: an issue with sub-issues, often called an epic. The board of the project
 is then the list of the direct sub-issues of that issue, and the project itself is synced with the issue: its
 title, its brief and whether it is open. A project has a new field, `twin`, which names what it is synced with,
-and one new command, `coduck project unset`. Nothing is to be done after the upgrade: 1.8.3 and 1.9.0 read and
-write the same state, and a project that holds a `twin` is read by 1.8.3 as before, with the field among its other
-fields.
+and one new command, `coduck project unset`. Nothing is to be done after the upgrade, but where two sync configs
+sync one project, which the last point below is about: 1.8.3 and 1.9.0 read and write the same state, and a
+project that holds a `twin` is read by 1.8.3 as before, with the field among its other fields.
 
 **A project has a `twin`:**
 
@@ -34,17 +34,23 @@ fields.
   text of the issue.
 - The board is the sub-issues: a new sub-issue arrives on the board, an issue put onto the board has its twin
   linked under the parent issue, and one that leaves on one side leaves on the other. Only direct sub-issues
-  count. The filters of the sync config apply to the sub-issues.
+  count. The filters of the sync config apply to the sub-issues: an issue on the board gets its twin once the
+  local filter passes it, so by default not while it is in `inbox` or `proposed`, the state that `coduck issue new
+  -i PROJECT` gives it; `coduck issue set ISSUE state todo` takes it on.
 - An issue is never taken from another parent. GitHub gives an issue one parent: where the twin of an issue on the
   board is a sub-issue of another issue, it stays there, and the step is a failure that `coduck gh sync status`
-  names, until someone unlinks it on GitHub or takes the issue off the board.
+  names, until someone unlinks it on GitHub or takes the issue off the board. Before it unlinks a twin the sync
+  asks for its parent as well, and unlinks only a sub-issue of the parent issue of its sync config.
 - The project and the parent issue are a pair. Its title, its brief and its state, open or closed, are merged with
   the title, the text and the state of the issue as the sync attributes of every pair are, with conflicts that
   `coduck gh sync take` settles. `plan`, `run`, `status` and `log` name the pair `project:` and the name of the
   project, as `project:4-the-split-view`, and `diff`, `take` and `retry` take that, or `project:4`, where they
-  take ISSUE. Labels, assignees, milestone and comments of the parent issue are not synced.
+  take ISSUE. Labels, assignees, milestone and comments of the parent issue are not synced. The parent issue is
+  taken by the project: no other sync config of the state repository gives it a local issue, also not a product
+  sync of its repository.
 - A look costs two requests while nothing changes on GitHub, after the one for the login: the parent issue and the
   list of its sub-issues, each answered as not modified, which counts for nothing against the limit of requests.
+  A parent issue with a hundred sub-issues, the most GitHub takes, has that list read anew at every look.
   `coduck docs sync` says all of it under "A project synced with a parent issue".
 
 **`coduck gh sync`, every project sync:**
@@ -54,10 +60,21 @@ fields.
   sync run: its plan holds one more step, `pair the project  project:NAME  GITHUB`, and nothing else changes for
   it. That step writes the project, so `coduck gh sync run NAME` asks before it, or wants `-y`; `coduck gh sync
   watch` writes it without asking.
+- A pair that was in the project on both sides is now kept equal also where the filters leave it out of the sync
+  sets. A twin that a colleague takes out of the GitHub Project, or unlinks from the parent issue, takes its issue
+  off the board also where that issue is in `inbox` or `proposed`, which the default filter does not pass, as
+  every issue is that arrived from GitHub and that nobody took on; and an issue that you take off the board has
+  its twin taken out also where the GitHub filter does not pass that twin. Before, such a pair stayed as it was.
+  Nothing is taken on that way: an issue that the sync never had in the project is not put in.
 - A project whose `twin` names something else than the sync config is refused by `coduck gh sync new`, `setup`,
   `plan`, `run` and `watch`, in words that name the project and both names: a project has one counterpart on
   GitHub. Empty the field with `coduck project unset PROJECT twin`, so that the sync run writes it, or retire the
-  sync config that is not to sync the project.
+  sync config that is not to sync the project; where a sync config is registered for what the `twin` names, the
+  refusal ends with the command that retires it.
+- Two sync configs of one project, each with a GitHub Project of its own, which 1.8.3 registered: the first of
+  them to make a sync run under 1.9.0 writes its GitHub Project into the `twin` of the project, and the other is
+  refused from then on. Say which one stays before either makes a sync run: `coduck project set PROJECT twin VALUE`
+  with what that one names, and `coduck gh sync retire NAME` for the other.
 
 ## 1.8.3, 2026-12-18
 

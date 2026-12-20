@@ -1505,7 +1505,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that follow, `put-in`, `take-out` and `move`, stand in a plan after the writes of every pair. A pair whose sync base
   says nothing of `projects`, with one issue in and the other out, is put in on the side that is out; a pair of the
   pairs cache whose two issues both left the project is in no sync set, and its sync base then takes both as out, with
-  no step, so that an issue put back later is put back on the other side and not taken out again. Every other sync
+  no step, so that an issue put back later is put back on the other side and not taken out again. Rule 881: whether
+  an issue is in the project is merged for every pair of which the pairs cache holds, for this sync config, that an
+  issue of it was in, also where the pair is in no sync set, as far as the look knows where the twin stands
+  (`syncplan.membership`, its second loop): a sub-issue or an item that nobody took on arrives in `inbox`, which the
+  default filter leaves out, and without this an unlink of its twin would leave it on the board for good. So the
+  look gives the twin of each such pair (`syncrun.standing_in`): with a list that is whole, of the sub-issues or of
+  the items, it reads the twin by its number where the list lacks it and the database holds it, with the tag of its
+  last read; with a list of items that was asked with a query, `known_to` asks about it by its node id, as before.
+  The plan merges the pair where its World holds the twin, and a twin that is gone, cannot be read or that the
+  database does not hold changes nothing and is no open item, since the pair is in no sync set. Nothing is taken on
+  that was not in: a pair in no sync set with no sync base of `projects`, or with one that says out, is not merged.
+  One rule holds for both sides and both modes, and no branch names a mode or a direction. Every other sync
   attribute of a pair has one sync base, which the sync configs of its local issue store share; whether its issues are
   in a project is a value of the two projects that one project sync pairs, so the pairs cache keeps that sync base under
   those two (`syncplan.projects_key`), and the database keeps a failure of a step of the project under the same name
@@ -1637,7 +1648,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (rule 874, `syncrun.read_children`): the parent issue by its number, with the tag the database holds for it, and
   the list of its direct sub-issues, `GET repos/OWNER/NAME/issues/N/sub_issues` (`GitHub.sub_issues`), with the tag
   that the database keeps for this sync config and this list, each page after the first at the address GitHub
-  named (rule 691). Both are answered as not modified at no cost. `reached` asks nothing about a parent issue, so
+  named (rule 691). Both are answered as not modified at no cost. A change is another matter: the twin of a pair
+  in no sync set that the list lacks is read by its number while the pairs cache holds that it was in (rule 881).
+  `reached` asks nothing about a parent issue, so
   that the look's own read of it is the one request; the request for the login stays, as for every command. The
   list holds each sub-issue as a whole issue and its tag moves with every change of the list and of an issue in
   it, which was seen on GitHub: answered anew, each issue is taken from the list with no read by its number,
@@ -1645,8 +1658,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the sub-issues are those the list last named, with the values the database holds. What the list last named is
   kept in the table `reads`, under the source `syncrun.sub_issues_of`, as the JSON list of the addresses in the
   place of a time, and never read from the column `projects` of an issue, which every sync config that keeps the
-  issue writes over with its own. The tag is sent only while the database holds every issue of that list, and a
-  list whose first page was full names no tag (rule 692), so that the next look reads it whole. The list takes no
+  issue writes over with its own; `syncrun.sets_as_last_read`, which works out the sets of `coduck gh sync list
+  ISSUE` with no request, reads the sub-issues from there too. The tag is sent only while the database holds every
+  issue of that list, since an answer of not modified is read from those rows: the database forgets an issue that
+  a read by its number found moved, gone or unreadable, and with the tag the look would then give the board
+  without it. A list whose first page was full names no tag (rule 692), so that the next look reads it whole: a
+  parent issue with a hundred sub-issues, the most GitHub takes, is read anew at every look, since whether the tag
+  of a full page moves was not seen. The list takes no
   filter, so nothing of the filters is sent, and no request of `update_times`, `memberships`, `items` or `project`
   is sent for the parent issue. A pull request among the sub-issues is left out with no report. A parent issue
   that gh cannot read, that is gone, that moved to another repository or that is a pull request refuses the look,
@@ -1662,18 +1680,29 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   issue one parent and the sync never takes an issue from another. GitHub refuses a link of an issue that is a
   sub-issue already, of this parent or of another, and of one that the parent is a sub-issue of, each in words of
   its own, which the stand-in gives as they were seen; the sync asks first all the same, and tells the cases apart
-  by that answer and never by the words of a refusal. An unlink sends `removeSubIssue`, which GitHub answers as
-  done also for an issue that is no sub-issue; nothing is archived. Each write answers the parent that the twin
+  by that answer and never by the words of a refusal. Before an unlink the step asks for that parent too, and
+  sends `removeSubIssue` only where the twin is a sub-issue of this parent issue: one that has no parent, or
+  another by then, is out of the sub-issues of this one already, so nothing is sent and the step is done. GitHub
+  was seen to answer `removeSubIssue` as done for an issue that has no parent, and what it does with one that has
+  another parent was not seen: the sync never sends that request, and the stand-in for GitHub fails on it, which
+  the check after every test names. Nothing is archived. Each write answers the parent that the twin
   has after, and a write after which that is another than was sent has failed. A list of GitHub shows a write only some
-  seconds later, so a sync run keeps what it linked and unlinked itself (`Sides.linked`, emptied by `Sides.anew`), and a
-  later look of that sync run takes those issues as sub-issues, or as none, whatever its list says: without that, a
-  round after a create would read the new twin as unlinked and take its issue off the board. An open step of
+  seconds later, so a sync run keeps what it linked and unlinked itself (`Sides.link`, in `Sides.linked`, emptied by
+  `Sides.anew`), and a later look of that sync run takes those issues as sub-issues, or as none, whatever its list
+  says: without that, a round after a create would read the new twin as unlinked and take its issue off the board.
+  The database keeps each such write with its time as well, in the table `reads` under the source
+  `syncrun.linked_under`, and a look of any sync run of the sync config within `DOUBT_SECONDS` of the write takes it
+  in the same way (`syncrun.linked_lately`), so that a sync run that starts right after another does not undo what
+  that one wrote; after those seconds the list is the truth. An open step of
   the project is finished by asking for the parent that the twin has (`Run.is_member`).
 - The twin field of the project is the record of the pairing of a project sync for CoDuck, with a parent issue and
   with a GitHub Project alike (rule 876): what the sync config names on GitHub, `Config.github_root`, is the twin
   of its project. `syncrun.record_of` is the one judgement: an empty field is to be written, a field that names it
   is left, an owner and a repository read without regard to case, and a field that names anything else refuses
-  the command, in `syncrun.ANOTHER_TWIN`. `registration` makes it, so `new` and `setup` refuse; `at_home` makes
+  the command, in `syncrun.ANOTHER_TWIN`, which ends with the name of the sync config of the store, not retired,
+  that pairs the project with what the field names, where there is one (`syncrun.pairing`). Two project syncs of
+  one project, which a version before 1.9.0 registered, so end: the first to make a sync run writes the field, and
+  the other is refused. `registration` makes it, so `new` and `setup` refuse; `at_home` makes
   it, before GitHub is asked anything, so a plan, a sync run and a turn of a watch refuse; and `looked` makes it
   again and tells the World (`World.record`), from which `syncplan.record_steps` makes the step `pair-project`
   (`syncplan.RECORD`), the first of the plan. That step is one of `syncplan.WRITES`, since it writes the local
@@ -1698,20 +1727,40 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   state, closed as completed or open, and sets no issue status; and the database keeps the parent issue as the
   issue it is (`Paired.whole`), never as the twin of a project, since a product sync of its repository reads the
   same row. Labels, assignees, milestone and comments are never merged for it: neither side of the pair holds
-  them. A text is written by the makers of `project text` and `project set`, headed as for an issue. The pairs
-  cache of a state repository holds the pairs of every sync config of it, and a sync config whose store gives no
-  such project would read this pair as one whose local issue is gone and drop it: a look reads the pairs through
-  `syncrun.own_pairs`, which leaves the pair of the project of another sync config out. The ISSUE of `diff`, `take`
-  and `retry` is `project:` and a project, in full, by its id or by its words (`syncrun.located`), and a bare id
-  names an issue (rule 879). A local issue whose twin field names the parent issue names the twin of the project,
-  and the two are named twice, as two local issues that name one twin are.
+  them. A text is written by the makers of `project text` and `project set`, headed as for an issue. The ISSUE of
+  `diff`, `take` and `retry` is `project:` and a project, in full, by its id or by its words (`syncrun.located`),
+  and a bare id names an issue (rule 879). A local issue whose twin field names the parent issue names the twin of
+  the project, and the two are named twice, as two local issues that name one twin are.
+- The pair of a project is its own sync config's, and its issue is taken for every other sync config of the state
+  repository (rule 879). The twin field of a project is a twin field of the store, and the table `pairs` holds a
+  twin once for a store, so a sync config that did not know the pair would give the parent issue a local issue, or
+  pair it again, and end in that constraint: a product sync of the repository of the parent issue, any sync config
+  whose local issue comes to name it, and the project sync of a parent issue that the parent issue is a sub-issue
+  of. `syncrun.paired_projects` gives a look the projects of the state repository that are paired with an issue
+  and that its sync config does not pair itself, each by the key of its pair with that issue: by the twin field of
+  the project (`CoduckStore.twins_of_projects`), and for a project whose field is empty by the sync config of the
+  store, not retired, that names it with a parent issue, since that one writes the field at its sync run. The
+  World holds them as `projects`, under the address by which the look holds each issue (`syncrun.as_read`), and
+  the plan takes each such issue as named: it is in no set (`syncplan.sets`), so it gets no local issue, and a
+  local issue that names it is named twice with the project (`syncplan.read_where`), so it gets no `found`. The
+  key of such a project is in no set, whatever a World holds of it. `syncrun.own_pairs` leaves the pair of such a
+  project out of what the look reads, since the sync config holds no such project among its local issues and
+  would drop the pair as one whose local issue is gone; a pair of a project that is paired with its twin no more,
+  the field naming another thing or nothing and no sync config pairing the two, is read by every sync config,
+  which drops it so, and its twin is free again. A failure of the pair of a project, and what the user asked to
+  try again for it, are left to the sync config that pairs the project (`syncplan.another_project`, in `looked`):
+  the failures and the choices of a store are those of every sync config of it, and another one, which holds no
+  such local issue, would read the failure as mended and drop it, after which the write that GitHub refused would
+  be sent again. Add a thing that is of one sync config alone by giving it to `paired_projects` and
+  `another_project`, and never by a branch on the kind of a sync config in the plan.
 - `new` takes a sync config with a parent issue, and `setup` takes a parent issue where it asks what to sync with
   on GitHub (rule 880), as `OWNER/NAME#N` or as the address of its page (`synccommands.parent_named`), wherever a
   project of CoDuck is or can be the local side; a line says so once, above the question, and the lines of the
   questions stay what they were. It then goes the way of a project sync with a project of CoDuck and offers no
   folder of files. A project that it makes for a parent issue takes the title of that issue, its text as the brief
   and its state, written after the last yes by the makers of `project new`, `project text` and `project set`, so
-  that the first sync run finds a pair whose values are equal and has nothing to settle. The repository of the
+  that the first sync run finds a pair whose values are equal and has nothing to settle; the line it then prints
+  says each of the two that was written, the text and that the project is closed, and no other. The repository of the
   parent issue is the default for a new twin, and the sync config then leaves `create_in` out.
 - The GitHub sync sends GitHub no assignee and no milestone that it cannot take (rules 780 to 782): GitHub refuses a
   whole create that names a login it cannot assign, and a whole update that names a milestone the repository lacks.

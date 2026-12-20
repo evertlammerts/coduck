@@ -3,6 +3,62 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.9.0, 2026-12-20
+
+A project sync, a sync config of `coduck gh sync` that is rooted in a project, can now name a parent issue on
+GitHub in the place of a GitHub Project: an issue with sub-issues, often called an epic. The board of the project
+is then the list of the direct sub-issues of that issue, and the project itself is synced with the issue: its
+title, its brief and whether it is open. A project has a new field, `twin`, which names what it is synced with,
+and one new command, `coduck project unset`. Nothing is to be done after the upgrade: 1.8.3 and 1.9.0 read and
+write the same state, and a project that holds a `twin` is read by 1.8.3 as before, with the field among its other
+fields.
+
+**A project has a `twin`:**
+
+- The header of a project can hold `twin`, one value: what the project is kept equal to on GitHub. That is an
+  issue, as `OWNER/NAME#N`, or a GitHub Project, as `orgs/NAME/projects/N` or `users/NAME/projects/N`. A project
+  whose `twin` has another form cannot be read, as an issue whose twin cannot.
+- `coduck project set PROJECT twin VALUE` sets it and prints `twin of project NAME: VALUE`, and the new command
+  `coduck project unset PROJECT twin` empties it and prints `twin of project NAME: none`. `coduck project show`
+  prints a line `twin: VALUE` where the project has one, and with `-j` the project holds `twin` there; a project
+  without one is shown as before.
+
+**`coduck gh sync`, a project synced with a parent issue:**
+
+- A sync config names the parent issue under `[project.github]`, as `parent = "OWNER/NAME#N"`, in the place of
+  `project`: it holds exactly one of the two. With `parent`, `create_in` can be left out, and a new twin is then
+  made in the repository of the parent issue. The local side is a project in CoDuck: `parent` with
+  `[project.files]` is refused. The sync config names an issue that exists; the sync creates no parent issue.
+  `coduck gh sync setup` takes a parent issue where it asks what to sync with on GitHub, as `OWNER/NAME#N` or as
+  the address of its page, into a project that exists or into a new one, which it makes with the title and the
+  text of the issue.
+- The board is the sub-issues: a new sub-issue arrives on the board, an issue put onto the board has its twin
+  linked under the parent issue, and one that leaves on one side leaves on the other. Only direct sub-issues
+  count. The filters of the sync config apply to the sub-issues.
+- An issue is never taken from another parent. GitHub gives an issue one parent: where the twin of an issue on the
+  board is a sub-issue of another issue, it stays there, and the step is a failure that `coduck gh sync status`
+  names, until someone unlinks it on GitHub or takes the issue off the board.
+- The project and the parent issue are a pair. Its title, its brief and its state, open or closed, are merged with
+  the title, the text and the state of the issue as the sync attributes of every pair are, with conflicts that
+  `coduck gh sync take` settles. `plan`, `run`, `status` and `log` name the pair `project:` and the name of the
+  project, as `project:4-the-split-view`, and `diff`, `take` and `retry` take that, or `project:4`, where they
+  take ISSUE. Labels, assignees, milestone and comments of the parent issue are not synced.
+- A look costs two requests while nothing changes on GitHub, after the one for the login: the parent issue and the
+  list of its sub-issues, each answered as not modified, which counts for nothing against the limit of requests.
+  `coduck docs sync` says all of it under "A project synced with a parent issue".
+
+**`coduck gh sync`, every project sync:**
+
+- A project sync for a project in CoDuck now writes what its sync config names on GitHub, the GitHub Project or
+  the parent issue, into the `twin` of its project. A sync config that is registered already does so at its next
+  sync run: its plan holds one more step, `pair the project  project:NAME  GITHUB`, and nothing else changes for
+  it. That step writes the project, so `coduck gh sync run NAME` asks before it, or wants `-y`; `coduck gh sync
+  watch` writes it without asking.
+- A project whose `twin` names something else than the sync config is refused by `coduck gh sync new`, `setup`,
+  `plan`, `run` and `watch`, in words that name the project and both names: a project has one counterpart on
+  GitHub. Empty the field with `coduck project unset PROJECT twin`, so that the sync run writes it, or retire the
+  sync config that is not to sync the project.
+
 ## 1.8.3, 2026-12-18
 
 1.8.3 does for a project sync, a sync config of `coduck gh sync` that is rooted in a project, what 1.8.2 did for a

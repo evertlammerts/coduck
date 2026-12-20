@@ -267,7 +267,8 @@ def test_done_takes_no_note(repo, coduck, server, isolated, note):
     second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     names = (first_name, second_name)
     refs = g.refs(store, g.STORED)
-    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", version(store, first_name), "-t", "30")
+    # Named with -r, since the done can land before the wait has looked for the open review of its branch.
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-r", first_name, "-s", version(store, first_name), "-t", "30")
 
     with_a_note = [server.post(f"/api/reviews/{first_name}/done", {"note": "Landed."}).status, server.post(f"/api/reviews/{first_name}/done", {"note": None}).status]
     with_a_file = coduck(repo.worktree, "review", "done", note("Landed.\n"))

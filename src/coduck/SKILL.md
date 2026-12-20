@@ -657,6 +657,7 @@ program, where that is installed, and the rest of CoDuck works without it.
   `project:4-the-split-view`, in every plan, report and log, and `coduck gh sync diff`, `take` and `retry` take
   `project:4` where they take ISSUE. An issue whose twin is a sub-issue of another issue is never taken from that
   parent: its step fails, `coduck gh sync status NAME` names it, and the user decides which parent it belongs to.
+  Once the twin is unlinked from the other parent on GitHub, the next sync run links it: say no `retry` for it.
   The parent issue is taken by the project: give it no local issue of its own, and set no issue's `twin` to it.
 - A project sync writes what its sync config names on GitHub, the GitHub Project or the parent issue, into the
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field

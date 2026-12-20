@@ -580,7 +580,9 @@ files, the open items it left, the folder of open items, and how many creates ar
 the sync log, so it holds what the log holds: a text as the number of its lines and its digest. A step that an
 earlier sync run began and this one finished is in the report of this one, as a twin that was created, a write
 that GitHub had taken or a message that was posted. One that this sync run found had never happened is no failure:
-its plan takes up anew what is left of it.
+its plan takes up anew what is left of it. And a step that had nothing to write is in none of these lists: for a
+project synced with a parent issue, one that found the twin linked already, or no sub-issue any more (see [A
+project synced with a parent issue](#a-project-synced-with-a-parent-issue)).
 
 With `-j`, `run` prints one JSON document. Where it printed its plan and wrote nothing, that is the document of
 `plan -j`. Else it is the report: `format`, `config`, `run`, the number of the sync run, `status`, the exit status,
@@ -642,7 +644,8 @@ $ coduck gh sync log client
 A step is one entry or several that share its number. Before a write to GitHub or to a local issue, the sync run
 commits the first entry, `begun`, which says what it is about to do. For a create, `answered` follows once GitHub
 made the twin, with its number, and for a post once GitHub made the comment, with its address. The last entry says
-`done`, or `failed` with what GitHub answered. A step that changes neither side is one entry, which says `done`: a
+`done`, or `failed` with what GitHub answered; the `done` of a step that had nothing to write for a project synced
+with a parent issue says what it found. A step that changes neither side is one entry, which says `done`: a
 pair found (`found`) or dropped (`drop`), a file under a new path (`renamed`), a conflict (`conflict`), a twin that
 is gone (`gone`), an issue skipped (`skip`), a text that both sides changed and that was merged by lines and
 written, to each side that held another text (`merged`), an assignee or a milestone that GitHub cannot take and
@@ -1071,13 +1074,38 @@ they apply to the items of a GitHub Project; a filter on `projects` still names 
 sync asks GitHub for the parent that the twin has now. With none, it links the twin. Where the twin is a sub-issue
 of the parent issue already, it writes nothing. And where the twin is a sub-issue of another issue, it stays there:
 the step fails for good, in words that name that other parent, as a failure of `projects` of the pair, an open item
-`F` that `coduck gh sync status` names at every sync run until one of the two sides changes: unlink the twin from
-the other parent on GitHub and say `coduck gh sync retry ISSUE`, or take the local issue off the board. GitHub can
-be told to take a sub-issue from the parent it has, and the sync never tells it so. A link that GitHub refuses for
-another reason, as its limits of a hundred sub-issues of one issue and of eight levels, is the same failure, with
-what GitHub answered. Before it unlinks a twin the sync asks for its parent too, and sends the unlink only for a
-twin that is a sub-issue of the parent issue: one that has no parent by then, or that a colleague moved under
-another issue, is left where it is, and the step is done.
+`F` that `coduck gh sync status` names at every sync run while the twin has that parent. To mend it, unlink the
+twin from the other parent on GitHub, or take the local issue off the board: the next sync run then links the
+twin, or drops the failure, and you need no `coduck gh sync retry`. A twin that was moved under a third issue is
+tried again too, and fails anew, in the words for that issue. GitHub can be told to take a sub-issue from the
+parent it has, and the sync never tells it so. A link that GitHub refuses for another reason, as its limits of a
+hundred sub-issues of one issue and of eight levels, is the same failure, with what GitHub answered: it stays while
+the twin has no parent, so take the cause away and say `coduck gh sync retry ISSUE`. Before it unlinks a twin the
+sync asks for its parent too, and sends the unlink only for a twin that is a sub-issue of the parent issue: one
+that has no parent by then, or that a colleague moved under another issue, is left where it is, and the step is
+done.
+
+The sync learns that a twin was freed with the requests it sends anyway. A twin of an issue on the board that is
+no sub-issue of the parent issue is read by its number at every look, with the tag of its last answer; GitHub's
+answer for an issue names its parent, and on GitHub a link under a parent and an unlink were each seen to give the
+issue a new tag, the answer after the unlink naming no parent any more. So an
+answer of not modified, which costs nothing, says that the twin has the parent it had, and a new answer says which
+one it has now. The sync keeps that parent with the tag. The twin of a failure is read with its tag only while the
+sync holds the parent of the very read that the tag is of, and once with no tag where it does not, a read that
+counts as one request against the limit: after another sync config of the same store read the twin, and at the
+first sync run after a failure where the sync had not read the parent before. A failure that CoDuck 1.9.0 kept
+names no parent, and 1.9.0 kept no parent beside it: the first sync run of this version reads its twin with no tag
+and tries the step again, once. It links a twin that was freed, also one that you unlinked while 1.9.0 ran, and a
+twin that has a parent fails anew, from then on as a failure that names that parent.
+
+A step that found the twin as it was to leave it wrote nothing, so the report lists it under no heading, neither
+as `pushed` nor anywhere else, in its lines and with `-j` alike: a link whose twin was a sub-issue of the parent
+issue already, and an unlink whose twin was no sub-issue of it any more. The sync base moves as after a write, and
+`coduck gh sync log` says what the step found, as `the twin was no sub-issue of the parent issue any more but one
+of acme/work#131, so nothing was sent`. That holds for a step whose own requests cannot have made it so. A step
+whose link or unlink got no answer, in this sync run or in one that stopped, is tried again, and where it then
+finds the twin as it was to leave it, GitHub may have taken its first request: the report lists that step as
+`pushed`, and its entry says nothing more.
 
 **The project and the parent issue are a pair.** The sync merges them as it merges every pair: with a sync base
 for each sync attribute, a change of one side written to the other, a change of both a conflict that waits for
@@ -1139,7 +1167,11 @@ GitHub takes a hundred sub-issues of one issue at most, and the sync keeps no ta
 full: a parent issue with a hundred sub-issues has its list read anew at every look, which is one request that
 counts. A list of GitHub shows a write only some seconds later, so a sync run takes what it linked or unlinked
 itself as done, whatever the list of its next look says, and so does a sync run that starts within 15 seconds of
-that write. Each of these requests was tried on GitHub by itself; a whole sync run with a parent issue was made
+that write, but not for a write that the database holds with a time ahead of the clock. What the database holds
+for a parent issue, the sub-issues as last listed, those writes and the parents of the twins beside the list, is
+read as nothing where it is in another form than this version writes, as a later version may leave it: the list is
+then read anew, and the next sync run keeps it in the form of this version. Each of these requests was tried on
+GitHub by itself; a whole sync run with a parent issue was made
 against the stand-in for GitHub alone, so try it first on an issue you can afford to mend by hand.
 
 ## Assignees and milestone
@@ -1534,6 +1566,17 @@ local project you asked for, as `coduck project new` makes one, writes the file,
 `new` would register that file. A no ends `setup` with 0, and an end of the input or an interrupt at any question
 with 1, each with nothing written and nothing registered. No issue is created by any of this: `coduck gh sync run
 NAME` makes the first sync run.
+
+Up to its last question `setup` asks GitHub once for each thing that its checks read: the login, the repository,
+the parent issue or the GitHub Project, and the issue statuses of a repository. Its questions, the checks of `new`
+and the plan all need them, and take what GitHub answered the first of them. A list, as that of the issues, is read
+anew by each. Where `setup` does not take an answer of yours because of what GitHub said, as for a repository in
+which your login may not write issues or a GitHub Project that it may not change, it forgets what it read, so that
+the same answer is read anew once you mended that on GitHub. After the yes the checks of `new` run once more and
+ask GitHub again, each thing once: they are there to find what changed while you read and answered, as a repository
+that turned public. The checks of `coduck gh sync new` ask GitHub once for each such thing too; the plan of a first
+sync run that it prints after them is made from a look of its own, as `coduck gh sync plan` makes one, and asks
+again.
 
 ```
 $ coduck gh sync setup

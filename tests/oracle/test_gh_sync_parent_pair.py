@@ -758,6 +758,34 @@ def test_setup_takes_a_parent_issue_into_a_project_that_exists(sync, setup_of, i
     assert (sorted(su.registered()), sf.main(store), sync.github.holds()) == ([NAME], *before)
 
 
+def test_setup_sends_each_check_of_a_project_sync_with_a_parent_issue_once(sync, setup_of, isolated, tmp_path):
+    """Rule 893: for a project sync with a parent issue the questions read the login, the parent issue, the issue
+    statuses of its repository, that repository, the list of the sub-issues and the issue statuses of the other
+    repository that this list brings. The checks of new, which ask for the first four again, send nothing, and
+    the plan of a first sync run, whose look reads the parent issue by its number and the list, sends the list
+    alone, which is read anew as every list: up to the last question no request of a check comes twice. After the
+    yes the checks send each of theirs once more."""
+    parent_hub(sync, isolated)
+    script = (
+        ("Where do you start?", "1"),
+        (f"Which repository or GitHub Project? gh runs as {LOGIN}.", PARENT),
+        ("Which project?", "1"),
+        ("In which repository is a twin made for an issue that starts here?", ""),
+        ("Which issues?", ""),
+        ("What is synced?", ""),
+        ("More settings? [no]", ""),
+        ("Name of the sync config? [the-split-view]", NAME),
+        (f"In which file is it kept? [{NAME}.toml]", ""),
+    )
+
+    before, after = su.asked_of_github(sync, setup_of(), script)
+
+    assert [(one.op, one.address) for one in before] == [("user", None), ("issue", PARENT), ("statuses", None), ("repository", None), (tp.LIST, PARENT), ("statuses", None), (tp.LIST, PARENT)]
+    assert [one.body["variables"]["name"] for one in before if one.op == "statuses" and isinstance(one.body, dict)] == ["work", "notes"]
+    assert [(one.op, one.address) for one in after] == [("user", None), ("issue", PARENT), ("statuses", None), ("repository", None)]
+    assert (su.sent_twice(before), su.sent_twice(after), sorted(su.registered())) == ([tp.LIST], [], [NAME])
+
+
 def test_setup_makes_a_project_with_the_title_and_the_text_of_the_parent_issue(sync, setup_of, isolated, tmp_path):
     """Rule 880: a new project that setup makes for a parent issue takes the title of that issue and its text as
     the brief, so setup asks for its product alone; it is made after the last yes and before the sync config is

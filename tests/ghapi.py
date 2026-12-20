@@ -52,8 +52,9 @@ selects nothing and is no error.
 Sub-issues are as GitHub was seen to have them, rule 874: an issue has one parent at most; the list of the
 sub-issues of an issue holds each as a whole issue in the form of the REST API, pull requests among them, in the
 order in which they were added, in pages by number, and takes no filter; a sub-issue names its parent in its own
-JSON, so its tag moves when it is linked or unlinked, while the JSON of the parent holds nothing of its sub-issues,
-so its tag stays; linking and unlinking move the update time of neither. GraphQL answers the parent of an issue by
+JSON, so its tag moves when it is linked and when it is unlinked, as the tag of GitHub was seen to move for each
+(rule 890), while the JSON of the parent holds nothing of its sub-issues, so its tag stays;
+linking and unlinking move the update time of neither. GraphQL answers the parent of an issue by
 its node id, links an issue under a parent by the two node ids, and refuses a link with one error of the type
 VALIDATION, in the words GitHub was seen to give each: for an issue that is a sub-issue of that parent already,
 for one that has another parent, and for one that the parent is itself a sub-issue of, at any depth. It unlinks an

@@ -232,11 +232,13 @@ page file or fixtures file an entry of its own.
   request fails, for good (`Refusal`) or in a way that goes away (`Passing`); what a list of issues is asked with
   beside a time (`Selection`, and `WHOLE` for the whole list); the update times of issues by their node ids
   (`update_times`, `NODES` in a request), the number of issues of a repository (`count`) and its labels
-  (`labels`); the direct sub-issues of an issue (`sub_issues`), the parent an issue has (`parent_of`) and the two
+  (`labels`); the direct sub-issues of an issue (`sub_issues`), the parent an issue has (`parent_of`), which the
+  read of an issue by its number names too (`Read.parent`, `parent_named`), and the two
   writes that link an issue under a parent and unlink it (`add_sub_issue`, `remove_sub_issue`); the issue statuses
   of each repository
-  it met (`known`, `listed`); how often a list whose pages moved while it was read is read again (`READS`); and
-  the call that waits after each write (`paced`).
+  it met (`known`, `listed`); how often a list whose pages moved while it was read is read again (`READS`); the
+  call that waits after each write (`paced`); and the call that sends the request of a check once (`Remembered`,
+  `names_one_thing`).
 - `src/coduck/syncrun.py`: a sync run (`run`, a `Run`): the lock, finishing the open steps, the look at both sides
   (`looked`, a `Look`, through the `Sides` of a sync config, with what a look of a product sync asks the list of
   its repository with, `selections`, `asked_of` and `sent_since`, the source its time is kept under,
@@ -245,7 +247,10 @@ page file or fixtures file an entry of its own.
   items with, `item_queries`, and the issues it asks about where that list lacks them, `known_to`, and for a
   project sync with a parent issue that issue and the list of its sub-issues, `read_children`, with the parent
   issue as the twin of its project, `as_twin_of_project`, why an issue can be no parent issue, `no_parent`, what
-  its sync runs linked or unlinked lately, `linked_under` and `linked_lately`, the twins of the pairs that were in
+  its sync runs linked or unlinked lately, `linked_under` and `linked_lately`, the parent of each twin that it
+  read by its number, `parents_beside`, with what the failure of a link keeps of it and whether it stays, `under`
+  and `as_it_failed`, what the database keeps of these as JSON, read as nothing where it is in another form,
+  `kept_json`, `sub_issues_kept` and `parents_kept`, the twins of the pairs that were in
   the project, which a look reads also outside the sync sets, `standing_in`, the projects that other sync configs
   of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
   `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`, which
@@ -253,8 +258,9 @@ page file or fixtures file an entry of its own.
   (`plan_of`, with its links, `links_of`), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, and the report;
   what GitHub can take of the assignees and the milestone of an issue, asked before either is sent (`Checks`),
-  kept in the database between looks under two sources (`assignable_in`, `milestones_of`), asked again before a
-  plan that sends one is carried out (`sends`, `Checks.again`) and dropped where a write was refused (`Checks.drop`);
+  kept in the database between looks under two sources (`assignable_in`, `milestones_of`, read through `kept_json`
+  as well), asked again before a plan that sends one is carried out (`sends`, `Checks.again`) and dropped where a
+  write was refused (`Checks.drop`);
   also the registration of a sync config (`register`), the loop of `coduck gh sync watch`
   (`watch`), with what starts a sync run of it (`heard`), its one sync run (`turn`), the database that prints each
   entry of the sync log as it is written (`Told`), the output it prints to, which keeps that it was closed
@@ -550,7 +556,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   `coduck.syncrun` to 0 first.
 - `tests/oracle/test_gh_sync_parent.py` and `tests/oracle/test_gh_sync_parent_pair.py` are the oracle tests of a
   project sync with a parent issue: the first holds the requests of sub-issues, the plan of the board, the look
-  and the board end to end, a pair in no sync set and what `coduck gh sync list` reads, with the helpers the two
+  and the board end to end, the failure of a link and when it is tried again, a step that sent nothing, a pair in
+  no sync set and what `coduck gh sync list` reads, with the helpers the two
   share, a state repository whose project names the parent issue of the stand-in; the second the twin field of a
   project as the record of the pairing, in both modes, the pair of the project and the parent issue, that pair
   beside the other sync configs of its state repository, and `setup` with a parent issue, for which it starts the

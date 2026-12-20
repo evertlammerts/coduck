@@ -6,7 +6,9 @@ last yes, but for what GitHub answered about the assignees and the milestones it
 new run before that question, a local project that the user asked for is made after it, and
 a public repository gets a question of its own. Both ways in give the same sync config. A question that earlier
 answers settled is not asked, and the defaults are those of the design. Every sync config that the schema of format
-1 takes can be built.
+1 takes can be built. Rule 893: up to its last question setup sends the request of each check once, for its
+questions, the checks of new and the plan of a first sync run alike, and the checks that run again after the yes
+send each of theirs once more.
 
 Each test runs the command at a pseudo terminal, in the child Python of ghfixtures.syncing or in one that syncs
 every sync attribute, reads each question before it answers, and gives up, killing the child, where a question does
@@ -234,6 +236,33 @@ def writes(github: gh.GitHub) -> list[str]:
     return [f"{request.method} {request.path} ({request.op})" for request in github.requests() if request.method != "GET" and request.op not in QUERIES]
 
 
+def sent_twice(requests: list[gh.Request]) -> list[str]:
+    """What the stand-in took each of the requests for that came a second time: one with the method, the address,
+    the query, the body and the tag of a request before it."""
+    seen: set[str] = set()
+    twice = []
+    for one in requests:
+        asked = json.dumps([one.method, one.path, one.query, one.body, one.headers.get("if-none-match")], sort_keys=True)
+        if asked in seen:
+            twice.append(one.op)
+        seen.add(asked)
+    return twice
+
+
+def asked_of_github(sync: gs.Sync, setup: Setup, script: tuple[tuple[str, str], ...]) -> tuple[list[gh.Request], list[gh.Request]]:
+    """Answers the questions of the script, and the last question with yes, after which setup ends with 0. Gives
+    the requests that came up to the last question, which are those of the questions, of the checks of new and of
+    the plan of a first sync run, and those that came after the yes, which are those of the checks that setup
+    runs once more."""
+    setup.answers(*script)
+    last = last_question(setup)
+    before = sync.github.requests()
+    setup.type("yes")
+    ran = setup.closed()
+    assert (question(last), ran.status, ran.err) == (LAST[0], 0, "")
+    return before, sync.github.requests()[len(before) :]
+
+
 def everything(isolated, sync: gs.Sync, tmp_path: Path) -> tuple:
     """What a setup that wrote nothing leaves as it was: the state folder but for what the GitHub sync keeps, what
     the stand-in for GitHub holds, the sync configs of the database, and the files of the folder setup ran in."""
@@ -417,6 +446,80 @@ def test_the_guided_way_from_github_registers_a_project_sync(sync, started, isol
     assert (ran.status, ran.err) == (0, "")
     assert (tmp_path / "parser-rewrite.toml").read_text() == REWRITE_CONFIG
     assert sorted(registered()) == ["parser-rewrite"]
+
+
+def test_setup_sends_each_check_of_a_product_sync_once(sync, started, isolated, tmp_path):
+    """Rule 893: up to its last question setup reads GitHub for its questions, then for the checks of new, then for
+    the plan of a first sync run, and the request of a check, which reads one thing by its name, is sent once for
+    the three: the questions read the login, the repository and its issue statuses, with the number of its issues
+    and its labels; the checks, which ask for the first three again, send nothing; and the plan sends the list of
+    the issues alone. After the yes the checks run once more, on what both sides hold then (rule 806), and each of
+    their requests is sent once again."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+
+    before, after = asked_of_github(sync, started(), FROM_THIS_MACHINE)
+
+    assert [one.op for one in before] == ["user", "repository", "statuses", "count", "labels", "issues"]
+    assert [one.op for one in after] == ["user", "repository", "statuses"]
+    assert (sent_twice(before), sent_twice(after), sorted(registered())) == ([], [], ["work"])
+
+
+def test_setup_sends_each_check_of_a_project_sync_with_a_github_project_once(sync, started, isolated, tmp_path):
+    """Rule 893: for a project sync with a GitHub Project the questions read the login, the GitHub Project, its
+    items, the repository in which twins are made and the issue statuses of each repository of the items; the
+    checks of new, which ask for four of these again, send nothing; and the plan of a first sync run reads the
+    list of the items anew, as every list, and each issue among them by its number. No request of a check comes
+    twice. After the yes the checks send each of theirs once more."""
+    boards(isolated, sync)
+
+    before, after = asked_of_github(sync, started(), FROM_GITHUB)
+
+    assert [one.op for one in before] == ["user", "project", "items", "repository", "statuses", "statuses", "items", "issue", "issue", "issue", "issue"]
+    assert [one.op for one in after] == ["user", "project", "repository", "statuses"]
+    assert (sent_twice(before), sent_twice(after), sorted(registered())) == (["items"], [], ["parser-rewrite"])
+
+
+def test_setup_reads_a_thing_anew_that_it_did_not_take_before(sync, started, isolated):
+    """Rule 893: where setup does not take what it read of GitHub, it forgets what GitHub answered: the user may
+    mend there what was in the way and type the same answer again, which is read anew. A repository in which the
+    login could not write issues is taken once the login can."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO, permission="read")
+    setup = started()
+
+    setup.answers(*FROM_THIS_MACHINE[:4])
+    block = setup.asked() or ""
+    sync.github.repo(REPO)
+    setup.type(REPO)
+    ran = setup.stopped()
+
+    assert question(block) == f"Which repository on GitHub? gh runs as {LOGIN}."
+    assert block.startswith(f"  {LOGIN}, the login of gh, may not write issues in the repository {REPO}: the GitHub sync needs the right to push there or to triage its issues\n")
+    assert f"\n  private, no issues yet. {LOGIN} may write issues and create labels there.\n" in ran.out.partition(block)[2]
+    assert [one.op for one in sync.github.requests() if one.op == "repository"] == ["repository"] * 2
+
+
+def test_setup_reads_a_github_project_anew_that_it_did_not_take_before(sync, started, isolated):
+    """Rule 893: whether the login may change a GitHub Project is in the answer that setup holds for its later
+    checks. Where that says no, setup does not take the GitHub Project and forgets what GitHub answered: once the
+    login got the right there, the same answer, typed again, is read anew and taken."""
+    boards(isolated, sync)
+    locked = "orgs/acme/projects/8"
+    sync.github.project(locked, "Locked", can_update=False)
+    setup = started()
+
+    setup.answers(("Where do you start?", "1"), (f"Which repository or GitHub Project? gh runs as {LOGIN}.", locked))
+    block = setup.asked() or ""
+    with sync.github.changing() as held:
+        held["projects"][locked]["can_update"] = True
+    setup.type(locked)
+    ran = setup.stopped()
+
+    assert question(block) == f"Which repository or GitHub Project? gh runs as {LOGIN}."
+    assert block.startswith(f"  {LOGIN}, the login of gh, may not change the GitHub Project {locked}, which a project sync needs.\n")
+    assert '\n  GitHub Project "Locked": no issues yet.\n' in ran.out.partition(block)[2]
+    assert [one.op for one in sync.github.requests() if one.op == "project"] == ["project"] * 2
 
 
 @pytest.mark.parametrize("how", ["no", "the end of the input", "an interrupt"])

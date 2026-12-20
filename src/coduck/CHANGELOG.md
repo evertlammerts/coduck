@@ -3,6 +3,74 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.9.1, 2026-12-20
+
+1.9.1 is a release of fixes. It mends what 1.9.0 left in the project sync with a parent issue, and it makes a
+look of `coduck gh sync` cheaper: the sync now keeps for an hour which logins GitHub can assign and which
+milestones a repository has. No command changed, and nothing is to be done after the upgrade. 1.9.0 and 1.9.1
+read and write the same state and the same database of the sync.
+
+**`coduck gh sync`, a project synced with a parent issue:**
+
+- An issue whose twin was freed from another parent is linked by the next sync run, with no `coduck gh sync
+  retry`. Where the twin of an issue on the board is a sub-issue of another issue, the step that links it fails,
+  and the section of 1.9.0 below says that the failure stays until someone unlinks the twin on GitHub. That was
+  not so in 1.9.0: after the unlink the failure stayed until `coduck gh sync retry ISSUE`. The failure now keeps
+  the parent that the twin had, and stays only while the twin has that parent. A twin that has no parent any more
+  is linked, and one that was moved under a third issue fails anew, in the words for that issue. The sync learns
+  it from the read of the twin that every look makes anyway, so a look sends no request more than before. A
+  failure that 1.9.0 kept is tried again once, at the first sync run of 1.9.1: a twin that was unlinked from the
+  other parent since is linked, and one that still has a parent fails anew, from then on as a failure that names
+  that parent.
+- A step that had nothing to write is no longer reported as written. An unlink whose twin is no sub-issue of the
+  parent issue any more, and a link whose twin is one already, send nothing, and 1.9.0 listed them under `pushed`
+  all the same. They are now in no list of the report of `coduck gh sync run`, in its lines and with `-j` alike,
+  and `coduck gh sync log` says what the step found, as `the twin was no sub-issue of the parent issue any more
+  but one of acme/work#131, so nothing was sent`. A step that may have written is always reported: one whose link
+  or unlink got no answer from GitHub, in this sync run or in one that stopped, is listed under `pushed` also
+  where the next try finds the twin as the step was to leave it, since GitHub may have taken its first request.
+- `left its sync sets` is printed once, and the sync log holds one such step, for an issue outside the local sync
+  set, as one in `inbox`, whose twin was unlinked on GitHub. 1.9.0 printed the line before the step that takes
+  the issue off the board and again after it.
+
+**`coduck gh sync`, every sync config:**
+
+- The sync keeps for an hour what GitHub can take of assignees and milestones: that a login can be assigned in a
+  repository, and the milestones of a repository. Until now every look of a sync config that syncs assignees or
+  the milestone asked GitHub about each login that its local issues hold, and read the milestones where one of
+  them holds a milestone, and each of these requests counts against GitHub's limit of requests in an hour. A look
+  within an hour of the answer now sends none of them, so a look with nothing changed, as each poll of `coduck gh
+  sync watch`, asks nothing of this kind. What GitHub cannot take is not kept: every look asks again about a
+  login that cannot be assigned, and reads the milestones again where a local issue holds one that the kept list
+  lacks, so both are sent by the next sync run once GitHub can take them, as before. A sync run sends nothing by
+  a kept answer: where its plan sends an assignee or a milestone, it asks GitHub again first and plans by what
+  GitHub says now. `coduck gh sync plan` does not ask again: within the hour its plan can show a write of a login
+  that lost its access, or of a milestone that was deleted, which the sync run then does not make. `plan` now
+  keeps these answers in the database of the sync, and writes nothing else; `coduck gh sync new` and `setup`
+  always ask, for the plan they show, and keep what they get. `coduck docs sync` says all of it under "Assignees
+  and milestone", in "What these questions cost".
+- `coduck gh sync setup` sends each request of its checks once before its last question. Its questions, the
+  checks of `coduck gh sync new` that it runs and the plan of a first sync run each read the login, the
+  repository, the parent issue or the GitHub Project, and the issue statuses of a repository, and 1.9.0 sent each
+  of these requests two or three times. After the yes the checks ask GitHub once more, each thing once, since
+  they are there to find what changed while you read and answered. An answer that `setup` does not take because
+  of what it read on GitHub, as a GitHub Project that the login may not change, is read anew when it is typed
+  again, as before. The checks of `coduck gh sync new` send each of their requests once too, as the one for the
+  issue statuses of a repository, which the read of a parent issue asks for as well; the plan that `new` prints
+  once the sync config is registered asks again for the login and for the repository, the GitHub Project or the
+  parent issue, as before.
+- An interrupt of `coduck gh sync watch`, or of any other command of the GitHub sync, that arrives as a
+  transaction of the sync's database ends prints nothing on standard error. In 1.9.0 Python could then print a
+  message that starts with `Exception ignored in: <generator object Told.transaction`. What the database keeps
+  did not change: the transaction that was cut off is undone, and the next sync run finishes a step that was left
+  open, as before.
+- A row that the sync keeps in its database as JSON, and that holds another form than this version writes, as a
+  later version may write it, is read as nothing kept, and the next sync run keeps it anew: for a parent issue the
+  list of its sub-issues as last named, the links of the last seconds and the parents of the twins, and for every
+  sync config the answers of GitHub about assignees and milestones. In 1.9.0 such a row of a parent issue ended
+  the sync run with an error of Python. A link that the database holds with a time ahead of the clock, as one
+  kept before the clock of the machine was set back, is no longer taken as made.
+
 ## 1.9.0, 2026-12-20
 
 A project sync, a sync config of `coduck gh sync` that is rooted in a project, can now name a parent issue on

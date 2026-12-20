@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+import system
 from coduck import actions, cli, common, git, state
 from test_write_lock_more import FAMILY, REF, entry, made, written
 
@@ -57,7 +58,7 @@ def failing_on(monkeypatch: pytest.MonkeyPatch, name: str, when, error: int = er
 
 
 def is_log(handle: int) -> bool:
-    return os.path.realpath(f"/proc/self/fd/{handle}") == os.path.realpath(actions.path())
+    return system.path_of(handle) == os.path.realpath(actions.path())
 
 
 def test_an_acceptance_of_several_entries_is_one_record(store):
@@ -296,7 +297,7 @@ def test_a_ref_folder_that_cannot_be_made_durable_fails_the_step_and_recovery_fi
     folder durable and marks it, the write once in its ref."""
     written()
     folder = os.path.realpath(store / "refs" / "heads")
-    failing_on(monkeypatch, "fsync", lambda handle: os.path.realpath(f"/proc/self/fd/{handle}") == folder)
+    failing_on(monkeypatch, "fsync", lambda handle: system.path_of(handle) == folder)
 
     with pytest.raises(git.NotDurable, match="could not be made durable"):
         written()
@@ -311,7 +312,7 @@ def test_the_new_folders_above_a_ref_are_made_durable(store, monkeypatch):
     """Rule 384 (f): the folders git makes on the way to a new ref are synced up to the one that stood."""
     synced: list[str] = []
     real = os.fsync
-    monkeypatch.setattr(os, "fsync", lambda handle: synced.append(os.path.realpath(f"/proc/self/fd/{handle}")) or real(handle))
+    monkeypatch.setattr(os, "fsync", lambda handle: synced.append(system.path_of(handle)) or real(handle))
     tip = made(store, entry(), {"ref": NESTED}, None)
 
     git.update_ref(store, NESTED, tip, None)
@@ -356,7 +357,7 @@ def test_a_stop_at_each_step_of_a_rewrite_leaves_a_whole_log(store, monkeypatch,
     new = str(actions.folder() / actions.NEW)
 
     def fsync(handle):
-        if at == STOPS[0] and os.path.realpath(f"/proc/self/fd/{handle}") == os.path.realpath(new):
+        if at == STOPS[0] and system.path_of(handle) == os.path.realpath(new):
             raise Stop
         return real_fsync(handle)
 
@@ -509,7 +510,7 @@ def test_recovery_of_an_acceptance_makes_its_incoming_refs_durable(store, monkey
         git.transaction(store, [f"create {actions.copy_of(REF)} {tip}", f"update {actions.incoming_of(REF)} {tip}"])
     synced: list[str] = []
     real = os.fsync
-    monkeypatch.setattr(os, "fsync", lambda handle: synced.append(os.path.realpath(f"/proc/self/fd/{handle}")) or real(handle))
+    monkeypatch.setattr(os, "fsync", lambda handle: synced.append(system.path_of(handle)) or real(handle))
 
     actions.recover()
 

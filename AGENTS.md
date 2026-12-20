@@ -141,8 +141,9 @@ flaky: a failure that depends on load is worth knowing. The page tests drive Chr
 missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
 
 The suite runs on Linux and on macOS, and CI runs it on both, every night on `main` and by hand
-(`.github/workflows/tests.yml`). `tests/system.py` is the one place that asks the system about processes and sockets:
-`/proc` on Linux, `ps` and `lsof` on macOS, so a test that needs such an answer calls it and reads no `/proc` itself.
+(`.github/workflows/tests.yml`). `tests/system.py` is the one place that asks the system about processes, sockets
+and open files: `/proc` on Linux, `ps`, `lsof` and `fcntl` on macOS, so a test that needs such an answer calls it and
+reads no `/proc` itself.
 The tests that need systemd's user manager or a DuckDB release are skipped where the machine has none, as on macOS.
 Chromium needs system libraries on a fresh Linux machine, which `uv run playwright install-deps chromium` installs; on
 macOS `uv run playwright install chromium` is enough. The tests that build the package offline find the build backend

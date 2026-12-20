@@ -348,7 +348,7 @@ def test_a_box_keeps_its_text_and_says_sending_until_the_draw(what, repo, coduck
 
     expect_sending(box, field, button, text)
     if what == "a reply":
-        field.press("End")
+        field.press(pf.END)
         tab.keyboard.type(MORE)
         text += MORE
         expect_sending(box, field, button, text)

@@ -76,7 +76,7 @@ def test_a_drafts_edit_in_the_view_opens_its_field_there(repo, coduck, note, ser
     expect(drafted).to_have_count(1)
 
     drafted.locator("[data-act=draft-edit]").click()
-    tab.keyboard.press("End")
+    tab.keyboard.press(pf.END)
     tab.keyboard.type(" More.")
 
     editors = [f for f in fields(tab) if f["key"].startswith("draft:")]
@@ -113,7 +113,7 @@ def test_the_words_of_an_editor_of_a_whole_file_draft_posted_elsewhere_stay_at_t
     draft = doc.locator(cd("draft")).first
     draft.locator("[data-act=draft-edit]").click()
     area = draft.locator("textarea[data-key]")
-    area.press("End")
+    area.press(pf.END)
     area.type(" and one more sentence")
 
     server.post_all(name, "comment").expect_ok()

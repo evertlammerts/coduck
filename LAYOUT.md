@@ -453,8 +453,10 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   product's origin, which the tests of the migration read, and `tests/filecases.py` the cases of a thread on a file as a
   whole following its path.
 - `tests/pagefixtures.py` holds what the tests of the pages of products, projects and issues share: a Chromium of each
-  test's own and a tab that fails the test on any error the page raises, the example state, the state of 500 issues, and
-  the helpers that find the `data-cd` hooks.
+  test's own and a tab that fails the test on any error the page raises, the example state, the state of 500 issues,
+  the helpers that find the `data-cd` hooks, and the keys that put the caret at the end and at the start of its line
+  (`END`, `HOME`), which a test presses in the place of End and Home, since on macOS those scroll what can scroll
+  and move the caret only where nothing can.
 - `tests/listcases.py` is the table of the list bar on Issues, and `tests/boardcases.py` the table of a project's board
   in its two layouts.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the

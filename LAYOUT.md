@@ -572,14 +572,14 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   issues, a sync config written and registered, and a command run in a child Python that sets the pauses of
   `coduck.syncrun` to 0 first.
 - `tests/oracle/test_gh_sync_parent.py` and `tests/oracle/test_gh_sync_parent_pair.py` are the oracle tests of a
-  project sync with a parent issue: the first holds the requests of sub-issues, the plan of the board, the look
-  and the board end to end, the failure of a link and when it is tried again, a step that sent nothing, a pair in
-  no sync set and what `coduck gh sync list` reads, with the helpers the two
-  share, a state repository whose project names the parent issue of the stand-in; the second the twin field of a
-  project as the record of the pairing, in both modes, the pair of the project and the parent issue, that pair
-  beside the other sync configs of its state repository, and `setup` with a parent issue, for which it starts the
-  `Setup` of `tests/oracle/test_gh_sync_setup.py`. A pair in no sync set of a project sync with a GitHub Project
-  is in `tests/oracle/test_gh_sync_project.py` and `tests/oracle/test_gh_sync_project_looks.py`.
+  project sync with a parent issue: the first holds the requests of sub-issues, the plan of the board, the look,
+  with what it sends beside its two conditional reads, and the board end to end, the failure of a link and when it
+  is tried again, a step that sent nothing, a pair in no sync set and what `coduck gh sync list` reads, with the
+  helpers the two share, a state repository whose project names the parent issue of the stand-in; the second the
+  twin field of a project as the record of the pairing, in both modes, the pair of the project and the parent
+  issue, that pair beside the other sync configs of its state repository, and `setup` with a parent issue, for
+  which it starts the `Setup` of `tests/oracle/test_gh_sync_setup.py`. A pair in no sync set of a project sync with
+  a GitHub Project is in `tests/oracle/test_gh_sync_project.py` and `tests/oracle/test_gh_sync_project_looks.py`.
 - `tests/oracle/test_gh_sync_children.py`, `tests/oracle/test_gh_sync_children_plan.py` and
   `tests/oracle/test_gh_sync_children_projects.py` are the oracle tests of the children of an issue, synced with
   the sub-issues of its twin: the first holds the sync config, the request of the look and a product sync end to

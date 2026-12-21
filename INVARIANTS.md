@@ -2370,10 +2370,16 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the open item; every other open item of a plan keeps its five keys. `Run.relate` makes that failure: a step `link`
   of the sync run that failed, in those words, and the failure kept as rule 906 has it, with no request. So a step
   itself refuses a link only for a twin that came under another issue between the look and the step. What the two
-  callers do with an unlink that found the twin elsewhere differs, and each says so where it calls: for a board the
-  twin is out of the sub-issues already and the step is done (rule 891); for a parent GitHub changed since the look,
-  so `Run.kin` ends the step as failed, with no failure kept, in words that end with `syncrun.MERGED_ANEW`, and the
-  next look merges anew, unless a request of the step itself that got no answer may have unlinked the twin. A link
+  callers do with an unlink that found the twin under another issue differs, and each says so where it calls: for a
+  board the twin is out of the sub-issues already and the step is done (rule 891); for a parent GitHub changed since
+  the look, so `Run.kin` ends the step as failed, with no failure kept, in words that end with
+  `syncrun.MERGED_ANEW`, and the next look merges anew. An unlink that found the twin with no parent found it as the
+  step was to leave it, for a parent as for a board: the local issue is no child any more and the twin has no
+  parent, so the step is done, with the sync base of no parent on both sides, says what it found as the answer of
+  its last entry (`syncrun.NOT_UNDER`, which names the parent that the twin was to be unlinked from), and is in no
+  list of a report, by rule 891, so that the sync run does not end with 3 for it; where a request of the step itself
+  that got no answer may have unlinked the twin, the last entry holds no answer and a report lists the step as
+  pushed. A link
   that found the twin under the wanted parent is done, with its sync base, says what it found as the answer of its
   last entry (`syncrun.ALREADY_UNDER`, which names the parent), and is in no list of a report, by rule 891. A report
   lists a link and an unlink that were sent under `pushed` and the two local steps under `pulled`, by the word of the

@@ -935,13 +935,13 @@ def test_a_loop_is_carried_to_github_link_by_link_until_github_refuses_the_link_
 # ==== rule 905: what a step asks before it writes, and what it leaves
 
 
-def going(monkeypatch: pytest.MonkeyPatch) -> tuple[syncrun.Run, io.StringIO]:
+def going(monkeypatch: pytest.MonkeyPatch, as_json: bool = True) -> tuple[syncrun.Run, io.StringIO]:
     """A sync run of the sync config of the tests in the test's own process, with no pause after a write, and what
-    it prints."""
+    it prints: its report as the document of -j, or as its lines."""
     monkeypatch.setattr(syncrun, "WRITE_PAUSE", 0)
     row, config = syncrun.at_home(NAME)
     out = io.StringIO()
-    return syncrun.Run(syncrun.sides_of(NAME, row, config), syncrun.Asked("yes"), True, out), out
+    return syncrun.Run(syncrun.sides_of(NAME, row, config), syncrun.Asked("yes"), as_json, out), out
 
 
 def last_entry(word: str) -> tuple[str, str | None]:
@@ -950,12 +950,12 @@ def last_entry(word: str) -> tuple[str, str | None]:
     return found["result"], found["answer"]
 
 
-@pytest.mark.parametrize("moved", [True, False], ids=["moved under another twin since the look", "unlinked since the look"])
-def test_an_unlink_is_sent_only_for_a_twin_under_the_parent_that_the_sync_base_holds(sync, isolated, tmp_path, monkeypatch, moved):
+def test_an_unlink_is_sent_only_for_a_twin_under_the_parent_that_the_sync_base_holds(sync, isolated, tmp_path, monkeypatch):
     """Rule 905: before it unlinks a twin, the step asks GitHub for the parent that the twin has now, and sends the
     unlink only where that is the parent which the sync base holds. A twin that a colleague moved under another
-    issue since the look, or unlinked, is not under that parent any more: nothing is sent, the step fails in words
-    that say what it found, no failure is kept and the sync base stays, and the next look merges the parent anew."""
+    issue since the look is not under that parent any more, and GitHub's side changed: nothing is sent, the step
+    fails in words that say what it found, no failure is kept and the sync base stays, and the next look merges the
+    parent anew."""
     store, twins = family(sync, isolated, {P: [C]})
     p, q, c = (twins[name] for name in (P, Q, C))
     report(sync, tmp_path)
@@ -963,26 +963,59 @@ def test_an_unlink_is_sent_only_for_a_twin_under_the_parent_that_the_sync_base_h
     run_, out = going(monkeypatch)
     look, plan, _ = syncrun.planned(run_.sides, True)
     sync.github.unlink(c)
-    if moved:
-        sync.github.sub_issue(q, c)
+    sync.github.sub_issue(q, c)
     before = len(sync.github.requests())
 
     run_.keep(look)
     run_.carry(look, plan)
     status = run_.report(plan)
-    after = report(sync, tmp_path, status=(3,) if moved else (0,))
+    after = report(sync, tmp_path, status=(3,))
 
     found = json.loads(out.getvalue())
-    where = f" but one of {q}" if moved else ""
     assert [one for one in plan.steps if one.step in syncplan.KIN] == [syncplan.Step("unlink", C, c, "parent", p, None, p, Base(None, None))]
     assert (steps_sent(sync, before)[:1], [one.op for one in sent(sync, before, UNLINK, LINK)]) == ([asks(sync, c)], [])
-    assert last_entry("unlink") == ("failed", f"the twin was no sub-issue of {p} any more{where}, so nothing was sent: GitHub changed since the look, and the next look merges the parent anew")
+    assert last_entry("unlink") == ("failed", f"the twin was no sub-issue of {p} any more but one of {q}, so nothing was sent: GitHub changed since the look, and the next look merges the parent anew")
     assert (status, of_parent(found), [(one["step"], one["attribute"]) for one in found["failures"]], kept_failures()) == (3, ([], []), [("unlink", "parent")], [])
-    assert sync.github.parent_of(c) == (q if moved else None)
-    if moved:
-        assert [(one["kind"], one["local"], one["attribute"]) for one in after["open_items"]] == [("conflict", C, "parent")] and base_of(C) == Base(P, p)
+    assert sync.github.parent_of(c) == q
+    assert [(one["kind"], one["local"], one["attribute"]) for one in after["open_items"]] == [("conflict", C, "parent")] and base_of(C) == Base(P, p)
+    assert never_replaces(sync) and sync.github.unsent() == []
+
+
+@pytest.mark.parametrize("as_json", [True, False], ids=["the document of -j", "the lines"])
+def test_an_unlink_that_finds_the_twin_with_no_parent_sends_nothing_and_is_in_no_list(sync, isolated, tmp_path, monkeypatch, as_json):
+    """Rules 891 and 905: an unlink whose twin a colleague unlinked since the look finds the twin as it was to
+    leave it: the local issue is no child any more and the twin has no parent, so both sides agree. It sends
+    nothing and is done, with the sync base of no parent on both sides; its last entry says what it found, the
+    report lists it in no group, in its lines and in the document of -j alike, and the sync run ends with 0. The
+    next sync run plans nothing and sends no request of a step."""
+    store, twins = family(sync, isolated, {P: [C]})
+    p, c = twins[P], twins[C]
+    first = report(sync, tmp_path)
+    edited(store, twins, {P: []})
+    run_, out = going(monkeypatch, as_json)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    sync.github.unlink(c)
+    before = len(sync.github.requests())
+
+    run_.keep(look)
+    run_.carry(look, plan)
+    status = run_.report(plan)
+    left = (steps_sent(sync, before), base_of(C), kept_failures(), syncdb.Db().open_steps(NAME))
+    before = len(sync.github.requests())
+    next_plan = planned(sync, tmp_path)
+    after = report(sync, tmp_path)
+
+    assert [one for one in plan.steps if one.step in syncplan.KIN] == [syncplan.Step("unlink", C, c, "parent", p, None, p, Base(None, None))]
+    assert last_entry("unlink") == ("done", f"the twin was no sub-issue of {p} any more, so nothing was sent")
+    assert (status, left) == (0, ([asks(sync, c)], Base(None, None), [], []))
+    if as_json:
+        found = json.loads(out.getvalue())
+        assert (found["pushed"], found["pulled"], found["failures"], found["open_items"], found["status"]) == ([], [], [], [], 0)
     else:
-        assert (after["open_items"], of_parent(after), base_of(C)) == ([], ([], []), Base(None, None))
+        assert out.getvalue().splitlines() == [f"sync run {first['run'] + 1} of {NAME}", "  nothing to write", f"folder: {syncdb.open_folder(NAME)}", "Nothing is left."]
+    assert (next_plan["steps"], next_plan["open_items"], steps_sent(sync, before)) == ([], [], [])
+    assert (after["status"], of_parent(after), after["failures"], after["open_items"]) == (0, ([], []), [], [])
+    assert ([one.op for one in sent(sync, 0, LINK, UNLINK)], children_of(store, P), sync.github.parent_of(c)) == ([LINK], [], None)
     assert never_replaces(sync) and sync.github.unsent() == []
 
 

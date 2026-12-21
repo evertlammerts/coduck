@@ -598,7 +598,7 @@ that GitHub had taken or a message that was posted. One that this sync run found
 its plan takes up anew what is left of it. And a step that had nothing to write is in none of these lists: for a
 project synced with a parent issue, one that found the twin linked already, or no sub-issue any more (see [A
 project synced with a parent issue](#a-project-synced-with-a-parent-issue)), and for the children of an issue a
-link that found the twin under the wanted parent already.
+link that found the twin under the wanted parent already, or an unlink that found it with no parent.
 
 With `-j`, `run` prints one JSON document. Where it printed its plan and wrote nothing, that is the document of
 `plan -j`. Else it is the report: `format`, `config`, `run`, the number of the sync run, `status`, the exit status,
@@ -662,8 +662,9 @@ $ coduck gh sync log client
 A step is one entry or several that share its number. Before a write to GitHub or to a local issue, the sync run
 commits the first entry, `begun`, which says what it is about to do. For a create, `answered` follows once GitHub
 made the twin, with its number, and for a post once GitHub made the comment, with its address. The last entry says
-`done`, or `failed` with what GitHub answered; the `done` of a step that had nothing to write for a project synced
-with a parent issue says what it found. A step that changes neither side is one entry, which says `done`: a
+`done`, or `failed` with what GitHub answered; the `done` of a step that had nothing to write, for a project synced
+with a parent issue or for the children of an issue, says what it found. A step that changes neither side is one
+entry, which says `done`: a
 pair found (`found`) or dropped (`drop`), a file under a new path (`renamed`), a conflict (`conflict`), a twin that
 is gone (`gone`), an issue skipped (`skip`), a text that both sides changed and that was merged by lines and
 written, to each side that held another text (`merged`), an assignee or a milestone that GitHub cannot take and
@@ -1318,9 +1319,10 @@ which parent the twin has now.
   sides hold different parents, a conflict that `coduck gh sync take ISSUE parent local`, or `github`, settles.
 - An unlink is sent only for a twin that is under the parent which the look read it under: the one that the sync
   base holds, which the sync linked it under or last saw it under, unless you took `local` for a conflict, after
-  which it is the parent that the twin has on GitHub. Where the twin has another parent or none by the time of
-  the step, GitHub changed since the look: nothing is sent, the step fails with no failure kept, and the next sync
-  run merges the relation anew.
+  which it is the parent that the twin has on GitHub. Where the twin has no parent by the time of the step, as one
+  that a colleague unlinked since the look, it is as the step was to leave it: nothing is sent, the step is done,
+  and it is in no list of the report. Where the twin has another parent by then, GitHub changed since the look:
+  nothing is sent, the step fails with no failure kept, and the next sync run merges the relation anew.
 - No request ever asks GitHub to replace a parent.
 - What GitHub itself refuses is a failure with GitHub's words, which stays until the local relation changes or
   you say `coduck gh sync retry ISSUE parent`: a link that would close a loop, and what its documentation names as

@@ -3708,8 +3708,9 @@ in UTC, and a text that is no time is refused. A line holds the time, `run N`, `
 says of it, the local issue and the twin where the step has them, the sync attribute with its value before and
 after, or for `stays-local` with the values that stay local, as `milestone: 2.0 stays local`, for a step of the
 project of a project sync the project it changes or the path a file is moved to, and what GitHub answered where
-the step failed, why the entry left the step open, or, for a step of a project synced with a parent issue that is
-done and had nothing to write, what it found. A step that writes nothing, as `conflict` and `merged`, holds
+the step failed, why the entry left the step open, or, for a step of a project synced with a parent issue or of
+the children of an issue that is done and had nothing to write, what it found. A step that writes nothing, as
+`conflict` and `merged`, holds
 the sync attribute alone, as the report of a sync run prints a conflict, and with `-j` its `from` and `to` are null.
 An entry of a post names its message in the place of the sync attribute, as `message 5be07d21`, and as
 `message 5be07d21 as ADDRESS` once GitHub made the comment.
@@ -4228,12 +4229,18 @@ steps of a project with a parent issue do:
   another parent: unlink it from OTHER there, or take CHILD out of the children of PARENT`;
 - an unlink is sent, `removeSubIssue`, only where the twin is under the parent that the step names, which is the one
   that the look read it under: the parent that the sync base holds, unless `local` was taken for a conflict, after
-  which it is the parent that the twin has. Where it has another parent or none by then, GitHub changed since the
-  look: nothing is sent, the step ends as failed with no failure kept, its last entry says `the twin was no sub-issue
-  of PARENT any more, so nothing was sent: GitHub changed since the look, and the next look merges the parent anew`,
-  with `but one of OTHER` after `any more` where it has another parent, and the next sync run merges the relation
-  anew;
+  which it is the parent that the twin has. Where it has no parent by then, as one that was unlinked on GitHub
+  since the look, it is as the step was to leave it, and nothing is sent: the step is done, with the sync base of no
+  parent, its last entry says `the twin was no sub-issue of PARENT any more, so nothing was sent`, and the report
+  lists it in no group, so the sync run does not end with 3 for it. Where it has another parent by then, GitHub
+  changed since the look: nothing is sent, the step ends as failed with no failure kept, its last entry says `the
+  twin was no sub-issue of PARENT any more but one of OTHER, so nothing was sent: GitHub changed since the look, and
+  the next look merges the parent anew`, and the next sync run merges the relation anew;
 - no request names what replaces the parent of an issue.
+
+A step that found the twin as it was to leave it is in no group only where no request of its own can have made it
+so: one whose link or unlink got no answer and whose next try finds the twin so is listed under `pushed`, and its
+last entry holds no answer, since GitHub may have taken the request.
 
 **Failures.** A step that failed for good is a failure of `parent` of its pair, an open item `F`, kept for the sync
 config with the local parent that was merged and the parent that the step found the twin under, or where it learnt

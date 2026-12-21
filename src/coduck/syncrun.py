@@ -755,8 +755,9 @@ NOT_UNDER = "the twin was no sub-issue of {parent} any more{where}, so nothing w
 THE_PARENT_ISSUE = "the parent issue"
 # Rule 890: what the failure of a link under the parent issue of a project sync names as the second way out.
 OFF_THE_BOARD = "take the local issue off the board"
-# Rule 905: what the last entry of an unlink says after what it found, where the twin was no sub-issue of the parent
-# that the step names, the one that the look read it under: GitHub changed since the look, and the step failed.
+# Rule 905: what the last entry of an unlink says after what it found, where the twin was a sub-issue of another
+# issue than the parent that the step names, the one that the look read it under: GitHub changed since the look,
+# and the step failed.
 MERGED_ANEW = "GitHub changed since the look, and the next look merges the parent anew"
 # Rule 904: the sources under which the database keeps, for a sync config that syncs the children of an issue, the
 # parent of each twin of its pairs as its last look that was kept read it, by the address the twin field names, and
@@ -3405,10 +3406,10 @@ class Run:
         one under another issue, which is never taken from it; an unlink is sent only for a twin that is under the
         parent that the step names, which is the one that the look read the twin under: the parent that the sync
         base holds, unless the user took `local` for a conflict, after which it is the parent that the twin has.
-        For a twin under any other, GitHub changed since the look: the step has failed, with no failure kept, and
-        the next look merges the parent anew, unless a request of the step itself, which got no answer, may have
-        unlinked the twin. `add-child` and `remove-child` write the local issue, through the makers of issue add
-        and issue remove.
+        For a twin under another issue, GitHub changed since the look: the step has failed, with no failure kept,
+        and the next look merges the parent anew. A twin with no parent is as the step was to leave it, and the
+        step is done. `add-child` and `remove-child` write the local issue, through the makers of issue add and
+        issue remove.
 
         The first entry of the step is committed before the write. A failure that goes away leaves the step open,
         for a later round of this sync run, which takes it up where it plans the same step, or for the next sync
@@ -3421,8 +3422,9 @@ class Run:
         that issue; GitHub's own refusal of a link, as of one that would close a loop, is kept with GitHub's words.
         A step that is done is committed with the sync base it leaves, in one transaction (`settled`), and the sync
         run keeps the parent that a write to GitHub left the twin under, for the looks that follow (`Sides.place`).
-        Rule 891 holds here as for the board: a link that found the twin under the wanted parent sent nothing,
-        which its last entry says and no report lists, unless a request of the step may have made it so."""
+        Rule 891 holds here as for the board: a link that found the twin under the wanted parent, and an unlink
+        that found it with no parent, sent nothing, which the last entry of the step says and no report lists,
+        unless a request of the step may have made it so."""
         key, run = local.key, self.numbered()
         remote = world.remotes[str(local.twin)]
         to_github, inside = step.step in syncplan.KIN_ON_GITHUB, step.step in ("link", "add-child")
@@ -3466,7 +3468,7 @@ class Run:
             self.fail(step_id, step, str(refused), *forms())
             return False
         may_have_written = taken_up or remote.node_id in self.sent_for
-        if found is not None and not inside and not (may_have_written and self.above.get(remote.node_id) is None):
+        if found is not None and not inside and self.above.get(remote.node_id) is not None:
             self.db.note(step_id, "failed", f"{found}: {MERGED_ANEW}", run=run)
             return False
         self.wrote = True

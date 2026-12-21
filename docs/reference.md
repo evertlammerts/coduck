@@ -4233,10 +4233,10 @@ steps of a project with a parent issue do:
   since the look, it is as the step was to leave it, and nothing is sent: the step is done, with the sync base of no
   parent, its last entry says `the twin was no sub-issue of PARENT any more, so nothing was sent`, and the report
   lists it in no group, so the sync run does not end with 3 for it, and the link of a move is sent after it as
-  after an unlink that was sent. Where it has another parent by then, GitHub
-  changed since the look: nothing is sent, the step ends as failed with no failure kept, its last entry says `the
-  twin was no sub-issue of PARENT any more but one of OTHER, so nothing was sent: GitHub changed since the look, and
-  the next look merges the parent anew`, and the next sync run merges the relation anew;
+  after an unlink that was sent. Where it has another parent by then, GitHub changed since the look: nothing is
+  sent, the step ends as failed with no failure kept, its last entry says `the twin was no sub-issue of PARENT any
+  more but one of OTHER, so nothing was sent: GitHub changed since the look, and the next look merges the parent
+  anew`, and the next sync run merges the relation anew;
 - no request names what replaces the parent of an issue.
 
 A step that found the twin as it was to leave it is in no group only where no request of its own can have made it

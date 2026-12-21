@@ -2374,13 +2374,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   board the twin is out of the sub-issues already and the step is done (rule 891); for a parent GitHub changed since
   the look, so `Run.kin` ends the step as failed, with no failure kept, in words that end with
   `syncrun.MERGED_ANEW`, and the next look merges anew. An unlink that found the twin with no parent found it as the
-  step was to leave it, for a parent as for a board: the local issue is no child any more and the twin has no
-  parent, so the step is done, with the sync base of no parent on both sides, says what it found as the answer of
-  its last entry (`syncrun.NOT_UNDER`, which names the parent that the twin was to be unlinked from), and is in no
-  list of a report, by rule 891, so that the sync run does not end with 3 for it; where a request of the step itself
-  that got no answer may have unlinked the twin, the last entry holds no answer and a report lists the step as
-  pushed. The rest of the pair is carried out after such an unlink as after one that was sent, so the link of a
-  move follows it in the same sync run. A link
+  step was to leave it, for a parent as for a board: the local issue is no child of that parent any more and the
+  twin has none, so the step is done, with the sync base of no parent on both sides, says what it found as the
+  answer of its last entry (`syncrun.NOT_UNDER`, which names the parent that the twin was to be unlinked from), and
+  is in no list of a report, by rule 891, so that the sync run does not end with 3 for it; where a request of the
+  step itself that got no answer may have unlinked the twin, the last entry holds no answer and a report lists the
+  step as pushed. The rest of the pair is carried out after such an unlink as after one that was sent, so the link
+  of a move follows it in the same sync run. A link
   that found the twin under the wanted parent is done, with its sync base, says what it found as the answer of its
   last entry (`syncrun.ALREADY_UNDER`, which names the parent), and is in no list of a report, by rule 891. A report
   lists a link and an unlink that were sent under `pushed` and the two local steps under `pulled`, by the word of the

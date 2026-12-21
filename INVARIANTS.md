@@ -1727,8 +1727,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that gh cannot read, that is gone, that moved to another repository or that is a pull request refuses the look,
   `new` and `setup` in the words of `syncrun.no_parent`. The stand-in for GitHub holds sub-issues as GitHub was
   seen to: one parent for an issue, the list in the order added and paged by number, the parent named in the JSON
-  of a sub-issue alone, so that the tag of the parent issue stays when a sub-issue is added, and no update time
-  moved by a link.
+  of a sub-issue, the count of its sub-issues in the JSON of an issue, and no update time moved by a link. So the
+  tag of the parent issue moves when it gains or loses a sub-issue: on GitHub it was seen to move some seconds
+  after a link, with the count of sub-issues that the answer holds, while the update time stays, where a read one
+  second after the link was still answered as not modified. The look reads the parent issue anew once after such
+  a change, by a request that counts, takes it as the twin of the project as before, and gives it with its new
+  tag to `Run.keep`, after which the conditional read is answered as not modified again; a plan keeps no tag, so
+  each plan reads it anew until a sync run kept it. That the tag moves when a sub-issue is taken out follows from
+  that count and was not seen, and the stand-in moves it at once for both. A look with nothing changed still
+  sends its two conditional reads, each answered as not modified.
 - A twin is linked under the parent issue and unlinked by the node ids of the two, in GraphQL (rule 875,
   `Run.set_child`, which `Run.set_member` calls for a parent issue, and which a step of the parent of a pair calls
   with the issue to link under, rule 905). Before it links, the step asks GitHub for the

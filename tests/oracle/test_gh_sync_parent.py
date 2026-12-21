@@ -266,6 +266,27 @@ def test_an_issue_read_by_its_number_names_its_parent_and_its_tag_moves_with_the
     assert len({first.etag, freed.etag, moved.etag}) == 3
 
 
+def test_the_tag_of_an_issue_moves_when_it_gains_or_loses_a_sub_issue(sync):
+    """Rule 874: the answer of GitHub for an issue holds the count of its sub-issues, so the tag of that answer
+    moves when the issue gains a sub-issue, as was seen on GitHub some seconds after a link, and when it loses one,
+    while its update time stays. Asked again with the tag of the new answer, the issue is answered as not
+    modified."""
+    parent = hub(sync)
+    github = syncgithub.GitHub()
+
+    first = github.issue(parent, None)
+    under = child(sync, "Under it")
+    gained = github.issue(parent, first.etag)
+    same = github.issue(parent, gained.etag)
+    sync.github.unlink(under)
+    lost = github.issue(parent, gained.etag)
+
+    assert [read.kind for read in (first, gained, same, lost)] == ["ok", "ok", "same", "ok"]
+    assert first.etag != gained.etag and gained.etag != lost.etag and None not in (first.etag, gained.etag, lost.etag)
+    assert first.issue is not None and gained.issue is not None and lost.issue is not None
+    assert first.issue.updated == gained.issue.updated == lost.issue.updated
+
+
 def test_an_issue_is_linked_under_a_parent_and_unlinked_by_the_node_ids_of_the_two(sync):
     """Rule 875: a link names the parent issue and the sub-issue by their node ids, puts the issue at the end of
     the sub-issues, and answers the parent it has then; it moves the update time of neither. GitHub refuses the
@@ -628,6 +649,43 @@ def as_a_rule_orders(noted: list[Noted]) -> tuple[Noted, list[Noted], list[Noted
     a look sends it."""
     reads = [one for one in noted[1:] if one[0] in ("issue", LIST)]
     return noted[0], reads, sorted((one for one in noted[1:] if one[0] not in ("issue", LIST)), key=str)
+
+
+def test_a_look_reads_the_parent_issue_anew_once_after_it_gained_or_lost_a_sub_issue(sync, isolated, tmp_path):
+    """Rule 874: the tag of the parent issue moves when it gains or loses a sub-issue, so the look after such a
+    change reads the parent issue anew, by a request that counts, and the list with it. That happens once: the
+    sync run keeps the new tag, and the look after it sends its two conditional reads, each answered as not
+    modified. A plan keeps no tag, so every plan after the change reads the parent issue anew until a sync run
+    kept it. So it is after a link that a colleague made, after an unlink, and after a link of the sync run
+    itself, which the look of its next round finds."""
+    hub(sync)
+    child(sync, "From work")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ())
+    report(sync, tmp_path)
+    anew = [QUIET[0], ("issue", PARENT, 200), (LIST, PARENT, 200)]
+
+    def looks(count: int = 1) -> list[list[Noted]]:
+        return [look_of_a_plan(sync, tmp_path)[1][:3] for _ in range(count)]
+
+    before_any = looks()
+    another = child(sync, "Another")
+    gained = looks(2)
+    report(sync, tmp_path)
+    kept_gained = looks()
+    sync.github.unlink(another)
+    lost = looks(2)
+    report(sync, tmp_path)
+    kept_lost = looks()
+    edited(store, {BOARD_FILE: board("2-from-work", "1-fold-accents")})
+    before = len(sync.github.requests())
+    own = report(sync, tmp_path)
+    of_parent = [one.status for one in sent(sync, before, "issue") if one.address == PARENT]
+    kept_own = looks()
+
+    assert (before_any, kept_gained, kept_lost, kept_own) == ([QUIET], [QUIET], [QUIET], [QUIET])
+    assert (gained, lost) == ([anew] * 2, [anew] * 2)
+    assert [one.op for one in sent(sync, before, *LINKS)] == [ASK, LINK] and len(own["created"]["github"]) == 1
+    assert of_parent == [304, 200]
 
 
 def test_a_look_asks_what_github_can_take_of_an_assignee_and_a_milestone_once_in_the_hour(sync, isolated, tmp_path):

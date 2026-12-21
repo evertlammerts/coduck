@@ -1196,7 +1196,9 @@ against the limit of requests. A sync config that syncs the children of an issue
 parent of each twin of its pairs, a request that counts ([The children of an issue](#the-children-of-an-issue)). On
 GitHub the tag of that list was seen to move with every change of the list and of an issue in it: a sub-issue added
 or taken out, a title, a label, a comment. The list holds each sub-issue as a whole issue, so a look that finds the
-tag moved reads the list anew and no issue by its number. The list takes no filter, so nothing of the filters is
+tag moved reads the list anew and no issue by its number. The tag of the parent issue moves as well when it gains
+or loses a sub-issue, on GitHub some seconds after, with the count of sub-issues that its answer holds: the look
+after such a change reads the parent issue anew once, a request that counts. The list takes no filter, so nothing of the filters is
 sent, and the sync applies them to what the list holds. A twin that the list lacks is read by its number: that of a
 local issue of the sync set, and that of an issue which was on the board with its twin linked and which the filters
 leave out, so that an unlink on GitHub is seen for it too. GitHub takes a hundred sub-issues of one issue at most,

@@ -53,11 +53,14 @@ Sub-issues are as GitHub was seen to have them, rule 874: an issue has one paren
 sub-issues of an issue holds each as a whole issue in the form of the REST API, pull requests among them, in the
 order in which they were added, in pages by number, and takes no filter; a sub-issue names its parent in its own
 JSON, so its tag moves when it is linked and when it is unlinked, as the tag of GitHub was seen to move for each
-(rule 890), while the JSON of the parent holds nothing of its sub-issues, so its tag stays;
-linking and unlinking move the update time of neither. GraphQL answers the parent of an issue by
-its node id, and the parent of each issue of several node ids as it answers their update times, rule 904: null and
-an error of the type NOT_FOUND for an id that names nothing, and an object with no field for a pull request. It
-links an issue under a parent by the two node ids, and refuses a link with one error of the type
+(rule 890). The JSON of an issue holds the count of its sub-issues, `sub_issues_summary`, of which the stand-in
+holds `total` alone, so the tag of an issue moves when it gains or loses a sub-issue, and with it the tag of a list
+that holds the issue. On GitHub the tag of a parent was seen to move some seconds after it gained a sub-issue,
+with that count; the stand-in moves it at once, and that it moves when a sub-issue is taken out follows from the
+count and was not seen. Linking and unlinking move the update time of neither. GraphQL answers the parent of an
+issue by its node id, and the parent of each issue of several node ids as it answers their update times, rule
+904: null and an error of the type NOT_FOUND for an id that names nothing, and an object with no field for a pull
+request. It links an issue under a parent by the two node ids, and refuses a link with one error of the type
 VALIDATION, in the words GitHub was seen to give each: for an issue that is a sub-issue of that parent already,
 for one that has another parent, and for one that the parent is itself a sub-issue of, at any depth. It unlinks an
 issue, with the same success for one that has no parent. An unlink of an issue that is a sub-issue of another parent
@@ -414,7 +417,9 @@ def delete_comment(hub: dict, number: int) -> None:
 
 def transfer(hub: dict, address: str, repo: str, raw: bool) -> str:
     """Moves the issue to the repository, where it gets a new number and keeps its node id, its comments and its
-    items; its old address answers with the issue at its new place, or raw with 301."""
+    items; its old address answers with the issue at its new place, or raw with 301. That it keeps its node id is
+    not what GitHub was seen to do: a check of a transfer there showed a new node id. The stand-in keeps it, so
+    that the tests hold the sync to what it does where an issue is known again by its node id."""
     issue = hub["issues"][address]
     held = hub["repos"][repo]
     number, held["next"] = held["next"], held["next"] + 1
@@ -436,7 +441,8 @@ def delete_issue(hub: dict, address: str) -> None:
 
 def link(hub: dict, parent: str, child: str) -> None:
     """Makes the issue or the pull request at the address a sub-issue of the parent, at the end of its sub-issues,
-    as a colleague does on GitHub. It moves the update time of neither."""
+    as a colleague does on GitHub. It moves the update time of neither, and the tag of both: the child names its
+    parent, and the parent holds the count of its sub-issues."""
     issue = hub["issues"][child]
     issue["parent"], issue["linked"] = hub["issues"][parent]["node_id"], numbered(hub)
 
@@ -513,6 +519,7 @@ def issue_json(hub: dict, address: str) -> dict:
         "created_at": issue["created_at"],
         "updated_at": issue["updated_at"],
         "body": issue["body"],
+        "sub_issues_summary": {"total": len(sub_issues(hub, address))},
     }
     above = node_issue(hub, issue.get("parent")) if issue.get("parent") else None
     if above is not None:

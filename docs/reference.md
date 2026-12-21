@@ -4055,7 +4055,11 @@ but for a sync config that syncs the children of an issue, which also asks at ev
 of its pairs, a request that counts ([The children of an issue](#the-children-of-an-issue-in-a-sync-run)). Answered
 as not modified, the sub-issues are those that the list last named, each with the values the database holds; answered
 anew, each issue of the list is taken as the list holds it, whole, with no read by its number, and the database keeps
-what the list said, with its tag, once the sync run may write. The tag is sent only while the database holds every
+what the list said, with its tag, once the sync run may write. The tag of the parent issue moves when it gains or
+loses a sub-issue: on GitHub it was seen to move some seconds after a link, with the count of sub-issues that the
+answer for an issue holds, while the update time of the issue stays. So the look after such a change reads the
+parent issue anew, by a request that counts, once: the sync run keeps the new tag, and the look after it is
+answered as not modified again. The tag of the list is sent only while the database holds every
 issue that the list last named, and a list whose first page was full names none, so that it is read whole at the next
 look. The list takes no filter, so the plan applies every filter, and nothing of them is sent. A pull request in the
 list is left out with no report. A twin that a local issue of the sync set names and that the list lacks is read by

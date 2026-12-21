@@ -2512,18 +2512,17 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   GitHub gives each blocker with its node id (`syncgithub.Blocker`), and the look names it by the address under
   which it holds the issue of that id, so a twin that was moved to another repository and that the look holds
   where it was is the blocker it was; one that the look does not hold is named by the address that GitHub gives.
-  What a look that was kept read is kept in the table `reads` under
-  `syncrun.BLOCKERS_READ`, a JSON object in the place of a time, by the address that each twin field names, for
-  `coduck gh sync diff`, which sends no request (`syncrun.blocker_differences`); the row is read through `kept_json`
-  (rule 894, `blockers_read`), so one in another form is nothing kept. Where a sync config syncs the relation and
-  its last look that was kept holds nothing of the twin, as before its first sync run, `diff ISSUE blocked-by` is
-  refused in the words of `syncrun.NOT_READ_YET`, which name that sync config and say that a sync run of it reads
-  it, and so is `diff ISSUE parent` (rule 904); the words that no sync config syncs it are for the case where none
-  does. Nothing is kept of the blockers that a sync run
-  itself wrote: a look takes what GitHub answers, where rule 904 takes a link as made for some seconds. GitHub was
-  seen to answer this request with a blocker right after `addBlockedBy` answered, and without it right after
-  `removeBlockedBy`. These requests are kept twice, built in `syncgithub.py`
-  and answered in `tests/ghapi.py`. The request for the twins and the two writes of rule 913 were tried on GitHub by
+  What a look that was kept read is kept in the table `reads` under `syncrun.BLOCKERS_READ`, a JSON object in the
+  place of a time, by the address that each twin field names, for `coduck gh sync diff`, which sends no request
+  (`syncrun.blocker_differences`); the row is read through `kept_json` (rule 894, `blockers_read`), so one in
+  another form is nothing kept. Where a sync config syncs the relation and its last look that was kept holds
+  nothing of the twin, as before its first sync run, `diff ISSUE blocked-by` is refused in the words of
+  `syncrun.NOT_READ_YET`, which name that sync config and say that a sync run of it reads it, and so is `diff ISSUE
+  parent` (rule 904); the words that no sync config syncs it are for the case where none does. Nothing is kept of
+  the blockers that a sync run itself wrote: a look takes what GitHub answers, where rule 904 takes a link as made
+  for some seconds. GitHub was seen to answer this request with a blocker right after `addBlockedBy` answered, and
+  without it right after `removeBlockedBy`. These requests are kept twice, built in `syncgithub.py` and answered
+  in `tests/ghapi.py`. The request for the twins and the two writes of rule 913 were tried on GitHub by
   hand, and sync runs that sync `blocked-by` were tried there for a product sync, with both relations and with
   `blocked-by` alone; not for a project sync, and not the request for one issue in pages. The update time of an
   issue stays where one of its blockers changes, so no list names it as changed; but GitHub was seen to answer the
@@ -2547,8 +2546,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   transaction (`Run.settled`), so a step that fails ends by itself and keeps no other blocker of its pair back;
   after a step that got no answer the rest of its pair is left for the next look, and a later round of the sync run
   that plans the same step takes the open step up, with no second step for that blocker. GitHub refuses a blocker
-  that the issue has already, in words that hold `syncgithub.TAKEN_ALREADY`, and
-  answers the removal of one that it does not have as done: so a `block` whose answer was lost is sent again, and that
+  that the issue has already, in words that hold `syncgithub.TAKEN_ALREADY`, and answers the removal of one that it
+  does not have as done: so a `block` whose answer was lost is sent again, and that
   refusal is the step done (`Run.set_blocker`). Such a step says what it found as the answer of its last entry
   (`syncrun.FOUND_BLOCKED`) and is in no list of a report, as rule 891 has it, unless a request of the step itself
   may have added the blocker, as an open step that is taken up and a try that got no answer: then its last entry holds
@@ -2556,8 +2555,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   local steps under `pulled`, after the steps of a parent, in the order they were taken (`syncplan.report_json`); the
   file `STATUS` marks them `>` and `<` (`did_mark`), and a plan prints each in the words of `STEP_WORDS`. An open step
   that an earlier sync run left is merged again (`syncplan.recovery`): `Run.close_writes` ends it as made where the
-  look found its side as the step was to leave it (`syncrun.blocker_made`) and else as never made, and the merge of
-  the set, which holds no step for a blocker that both sides hold or lack, moves the sync base either way. After a yes
+  look found its side as the step was to leave it (`syncrun.blocker_made`) and else as never made, and the sync base
+  that is committed before the steps of its pair takes a blocker that both sides hold or lack either way. After a yes
   at a terminal an issue whose blockers changed since the plan is skipped (`Run.held_to`).
 - A failure of a step of what blocks a pair is a failure of `blocked-by` of that pair, and it is that of one blocker
   (rule 914). The database keeps it for the sync config under a name that holds the blocker, `syncplan.refused_key`:

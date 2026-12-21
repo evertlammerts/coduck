@@ -1478,8 +1478,8 @@ not merged in that look, and it is no blocker in it.
 
 The update time of an issue stays where one of its blockers changes, so no list names the issue as changed. But
 GitHub was seen to answer the list of the issues of a repository anew, and not as not modified, after a blocker
-changed, since each entry of that list holds a count of what blocks its issue: a look after such a change costs one
-request for that list, whichever sync config looks.
+changed, since each entry of that list holds a count of what blocks its issue: a look that reads that list after
+such a change costs one request for it.
 
 The sync keeps nothing of the blockers that it wrote itself: GitHub was seen to answer the request of the look with
 a blocker right after it was added, and without it right after it was removed.

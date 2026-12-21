@@ -2480,8 +2480,8 @@ class Run:
         is where it ends in its own sync run (`settled`), and the move is carried on by the merge with that sync
         base. Answers whether a sync base moved so, after which the plan that was made before is made anew. Rule
         913: an open step of what blocks a pair was made where the look found its side as the step was to leave it
-        (`blocker_made`), and never happened otherwise; the merge of the set, which holds no step for a blocker
-        that both sides hold or lack, moves the sync base either way."""
+        (`blocker_made`), and never happened otherwise; the sync base that is committed before the steps of its
+        pair (`blockers`) takes a blocker that both sides hold or lack either way."""
         by_key = {local.key: local for local in world.locals}
         moved = False
         for step in self.db.open_steps(self.name):

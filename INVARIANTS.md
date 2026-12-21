@@ -2480,9 +2480,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   two halves back as sets (`syncdb.given`). A pair with no sync base of it is merged against a sync base of no
   blocker, which gives each side what either holds, and where that writes nothing the two sets are its sync base. The
   sync base holds what the two values held at the merge, so a blocker that is no pair of a look is out of it after
-  that look and is merged as with no sync base once it is a pair again: the design says of such a blocker only that it
-  is in neither value, and this is the simplest reading of it. A sync config that takes the place of another, `coduck
-  gh sync new -r OLD`, is handed the sync bases and the failures of `blocked-by` that OLD kept, under its own name,
+  that look and is merged as with no sync base once it is a pair again: each side then gets what either holds, and
+  nothing keeps what a side removed meanwhile, as rule 909 does for a parent. A sync config that takes the place of
+  another, `coduck gh sync new -r OLD`, is handed the sync bases and the failures of `blocked-by` that OLD kept, under its own name,
   where it syncs `blocked-by` (`syncrun.handed_over`, `renamed`), as rule 902 has it for `parent`.
 - A look of a sync config that syncs `blocked-by` asks for the issues that block each twin of its pairs (rule 912,
   `syncrun.read_relations`, `GitHub.related`, `syncplan.related_pairs`): by their node ids, in the order of the local
@@ -2538,8 +2538,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that is merged no more: so what GitHub refuses, as a blocker that would close a cycle, which CoDuck lets stand among
   the local issues, is a failure with GitHub's words that no sync run sends again until the local relation changes or
   the user says `coduck gh sync retry ISSUE blocked-by`, which the sync config whose failure it is takes, as one of
-  `parent`. The form of GitHub's side is kept and not judged: the design names the local relation alone. While the
-  failure stays, `syncplan.blocking` merges nothing for the pair, and every other pair is merged.
+  `parent`. The form of GitHub's side is kept and not judged: a change on GitHub alone does not end the failure.
+  While the failure stays, `syncplan.blocking` merges nothing for the pair, and every other pair is merged.
 
 ## `coduck upgrade`
 

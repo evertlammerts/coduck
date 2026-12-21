@@ -214,8 +214,9 @@ page file or fixtures file an entry of its own.
   its steps, `kin_steps` and `KIN`, the words of a link that an issue outside the pairs stops, `stopped` and
   `UNDER_ANOTHER`, and the local parents that are left alone, `local_parents`), the issues that block each pair
   of a sync config that syncs `blocked-by` (`blocking`, a `Blocked` for each pair, with the key of its sync base,
-  `blocked_key`, its steps, `blocking_steps` and `BLOCKING`, and the pairs whose twins a look asks about for a
-  relation, `related_pairs`), the sets of
+  `blocked_key`, the blockers of that sync base that stand, `held_blockers`, the failure of one blocker as it was
+  kept and the name it is kept under, `Refused` and `refused_key`, its steps, `blocking_steps` and `BLOCKING`, and
+  the pairs whose twins a look asks about for a relation, `related_pairs`), the sets of
   comments of a mirrored thread, and
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
   a plan and a report are printed as (`plan_lines`, `report_lines`), whether a report says that something is
@@ -248,9 +249,10 @@ page file or fixtures file an entry of its own.
   (`labels`); the direct sub-issues of an issue (`sub_issues`), the parent an issue has (`parent_of`), which the
   read of an issue by its number names too (`Read.parent`, `parent_named`), the parent of each issue of node ids
   (`parents`), the issues that block each issue of node ids, with their parents or alone (`related`, the first
-  `BLOCKERS` of each), and those of one issue in pages (`blockers_of`), and the two
+  `BLOCKERS` of each, each a `Blocker` with its node id and its address), and those of one issue in pages
+  (`blockers_of`), and the two
   writes that link an issue under a parent and unlink it (`add_sub_issue`, `remove_sub_issue`), with the two that
-  add a blocker to an issue and remove one (`add_blocker`, `remove_blocker`, and `ALREADY_BLOCKED`, the words of
+  add a blocker to an issue and remove one (`add_blocker`, `remove_blocker`, and `TAKEN_ALREADY`, the words of
   GitHub's refusal of a blocker that the issue has); the issue statuses
   of each repository
   it met (`known`, `listed`); how often a list whose pages moved while it was read is read again (`READS`); the
@@ -270,7 +272,8 @@ page file or fixtures file an entry of its own.
   `kept_json`, `sub_issues_kept` and `parents_kept`, for a sync config that syncs the children of an issue the
   parent of each twin of its pairs, `read_parents`, kept under `PARENTS_READ` and `PARENTS_WRITTEN`, for one
   that syncs `blocked-by` the issues that block each of those twins, asked in the same request or in one of its
-  kind, `read_relations`, and kept under `BLOCKERS_READ`, `blockers_read`, what a
+  kind, `read_relations`, and kept under `BLOCKERS_READ`, `blockers_read`, the failures of one blocker that the
+  database keeps for the sync config, `refusals` and `refused_blocker`, what a
   sync config that takes the place of another is handed of the parents and of the blockers, `handed_over` and
   `renamed`, the twins of
   the pairs that were in
@@ -584,7 +587,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   and fails on an unlink of an issue that has another parent, which the GitHub sync never sends,
   holds what blocks an issue as GitHub was seen to (`block`, `unblock`, `blockers`), answers it for the issues of
   node ids, with their parents or alone, and for one issue in pages (`blocked_by`), and refuses a blocker that the
-  issue has already and one that would close a cycle (`blocked_through`), in GitHub's words,
+  issue has already and one that the issue itself blocks, in GitHub's words, while it takes one that closes a
+  longer cycle, as GitHub was seen to,
   and notes each request in `requests.jsonl`, with why under `failed` for a start that is no request as
   the GitHub sync makes one and for a request it failed on. It is run by its path and imports nothing of the tests.
 - `tests/ghsyncfixtures.py` holds what the tests of the GitHub sync share: a state repository with a product and
@@ -611,12 +615,15 @@ What each fixtures file holds, and what a test must do so that it does not fail 
 - `tests/oracle/test_gh_sync_blocked.py`, `tests/oracle/test_gh_sync_blocked_plan.py` and
   `tests/oracle/test_gh_sync_blocked_projects.py` are the oracle tests of what blocks an issue, synced with the
   issues that block its twin: the first holds the sync config, the question of `setup`, the requests of the side of
-  GitHub, what a look asks with each of the relations, a product sync end to end, each direction of a change, the
-  first merge, a blocker added on each side, a blocker that is no pair, a sync config that takes the place of
-  another, a cycle that GitHub refuses and `retry`, a step whose answer was lost and one that was cut off, and
-  `diff`; the second the plan, with Worlds made by hand, and the documents of a plan and of a report; the third a
-  project sync with a GitHub Project and one with a parent issue, a sync base for each sync config, and a project
-  sync that does not name `blocked-by`, in both of its modes.
+  GitHub and the answers of GitHub that it refuses, what a look asks with each of the relations, a product sync
+  end to end, each direction of a change, the first merge, a blocker added on each side, a blocker that is no pair,
+  one that is no pair for a while, one whose twin was transferred or deleted, the sync base that takes what both
+  sides agree on, a sync config that takes the place of another, a blocker that GitHub refuses, which is a failure
+  of that one blocker, and `retry`, a step whose answer was lost, one that got no answer at all and one that was
+  cut off, and `diff`; the second the plan, with Worlds made by hand, and the documents of a plan and of a report;
+  the third a project sync with a GitHub Project and one with a parent issue, a sync base for each sync config,
+  and a project sync that does not name `blocked-by`, in both of its modes, with no relation and with the children
+  alone.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

@@ -1526,6 +1526,7 @@ def diff_arguments(sub: argparse.ArgumentParser) -> None:
         "and on GitHub the issue that the twin was a sub-issue of when the GitHub sync last read it, by its address, also where that is the twin of no pair, which the merge reads as none. "
         "For a sync config that syncs what blocks an issue, the sync attribute blocked-by is the set of issues that block the pair, among the issues that the sync config pairs: "
         "locally the local issues that the field blocked-by of the local issue names, and on GitHub the issues that blocked the twin when the GitHub sync last read it, by their addresses. "
+        "With parent or blocked-by as ATTRIBUTE it is refused until a sync run of a sync config that syncs it has read it from GitHub for the pair, in words that name that sync config. "
         f"{READS_ONLY}"
     )
     sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, local, github, and attributes, each with attribute, local, github and base, null or its local and its github, the values in full, a set as a sorted list, an issue status by its name, a parent as a local issue or an address, or null, and what blocks the pair as a sorted list of local issues or of addresses; a text also with merged, the merge by lines, and clashes")
@@ -1617,7 +1618,7 @@ def take_command(args: argparse.Namespace) -> int:
 
 def retry_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
-        "Make the next sync run try again what failed for good for the pair of ISSUE, which for a project synced with a parent issue is project: and the project, or with ATTRIBUTE for that sync attribute alone: a write that GitHub or the local issue store refused, a twin that GitHub refused to create, a message of a mirrored thread that GitHub refused to take, which is a failure of the sync attribute comments, a link of a twin under the twin of its parent that failed, which is a failure of the sync attribute parent, a blocker that GitHub refused, as one that would close a cycle, which is a failure of the sync attribute blocked-by, and a twin that gh could not read. "
+        "Make the next sync run try again what failed for good for the pair of ISSUE, which for a project synced with a parent issue is project: and the project, or with ATTRIBUTE for that sync attribute alone: a write that GitHub or the local issue store refused, a twin that GitHub refused to create, a message of a mirrored thread that GitHub refused to take, which is a failure of the sync attribute comments, a link of a twin under the twin of its parent that failed, which is a failure of the sync attribute parent, a blocker that GitHub refused, as one of an issue that the blocker is itself blocked by, which is a failure of the sync attribute blocked-by for that one blocker, and a twin that gh could not read. "
         "A failure that stays is otherwise tried again only once one of the two sides changes, and a message that was refused not before it is tried again. Take the cause of the failure away first, as a right the login of gh lacks. "
         "A choice of coduck gh sync take for the same sync attribute stays, so a choice whose write was refused is sent again. "
         f"It is refused where nothing failed for good for the pair, or for ATTRIBUTE. {RECORDS_ONLY}"

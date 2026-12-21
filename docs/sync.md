@@ -796,7 +796,10 @@ lines. It reads the local issue as it is now and its twin as the sync last read 
 With `-j` it prints the values in full, an issue status by its name, as the text does. For `parent` it prints
 the local issue that the local issue is a child of and the issue that its twin was a sub-issue of when the sync
 last read it, by its address. For `blocked-by` it prints the issues that block the local issue and those that
-blocked its twin when the sync last read it, each among the issues that the sync config pairs.
+blocked its twin when the sync last read it, each among the issues that the sync config pairs. Where a sync config
+syncs `parent` or `blocked-by` and no sync run of it has read it from GitHub for the pair yet, as right after
+`coduck gh sync new`, the command is refused in words that say so and that name the sync config whose sync run
+reads it.
 
 **`coduck gh sync take ISSUE ATTRIBUTE SIDE`** settles a conflict or a merged text that waits. SIDE is `local` or
 `github` for the value of that side, `merged` for the merge of a text that waits, or the path of a file that holds
@@ -1393,6 +1396,9 @@ the sync attribute `blocked-by` of the pair.
   gh sync take`, which does not take `blocked-by`.
 - The first sync run with `blocked-by` finds pairs with no sync base of it, and makes each side hold what either
   held: a blocker that one side alone holds is added on the other, and nothing is removed.
+- The sync base of a pair takes every blocker on which the two sides agree before a step of the pair is taken, and
+  each step that is done moves it by its one blocker. So where a step fails or is cut off, a blocker that both
+  sides held and that one of them removes later is removed on the other, and does not come back.
 - `coduck gh sync diff ISSUE blocked-by` prints the two sets and the sync base: the issues that block the local
   issue now and those that blocked its twin when the GitHub sync last read it, each among the issues that the sync
   config pairs. It sends no request.
@@ -1411,17 +1417,36 @@ config does not pair, as one in the inbox or one of another product, stays in th
 twin for it; an issue on GitHub that blocks a twin and is the twin of no pair, as one in another repository, goes
 on blocking it and gets no local issue. Neither is ever removed: such a blocker is in neither of the two sets, and
 a relation never brings an issue into a sync set. In a project sync the pairs are the issues on the board, with a
-GitHub Project and with a parent issue alike, so a blocker that does not stand on the board is not reached. A
-blocker that leaves the pairs, as one that lost the label of a filter, leaves the sync base too: once it is a pair
-again, the relation is merged as at a first sync run, and each side gets what either holds.
+GitHub Project and with a parent issue alike, so a blocker that does not stand on the board is not reached.
 
-**What GitHub refuses** is a failure of `blocked-by` of that pair, an open item with GitHub's words: a blocker
-that would close a cycle, which CoDuck lets stand among your issues; the Problems page of CoDuck lists the loops
-among them. The failure is kept with the issues that block the local issue, and stays while those are the same: no
-later sync run sends that blocker again, and nothing else of `blocked-by` is merged for that pair meanwhile, while
-every other pair goes on. It goes once you change what blocks the local issue, as by taking out the blocker that
-closes the cycle, or say `coduck gh sync retry ISSUE blocked-by`. A step that fails does not keep the other blockers
-of its pair back in the sync run in which it fails: each blocker is carried by a step of its own.
+**A blocker that is no pair for a while.** A blocker can leave the pairs and come back, as one that lost the label
+of a filter and got it again. While it is no pair, nothing is merged for it, and the sync base keeps it. Once it is
+a pair again, what a side changed meanwhile is carried: a blocker that a colleague removed from the twin while it
+was no pair is taken out of the local issue, and does not come back from the local side. A blocker whose local
+issue is gone, or whose twin field names another twin, leaves the sync base. A twin that was moved to another
+repository is the blocker it was, since the sync knows a blocker on GitHub by its id and not by its address. A
+twin that was deleted on GitHub is one that GitHub cannot give any more: it is no blocker of that look, so its
+local issue goes on blocking the local issues that name it, and nothing is removed for it.
+
+**What GitHub refuses** is a failure of `blocked-by` of that pair, an open item with GitHub's words. GitHub was
+seen to refuse a blocker of an issue that the blocker is itself blocked by, two issues that block each other, and
+to take a blocker that closes a longer cycle. CoDuck lets both stand among your issues, and the Problems page of
+CoDuck lists the loops among them.
+
+- The failure is that of one blocker. It is kept with that blocker, and stays while the local issue is blocked by
+  it and the twin is not, whatever else changes of what blocks the pair: no later sync run sends that blocker
+  again, and no round of the sync run in which it failed does.
+- The other blockers of the pair are merged as ever, and so is every other pair: each blocker is carried by a step
+  of its own.
+- It goes once you take that blocker out of the local issue, once the twin is blocked by it on GitHub, or once you
+  say `coduck gh sync retry ISSUE blocked-by`, which tries every blocker of the pair again that GitHub refused.
+  Another change on GitHub does not end it, as where a colleague takes away the blocker that made the cycle
+  there: say `retry` then.
+- Two blockers of one pair that GitHub refuses are two failures, each with GitHub's answer, and one open item:
+  `coduck gh sync status` names the pair and `blocked-by`, and the report of the sync run and the sync log name
+  each blocker.
+- The failure of a blocker that is no pair any more goes with it; once the blocker is a pair again and the local
+  issue still names it, it is sent once more.
 
 **The steps.** In a plan they are `block` and `unblock`, for the twin, and `add-blocker` and `remove-blocker`, for
 the local issue, each with the sync attribute `blocked-by` and one blocker. They stand with the steps of the
@@ -1448,9 +1473,21 @@ A look of a sync config that syncs `blocked-by` therefore asks GitHub, at every 
 each twin of its pairs: in the request that asks for the parent of each twin, where the sync config syncs the
 children too, and else in one request of that kind, a hundred twins in each. The request names the first fifty
 issues that block each twin, and a twin that more issues block is asked about by itself, a hundred of them in a
-request. The request for the twins and the two writes were tried on GitHub by hand, where the request counted one
-point for a hundred issues with their parents beside it. The request for one issue in pages was not tried there,
-and no sync run that syncs `blocked-by` ran against GitHub: they ran against the stand-in for GitHub alone.
+request. A twin that GitHub cannot give in that request, as one that was deleted, has no answer: what blocks it is
+not merged in that look, and it is no blocker in it.
+
+The update time of an issue stays where one of its blockers changes, so no list names the issue as changed. But
+GitHub was seen to answer the list of the issues of a repository anew, and not as not modified, after a blocker
+changed, since each entry of that list holds a count of what blocks its issue: a look after such a change costs one
+request for that list, whichever sync config looks.
+
+The sync keeps nothing of the blockers that it wrote itself: GitHub was seen to answer the request of the look with
+a blocker right after it was added, and without it right after it was removed.
+
+The request for the twins and the two writes were tried on GitHub by hand, where the request counted one point for
+a hundred issues with their parents beside it. Sync runs that sync `blocked-by` were tried against a repository on
+GitHub for a product sync, with both relations and with `blocked-by` alone. A project sync that syncs `blocked-by`
+and the request for one issue in pages ran against the stand-in for GitHub alone.
 
 ## Assignees and milestone
 

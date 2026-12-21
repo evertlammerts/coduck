@@ -1321,7 +1321,8 @@ which parent the twin has now.
   base holds, which the sync linked it under or last saw it under, unless you took `local` for a conflict, after
   which it is the parent that the twin has on GitHub. Where the twin has no parent by the time of the step, as one
   that a colleague unlinked since the look, it is as the step was to leave it: nothing is sent, the step is done,
-  and it is in no list of the report. Where the twin has another parent by then, GitHub changed since the look:
+  and it is in no list of the report; a move then goes on with its link under the new parent. Where the twin has
+  another parent by then, GitHub changed since the look:
   nothing is sent, the step fails with no failure kept, and the next sync run merges the relation anew.
 - No request ever asks GitHub to replace a parent.
 - What GitHub itself refuses is a failure with GitHub's words, which stays until the local relation changes or

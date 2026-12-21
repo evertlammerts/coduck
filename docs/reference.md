@@ -4232,7 +4232,8 @@ steps of a project with a parent issue do:
   which it is the parent that the twin has. Where it has no parent by then, as one that was unlinked on GitHub
   since the look, it is as the step was to leave it, and nothing is sent: the step is done, with the sync base of no
   parent, its last entry says `the twin was no sub-issue of PARENT any more, so nothing was sent`, and the report
-  lists it in no group, so the sync run does not end with 3 for it. Where it has another parent by then, GitHub
+  lists it in no group, so the sync run does not end with 3 for it, and the link of a move is sent after it as
+  after an unlink that was sent. Where it has another parent by then, GitHub
   changed since the look: nothing is sent, the step ends as failed with no failure kept, its last entry says `the
   twin was no sub-issue of PARENT any more but one of OTHER, so nothing was sent: GitHub changed since the look, and
   the next look merges the parent anew`, and the next sync run merges the relation anew;

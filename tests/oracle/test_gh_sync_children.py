@@ -1019,6 +1019,33 @@ def test_an_unlink_that_finds_the_twin_with_no_parent_sends_nothing_and_is_in_no
     assert never_replaces(sync) and sync.github.unsent() == []
 
 
+def test_a_move_goes_on_with_its_link_after_an_unlink_that_found_the_twin_with_no_parent(sync, isolated, tmp_path, monkeypatch):
+    """Rules 891 and 905: a move is an unlink and a link, and the link is sent once the unlink is done. Where a
+    colleague unlinked the twin since the look, the unlink finds it with no parent, sends nothing and is done, in
+    no list of the report, with the sync base of no parent that an unlink leaves: so the link under the twin of the
+    new parent is sent in the same sync run, and is the one step that the report lists."""
+    store, twins = family(sync, isolated, {P: [C]})
+    p, q, c = (twins[name] for name in (P, Q, C))
+    report(sync, tmp_path)
+    edited(store, twins, {P: [], Q: [C]})
+    run_, out = going(monkeypatch)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    sync.github.unlink(c)
+    before = len(sync.github.requests())
+
+    run_.keep(look)
+    run_.carry(look, plan)
+    status = run_.report(plan)
+
+    found = json.loads(out.getvalue())
+    assert [one.step for one in plan.steps if one.step in syncplan.KIN] == ["unlink", "link"]
+    assert steps_sent(sync, before) == [asks(sync, c), asks(sync, c), links(sync, q, c)]
+    assert (last_entry("unlink"), last_entry("link")) == (("done", f"the twin was no sub-issue of {p} any more, so nothing was sent"), ("done", None))
+    assert (status, of_parent(found), found["failures"], found["open_items"]) == (0, ([pushed(C, c, None, q)], []), [], [])
+    assert (sync.github.parent_of(c), base_of(C), children_of(store, Q), kept_failures()) == (q, Base(Q, q), [C], [])
+    assert never_replaces(sync) and sync.github.unsent() == []
+
+
 def test_a_link_that_finds_the_twin_under_the_wanted_parent_sends_nothing_and_is_in_no_list(sync, isolated, tmp_path, monkeypatch):
     """Rules 891 and 905: a link whose twin a colleague linked under the wanted parent since the look finds the
     twin as it was to leave it. It sends nothing and is done, with the sync base of the relation; its last entry

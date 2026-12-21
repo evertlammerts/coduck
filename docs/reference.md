@@ -3146,8 +3146,10 @@ prints `the plan of a first sync run cannot be made now: WHY; coduck gh sync pla
 ends with 0 all the same, since the sync config is registered. Its checks and that plan send each request that
 reads one thing by its name once: the login, the repository, the parent issue or the GitHub Project, and the issue
 statuses of a repository. The plan is made after the checks, from a look of its own, which takes what GitHub
-answered them and reads its lists anew, as that of the issues, of the items or of the sub-issues. It needs gh on the
-PATH.
+answered them and reads its lists anew, as that of the issues, of the items or of the sub-issues. The parent issue
+alone is asked for a second time, where the database holds a tag of it, as with `-r OLD` after a sync run of OLD:
+the checks read it with no tag, and the look of the plan then sends its conditional read of it, as every look does,
+which GitHub answers as not modified while the issue is as it was. It needs gh on the PATH.
 
 It is refused, with exit 1 and nothing registered, where one of these does not hold, checked in this order, those
 that ask GitHub nothing first:
@@ -3450,8 +3452,10 @@ no more: the plan holds `follow the twin` for it and no create of a local issue,
 address it left is taken out of the database. Where the database holds no such address, as after it was lost, the
 issue reads as one without a local issue. The look knows a twin again so where GitHub keeps the node id of an
 issue that is transferred. A check of a transfer on GitHub showed a new node id: there a transferred twin is
-followed only where a look reads its old address by its number, and one that no look reads so gets a second local
-issue, which the sync later reports as a twin that is named twice.
+followed only where a look reads its old address by its number, and one that no look reads so, as that of a local
+issue in no sync set, gets a second local issue. Once a look does read the old address by its number, as when that
+local issue comes into a sync set, the two local issues name one twin, which the sync reports as a twin that is
+named twice.
 
 It then prints its report, made from the sync log: `sync run N of NAME`, a line for each issue created, each sync
 attribute written to GitHub (`pushed`) and locally (`pulled`), each message posted and each comment brought in,
@@ -3959,8 +3963,10 @@ with no request, so that the sync run follows it, as it follows a twin that a re
 creates no local issue for it. That holds for a twin of any local issue of the store, also one in no sync set,
 whose twin no read by number asks for. It rests on an issue keeping its node id and its item when it is
 transferred. A check of a transfer on GitHub showed a new node id: there such a twin is followed only where a look
-reads its old address by its number, and one that no look reads so gets a second local issue, which the sync later
-reports as a twin that is named twice. Whether the item stays has not been run against GitHub.
+reads its old address by its number, and one that no look reads so gets a second local issue. Once a look does read
+the old address by its number, as when that local issue comes into a sync set, the two local issues name one twin,
+which the sync reports as a twin that is named twice. That the item stays is what the sync takes GitHub to do:
+nothing that was seen of it on GitHub is written down here.
 
 **Creates.** A new twin is created in the repository of `create_in`, and is then put into the GitHub Project by a
 request of its own, before its pair is committed; the first entry of the create in the sync log names the
@@ -4060,11 +4066,12 @@ but for a sync config that syncs the children of an issue, which also asks at ev
 of its pairs, a request that counts ([The children of an issue](#the-children-of-an-issue-in-a-sync-run)). Answered
 as not modified, the sub-issues are those that the list last named, each with the values the database holds; answered
 anew, each issue of the list is taken as the list holds it, whole, with no read by its number, and the database keeps
-what the list said, with its tag, once the sync run may write. The tag of the parent issue moves when it gains or
-loses a sub-issue: on GitHub it was seen to move some seconds after a link, with the count of sub-issues that the
-answer for an issue holds, while the update time of the issue stays. So the look after such a change reads the
-parent issue anew, by a request that counts, once: the sync run keeps the new tag, and the look after it is
-answered as not modified again. The tag of the list is sent only while the database holds every
+what the list said, with its tag, once the sync run may write. On GitHub the tag of the parent issue was seen to
+move some seconds after a sub-issue was linked under it, while the update time of the issue stays; whether it moves
+after an unlink was not seen. Where it moved, the next sync run reads the parent issue anew, by a request that
+counts, and keeps the new tag, after which the read is answered as not modified again. A plan keeps no tag, so each
+plan before that sync run reads the parent issue anew as well. The tag of the list is sent only while the database
+holds every
 issue that the list last named, and a list whose first page was full names none, so that it is read whole at the next
 look. The list takes no filter, so the plan applies every filter, and nothing of them is sent. A pull request in the
 list is left out with no report. A twin that a local issue of the sync set names and that the list lacks is read by

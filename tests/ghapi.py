@@ -56,8 +56,8 @@ JSON, so its tag moves when it is linked and when it is unlinked, as the tag of 
 (rule 890). The JSON of an issue holds the count of its sub-issues, `sub_issues_summary`, of which the stand-in
 holds `total` alone, so the tag of an issue moves when it gains or loses a sub-issue, and with it the tag of a list
 that holds the issue. On GitHub the tag of a parent was seen to move some seconds after it gained a sub-issue,
-with that count; the stand-in moves it at once, and that it moves when a sub-issue is taken out follows from the
-count and was not seen. Linking and unlinking move the update time of neither. GraphQL answers the parent of an
+in one check later than that count, and was not looked at for one taken out; the stand-in moves it at once, with
+the count, for both. Linking and unlinking move the update time of neither. GraphQL answers the parent of an
 issue by its node id, and the parent of each issue of several node ids as it answers their update times, rule
 904: null and an error of the type NOT_FOUND for an id that names nothing, and an object with no field for a pull
 request. It links an issue under a parent by the two node ids, and refuses a link with one error of the type

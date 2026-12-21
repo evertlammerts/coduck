@@ -267,10 +267,10 @@ def test_an_issue_read_by_its_number_names_its_parent_and_its_tag_moves_with_the
 
 
 def test_the_tag_of_an_issue_moves_when_it_gains_or_loses_a_sub_issue(sync):
-    """Rule 874: the answer of GitHub for an issue holds the count of its sub-issues, so the tag of that answer
-    moves when the issue gains a sub-issue, as was seen on GitHub some seconds after a link, and when it loses one,
-    while its update time stays. Asked again with the tag of the new answer, the issue is answered as not
-    modified."""
+    """Rule 874: the answer of the stand-in for an issue holds the count of its sub-issues, as that of GitHub does,
+    so its tag moves when the issue gains a sub-issue, which was seen on GitHub some seconds after a link, and when
+    it loses one, which was not seen there, while its update time stays. Asked again with the tag of the new
+    answer, the issue is answered as not modified."""
     parent = hub(sync)
     github = syncgithub.GitHub()
 
@@ -652,12 +652,12 @@ def as_a_rule_orders(noted: list[Noted]) -> tuple[Noted, list[Noted], list[Noted
 
 
 def test_a_look_reads_the_parent_issue_anew_once_after_it_gained_or_lost_a_sub_issue(sync, isolated, tmp_path):
-    """Rule 874: the tag of the parent issue moves when it gains or loses a sub-issue, so the look after such a
-    change reads the parent issue anew, by a request that counts, and the list with it. That happens once: the
-    sync run keeps the new tag, and the look after it sends its two conditional reads, each answered as not
-    modified. A plan keeps no tag, so every plan after the change reads the parent issue anew until a sync run
-    kept it. So it is after a link that a colleague made, after an unlink, and after a link of the sync run
-    itself, which the look of its next round finds."""
+    """Rule 874: where the tag of the parent issue moves when it gains or loses a sub-issue, as in the stand-in,
+    the look after such a change reads the parent issue anew, by a request that counts, and the list with it. For
+    the sync runs that happens once: the sync run keeps the new tag, and the look after it sends its two
+    conditional reads, each answered as not modified. A plan keeps no tag, so every plan after the change reads
+    the parent issue anew until a sync run kept it. So it is after a link that a colleague made, after an unlink,
+    and after a link of the sync run itself, which the look of its next round finds."""
     hub(sync)
     child(sync, "From work")
     store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ())
@@ -949,6 +949,26 @@ def test_new_sends_each_of_its_reads_once_for_a_parent_issue(sync, isolated, tmp
 
     assert (ran.status, ran.err, [row["name"] for row in syncdb.Db().configs()]) == (0, "", [NAME])
     assert came(sync, 0) == [("user", None, 200), ("issue", parent, 200), ("statuses", None, 200), ("repository", None, 200), (LIST, parent, 200)]
+
+
+def test_new_with_r_sends_the_conditional_read_of_a_parent_issue_whose_tag_the_database_holds(sync, isolated, tmp_path):
+    """Rule 893: the call that new holds for its checks and its plan sends every read that carries a tag. After a
+    sync run of the sync config that the new one takes the place of, the database holds the tag of the parent
+    issue. So the checks read the parent issue with no tag, and the look of the plan sends the conditional read of
+    it that every look sends, which GitHub answers as not modified: the parent issue is asked for twice. The login,
+    the issue statuses and the repository are sent once, and the look goes on with the list of the sub-issues."""
+    parent = hub(sync)
+    child(sync, "From work")
+    started(sync, isolated, {}, ())
+    report(sync, tmp_path)
+    before = len(sync.github.requests())
+
+    ran = sync.run(tmp_path, "gh", "sync", "new", "-r", NAME, "epic2", sync.written("epic2", parent_config()))
+
+    noted = [(one.op, one.address, one.status, "if-none-match" in one.headers) for one in sent(sync, before)]
+    assert (ran.status, ran.err, [(row["name"], row["retired"] is not None) for row in syncdb.Db().configs()]) == (0, "", [(NAME, True), ("epic2", False)])
+    assert noted[:5] == [("user", None, 200, False), ("issue", parent, 200, False), ("statuses", None, 200, False), ("repository", None, 200, False), ("issue", parent, 304, True)]
+    assert noted[5][:2] == (LIST, parent) and [one[:2] for one in noted].count(("issue", parent)) == 2
 
 
 def test_a_new_sub_issue_arrives_on_the_board_and_one_that_is_unlinked_leaves_it(sync, isolated, tmp_path):
@@ -1451,8 +1471,8 @@ def test_the_file_status_marks_no_step_of_the_board_that_sent_nothing(sync, isol
     parent = hub(sync)
     linked, sent_for = sync.github.issue(WORK, "Fold accents", status="Todo"), sync.github.issue(WORK, "Sort by date", status="Todo")
     started(sync, isolated, {"1-fold-accents": issue("Fold accents", twin=linked), "2-sort-by-date": issue("Sort by date", twin=sent_for)}, ("1-fold-accents", "2-sort-by-date"))
-    # A colleague links the first twin after the look read the list: the stand-in links it just before it answers
-    # the request for its parent, the first one after the look.
+    # The first twin is a sub-issue of the parent issue already, and the first list of the sub-issues lacks it, as
+    # one that GitHub lists some seconds late: the look plans its link, and the step finds the twin linked.
     with sync.github.changing() as held:
         held["issues"][linked]["parent"], held["issues"][linked]["linked"] = held["issues"][parent]["node_id"], 1
         held["late"] = {linked: 1}

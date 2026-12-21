@@ -511,7 +511,8 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
     moment, it says so in a line and ends with 0 all the same, since the sync config is registered. Rule 895: the
     look of that plan asks GitHub afresh what it can take. Rule 893: the checks and that plan share one call, so
     that the look sends none of the requests of the checks again, as the one for the login; its lists it reads
-    anew."""
+    anew, and it sends its conditional read of a parent issue of which the database holds a tag, as where the sync
+    config that is replaced ran."""
     try:
         raw = file.read_bytes()
     except OSError as error:
@@ -1174,7 +1175,9 @@ def known_again(db: Db, locals_: Sequence[Local], remotes: dict[str, Remote]) ->
 
     A check of a transfer on GitHub showed a new node id. There this finds no twin: a transferred twin is followed
     only where a look reads its old address by its number, and one that no look reads so gets a second local
-    issue, which the sync later reports as a twin that is named twice. The stand-in for GitHub keeps the node id."""
+    issue. The two name one twin, which the sync reports as a twin that is named twice, once a look reads the old
+    address by its number, as when the first local issue comes into a sync set, and not before. The stand-in for
+    GitHub keeps the node id."""
     named = {local.twin for local in locals_ if local.twin is not None}
     unnamed = {remote.node_id: address for address, remote in remotes.items() if address not in named and remote.node_id}
     for twin in sorted(named - set(remotes)) if unnamed else ():
@@ -1904,8 +1907,9 @@ def read_items(sides: Sides, look: Look, remotes: dict[str, Remote], queries: Se
     no twin field names yet. The look knows such an item again as the twin it is, by its node id, as it knows an
     issue that was transferred into the repository of a product sync (`known_again`), where GitHub keeps that id.
     A check of a transfer on GitHub showed a new node id: there the twin is followed only where a look reads its
-    old address by its number, and one that no look reads so gets a second local issue, which the sync later
-    reports as a twin that is named twice."""
+    old address by its number, and one that no look reads so gets a second local issue. The two name one twin,
+    which the sync reports as a twin that is named twice, once a look reads the old address by its number, as
+    when the first local issue comes into a sync set, and not before."""
     config, db, github = sides.config, sides.db, sides.github
     members: dict[str, frozenset[str]] = {}
     for spec in named_projects(config):

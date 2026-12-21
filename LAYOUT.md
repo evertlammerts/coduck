@@ -563,7 +563,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   search (`counted`) and answers the query for the update times of issues (`update_times`),
   filters the items of a GitHub Project by the query of their list as GitHub was seen to (`queried`),
   holds sub-issues as GitHub was seen to, an issue with one parent, the count of its sub-issues in its answer and
-  the list of a parent's sub-issues in the order added (`link`, `unlink`, `sub_issues`), with a lag of that list after a link for a test that asks for one,
+  the list of a parent's sub-issues in the order added (`link`, `unlink`, `sub_issues`), with a lag of that list
+  after a link for a test that asks for one,
   answers the query for the parents of issues by their node ids (`parents`),
   and fails on an unlink of an issue that has another parent, which the GitHub sync never sends,
   and notes each request in `requests.jsonl`, with why under `failed` for a start that is no request as

@@ -1300,7 +1300,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   no plan followed yet is taken at the address the database holds it under now, by the node id that the database
   keeps for the address its twin field names, so that `known_again` knows it with no request (rule 826) and
   nothing is asked of the address it left, where GitHub keeps the node id of an issue that is transferred, which a
-  check on GitHub did not show, as the bullet of rule 826 says. The GitHub Projects that the GitHub filter names are left out of the
+  check on GitHub contradicts: it showed a new node id (the bullet of rule 826). The GitHub Projects that the
+  GitHub filter names are left out of the
   question whether an issue passes, since a look takes the GitHub Projects of an issue from the lists of their
   items alone (rule 775). And the lists lack an issue that came to pass the filters before the day `since`. Such
   an issue gets no local issue (rule 665) and is in the sync set of GitHub all the same, which `plan` counts, and
@@ -1627,8 +1628,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   at a later look without it. That an issue keeps its node id and its item when it is transferred is the stand-in's.
   Of the node id it is not what GitHub was seen to do: a check of a transfer on GitHub showed a new node id, so there
   the look knows no twin again by it, a transferred twin is followed only where a look reads its old address by its
-  number, and one that no look reads so gets a second local issue, which the sync later reports as a twin that is
-  named twice. Whether the item stays was not run. A project sync for CoDuck names no product for a new local issue, so `at_home` gives it the
+  number, and one that no look reads so gets a second local issue. The two name one twin for the plan only once a
+  read by its number found the old address moved (`syncplan.read_where`), so the sync reports that twin as named
+  twice once a look reads the old address by its number, as when the first local issue comes into a sync set, and
+  not before. Of the item, nothing that was seen on GitHub is written down here. A project sync for CoDuck
+  names no product for a new local issue, so `at_home` gives it the
   product of its project (`syncrun.with_product`). The sync of a project was built against GitHub's published schema and
   the stand-in alone: nothing of it has been run against GitHub.
 - A look of a project sync asks GitHub for what its sync set needs, whatever the GitHub Project holds (rules 860 to
@@ -1731,14 +1735,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that gh cannot read, that is gone, that moved to another repository or that is a pull request refuses the look,
   `new` and `setup` in the words of `syncrun.no_parent`. The stand-in for GitHub holds sub-issues as GitHub was
   seen to: one parent for an issue, the list in the order added and paged by number, the parent named in the JSON
-  of a sub-issue, the count of its sub-issues in the JSON of an issue, and no update time moved by a link. So the
-  tag of the parent issue moves when it gains or loses a sub-issue: on GitHub it was seen to move some seconds
-  after a link, with the count of sub-issues that the answer holds, while the update time stays, where a read one
-  second after the link was still answered as not modified. The look reads the parent issue anew once after such
-  a change, by a request that counts, takes it as the twin of the project as before, and gives it with its new
-  tag to `Run.keep`, after which the conditional read is answered as not modified again; a plan keeps no tag, so
-  each plan reads it anew until a sync run kept it. That the tag moves when a sub-issue is taken out follows from
-  that count and was not seen, and the stand-in moves it at once for both. A look with nothing changed still
+  of a sub-issue, the count of its sub-issues in the JSON of an issue, and no update time moved by a link. On
+  GitHub the tag of the parent issue was seen to move some seconds after a link, while the update time stays: a
+  read one second after the link was still answered as not modified, and in an earlier check the old tag was
+  still answered so while the answer for the issue already counted the new sub-issue. So that the tag moves
+  together with that count is not what was seen, and whether it moves when a sub-issue is taken out was not seen
+  at all. The stand-in makes the tag from the answer, which holds the count, and so moves it at once, for a link
+  and for an unlink. Where the tag moved, the look of a sync run reads the parent issue anew, by a request that
+  counts, takes it as the twin of the project as before, and gives it with its new tag to `Run.keep`, after
+  which the conditional read is answered as not modified again: that is one read anew for the sync runs, while a
+  plan keeps no tag, so each plan reads it anew until a sync run kept it. The sync does not need the tag to
+  move: where it stays, the read is answered as not modified, and a link or an unlink changes nothing that the
+  sync reads of the parent issue itself. A look with nothing changed still
   sends its two conditional reads, each answered as not modified.
 - A twin is linked under the parent issue and unlinked by the node ids of the two, in GraphQL (rule 875,
   `Run.set_child`, which `Run.set_member` calls for a parent issue, and which a step of the parent of a pair calls
@@ -1817,7 +1825,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   holds none, so that the lines of a report and the document of `-j` agree. The file `STATUS` of the folder of open
   items follows the same answer (`syncplan.did_mark`): a step of the project, and one of the parent of a pair (rule
   905), that is done and sent nothing has no mark there, since it did nothing. `coduck gh sync log` prints the
-  answer at the end of the line of the entry. What a step found is the answer of its last entry only where no request of that
+  answer at the end of the line of the entry. What a step found is the answer of its last entry only where no
+  request of that
   step can have made it so, since GitHub may have taken a link or an unlink whose answer never came. So three kinds of
   step are listed as before, their last entry holding no answer, also where GitHub held the twin as the step was to
   leave it: a step whose own link or unlink got no answer and whose next try finds the twin so (`Run.sent_for`, which
@@ -1919,8 +1928,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   while it reads its lists anew, which the oracle tests of `new` hold for a product sync, a GitHub Project and a
   parent issue (`tests/oracle/test_gh_sync_new.py`, `test_gh_sync_project.py`, `test_gh_sync_parent.py`). The read
   of a parent issue by that look carries no tag, since the database holds none before the first sync run, and is so
-  answered from what the checks read; where the database holds a tag of it, as from another sync config, the look
-  sends its conditional read. `setup` holds one call for its
+  answered from what the checks read; where the database holds a tag of it, as with `-r OLD` after a sync run of
+  OLD, the look sends its conditional read, so that the parent issue is asked for twice, which a test of `new`
+  with `-r` in `test_gh_sync_parent.py` holds. `setup` holds one call for its
   questions, for the checks of `new` before its last question and for the plan of a first sync run (`Setup.once`,
   `syncrun.first_plan`, `sides_of`), so that up to its last question each such request is sent once, while the plan
   reads its lists anew. Where `setup` does not take an answer because of what a read of a repository or
@@ -2231,8 +2241,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   id of an issue that is transferred, as the stand-in for GitHub does, whose docstring says that this is not what
   GitHub was seen to do: a check of a transfer on GitHub showed a new node id. There `known_again` finds nothing,
   a transferred twin is followed only where a look reads its old address by its number, and one that no look
-  reads so does get a second local issue, which the sync later reports as a twin that is named twice (rule 656).
-  The code and the tests of that mechanism stay as they are. A gh that has no login for GitHub ends with 4, gh's own
+  reads so does get a second local issue. The sync reports the two as naming one twin twice (rule 656) once a look
+  reads the old address by its number, as when the first local issue comes into a sync set, and not before.
+  A gh that has no login for GitHub ends with 4, gh's own
   status for that, and sends nothing: `gh.api` tells it from a gh that printed no answer because it did not reach
   GitHub and raises `gh.NoLogin` (rule 827), a `common.Refused` whose words name `gh auth login` and no kind of
   `gh.Unreached`, of `syncgithub.Passing` or of `syncrun.Unreachable`. It is no failure that goes away, so

@@ -1655,9 +1655,10 @@ def read_parents(sides: Sides, world: World) -> dict[str, str | None]:
     field names: the address of that parent, None for a twin that is a sub-issue of none. Linking and unlinking
     move no update time on GitHub, so no list of a look shows a changed relation: the look of a sync config that
     syncs the children of an issue asks at every look, by the node ids of the twins, `syncgithub.NODES` in a
-    request, and that of any other sync config does not call this. A twin that GitHub cannot resolve has no answer, and its parent is not merged.
-    A parent that the look holds is named in the spelling by which it holds it, since GitHub reads an owner and a
-    repository without regard to case and a plan compares addresses as they are written.
+    request, and that of any other sync config does not call this. A twin that GitHub cannot resolve has no
+    answer, and its parent is not merged. A parent that the look holds is named in the spelling by which it holds
+    it, since GitHub reads an owner and a repository without regard to case and a plan compares addresses as they
+    are written.
 
     As for the board of a project synced with a parent issue (rule 875), the sync takes its own write as made: an
     issue that the sync run which goes linked or unlinked for the parent of a pair has the parent that the step

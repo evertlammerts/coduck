@@ -2681,7 +2681,9 @@ class Run:
         question was answered with yes, is the agreement of the user to the first creates of the sync config, whose
         time the database keeps, also where its plan holds nothing to write; a sync run without -y whose plan holds
         no write asks nothing and is no agreement. Rule 842: an interrupt at the question, while it is written or
-        while its answer is awaited, ends its line and is `Interrupted`, with nothing of the plan written."""
+        while its answer is awaited, ends its line and is `Interrupted`, with nothing of the plan written. Rule
+        918: a question that nobody can read, since the reader of the output it is printed on went, counts as
+        answered with no, and no answer is awaited."""
         how = self.asked.how
         if how == "watch" or (how != "yes" and not any(step.step in syncplan.WRITES for step in plan.steps)):
             return True
@@ -2694,8 +2696,8 @@ class Run:
                 asking = sys.stderr if self.json_out else self.out
                 try:
                     asking.write(lines + QUESTION)
-                    asking.flush()
-                    agrees = sys.stdin.readline().strip().casefold() in AGREES
+                    typed = watching.answer(asking)
+                    agrees = typed is not None and typed.strip().casefold() in AGREES
                 except KeyboardInterrupt:
                     asking.write("\n")
                     asking.flush()

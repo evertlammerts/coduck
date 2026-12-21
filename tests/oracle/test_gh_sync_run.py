@@ -11,7 +11,9 @@ its number before a write to it and merged again where it changed (746), a failu
 one that stays waits until a side changes (747), a twin is created in the repository the sync config creates in and
 written where it is (748), a pair made elsewhere is merged without a sync base the first time (749), and the creates
 of an hour stop at a limit (750). It ends with 0 where nothing is left and with 3 where something is (730), is
-refused where it cannot work (731), and prints a report made from the sync log (751).
+refused where it cannot work (731), and prints a report made from the sync log (751). Rule 918: a question at
+the terminal that nobody can read, since the reader of the output it is printed on went, counts as answered with
+no.
 
 Rules 850 to 852: every look of a product sync asks GitHub for what the filters of its sync config can pass, in the
 parameters that GitHub's list takes, and its plan is the plan that the whole list gives (850); at most one field is
@@ -144,12 +146,19 @@ def pairs(key: str = "coduck:default") -> dict[str, str]:
 
 class Terminal:
     """A sync run whose standard input is a terminal, as a person at a shell has it: what it printed until it asked,
-    and then the answer typed."""
+    and then the answer typed. `unread` names the outputs, `out` and `err`, that are a pipe whose reader went before
+    the command started, as that of a program which stopped reading."""
 
-    def __init__(self, sync: gs.Sync, cwd: Path, *args: object) -> None:
+    def __init__(self, sync: gs.Sync, cwd: Path, *args: object, unread: tuple[str, ...] = ()) -> None:
         self.typed, slave = pty.openpty()
-        self.proc = subprocess.Popen(gh.syncing("gh", "sync", "run", *args), cwd=cwd, env=environment({**sync.stand_in.env()}), stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        pipes = {name: os.pipe() for name in unread}
+        for reads, _ in pipes.values():
+            os.close(reads)
+        out, err = (pipes[name][1] if name in pipes else subprocess.PIPE for name in ("out", "err"))
+        self.proc = subprocess.Popen(gh.syncing("gh", "sync", "run", *args), cwd=cwd, env=environment({**sync.stand_in.env()}), stdin=slave, stdout=out, stderr=err)
         os.close(slave)
+        for _, writes in pipes.values():
+            os.close(writes)
         self.shown = b""
 
     def asked(self, error: bool = False, timeout: float = 60) -> str:
@@ -168,12 +177,17 @@ class Terminal:
     def answer(self, line: str, timeout: float = 120) -> Result:
         """Types the answer; answers the exit status of the command and what it printed after its question."""
         os.write(self.typed, f"{line}\n".encode())
+        return self.ended(timeout)
+
+    def ended(self, timeout: float = 120) -> Result:
+        """The exit status of the command once it ends with nothing more typed, and what it printed since on each
+        output that has a reader."""
         try:
             out, err = self.proc.communicate(timeout=timeout)
         finally:
             self.proc.kill()
             os.close(self.typed)
-        return Result(self.proc.returncode, out.decode(), err.decode())
+        return Result(self.proc.returncode, (out or b"").decode(), (err or b"").decode())
 
 
 # Rules 730 and the workflows: a product sync end to end.
@@ -466,6 +480,31 @@ def test_at_a_terminal_a_no_writes_nothing(sync, isolated, tmp_path):
     assert {typed: shown for typed, (shown, _) in answers.items()} == dict.fromkeys(answers, planned.out + QUESTION)
     assert {typed: (ended.status, ended.out, ended.err) for typed, (_, ended) in answers.items()} == dict.fromkeys(answers, (3, "", ""))
     assert (database(), kept(isolated), sync.github.holds(), writes(sync.github), pairs(), text_of(store, "1-fold-accents")) == (*before, [], {}, issue("Fold accents"))
+
+
+def test_at_a_terminal_a_question_that_nobody_can_read_is_answered_with_no(sync, isolated, tmp_path):
+    """Rule 918: a sync run asks on the output that holds its plan, standard output, and with -j standard error.
+    Where the reader of that output went before the question, as a program that the output is piped to and that
+    stopped reading, nobody can read the question: it counts as answered with no, and no answer is awaited. The
+    sync run writes nothing, to either side or to the database of the GitHub sync, which stays as it was byte for
+    byte, says nothing of the reader, and ends with 3, as after a no; with -j its plan is the document on standard
+    output, as after a no. The other output decides nothing: with -j and nobody reading standard output the
+    question is asked on standard error, and a yes is carried out."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    before = (database(), kept(isolated), sync.github.holds())
+    as_json = sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME)
+
+    unread = Terminal(sync, tmp_path, NAME, unread=("out",)).ended()
+    unread_with_j = Terminal(sync, tmp_path, "-j", NAME, unread=("err",)).ended()
+    after = (database(), kept(isolated), sync.github.holds(), writes(sync.github), pairs(), text_of(store, "1-fold-accents"))
+    terminal = Terminal(sync, tmp_path, "-j", NAME, unread=("out",))
+    shown = terminal.asked(error=True)
+    agreed = terminal.answer("yes")
+
+    assert (unread.status, unread.out, unread.err) == (3, "", "")
+    assert (unread_with_j.status, unread_with_j.out, unread_with_j.err) == (3, as_json.out, "")
+    assert after == (*before, [], {}, issue("Fold accents"))
+    assert (shown.endswith(QUESTION), agreed.status, agreed.err, pairs()) == (True, 0, "", {"1-fold-accents": f"{REPO}#1"})
 
 
 def test_at_a_terminal_a_yes_writes_what_the_plan_showed_and_no_more(sync, isolated, tmp_path):

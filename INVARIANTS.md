@@ -603,10 +603,25 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the system never calls closed, so `watch.closed` answers by `gone` first, and a command that must end once
   nobody reads its lines asks it: `coduck watch`, which ends with 0 at the line that found the reader gone
   (`watch.told`), and `coduck gh sync watch`, which ends with 1 once its sync run is over (`syncrun.Output`, under
-  "The GitHub sync"). No other command ends on it: a server serves, a wait waits, a command that asks a question
-  waits for its answer, and a program that a command passes the terminal to gets the descriptors as they are, the
-  null device once a write of CoDuck's found the reader gone. A defect, an exception that no handler takes, is none
-  of this: it ends with its traceback and an exit status that is not 0, whichever reader went.
+  "The GitHub sync"). No other command ends on it: a server serves, a wait waits, and a program that a command
+  passes the terminal to gets the descriptors as they are, the null device once a write of CoDuck's found the
+  reader gone. A defect, an exception that no handler takes, is none of this: it ends with its traceback and an
+  exit status that is not 0, whichever reader went.
+- A question that nobody can read is answered with no (rule 918). A command asks on an output, and once the reader
+  of that output went, the user cannot see that a question waits: a command that waited for its answer then would
+  wait for a line that nobody knows to type. So an answer is read in one place, `watch.answer`: it writes the
+  question out and asks `watch.closed` of the output that holds it, which a write that found the reader gone
+  answers, and the system for a reader that went before any write. Where that output is closed there is no answer,
+  and no line of standard input is taken for one. `syncrun.Run.agreed` takes that as a no: the sync run writes
+  nothing and ends with 3, as after a no at a terminal, and with `-j`, where the question goes to standard error,
+  its plan is the document on standard output. `synccommands.typed` raises `Unread` for it, at whichever question
+  of `coduck gh sync setup`, a question of yes or no or any other, and `setup_command` ends as after a no to its
+  last question: it prints that nothing was registered and nothing was written, registers nothing, writes no file
+  and ends with 0. Only the output that holds the question counts: with `-j` a sync run asks on standard error
+  whoever reads standard output. The output is looked at once, as the question is written: where its reader goes
+  while the question waits, the command waits on. A new question of a command reads its answer through
+  `watch.answer` (`tests/oracle/test_gh_sync_run.py`, `tests/oracle/test_gh_sync_setup.py`,
+  `tests/test_watch_more.py`).
 - The server holds the catalog of the state repository, with the stamps of its history, for the last commit of
   `main` it read (`issues.current()`, under a lock), with the reviews it knows: their names, summaries and the refs it
   cannot read. It is a cache of a pure function of that commit and of the review refs, not state: it is keyed by the

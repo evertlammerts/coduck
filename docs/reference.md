@@ -1802,7 +1802,9 @@ whose reader went. So the exit status says what the command did, never who read 
 `coduck state problems | head -1` exits 1 where it found a problem, a wait whose time ran out exits 1, a refused
 command 1 and a usage error 2, also where nobody reads their words, and what a command writes, to the state
 repository or anywhere else, it writes in full: `coduck upgrade` takes every step, and `coduck server run` serves.
-A command that asks a question still waits for its answer. Two commands end once nobody reads their lines:
+A question that nobody can read counts as answered with no: where the reader of the output that a command asks on
+went before the question, `coduck gh sync run` at a terminal writes nothing and ends with 3, and `coduck gh sync
+setup` registers nothing and ends with 0, each as after a no. Two commands end once nobody reads their lines:
 `coduck watch` with 0, since printing them is all it does, and `coduck gh sync watch` with 1, as
 [its section](#coduck-gh-sync-watch) says.
 

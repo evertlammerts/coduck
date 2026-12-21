@@ -2,8 +2,8 @@
 commit on main that changes two issues, a commit by hand, the thread a commit is on, a review's status as its ref
 records it, which reads no clone, a watch whose output is closed or that is interrupted in the same process, a pipe
 whose reader went, such an output silenced, the stream of a command that ended, the stream of a command that takes a
-write to a reader that went, the times -s takes, the stamps of the comments refs read by one git call, and the projects
-of an issue through its parents."""
+write to a reader that went, the answer to a question that nobody can read, the times -s takes, the stamps of the
+comments refs read by one git call, and the projects of an issue through its parents."""
 
 from __future__ import annotations
 
@@ -290,6 +290,27 @@ def test_the_bytes_under_a_stream_find_its_reader_gone_as_its_text_does():
         out.buffer.flush()
 
         assert (written, out.gone, watch.closed(out)) == (200000, True, True)
+
+
+def test_a_question_that_nobody_can_read_gets_no_answer_and_takes_no_line_of_the_input(monkeypatch):
+    """Rule 918: the answer to a question is the line typed after the question was written out. Where the reader
+    of the output that holds the question went, there is no answer, at that question and at every later one, and
+    no line of the input is taken for one."""
+    typed = io.StringIO("yes\nno\n")
+    monkeypatch.setattr(sys, "stdin", typed)
+    reader, writer = os.pipe()
+    with os.fdopen(writer, "w") as plain:
+        out = watch.Quiet(plain)
+        out.write("Go on? ")
+        read = (watch.answer(out), os.read(reader, 100))
+        os.close(reader)
+        out.write("Go on? ")
+
+        unread = (watch.answer(out), out.gone, watch.answer(out))
+
+    assert read == ("yes\n", b"Go on? ")
+    assert unread == (None, True, None)
+    assert typed.readline() == "no\n"
 
 
 def test_the_watch_reads_no_further_change_once_the_reader_of_its_lines_went():

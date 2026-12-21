@@ -34,6 +34,7 @@ from coduck import (
     syncvalues,
     tasks,
 )
+from coduck import watch as watching
 from coduck.syncconfig import Config
 
 # The version of the form of every JSON document a command of the GitHub sync prints.
@@ -149,6 +150,10 @@ class Again(Exception):
     """An answer that setup does not take: the words it says before it asks its question again."""
 
 
+class Unread(Exception):
+    """Rule 918: a question of setup that nobody can read, since the reader of standard output went."""
+
+
 def read_anew_after_a_no[**P, T](read: Callable[Concatenate[Setup, P], T]) -> Callable[Concatenate[Setup, P], T]:
     """Rule 893: a read of GitHub by setup which, where it does not take what it read, forgets what GitHub answered
     its checks so far: the user may mend on GitHub what was in the way, as a right that the login lacks, and type
@@ -166,10 +171,12 @@ def read_anew_after_a_no[**P, T](read: Callable[Concatenate[Setup, P], T]) -> Ca
 
 
 def typed() -> str:
-    """The line a user types at the prompt, without the blanks at its ends. The end of the input is no answer."""
+    """The line a user types at the prompt, without the blanks at its ends. The end of the input is no answer, and
+    a prompt that nobody can read gets none, which is `Unread` (rule 918)."""
     sys.stdout.write(PROMPT)
-    sys.stdout.flush()
-    line = sys.stdin.readline()
+    line = watching.answer(sys.stdout)
+    if line is None:
+        raise Unread
     if not line:
         raise EOFError
     return line.strip()
@@ -1117,7 +1124,8 @@ def setup_command(args: argparse.Namespace) -> int:
     last question and the plan of a first sync run share what GitHub answered the request of a check
     (`Setup.once`), so that each is sent once for the three, while a list is read anew by whoever asks for it; the
     checks after the yes ask GitHub anew, each once, since they are there to find what changed while the user read
-    and answered."""
+    and answered. Rule 918: a question that nobody can read, since the reader of standard output went, counts as
+    answered with no, at whichever question: setup ends as after a no to its last one."""
     if not sys.stdin.isatty():
         raise common.Refused(NO_TERMINAL)
     setup = Setup()
@@ -1137,6 +1145,9 @@ def setup_command(args: argparse.Namespace) -> int:
         if (found.public and not agreed(public, False)) or not agreed("Register it?", True):
             print(NOTHING)
             return 0
+    except Unread:
+        print(NOTHING)
+        return 0
     except (EOFError, KeyboardInterrupt):
         print()
         raise common.Refused(STOPPED) from None

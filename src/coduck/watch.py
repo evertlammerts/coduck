@@ -5,7 +5,8 @@ refs of issues and the review refs. A change of an issue is a commit on main tha
 comments ref; a change of a project is a commit on main that changed its file, its comments being watched by no kind;
 a change of a review is a commit on its ref that wait counts as news. The watch writes nothing, reads the state
 repository alone, and runs until it is interrupted or its output is closed. What it knows of an output whose reader
-went, every command shares, rule 910: Quiet, closed, silenced and finished."""
+went, every command shares, rule 910: Quiet, closed, silenced and finished; and rule 918, answer, for a command that
+asks a question."""
 
 from __future__ import annotations
 
@@ -410,6 +411,14 @@ def finished(out: TextIO | None) -> None:
         silenced(out)
     except (OSError, ValueError):
         return
+
+
+def answer(asked: TextIO | Quiet) -> str | None:
+    """Rule 918: the line typed in answer to a question that was written to the output, empty at the end of the
+    input; None where nobody reads that output any more, since the user cannot see that a question waits. No line
+    of the input is taken then, and the caller takes the question as answered with no."""
+    asked.flush()
+    return None if closed(asked) else sys.stdin.readline()
 
 
 def told(out: Quiet, found: Iterator[dict]) -> bool:

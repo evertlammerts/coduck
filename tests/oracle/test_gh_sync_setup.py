@@ -8,7 +8,8 @@ a public repository gets a question of its own. Both ways in give the same sync 
 answers settled is not asked, and the defaults are those of the design. Every sync config that the schema of format
 1 takes can be built. Rule 893: up to its last question setup sends the request of each check once, for its
 questions, the checks of new and the plan of a first sync run alike, and the checks that run again after the yes
-send each of theirs once more.
+send each of theirs once more. Rule 918: a question that nobody can read, since the reader of standard output
+went, counts as answered with no, and setup ends as after a no to its last question.
 
 Each test runs the command at a pseudo terminal, in the child Python of ghfixtures.syncing or in one that syncs
 every sync attribute, reads each question before it answers, and gives up, killing the child, where a question does
@@ -133,6 +134,12 @@ class Setup:
                 return self.closed()
             self.type("no")
         raise self.fail("setup went on asking after three answers of no")
+
+    def unread(self) -> None:
+        """Closes the reader of what setup prints, as a program does that stopped reading it."""
+        assert self.proc.stdout is not None
+        self.proc.stdout.close()
+        self.open = False
 
     def stopped(self) -> Result:
         """Ends the input at the next question, and gives how setup ended."""
@@ -544,6 +551,32 @@ def test_setup_writes_nothing_where_it_is_stopped_at_its_last_question(sync, sta
 
     assert (ran.status, ran.err) == ((0, "") if how == "no" else (1, STOPPED))
     assert ran.out.endswith(NOTHING) == (how == "no")
+    assert everything(isolated, sync, tmp_path) == before and writes(sync.github) == []
+
+
+@pytest.mark.parametrize("answered", [len(FROM_THIS_MACHINE) - 1, 3], ids=["the last question", "a question with options"])
+def test_a_question_of_setup_that_nobody_can_read_is_answered_with_no(sync, started, isolated, tmp_path, answered):
+    """Rule 918: setup prints its questions on standard output. Where the reader of that output went before a
+    question, as a program that the output is piped to and that stopped reading, nobody can read the question: it
+    counts as answered with no, and no answer is awaited. At the last question setup ends as after a no there,
+    with 0 and no word on standard error, once it ran its checks and made the plan of a first sync run; at an
+    earlier one it ends so too, since no later question can be read either. Either way the stand-in for GitHub
+    got no write, the state repository is as it was, the database holds no sync config, and no file was written."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+    before = everything(isolated, sync, tmp_path)
+    setup = started()
+    setup.answers(*FROM_THIS_MACHINE[:answered])
+    block = setup.asked() or ""
+
+    setup.unread()
+    setup.type(FROM_THIS_MACHINE[answered][1])
+    ran = setup.closed()
+
+    last = answered == len(FROM_THIS_MACHINE) - 1
+    assert question(block) == FROM_THIS_MACHINE[answered][0]
+    assert (ran.status, ran.err) == (0, "")
+    assert [one.op for one in sync.github.requests()] == (["user", "repository", "statuses", "count", "labels", "issues"] if last else ["user", "repository", "statuses", "count", "labels"])
     assert everything(isolated, sync, tmp_path) == before and writes(sync.github) == []
 
 

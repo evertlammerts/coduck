@@ -166,7 +166,8 @@ page file or fixtures file an entry of its own.
   looks at the refs though the signal held, `FALLBACK`, are read from the module at each turn. It also holds what
   every command shares of an output whose reader went (rule 910): the stream that takes a write to it and keeps that
   the reader went (`Quiet`), whether a stream is closed (`closed`), a closed one turned to the null device
-  (`silenced`), and the stream of a command that ended written (`finished`).
+  (`silenced`), the stream of a command that ended written (`finished`), and the answer to a question, which is
+  none where nobody reads the output that holds the question (`answer`, rule 918).
 - `src/coduck/wrappers.py`: the two commands that run git as the user typed it and then open a review or register a
   clone, `worktree add` and `clone`: finding the new worktree or clone and the product a clone makes; and what an open
   after git or gh shares, which `gh.py` uses too. No module of the server imports it (rule 468).

@@ -160,8 +160,9 @@ of gh. The issues in `inbox` and `proposed` get none: they stay local until you 
 `complete` or `cancelled` is created and then closed.
 
 **Pair issues that exist on both sides.** Write the issue on GitHub into `twin` of the local issue, with `coduck
-issue set ISSUE twin OWNER/NAME#N`. The next sync run overwrites nothing: where the two differ, it leaves a
-conflict for each sync attribute that differs, and from then on carries what either side changes.
+issue set ISSUE twin OWNER/NAME#N`. The first sync run then overwrites nothing: it leaves a conflict for each sync
+attribute in which the two differ, each settled with `coduck gh sync take ISSUE ATTRIBUTE local`, or `github`, and
+from then on the sync carries what either side changes.
 
 **A folder of Markdown files.** With the second sync config above, `coduck gh sync run NAME` creates a twin for
 every issue file under the pattern and a file for every issue of the repository, and writes `twin` into each
@@ -396,11 +397,15 @@ where the sync config says so, the children of an issue
    they can pass, open and closed, which for a sync config without a filter is every issue of the repository (see
    "What a look of a product sync costs"). A twin that these lists cannot hold, as one in another repository or
    one that the GitHub filter does not pass, is read by its number. An issue that was transferred into
-   the repository is in that list under a new address, and the sync knows it again as the twin it is, by the id
-   GitHub gave the issue, which a transfer keeps: the `twin` field follows it, and it gets no second local issue,
-   also where its local issue is in no sync set. A project sync reads the items of its GitHub Project in the place
-   of that list (see "A project sync"), or the sub-issues of its parent issue (see "A project synced with a parent
-   issue").
+   the repository is in that list under a new address. The sync knows it again as the twin it is by the id
+   GitHub gave the issue, its node id, where GitHub keeps that id: the `twin` field then follows it, and it gets
+   no second local issue, also where its local issue is in no sync set. A check of a transfer on GitHub showed a
+   new node id, though. There a transferred twin is followed only where a look reads its old address by its
+   number, and one that no look reads so, as that of a local issue in no sync set, gets a second local issue.
+   Once a look does read the old address by its number, as when that local issue comes into a sync set, the two
+   local issues name one twin, which the sync reports as a twin that is named twice. A project sync reads the
+   items of its GitHub Project in the place of that list (see "A project sync"), or the sub-issues of its parent
+   issue (see "A project synced with a parent issue").
 4. It works out its plan. The pairs come from the `twin` fields. A local issue of the sync config without a twin
    gets one, and an issue of the repository that no local issue names gets a local issue. For each pair and each
    sync attribute, what one side changed since the two were last equal is written to the other; what both changed
@@ -737,7 +742,9 @@ mark that the sync prints for it:
   to create, a message of a mirrored thread that GitHub refused to take, a twin that could not be linked under the
   twin of its parent, as one that is a sub-issue of another issue, or a twin that the login of gh may not
   read. A write that was refused is not sent again until one of the two sides changes, and a message that was
-  refused not before you ask. Take the cause away, then `coduck gh sync retry ISSUE`. A failure goes with its
+  refused not before you ask. A failure stays: take its cause away. The link of a twin that is a sub-issue of
+  another issue is then tried again by itself: the next sync run after the twin was unlinked there links it. For
+  every other failure, `coduck gh sync retry ISSUE` makes the next sync run try again. A failure goes with its
   pair: the sync run that drops a pair from the pairs cache, as after you emptied the `twin` field, takes the
   failures kept for it out, and leaves no open item of them. A pair that only left the sync sets keeps them.
 - `G`, **a twin that is gone**: a twin that was deleted on GitHub. Empty the `twin` field of the local issue to
@@ -767,7 +774,9 @@ that only printed its plan and wrote nothing leaves it as it was. It holds:
   your own that the sync run wrote for a choice is no merge by lines: it shows as its writes, `>` and `<`. An issue
   that a project sync put into its project or took out is a write of `projects`: `>` for the GitHub Project, and
   `<` for the board or the move of a file. A twin that was linked under another or unlinked is a write of
-  `parent`, `>`, and a local issue that became a child of another or ceased to be one is `<`;
+  `parent`, `>`, and a local issue that became a child of another or ceased to be one is `<`. A step of the board
+  of a project synced with a parent issue, or of `parent`, that sent nothing, since it found the twin as it was
+  to leave it, did nothing and has no line, as the report lists it nowhere;
 - for each pair with a `C`, a `W` or an `M` on its text, a folder with four files: `local.md`, the local text,
   `github.md`, the text on GitHub, `base.md`, the text of the sync base, and `merged.md`, the merge by lines of the
   two, with the marks of git where they clash. A pair that has no sync base has an empty `base.md`. The folder of an
@@ -798,7 +807,11 @@ the merge by lines as that sync run makes it, of the two texts as they are then.
 you type the command, and written as it is, so the file may go after. A choice whose write is refused stays, with
 the failure, and so does a choice of `local` for a milestone that the repository lacks, until the repository has
 it. A choice that has nothing left to settle by the end of a sync run, as where the two sides came to hold the same
-or the pair left the sync sets, is dropped: it never settles a later conflict that you did not see.
+or the pair left the sync sets, is dropped: it never settles a later conflict that you did not see. `take` settles
+no failure: where `status` lists an `F` for that sync attribute of the pair and no conflict, `take` is refused in
+words that say so, `the pair of ISSUE holds a failure of its ATTRIBUTE, which take does not settle`, and that name
+what does: its cause taken away, and `coduck gh sync retry ISSUE` where the next sync run does not try again by
+itself.
 
 **`coduck gh sync retry ISSUE [ATTRIBUTE]`** makes the next sync run try again what failed for good for that pair,
 or for one sync attribute of it. A choice of `take` for that sync attribute stays, so a choice whose write was
@@ -970,9 +983,13 @@ exactly when its twin is an item of the GitHub Project, and a file is out of `ar
   the sync never had in the project, is not put into the GitHub Project.
 - A twin that is transferred to another repository stays an item of the GitHub Project, under its new address. The
   sync knows it again among the items by its node id, GitHub's own id of the issue, which it keeps of every twin it
-  read: the `twin` field follows the twin, and the twin gets no second local issue, also where its local issue is
-  in no sync set, as a proposed one. This rests on the issue keeping its node id and its item when it is
-  transferred, which, as all of a project sync, has not been run against GitHub.
+  read, where GitHub keeps that id: the `twin` field then follows the twin, and the twin gets no second local
+  issue, also where its local issue is in no sync set, as a proposed one. A check of a transfer on GitHub showed
+  a new node id, though: there the twin is followed only where a look reads its old address by its number, and
+  one that no look reads so gets a second local issue. Once a look does read the old address by its number, as
+  when its first local issue comes into a sync set, the two local issues name one twin, which the sync reports as
+  a twin that is named twice. That the issue keeps its item when it is transferred is what the sync takes GitHub to
+  do: nothing that was seen of it on GitHub is written down here.
 
 A plan shows such a step as `put into`, `take out of` or `move to`, with the project or the path, and a report
 lists it under `pushed`, for the GitHub Project, or `pulled`, for the board or the file, with the sync attribute
@@ -1187,7 +1204,11 @@ against the limit of requests. A sync config that syncs the children of an issue
 parent of each twin of its pairs, a request that counts ([The children of an issue](#the-children-of-an-issue)). On
 GitHub the tag of that list was seen to move with every change of the list and of an issue in it: a sub-issue added
 or taken out, a title, a label, a comment. The list holds each sub-issue as a whole issue, so a look that finds the
-tag moved reads the list anew and no issue by its number. The list takes no filter, so nothing of the filters is
+tag moved reads the list anew and no issue by its number. The tag of the parent issue was seen to move as well,
+some seconds after a sub-issue was linked under it, while its update time stays; whether it moves after an unlink
+was not seen. Where it moved, the next sync run reads the parent issue anew, a request that counts, and keeps the
+new tag. A plan keeps no tag, so each plan before that sync run reads the parent issue anew too. The list takes
+no filter, so nothing of the filters is
 sent, and the sync applies them to what the list holds. A twin that the list lacks is read by its number: that of a
 local issue of the sync set, and that of an issue which was on the board with its twin linked and which the filters
 leave out, so that an unlink on GitHub is seen for it too. GitHub takes a hundred sub-issues of one issue at most,
@@ -1749,9 +1770,11 @@ anew by each. Where `setup` does not take an answer of yours because of what Git
 which your login may not write issues or a GitHub Project that it may not change, it forgets what it read, so that
 the same answer is read anew once you mended that on GitHub. After the yes the checks of `new` run once more and
 ask GitHub again, each thing once: they are there to find what changed while you read and answered, as a repository
-that turned public. The checks of `coduck gh sync new` ask GitHub once for each such thing too; the plan of a first
-sync run that it prints after them is made from a look of its own, as `coduck gh sync plan` makes one, and asks
-again.
+that turned public. `coduck gh sync new` asks GitHub once for each such thing too, for its checks and for the plan
+of a first sync run that it prints after them: that plan takes what the checks read and reads its lists anew. Only
+a parent issue that the sync read before, as with `coduck gh sync new -r OLD` after a sync run of OLD, is asked for
+a second time: the checks read it whole, and the plan then sends the read that every look sends, with the tag of
+its last answer, which GitHub answers as not modified while the issue is as it was.
 
 ```
 $ coduck gh sync setup

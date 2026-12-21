@@ -204,6 +204,21 @@ def test_new_refuses_a_sync_config_that_fails_a_check_of_its_own(sync, every_att
     assert (registered(), kept_files(), sync.github.requests()) == ({}, [], [])
 
 
+def test_new_sends_each_of_its_reads_once_for_a_product_sync(sync, isolated, tmp_path):
+    """Rule 893: new reads GitHub for its checks and then for the plan of a first sync run that it prints, and a
+    request that reads one thing by its name is sent once for the two: the checks read the login, the repository
+    and its issue statuses, and the plan, whose look asks for the login and the repository again, sends the list of
+    the issues alone."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+
+    ran = sync.run(tmp_path, "gh", "sync", "new", "work", sync.written("work", gs.coduck_config()))
+
+    assert (ran.status, ran.err, sorted(registered())) == (0, "", ["work"])
+    assert "A sync run would create 2 issues on GitHub and 0 issues locally." in ran.out.splitlines()
+    assert [(one.op, one.status) for one in sync.github.requests()] == [("user", 200), ("repository", 200), ("statuses", 200), ("issues", 200)]
+
+
 def test_new_refuses_a_name_that_is_taken_also_by_a_retired_sync_config(sync, isolated, tmp_path):
     """A name is used once: a second sync config under it is refused, with -r NAME named as the way to take its
     place, and so is one under the name of a sync config that is retired."""

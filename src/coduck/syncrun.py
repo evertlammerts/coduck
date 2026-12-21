@@ -509,17 +509,21 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
     retired and hands over the time up to which it read the repository. After the line of the registration it
     prints the plan of a first sync run. Where that plan cannot be made, as where gh does not reach GitHub at that
     moment, it says so in a line and ends with 0 all the same, since the sync config is registered. Rule 895: the
-    look of that plan asks GitHub afresh what it can take."""
+    look of that plan asks GitHub afresh what it can take. Rule 893: the checks and that plan share one call, so
+    that the look sends none of the requests of the checks again, as the one for the login; its lists it reads
+    anew, and it sends its conditional read of a parent issue of which the database holds a tag, as where the sync
+    config that is replaced ran."""
     try:
         raw = file.read_bytes()
     except OSError as error:
         raise common.Refused(f"the sync config cannot be read from {file}: {error.strerror or error}") from None
-    found = registration(name, raw, replaces)
+    once = syncgithub.Remembered()
+    found = registration(name, raw, replaces, call=once)
     if found.public and not public:
         raise common.Refused(f"the repository {found.config.create_repo}, in which the sync config creates twins, is public, so anyone can read everything that is synced there; agree to that with -y")
     kept(found, out)
     try:
-        plan, links = plan_of(name, True)
+        plan, links = plan_of(name, True, once)
     except common.Refused as refused:
         print(f"the plan of a first sync run cannot be made now: {refused}; coduck gh sync plan {name} prints it", file=out)
         return 0
@@ -1161,13 +1165,19 @@ def creates_allowed(db: Db, now: float) -> int:
 
 def known_again(db: Db, locals_: Sequence[Local], remotes: dict[str, Remote]) -> None:
     """Rules 662 and 826: a twin that was transferred into what the look read, the issues of the repository of a
-    product sync or the items of the GitHub Project of a project sync, known again with no request. An issue that
-    was transferred keeps its node id and gets a new address, which no twin field names yet. Where a twin field
-    names an address that the look did not read, and the node id that the database keeps for that address is the
-    node id of an issue the look read which no twin field names, that issue is the twin at its new place: the
-    look holds it under the address its field names too, as it holds a twin that a read by its number found
-    moved, so that the plan follows it and gives it no second local issue, also where no read by its number asks
-    for the twin, since its local issue is in no sync set."""
+    product sync or the items of the GitHub Project of a project sync, known again with no request, by its node
+    id, where GitHub keeps that id. An issue that was transferred gets a new address, which no twin field names
+    yet. Where a twin field names an address that the look did not read, and the node id that the database keeps
+    for that address is the node id of an issue the look read which no twin field names, that issue is the twin
+    at its new place: the look holds it under the address its field names too, as it holds a twin that a read by
+    its number found moved, so that the plan follows it and gives it no second local issue, also where no read by
+    its number asks for the twin, since its local issue is in no sync set.
+
+    A check of a transfer on GitHub showed a new node id. There this finds no twin: a transferred twin is followed
+    only where a look reads its old address by its number, and one that no look reads so gets a second local
+    issue. The two name one twin, which the sync reports as a twin that is named twice, once a look reads the old
+    address by its number, as when the first local issue comes into a sync set, and not before. The stand-in for
+    GitHub keeps the node id."""
     named = {local.twin for local in locals_ if local.twin is not None}
     unnamed = {remote.node_id: address for address, remote in remotes.items() if address not in named and remote.node_id}
     for twin in sorted(named - set(remotes)) if unnamed else ():
@@ -1895,7 +1905,11 @@ def read_items(sides: Sides, look: Look, remotes: dict[str, Remote], queries: Se
 
     Rule 662: an issue that was transferred to another repository is an item still, by the address it has now, which
     no twin field names yet. The look knows such an item again as the twin it is, by its node id, as it knows an
-    issue that was transferred into the repository of a product sync (`known_again`)."""
+    issue that was transferred into the repository of a product sync (`known_again`), where GitHub keeps that id.
+    A check of a transfer on GitHub showed a new node id: there the twin is followed only where a look reads its
+    old address by its number, and one that no look reads so gets a second local issue. The two name one twin,
+    which the sync reports as a twin that is named twice, once a look reads the old address by its number, as
+    when the first local issue comes into a sync set, and not before."""
     config, db, github = sides.config, sides.db, sides.github
     members: dict[str, frozenset[str]] = {}
     for spec in named_projects(config):
@@ -2046,14 +2060,16 @@ def names_by_repository(github: GitHub | None = None, db: Db | None = None) -> d
     return {repo: {status.id: status.name for status in found or ()} for repo, found in lists.items()}
 
 
-def plan_of(name: str, afresh: bool = False) -> tuple[Plan, dict]:
+def plan_of(name: str, afresh: bool = False, call: Callable[..., gh.ApiAnswer] | None = None) -> tuple[Plan, dict]:
     """Rule 733: the plan of a sync run of the sync config NAME with its links, made from one look at both sides.
     It writes nothing to GitHub and nothing locally, and in the database it keeps neither what it read nor the
     time it read up to, and binds no issue status. It takes no lock, so it also works while a sync run goes. Rule
     895: the one thing its look keeps in the database is what GitHub answered about what it can take, and `afresh`
-    is for a look that takes none of those answers from there."""
+    is for a look that takes none of those answers from there. Rule 893: with the call that the checks of a
+    registration were made through, its look sends none of their requests again; without one it remembers nothing,
+    as the plan of coduck gh sync plan."""
     row, config = at_home(name)
-    return planned(sides_of(name, row, config, afresh=afresh))[1:]
+    return planned(sides_of(name, row, config, call=call, afresh=afresh))[1:]
 
 
 def plan_document(name: str) -> tuple[dict, dict[str, str]]:
@@ -4270,6 +4286,7 @@ def watch(name: str, json_out: bool, out: TextIO, present: Callable[[], None] = 
 SETTLED = ("conflict", "waits")
 HOLDS = (*SETTLED, "failure")
 NO_ITEM = "coduck gh sync status NAME lists what waits"
+NOT_BY_TAKE = "take its cause away, and coduck gh sync retry ISSUE makes the next sync run try again where it does not by itself"
 
 
 @dataclass(frozen=True)
@@ -4449,10 +4466,14 @@ def take(issue: str, attribute: str, side: str) -> None:
     also `merged`, the merge by lines of a text that waits, or the path of a file, whose text is read as UTF-8 and
     kept whole with the choice. It writes neither side, sends no request and takes no lock, so it also works while
     a sync run goes. It is refused where the last sync run left no conflict and no merged text that waits for that
-    sync attribute of the pair, and for the merge of two texts that clash."""
+    sync attribute of the pair, and for the merge of two texts that clash. A failure of that sync attribute is an
+    open item that status lists and that take does not settle, so the refusal names it and what settles it."""
     store_key, local, twin = found(issue)
     db = syncdb.Db()
-    items = [(name, item) for name, item in waits_for(db, store_key, local, SETTLED) if item["attribute"] == attribute]
+    left = [(name, item) for name, item in waits_for(db, store_key, local, HOLDS) if item["attribute"] == attribute]
+    items = [(name, item) for name, item in left if item["kind"] in SETTLED]
+    if not items and left:
+        raise common.Refused(f"the pair of {local} holds a failure of its {attribute}, which take does not settle: {NOT_BY_TAKE}; {NO_ITEM}")
     if not items:
         raise common.Refused(f"there is no open item to settle for the {attribute} of {local}: no conflict, and no merged text that waits; {NO_ITEM}")
     if side in ("local", "github"):

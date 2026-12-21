@@ -474,7 +474,10 @@ began.
 - Without `-y`, at a terminal, it prints its plan, as `plan` does, and asks `Write this? [y/N]`. After `y` or `yes`
   it writes what the plan showed, and no more, in one round. An issue that changed on either side after the plan
   was made is skipped and named, and the next sync run shows it. After any other answer it writes nothing. An
-  interrupt at the question, Ctrl-C, ends it with 130 and one line that says nothing of the plan was written.
+  interrupt at the question, Ctrl-C, ends it with 130 and one line that says nothing of the plan was written. A
+  question that nobody can read counts as answered with no: where the reader of the output that holds the plan
+  went before the question, as `head` in `coduck gh sync run NAME | head -1` once it took its line of a long
+  plan, the sync run waits for no answer, writes nothing and ends with 3.
 - Where standard input is no terminal, as for an agent, a script or a timer, it does not ask: it prints the plan,
   writes nothing, and ends with 3.
 - A plan that holds no write to either side needs no yes: the sync run brings the pairs cache in line with the
@@ -1902,8 +1905,9 @@ last question is `Register it? [yes]`. Nothing is written anywhere before the ye
 answered about assignees and milestones, which the database of the sync keeps. After the yes it makes the
 local project you asked for, as `coduck project new` makes one, writes the file, and registers the sync config, as
 `new` would register that file. A no ends `setup` with 0, and an end of the input or an interrupt at any question
-with 1, each with nothing written and nothing registered. No issue is created by any of this: `coduck gh sync run
-NAME` makes the first sync run.
+with 1, each with nothing written and nothing registered. A question that nobody can read, since the reader of
+what `setup` prints went before it, counts as answered with no: `setup` then ends as after a no to its last
+question, with 0. No issue is created by any of this: `coduck gh sync run NAME` makes the first sync run.
 
 Up to its last question `setup` asks GitHub once for each thing that its checks read: the login, the repository,
 the parent issue or the GitHub Project, and the issue statuses of a repository. Its questions, the checks of `new`

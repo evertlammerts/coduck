@@ -3144,7 +3144,8 @@ checks refuse the sync config then, or the repository in which twins are made tu
 the file stays, and the refusal names `coduck gh sync new NAME FILE` as what registers it once that is mended. A no
 to either of the last two questions prints `Nothing was registered, and nothing was written.` and ends with 0. An
 end of the input or an interrupt at any question ends with 1 and `coduck gh sync setup was stopped before its last
-question was answered with yes, so nothing was registered and nothing was written`.
+question was answered with yes, so nothing was registered and nothing was written`. A question that nobody can
+read, since the reader of standard output went before it, ends `setup` as a no to its last question does, with 0.
 
 The text of the sync config is a function of its data alone: `format`, then the table of the local side and the
 table of the side of GitHub, each followed by its filter, then `[sync]`, the rows of the attribute value mappings,
@@ -3424,7 +3425,10 @@ ends it. Each entry that finishes a step holds this sync run. Then it reads both
   the question, as Ctrl-C, ends it with 130: it ends the line of the question, prints `coduck: coduck gh sync run
   was interrupted at its question, so nothing of its plan was written` on standard error, with no traceback, and
   writes nothing of the plan; with `-j` standard output stays empty. A sync run that finished a step of an
-  earlier one before it asked keeps 130 as the status it ended with.
+  earlier one before it asked keeps 130 as the status it ended with. A question that nobody can read, since the
+  reader of the output it is printed on went before it, standard output or with `-j` standard error, counts as
+  answered with no: the sync run waits for no answer, writes nothing and ends with 3, and with `-j` standard
+  output holds the document of the plan, as after a no.
 - Where standard input is no terminal, it prints the plan, writes nothing and ends with 3.
 - A plan that holds no write to either side is carried out without a question: the pairs cache is brought in line
   with the `twin` fields.

@@ -1107,7 +1107,8 @@ def setup_arguments(sub: argparse.ArgumentParser) -> None:
         "The return key takes the default where a question has one, which it shows; a question that names a thing has none and is asked again. It then prints the sync config, runs the checks of coduck gh sync new, prints what a first sync run would create on each side with the links of coduck gh sync plan, "
         "asks once more where the repository in which twins are made is public, and asks whether to register. It writes nothing before the yes to that last question, but for what GitHub answered about the assignees and the milestones it can take, which the database of the GitHub sync keeps for an hour: after it, it makes a local project that you asked for, "
         "for a parent issue with the title and the text of that issue, writes the file, and registers the sync config. "
-        "A no ends it with 0, and an end of the input or an interrupt with 1, each with nothing written. It makes no product, no repository and no GitHub Project. "
+        "A no ends it with 0, and an end of the input or an interrupt with 1, each with nothing written. "
+        "A question that nobody can read, since the reader of standard output went before it, counts as answered with no: setup then ends as after a no to its last question, with 0 and nothing written. It makes no product, no repository and no GitHub Project. "
         "It needs gh, GitHub's command line program, on the PATH."
     )
 
@@ -1379,6 +1380,7 @@ def run_arguments(sub: argparse.ArgumentParser) -> None:
         "but that for a sync config rooted in a project it also puts a new twin into the GitHub Project, or links it under the parent issue, and takes a step of the project that was begun and not made; then it reads both sides and works out its plan, as coduck gh sync plan prints it. "
         "Without -y it prints the plan and asks Write this? [y/N], and writes after y or yes alone, what the plan showed and no more: an issue that changed on either side after the plan was made is skipped and named, and the next sync run shows it. "
         "An interrupt at that question ends it with 130 and one line on standard error, with nothing of the plan written. "
+        "A question that nobody can read, since the reader of the output it is printed on went before it, as a program that the output is piped to and that stopped reading, counts as answered with no. "
         "A plan that holds no write to either side is carried out without a question. Where standard input is no terminal, as for an agent, a script or a timer, it prints the plan, writes nothing and ends with 3 where the plan holds a write. "
         "With -y it prints no plan, asks nothing, and goes round, reading both sides again after it wrote, until a round writes nothing, three rounds at most. A sync run given -y, as one whose question was answered with yes, is kept as the agreement to what the sync config creates, also where its plan held nothing to write. "
         "It writes one request at a time, with a second after each write to GitHub, and creates 400 issues on GitHub in an hour at most; the creates beyond that are left for a later sync run. "

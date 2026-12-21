@@ -1344,8 +1344,9 @@ next sync run links them.
 relation. A look of a sync config that syncs the children therefore asks GitHub for the parent of each twin of its
 pairs, by their ids, a hundred twins in one request, at every look. The sync takes its own link or unlink as made,
 whatever GitHub answers: in the sync run that made it, and for 15 seconds in every later look. The request was
-tried on GitHub by itself, where it counted one point for a hundred issues; a whole sync run that syncs the
-children was made against the stand-in for GitHub alone, so try it first on issues you can afford to mend by hand.
+tried on GitHub by itself, where it counted one point for a hundred issues, and sync runs that sync the children
+were tried against a repository on GitHub, for a product sync and for a project synced with a parent issue. A
+project sync with a GitHub Project that syncs the children ran against the stand-in for GitHub alone.
 
 ## Assignees and milestone
 

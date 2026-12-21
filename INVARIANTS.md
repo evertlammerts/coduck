@@ -2450,8 +2450,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   would; where the new parent is the twin of no pair, the issue leaves the board and becomes a child of nothing.
   With a GitHub Project nothing is special: the pairs are the issues on the board, the
   children are synced between the items, and a child of a board issue that does not stand on the board is no pair and
-  is not reached. The sync of the children was built against the stand-in for GitHub alone, but for the request of
-  the look, which was tried on GitHub by itself.
+  is not reached. The sync of the children was built against the stand-in for GitHub; the request of the look
+  was then tried on GitHub by itself, and sync runs that sync the children were tried there for a product sync
+  and for a project synced with a parent issue, not for a GitHub Project.
 
 ## `coduck upgrade`
 

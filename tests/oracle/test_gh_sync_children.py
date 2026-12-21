@@ -25,7 +25,8 @@ import ghapi
 import ghfixtures as gh
 import ghsyncfixtures as gs
 import statefixtures as sf
-from coduck import syncconfig, syncdb, syncgithub, syncplan, syncrun
+from coduck import cli, syncconfig, syncdb, syncgithub, syncplan, syncrun
+from coduck import gh as coduck_gh
 from coduck.syncvalues import Base
 from conftest import Result, environment
 
@@ -773,3 +774,113 @@ def test_a_sync_run_takes_its_own_link_as_made_while_github_still_answers_the_tw
     assert (of_parent(first), of_parent(second), kept) == (([pushed(C, c, None, p)], []), ([], []), ([C], Base(P, p)))
     assert of_parent(later) == ([], [pushed(C, c, P, None)])
     assert ([one.op for one in sent(sync, 0, LINK, UNLINK)], sync.github.parent_of(c)) == ([LINK], p)
+
+
+@pytest.mark.parametrize("word", ["link", "unlink"])
+def test_a_link_or_an_unlink_whose_answer_was_lost_is_listed_as_written(sync, isolated, tmp_path, monkeypatch, capsys, word):
+    """Rules 747, 891 and 905: GitHub took the link or the unlink of a step and its answer never came, so the step
+    sends its request again: it asks for the parent of the twin first, finds the twin as the step was to leave it,
+    and sends nothing more. The step wrote all the same, by its first request, so it is done with its sync base,
+    the report lists it as pushed, and its last entry holds no answer."""
+    store, twins = family(sync, isolated, {P: [C]} if word == "unlink" else {})
+    p, c = twins[P], twins[C]
+    report(sync, tmp_path)
+    edited(store, twins, {P: [] if word == "unlink" else [C]})
+    monkeypatch.setattr(syncrun, "WRITE_PAUSE", 0)
+    api = coduck_gh.api
+    lost = []
+    mutation = "removeSubIssue" if word == "unlink" else "addSubIssue"
+
+    def losing(method, path, body=None, headers=None):
+        answer = api(method, path, body, headers)
+        if not lost and isinstance(body, dict) and mutation in str(body.get("query")):
+            lost.append(path)
+            raise coduck_gh.Unreached("gh api got no answer: the connection was closed")
+        return answer
+
+    monkeypatch.setattr(coduck_gh, "api", losing)
+    before = len(sync.github.requests())
+
+    status = cli.main(["gh", "sync", "run", "-j", "-y", NAME])
+
+    said = capsys.readouterr()
+    found = json.loads(said.out)
+    write = unlinks(sync, p, c) if word == "unlink" else links(sync, p, c)
+    assert (status, said.err, lost) == (0, "", ["graphql"])
+    assert steps_sent(sync, before) == [asks(sync, c), write, asks(sync, c)]
+    assert of_parent(found) == ([pushed(C, c, p, None) if word == "unlink" else pushed(C, c, None, p)], [])
+    assert (last_entry(word), found["failures"], syncdb.Db().open_steps(NAME)) == (("done", None), [], [])
+    assert (sync.github.parent_of(c), base_of(C)) == ((None, Base(None, None)) if word == "unlink" else (p, Base(P, p)))
+
+
+def test_after_a_yes_an_issue_whose_parents_changed_since_the_plan_is_skipped(sync, isolated, tmp_path, monkeypatch):
+    """Rule 905: after a yes at a terminal a sync run writes what its plan showed and no more. A local issue that
+    became a child of another issue since the plan was made changed, as one whose values changed did: it is skipped
+    and named, no step of its parent is taken, and the next sync run shows it."""
+    store, twins = family(sync, isolated)
+    p, q, c = (twins[name] for name in (P, Q, C))
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C]})
+    run_, out = going(monkeypatch)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    edited(store, twins, {P: [], Q: [C]})
+    before = len(sync.github.requests())
+
+    run_.held_to(plan)
+    run_.keep(look)
+    run_.carry(look, plan)
+    run_.report(plan)
+    during = steps_sent(sync, before)
+    after = report(sync, tmp_path)
+
+    found = json.loads(out.getvalue())
+    assert [(one.step, one.local, one.after) for one in plan.steps if one.step in syncplan.KIN] == [("link", C, p)]
+    assert (found["skipped"], of_parent(found), during) == ([{"local": C, "why": "it changed after the plan was made"}], ([], []), [])
+    assert of_parent(after) == ([pushed(C, c, None, q)], [])
+    assert (sync.github.parent_of(c), sync.github.sub_issues(p)) == (q, [])
+
+
+def test_a_step_that_makes_a_relation_is_not_taken_where_the_twin_field_of_the_parent_changed(sync, isolated, tmp_path, monkeypatch):
+    """Rule 905: a link names the twin of the local parent as the plan read it. Where the twin field of that
+    parent changed while the sync run went, the parent is skipped and named, as every issue whose twin field
+    changed is, and the link is not sent: the next sync run plans by the twin fields as they are then."""
+    store, twins = family(sync, isolated)
+    c = twins[C]
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C]})
+    run_, out = going(monkeypatch)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    sf.hand_commit(store, {f"issues/{P}.md": local(P, None, [C])}, when=None)
+    before = len(sync.github.requests())
+
+    run_.keep(look)
+    run_.carry(look, plan)
+    run_.report(plan)
+
+    found = json.loads(out.getvalue())
+    assert [one["local"] for one in found["skipped"]] == [P]
+    assert (steps_sent(sync, before), of_parent(found), sync.github.parent_of(c), base_of(C)) == ([], ([], []), None, Base(None, None))
+
+
+def test_what_the_database_keeps_of_the_parents_in_another_form_is_read_as_nothing_kept(sync, isolated, tmp_path):
+    """Rules 894 and 904: the database stays in format 1, so the versions that share it share its rows. What it
+    keeps of the parents that a look read, and of the links that the sync runs made lately, is read as nothing kept
+    where it is in another form than this version writes, as the time that the other rows of that table hold: no
+    command ends with a traceback, a sync run goes by what GitHub answers and keeps both rows anew, and coduck gh
+    sync diff says that the sync holds no parent of the pair until then."""
+    twins = family(sync, isolated, {P: [C]})[1]
+    p, c = twins[P], twins[C]
+    report(sync, tmp_path)
+    for source in (syncrun.PARENTS_READ, syncrun.PARENTS_WRITTEN):
+        syncdb.Db().keep_read(NAME, source, "2026-12-15T16:03:35Z", None)
+
+    diff = sync.run(tmp_path, "gh", "sync", "diff", "3", "parent")
+    syncdb.Db().keep_read(NAME, syncrun.PARENTS_WRITTEN, json.dumps({c: [True, 4102444800.0], p: "under"}), None)
+    syncdb.Db().keep_read(NAME, syncrun.PARENTS_READ, json.dumps({c: 7}), None)
+    found = report(sync, tmp_path)
+    again = sync.run(tmp_path, "gh", "sync", "diff", "3", "parent")
+
+    assert (diff.status, diff.out, diff.err) == (1, "", f"coduck: the GitHub sync holds no parent of both {C} and {c}: no sync config that is not retired syncs it for them\n")
+    assert (found["status"], of_parent(found), found["failures"], sync.github.parent_of(c), base_of(C)) == (0, ([], []), [], p, Base(P, p))
+    assert (again.status, again.out.splitlines()[2:4]) == (0, [f"  local   {P}", f"  github  {p}"])
+    assert json.loads(str(syncdb.Db().read_of(NAME, syncrun.PARENTS_READ)[0])) == {twins[P]: None, twins[Q]: None, c: p}

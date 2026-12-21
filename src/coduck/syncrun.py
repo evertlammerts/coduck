@@ -3317,7 +3317,9 @@ class Run:
     def relate(self, look: Look, plan: Plan) -> None:
         """Rules 902 and 905: carries out the steps of the plan that carry the parent of a pair to the other side,
         pair by pair, a pair whose twin field changed being skipped, and one whose step did not end as done being
-        left for the next look, so that the link of a move is not sent after an unlink that failed. Once the last
+        left for the next look, so that the link of a move is not sent after an unlink that failed. A step that
+        makes a relation is not taken either where the twin field of the local parent changed, since the twin that
+        the plan named for it is its twin no more. Once the last
         step of a pair is done, the choice of the user for its parent is over (rule 759). Then it commits the sync
         bases of `parent` that move without a write: of a pair whose two sides say the same, as at its first merge."""
         if not syncplan.syncs_children(self.config):
@@ -3332,7 +3334,8 @@ class Run:
             key = str(step.local)
             if key in stopped or key not in kin or self.changed(key):
                 continue
-            if not self.kin(world, by_key[key], kin[key], step):
+            above = kin[key].local if step.step == "link" else str(step.where) if step.step == "add-child" else None
+            if (above is not None and self.changed(above)) or not self.kin(world, by_key[key], kin[key], step):
                 stopped.add(key)
             elif last[key] is step:
                 with self.db.transaction():

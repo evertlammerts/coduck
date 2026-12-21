@@ -2844,7 +2844,9 @@ login`, with their own words in front.
   went between two looks, as a check that failed and passed again on its next run, is not seen. `-t SECONDS` ends
   the wait after that many seconds without news, with exit 1 and
   `coduck: no news on the pull request of OWNER:BRANCH since STATE`, a look under way finished first. A look fails
-  when gh exits with another code than 0, prints no JSON or leaves out a field: then it exits 2 with
+  when gh exits with another code than 0, prints no JSON that CoDuck can read, JSON nested deeper than it reads
+  among that, leaves out a field, or names a review without a state or a check without a status, a conclusion and a
+  state, which says nothing that could be counted: then it exits 2 with
   `coduck: the pull request cannot be read: WHY`, at once without `-s`, and with `-s` after five looks in a row
   failed or when `-t` ran out before any look worked. A head that is not `owner:branch` is a usage error, exit 2.
 

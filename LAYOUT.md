@@ -174,7 +174,9 @@ page file or fixtures file an entry of its own.
   after `checkout` from gh's words (rule 525), `gh_on_path`, `pull_base` and `viewed`; `coduck gh pr link`, the address
   of GitHub's form for a new pull request, which runs no gh (rule 527); and `coduck gh pr watch`, which at each look
   runs plain gh twice, `pr list` and `pr view`, each stopped with its group after `GH_SECONDS`, and looks every
-  `LOOK_SECONDS`, both read from the module at each turn (rule 528); and `api`, one request to GitHub's API that
+  `LOOK_SECONDS`, both read from the module at each turn (rule 528), with the one reader of the JSON of `gh pr list`
+  and `gh pr view`, `parsed` (rule 911), and the entries of an answer read one by one, `entries_of` (rule 912); and
+  `api`, one request to GitHub's API that
   `gh api` carries, stopped after `API_SECONDS`, which answers what GitHub answered whatever gh exits with
   (`ApiAnswer`) and fails as `Unreached`, a failure that goes away, where gh got no answer, but as `NoLogin`, a
   refusal that names the login, where gh ended with 4 because it has none for GitHub (rule 827). The GitHub sync

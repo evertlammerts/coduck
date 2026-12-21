@@ -1,6 +1,8 @@
-"""Rules 527 to 529: coduck gh pr link prints the address that opens GitHub's form for a new pull request, filled in,
-and needs no gh; coduck gh pr watch says how the pull request of a branch stands, and with a state it knew first waits
-for news on it, reading it with plain gh twice a look, in the user's own environment. The cases come one by one from
+"""Rules 527 to 529, 911 and 912: coduck gh pr link prints the address that opens GitHub's form for a new pull
+request, filled in, and needs no gh; coduck gh pr watch says how the pull request of a branch stands, and with a state
+it knew first waits for news on it, reading it with plain gh twice a look, in the user's own environment; JSON of gh
+nested deeper than Python's reader goes, a review that names no state and a check that names no status, no conclusion
+and no state fail a look as an answer that is no JSON does. The cases of rules 527 to 529 come one by one from
 the tests of the tools that the two commands take over. The gh of every test is the stand-in of tests/ghfixtures.py,
 whose pr list and pr view of a number answer from files that a test changes while a watch waits, and a test of the
 wait runs the command in the child Python that ghfixtures.watching gives, which looks every second."""
@@ -452,6 +454,47 @@ def test_a_look_fails_where_gh_fails_prints_no_json_or_leaves_a_field_out(forge,
 
     assert (now.status, now.out, now.err.startswith(UNREAD), first) == (2, "", True, 1), now.err
     assert (waited.status, waited.out, waited.err.startswith(UNREAD), forge.looks() - first) == (2, "", True, 5), waited.err
+
+
+# JSON nested deeper than Python's reader goes.
+NESTED = "[" * 100_000 + "]" * 100_000
+# Rules 911 and 912: what gh answers that a look cannot read, with the start of the words that say so.
+UNREADABLE = {
+    "a list nested too deep": "gh pr list gave no JSON: ",
+    "a pull request nested too deep": "gh pr view gave no JSON: ",
+    "a review that names no state": "the answer of gh pr view holds a review ",
+    "a check that names no status, no conclusion and no state": "the answer of gh pr view holds a check ",
+}
+
+
+def unreadable(forge: Forge, failure: str) -> None:
+    if failure == "a list nested too deep":
+        forge.stand_in.lists(gh.Reply(NESTED))
+        return
+    answers = {
+        "a pull request nested too deep": '{"reviews": ' + NESTED + "}",
+        "a review that names no state": viewed(412) | {"reviews": [{"author": {"login": "mallard"}, "state": "APPROVED"}, {"author": {"login": "teal"}}]},
+        "a check that names no status, no conclusion and no state": viewed(412) | {"statusCheckRollup": [{"__typename": "CheckRun", "name": "Layout"}]},
+    }
+    forge.lists([(412, "OPEN", OWNER)])
+    forge.stand_in.views(412, gh.Reply(answers[failure]))
+
+
+@pytest.mark.parametrize("failure", list(UNREADABLE))
+def test_a_look_fails_on_json_nested_too_deep_and_on_an_entry_that_names_no_state(forge, failure: str):
+    """Rule 911: JSON that gh prints nested deeper than Python's reader goes is JSON the look cannot read, for the
+    list of the pull requests and for the pull request alike. Rule 912: so is a review that names no state, and a
+    check that names no status, no conclusion and no state, since passing it over would drop what it says, and the
+    words name the entry. Each fails the look as an answer that is no JSON does, with exit 2: at once without -s, at
+    the fifth look in a row with -s, and never with a traceback."""
+    unreadable(forge, failure)
+
+    now = forge.watch()
+    first = forge.looks()
+    waited = forge.waited("-s", "none")
+
+    assert (now.status, now.out, now.err.startswith(UNREAD + UNREADABLE[failure]), "Traceback" in now.err, first) == (2, "", True, False, 1), now.err
+    assert (waited.status, waited.out, waited.err, forge.looks() - first) == (2, "", now.err, 5), waited.err
 
 
 @pytest.mark.parametrize("head", [BRANCH, f"{OWNER}:", f":{BRANCH}"], ids=["no owner and no colon", "no branch", "no owner"])

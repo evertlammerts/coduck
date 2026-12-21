@@ -3,12 +3,14 @@ of gh pr checkout joined to their letters are CoDuck's, -h among them is CoDuck'
 one without its value is a usage error before gh runs; a usage error of CoDuck's own comes before the refusal without
 gh, and the helps say so and what a watch sees. A watch whose look worked once ends with exit 1 when its time runs out
 among looks that fail, since the time ran out after a look worked, and starts no look once its time is out; a field gh
-answers as a value of another kind fails a look as a missing one does, down to each check and each review; a gh that
-does not end is stopped after GH_SECONDS and fails the look; an interrupt or SIGTERM stops the gh of the look under
-way with its group; a watch splits its head at the first colon; and a pull request whose head has no owner is
-nobody's. gh pr link reads its FILE in the folder -C names, refuses . and .. as names, and a description that is not
-UTF-8 is one that cannot be read. A page is named by its name or its file's name alone, and coduck docs runs no
-recovery of the log. The gh of every test is the stand-in of tests/ghfixtures.py."""
+answers as a value of another kind fails a look as a missing one does, down to each check and each review, and so do
+a review whose state and a check whose status, conclusion and state are missing or null, and JSON nested deeper than
+Python's reader goes, while a check that holds one of the three is read; a gh that does not end is stopped after
+GH_SECONDS and fails the look; an interrupt or SIGTERM stops the gh of the look under way with its group; a watch
+splits its head at the first colon; and a pull request whose head has no owner is nobody's. gh pr link reads its FILE
+in the folder -C names, refuses . and .. as names, and a description that is not UTF-8 is one that cannot be read. A
+page is named by its name or its file's name alone, and coduck docs runs no recovery of the log. The gh of every test
+is the stand-in of tests/ghfixtures.py."""
 
 from __future__ import annotations
 
@@ -35,6 +37,8 @@ REPO = "pond/ducks"
 OWNER = "drake"
 HEAD = f"{OWNER}:keep-split-height"
 UNREAD = "coduck: the pull request cannot be read: "
+# JSON nested deeper than Python's reader goes.
+NESTED = "[" * 100_000 + "]" * 100_000
 
 
 @pytest.fixture
@@ -288,18 +292,59 @@ def run_of(name: object, **changed: object) -> dict:
         ({"login": OWNER}, viewed(412, reviews=[{"author": {"login": 7}, "state": "APPROVED"}])),
         ({"login": OWNER}, viewed(412, reviews=[{"author": {"login": "mallard"}, "state": ["APPROVED"]}])),
         ({"login": 7}, viewed(412)),
+        ({"login": OWNER}, viewed(412, reviews=[{}])),
+        ({"login": OWNER}, viewed(412, reviews=[{"author": {"login": "mallard"}, "state": None}])),
+        ({"login": OWNER}, viewed(412, statusCheckRollup=[{}])),
+        ({"login": OWNER}, viewed(412, statusCheckRollup=[run_of("Unit"), {"__typename": "CheckRun", "name": "Layout", "status": None, "conclusion": None}])),
+        ({"login": OWNER}, '{"reviews": ' + NESTED + "}"),
     ],
-    ids=["a conclusion as a list", "a check that is null", "a name as a number", "a start as a number", "a review that is null", "an author as a number", "a review's state as a list", "an owner as a number"],
+    ids=[
+        "a conclusion as a list",
+        "a check that is null",
+        "a name as a number",
+        "a start as a number",
+        "a review that is null",
+        "an author as a number",
+        "a review's state as a list",
+        "an owner as a number",
+        "an empty review",
+        "a review whose state is null",
+        "an empty check",
+        "a check whose status and conclusion are null",
+        "a view nested too deep",
+    ],
 )
 def test_malformed_data_inside_an_answer_fails_the_look(coduck, isolated, stand_in, tmp_path, owner, view):
-    """Rule 528: what gh answers is read down to each check and each review, and anything of another kind fails the look,
-    which is said and never a traceback, and drops no entry silently."""
+    """Rules 528, 911 and 912: what gh answers is read down to each check and each review, and anything of another
+    kind fails the look, which is said and never a traceback, and drops no entry silently; so do a review that names
+    no state, a check that names no status, no conclusion and no state, and JSON nested deeper than Python's reader
+    goes."""
     stand_in.lists(listed(412, owner))
     stand_in.views(412, gh.Reply(view))
 
     done = watched(coduck, stand_in, tmp_path)
 
     assert (done.status, done.out, done.err.startswith(UNREAD), "Traceback" in done.err) == (2, "", True, False), done.err
+
+
+def test_a_check_that_holds_one_of_its_three_fields_is_read(coduck, isolated, stand_in, tmp_path):
+    """Rule 912: a check says how it stands by its status, its conclusion or its state, and one of them is enough."""
+    stand_in.lists(listed(412, {"login": OWNER}))
+    stand_in.views(412, gh.Reply(viewed(412, statusCheckRollup=[{"name": "Unit", "conclusion": "SUCCESS"}, {"name": "Layout", "status": "IN_PROGRESS"}, {"context": "ci/style", "state": "FAILURE"}])))
+
+    done = watched(coduck, stand_in, tmp_path)
+
+    assert (done.status, done.err) == (0, "")
+    assert done.out.split("\n")[2] == "checks: 1 failed (ci/style), 1 running, 1 passed"
+
+
+def test_a_list_nested_too_deep_fails_the_look(coduck, isolated, stand_in, tmp_path):
+    """Rule 911: the list of the pull requests is read as the pull request is."""
+    stand_in.lists(gh.Reply(NESTED))
+
+    done = watched(coduck, stand_in, tmp_path)
+
+    assert sf.outcome(done) == (2, "", f"{UNREAD}gh pr list gave no JSON: it is nested deeper than CoDuck reads\n")
 
 
 def test_a_watch_starts_no_look_once_its_time_is_out(coduck, isolated, stand_in, tmp_path):

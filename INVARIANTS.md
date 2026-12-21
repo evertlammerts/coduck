@@ -909,6 +909,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   session with reviews, and the file `discussions/NAME.json` of a session that discusses a thread are a contract with
   the user's status line from 1.7.0 on, which reads them to call `herdr marks line` only where something shows (rule
   537), so they change only as a change of the command does.
+- What `coduck gh pr watch` and `coduck gh pr checkout` read of gh is the JSON of `gh pr list` and `gh pr view`,
+  through one reader, `gh.parsed` (rule 911): JSON nested deeper than Python's reader goes raises `RecursionError`,
+  which is no `ValueError`, so the reader makes it one, as `herdr.parsed` does for herdr, and no answer of gh ends
+  a command with a traceback. A look of the watch fails on it as on an answer that is no JSON (`gh.Unread`, exit 2
+  and the tries of `-s`, rule 528), and the checkout says that the view printed no JSON object. A new read of that
+  JSON goes through `gh.parsed`. A look reads its answer down to each pull request, each check and each review
+  (`gh.entries_of`), and an entry of another kind fails it, since passing the entry over would drop what it says. So
+  does an entry that says nothing of how it stands (rule 912): a review that holds no text as its `state`, which
+  would be left out, and a check that holds none as its `status`, its `conclusion` or its `state`
+  (`gh.CHECK_STANDS`), which would count as running at every look; a field that is null counts as missing. A review
+  whose state is none of `gh.REVIEWED`, as one that is pending, says how it stands and is left out as before
+  (`tests/oracle/test_gh.py`, `tests/test_gh_built_more.py`).
 - `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of
   `discussions/` alone, runs neither git nor herdr, and its row runs no recovery of the log and reads no screen names
   (rule 550), so that it never takes the lock of the log. A round of the marks that cannot read the server's listing,

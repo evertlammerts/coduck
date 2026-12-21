@@ -6,8 +6,8 @@ among looks that fail, since the time ran out after a look worked, and starts no
 answers as a value of another kind fails a look as a missing one does, down to each check and each review, and so do
 a review whose state and a check whose status, conclusion and state are missing or null, and JSON nested deeper than
 Python's reader goes, while a check that holds one of the three is read, one that is null beside it counting as
-missing; a gh that does not end is stopped after GH_SECONDS and fails the look; an interrupt or SIGTERM stops the
-gh of the look under way with its group; a watch
+missing; a look that cannot be read ends with 2 also where nobody reads why; a gh that does not end is stopped after
+GH_SECONDS and fails the look; an interrupt or SIGTERM stops the gh of the look under way with its group; a watch
 splits its head at the first colon; and a pull request whose head has no owner is nobody's. gh pr link reads its FILE
 in the folder -C names, refuses . and .. as names, and a description that is not UTF-8 is one that cannot be read. A
 page is named by its name or its file's name alone, and coduck docs runs no recovery of the log. The gh of every test
@@ -357,6 +357,20 @@ def test_a_field_of_a_check_that_is_null_counts_as_missing(coduck, isolated, sta
 
     assert (done.status, done.err) == (0, "")
     assert done.out.split("\n")[2] == "checks: 0 failed, 0 running, 3 passed"
+
+
+def test_a_look_that_cannot_be_read_ends_with_2_where_nobody_reads_why(coduck, isolated, stand_in, tmp_path):
+    """Rules 528 and 910: the exit status of a look that failed is 2 whoever reads standard error."""
+    stand_in.lists(listed(412, {"login": OWNER}))
+    stand_in.views(412, gh.Reply(viewed(412, reviews=[{}])))
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        done = subprocess.run(coduck.command("gh", "pr", "watch", "-R", REPO, "-H", HEAD), cwd=tmp_path, env=os.environ | stand_in.env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=writer, text=True, timeout=60, check=False)
+    finally:
+        os.close(writer)
+
+    assert (done.returncode, done.stdout) == (2, "")
 
 
 def test_a_list_nested_too_deep_fails_the_look(coduck, isolated, stand_in, tmp_path):

@@ -18,6 +18,7 @@ from datetime import datetime
 from functools import partial, wraps
 from importlib import metadata
 from pathlib import Path
+from typing import TextIO, cast
 
 from coduck import (
     actions,
@@ -2553,31 +2554,11 @@ ROWS = {command.words: command for command in COMMANDS}
 TOP_VALUED = ("-C", "-n")
 
 
-def reader_gone() -> bool:
-    """Rule 910: whether the reader of standard output or of standard error went, each such stream silenced."""
-    gone = [stream for stream in (sys.stdout, sys.stderr) if stream is not None and watch.closed(stream)]
-    for stream in gone:
-        watch.silenced(stream)
-    return bool(gone)
-
-
-def failed(error: Exception) -> int:
-    """The words of a command that was refused or failed, on standard error, and its exit status, 1. Rule 910: where
-    the reader of standard error went, the words are dropped and the exit status stays."""
-    try:
-        print(f"coduck: {error}", file=sys.stderr)
-    except BrokenPipeError:
-        reader_gone()
-    return 1
-
-
 def carried_out(given: list[str]) -> int:
     """Rules 501, 509 and 519: a word that is no command or no verb refused, a group given no verb answered with its
     help, and every usage error refused, each with exit 2 before anything is read; then the command, on the state
     repository it works on, in one operation of git unless it is a loop, after what it checks first and the recovery
-    of the log of actions where it runs one. Rule 910: a write of the command that finds its standard output or its
-    standard error closed, since the reader went, is the end of the command, as it is of coduck watch: nothing is said
-    of it and the exit status is 0; a broken pipe of anything else fails as every failure does."""
+    of the log of actions where it runs one."""
     top = parser()
     refused_word = refusal(given)
     if refused_word is not None:
@@ -2599,20 +2580,26 @@ def carried_out(given: list[str]) -> int:
             if command.recovers:
                 actions.started()
             return run(args)
-    except BrokenPipeError as error:
-        return 0 if reader_gone() else failed(error)
     except (common.Refused, git.GitError, OSError) as error:
-        return failed(error)
+        print(f"coduck: {error}", file=sys.stderr)
+        return 1
     finally:
         git.end_batches()
 
 
 def main(argv: list[str] | None = None) -> int:
-    """The command with the arguments given, or else those it was started with: its exit status. Rule 910: what its
-    standard output and its standard error still hold as it ends is written here, however it ends, so that a reader
-    that went by then is found before the interpreter finds it: the stream is silenced and the exit status stays."""
+    """The command with the arguments given, or else those it was started with: its exit status. Rule 910: a reader
+    that closed its standard output or its standard error is no failure and ends nothing. While the command runs,
+    each of the two is a stream that a write which finds its reader gone silences (watch.Quiet), so the command goes
+    on to its end with the lines of that stream dropped, says nothing of it, and ends with the exit status it ends
+    with whoever reads; only a command that asks whether its output is closed, as coduck watch, ends on it. What the
+    two still hold as the command ends is written here, however it ends, so that a reader that went by then is found
+    before the interpreter finds it."""
+    out, err = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = (stream if stream is None else cast(TextIO, watch.Quiet(stream)) for stream in (out, err))
     try:
         return carried_out(sys.argv[1:] if argv is None else argv)
     finally:
-        watch.finished(sys.stdout)
-        watch.finished(sys.stderr)
+        sys.stdout, sys.stderr = out, err
+        watch.finished(out)
+        watch.finished(err)

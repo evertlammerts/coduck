@@ -4098,8 +4098,8 @@ class Output:
     when the program that read it is gone: nothing more is written to it then, and the watch ends once the sync
     run that goes is over."""
 
-    def __init__(self, out: TextIO) -> None:
-        self.out, self.closed = out, False
+    def __init__(self, out: TextIO | watching.Quiet) -> None:
+        self.out, self.closed = watching.quiet(out), False
 
     def say(self, lines: Iterable[str]) -> None:
         """Writes each line, flushed at once."""
@@ -4109,14 +4109,9 @@ class Output:
             for line in lines:
                 self.out.write(f"{line}\n")
                 self.out.flush()
-        except BrokenPipeError:
-            self.closed = True
-            # What the stream still buffers would fail again when the interpreter flushes it on its way out.
-            null = os.open(os.devnull, os.O_WRONLY)
-            try:
-                os.dup2(null, self.out.fileno())
-            finally:
-                os.close(null)
+                if self.out.gone:
+                    self.closed = True
+                    return
         except ValueError:
             self.closed = True
 

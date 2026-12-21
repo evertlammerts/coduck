@@ -2,10 +2,10 @@
 verb for the same action on every thing; no flag chooses what a command does; a word that is no command is refused, and
 only a near miss is named; the help lists the tree in its four groups; the caller's name and the folder stand before
 the thing; what a command of 1.5.0 printed, stored and decided by its word, its command in the tree prints, stores
-and decides alike; and a command whose reader closed its standard output or its standard error ends there, with
-nothing on standard error and exit 0. The tree, the spellings that are gone and the commands that print JSON are the
-tables of tests/commandcases.py; what 1.5.0 printed and stored is written here as its tests and tests/entrycases.py
-hold it."""
+and decides alike; and a reader that closed the standard output or the standard error of a command is no failure and
+ends nothing: the command says nothing of it, does what it does and ends with its own exit status. The tree, the
+spellings that are gone and the commands that print JSON are the tables of tests/commandcases.py; what 1.5.0 printed
+and stored is written here as its tests and tests/entrycases.py hold it."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import re
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -1097,6 +1098,8 @@ LONG_FILES = (
     | {f"issues/{n}-reed-{n}.md": sf.issue(f"Reed {n} " + "bends in the wind over the pond and stands up again " * 8, state="todo") for n in range(1, REEDS + 1)}
     | {f"issues/{REPORT}.md": sf.issue("The reeds counted one by one", state="todo", text="\n".join(f"Reed {n} stands at the north bank of the pond, a hand above the water." for n in range(1, 5001)))}
 )
+# More problems of a state repository than a pipe holds: each issue names a child that is no issue.
+MANY_PROBLEMS = sf.PRODUCTS | {f"issues/{n}-reed-{n}.md": sf.issue(f"Reed {n}", state="todo", children=[f"{n + 9000}-a-reed-that-nobody-planted-at-the-north-bank-of-the-pond"]) for n in range(1, 2501)}
 LONG_VERSION = "1.6.10"
 LONG_CHANGELOG = f"# What changed in the command\n\n## {LONG_VERSION}, 2027-03-02\n\n" + "".join(f"- `coduck reed {n}` counts reed {n} of the pond and says where it stands.\n" for n in range(1, 5001))
 NO_ISSUE = "nothing-of-that-name"
@@ -1162,7 +1165,7 @@ LONG = {
 
 @pytest.mark.parametrize("command", list(LONG))
 def test_a_command_whose_reader_closes_after_one_line_ends_quietly(coduck, isolated, tmp_path, command):
-    """Rule 910: a reader that closes the pipe, as head -1 does after the first line, is the end of the command: it
+    """Rule 910: a reader that closes the pipe, as head -1 does after the first line, is no failure: the command
     says nothing on standard error and exits 0, whatever it still had to print."""
     sf.seed(isolated, LONG_FILES)
     env = long_changelog(tmp_path) if command == "changes" else None
@@ -1226,10 +1229,24 @@ def test_a_command_that_fails_keeps_its_message_and_its_exit_status_whoever_read
     assert (sf.outcome(cut), sf.outcome(gone)) == (sf.outcome(refused), sf.outcome(refused))
 
 
-def test_a_closed_standard_error_ends_a_command_as_a_closed_standard_output_does(coduck, isolated, tmp_path):
-    """Rule 910: a command that writes a line to its standard error once the reader of that went ends there, with
-    exit 0, and prints nothing more. One that had ended already keeps its exit status, a refusal 1 and a usage error
-    2, and its words are dropped; nothing of it comes on standard output, a traceback neither."""
+def test_a_command_whose_exit_status_is_its_result_keeps_it_however_much_it_prints(coduck, isolated, tmp_path):
+    """Rule 910: the exit status says what the command found, never who read it. coduck state problems exits 1 where
+    the state repository has a problem, also where its list is longer than a pipe holds and its reader closes after
+    one line or went before it started, and says nothing of that on standard error."""
+    sf.seed(isolated, MANY_PROBLEMS)
+
+    whole = coduck(tmp_path, "state", "problems")
+    cut = cut_short(coduck, tmp_path, "state", "problems")
+    gone = unread(coduck, tmp_path, "state", "problems")
+
+    assert (whole.status, whole.err, len(whole.out.encode()) > BEYOND_A_PIPE) == (1, "", True), (whole.err, len(whole.out))
+    assert (sf.outcome(cut), sf.outcome(gone)) == ((1, whole.out[: whole.out.index("\n") + 1], ""), (1, "", ""))
+
+
+def test_a_command_keeps_its_exit_status_where_the_reader_of_its_standard_error_went(coduck, isolated, tmp_path):
+    """Rule 910: the words of a failure are dropped where nobody reads standard error, and the exit status stays: 1
+    of a wait whose time ran out, which prints its line itself, 1 of a refusal and 2 of a usage error; nothing of it
+    comes on standard output, a traceback neither."""
     sf.seed(isolated, sf.PRODUCTS | {"issues/1-reed.md": sf.issue("Reed", state="todo")})
     waiting = ("-n", WATCHER, "issue", "wait", "-t", "1", "1")
 
@@ -1241,8 +1258,38 @@ def test_a_closed_standard_error_ends_a_command_as_a_closed_standard_output_does
     no_command = unread(coduck, tmp_path, "frobnicate", gone=("err",))
 
     assert sf.outcome(heard) == (1, "", "no news on issue 1-reed\n")
-    assert sf.outcome(unheard) == (0, "", "")
+    assert sf.outcome(unheard) == (1, "", "")
     assert [sf.outcome(ran) for ran in (refused, neither, usage, no_command)] == [(1, "", ""), (1, "", ""), (2, "", ""), (2, "", "")]
+
+
+def test_a_server_whose_reader_went_serves(isolated, tmp_path):
+    """Rule 910: the line that says where the server listens is dropped where nobody reads it, and the server
+    serves, until it is asked to end, which it does with 0 as ever."""
+    sf.seed(isolated, sf.PRODUCTS)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    served = Server(tmp_path / "unread")
+    served.folder.mkdir()
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        served.proc = subprocess.Popen([sys.executable, "-m", "coduck", "server", "run", "-p", str(port)], cwd=served.folder, env=environment(), stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.PIPE, start_new_session=True)
+    finally:
+        os.close(writer)
+    served.port = port
+    try:
+        name = None
+        deadline = time.monotonic() + 20
+        while name is None and served.proc.poll() is None and time.monotonic() < deadline:
+            with contextlib.suppress(OSError):
+                name = served.get("/api/state").expect_ok().json["name"]
+            time.sleep(0.05)
+    finally:
+        served.stop()
+    assert served.proc.stderr is not None
+
+    assert (name, served.proc.returncode, served.proc.stderr.read()) == ("default", 0, b"stopped\n")
 
 
 # Rule 519: what the code decided by a command's word, it decides by the command.

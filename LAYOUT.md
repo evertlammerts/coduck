@@ -164,8 +164,9 @@ page file or fixtures file an entry of its own.
   or since a time (`since`), the line of a change (`line`) with the fields of its issue, project or review, the
   filters, and the loop (`run`), whose pause between two reads of the signal, `PAUSE`, and the seconds after which it
   looks at the refs though the signal held, `FALLBACK`, are read from the module at each turn. It also holds what
-  every command shares of an output whose reader went (rule 910): whether a stream is closed (`closed`), a closed
-  one turned to the null device (`silenced`), and the stream of a command that ended written (`finished`).
+  every command shares of an output whose reader went (rule 910): the stream that takes a write to it and keeps that
+  the reader went (`Quiet`), whether a stream is closed (`closed`), a closed one turned to the null device
+  (`silenced`), and the stream of a command that ended written (`finished`).
 - `src/coduck/wrappers.py`: the two commands that run git as the user typed it and then open a review or register a
   clone, `worktree add` and `clone`: finding the new worktree or clone and the product a clone makes; and what an open
   after git or gh shares, which `gh.py` uses too. No module of the server imports it (rule 468).
@@ -304,8 +305,8 @@ page file or fixtures file an entry of its own.
   a function that adds the arguments of each command and one that runs it. A command of an integration is a row of
   `COMMANDS` under the group named after its program, whose `first` refuses it without that program (rule 549), after
   its usage errors. The rows of `coduck gh sync` name the functions of `synccommands.py`. `main` runs the command
-  (`carried_out`) and ends one whose reader closed its standard output or its standard error without a word, with
-  exit 0 (rule 910).
+  (`carried_out`) with a `watch.Quiet` in the place of its standard output and of its standard error, so that a
+  reader that closed either ends nothing, is told of by no word and changes no exit status (rule 910).
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`) and the answer of a
   write (`written`).
 - `src/coduck/upgrade.py`: `coduck upgrade` (rules 560 to 574): the two roles (`upgrade`, `handed_over`), where a

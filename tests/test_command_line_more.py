@@ -5,7 +5,7 @@ by its own name, and stops at -h, a near miss of the third level, the help of ev
 when it is given no verb, the words passed to git after the top options, the remote of a state repository that has
 none as null in JSON, the changelog of a version with no section, the commands each hint of product register names,
 the loops, the commands that read no screen names as the table and the documents name them, a broken pipe that is
-none of the command's output, and the exit status of a command that ended before its reader was found gone."""
+none of the command's output, and the exit status of a command and the traceback of a defect where a reader went."""
 
 import json
 import os
@@ -286,25 +286,56 @@ def test_the_commands_that_read_no_names_run_while_the_names_are_equal(coduck, i
 # A child Python that runs the command line with the function that runs a command replaced by the one given.
 CHILD = "import errno\nimport sys\n\nfrom coduck import cli\n\n\n{replaced}\n\ncli.run = replaced\nsys.exit(cli.main(sys.argv[1:]))\n"
 BROKEN_ELSEWHERE = CHILD.format(replaced="def replaced(args):\n    raise BrokenPipeError(errno.EPIPE, 'Broken pipe')\n")
-ENDED_WITH_3 = CHILD.format(replaced="def replaced(args):\n    print('a line that nobody reads')\n    return 3\n")
+ENDED_WITH_3 = "def replaced(args):\n    print('a line that nobody reads\\n' * {lines}, end='')\n    return 3\n"
+DEFECT = CHILD.format(replaced="def replaced(args):\n    print('a line that somebody may read')\n    raise RuntimeError('a defect')\n")
+
+
+def unread(program: str, cwd: Path, gone: str) -> subprocess.CompletedProcess[str]:
+    """The child Python with its standard output or its standard error, as gone names it, a pipe whose reader went
+    before it started, and the other one read."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        return subprocess.run(
+            [sys.executable, "-c", program, "version"],
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=writer if gone == "out" else subprocess.PIPE,
+            stderr=writer if gone == "err" else subprocess.PIPE,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    finally:
+        os.close(writer)
 
 
 def test_a_broken_pipe_that_is_none_of_the_output_fails_as_every_failure_does(isolated, tmp_path):
-    """Rule 910: only a reader of standard output or of standard error that went ends a command quietly. A pipe to
-    another program that broke while both are read is a failure, said on standard error with exit 1."""
+    """Rule 910: only a write to standard output or to standard error that finds its reader gone is taken without a
+    word. A pipe to another program that broke is a failure, said on standard error with exit 1."""
     done = subprocess.run([sys.executable, "-c", BROKEN_ELSEWHERE, "version"], cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
 
     assert (done.returncode, done.stdout, done.stderr) == (1, "", "coduck: [Errno 32] Broken pipe\n")
 
 
-def test_a_command_that_ended_keeps_its_exit_status_where_the_reader_of_what_it_printed_went(isolated, tmp_path):
-    """Rule 910: a short line stays in the stream until the command has ended, here with 3; the reader that went is
-    found then, and the exit status stays."""
-    reader, writer = os.pipe()
-    os.close(reader)
-    try:
-        done = subprocess.run([sys.executable, "-c", ENDED_WITH_3, "version"], cwd=tmp_path, stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.PIPE, text=True, timeout=60, check=False)
-    finally:
-        os.close(writer)
+@pytest.mark.parametrize("lines", [1, 20000], ids=["a line", "more than a pipe holds"])
+def test_a_command_keeps_its_exit_status_where_the_reader_of_what_it_printed_went(isolated, tmp_path, lines):
+    """Rule 910: a short line stays in the stream until the command has ended, here with 3, and the reader that went
+    is found then; a long output finds it at a write, after which the command goes on to its end. Either way the exit
+    status is the command's own."""
+    done = unread(CHILD.format(replaced=ENDED_WITH_3.format(lines=lines)), tmp_path, "out")
 
     assert (done.returncode, done.stderr) == (3, "")
+
+
+def test_a_defect_ends_with_its_traceback_and_a_failure_whichever_reader_went(isolated, tmp_path):
+    """Rule 910: an exception that is no failure CoDuck knows is a defect, and a reader that went makes it none: with
+    nobody reading standard output it ends with 1 and its traceback, and with nobody reading standard error, where
+    the traceback cannot be said, with an exit status that is not 0."""
+    read = subprocess.run([sys.executable, "-c", DEFECT, "version"], cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
+    no_out = unread(DEFECT, tmp_path, "out")
+    no_err = unread(DEFECT, tmp_path, "err")
+
+    assert (read.returncode, read.stdout, read.stderr.startswith("Traceback"), read.stderr.endswith("RuntimeError: a defect\n")) == (1, "a line that somebody may read\n", True, True)
+    assert (no_out.returncode, no_out.stderr) == (1, read.stderr)
+    assert (no_err.returncode != 0, no_err.stdout) == (True, read.stdout)

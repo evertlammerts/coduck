@@ -586,20 +586,27 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   other reader of those exists. It ends on an interrupt with 130 and on a closed output with 0, and leaves no process
   behind: beside the batch of `cat-file` it reads objects through (`git.Batch`), it runs one git at a time; an interrupt
   ends the git that runs, and the batch ends as every command's does, from `cli.main` and from `atexit`.
-- A reader that closed the standard output or the standard error of a command is the end of that command and no
-  failure, for every command as for `coduck watch` (rule 910, `tests/oracle/test_command_line.py`). A write that
-  finds its stream closed raises `BrokenPipeError`, which `cli.carried_out` takes before any other failure: where the
-  reader of either stream went (`watch.closed`, asked of both) it answers 0 and says nothing, and a broken pipe while
-  both are read is a pipe to another program, which fails as every failure does. The interpreter writes what both
-  streams still hold on its way out and, where that fails, says so in words of its own and ends with 120; so
-  `cli.main` writes it first (`watch.finished`), however the command ended, a usage error and a help among them, and
-  the exit status stays the one the command ended with, as does the 1 of a refusal whose words find standard error
-  closed (`cli.failed`). A stream whose reader went is turned to the null device in one way, `watch.silenced`, which
-  `watch.told` uses for the watch too: what the stream still buffers is dropped there, and the stream reads as open
-  ever after, so whoever must know later that it was closed keeps that itself. A print may be the end of its
-  command, so a command prints the line of a write once the write is made: what it wrote before its output was
-  closed stays written, and what it had still to do is not done. `coduck gh sync watch` takes a closed output of
-  its lines itself (`syncrun.Output`, under "The GitHub sync") and ends with 1.
+- A reader that closed the standard output or the standard error of a command is no failure and ends nothing (rule
+  910, `tests/oracle/test_command_line.py`): the command does what it does, says nothing of the reader, and ends
+  with the exit status it would have ended with, so that the status says what the command did, never who read it or
+  how much it printed. A write that finds its stream closed raises `BrokenPipeError`, and a command that ended there
+  would leave undone what it had still to do and lose its own exit status: an upgrade would stop between two steps
+  with its service down, and a list of problems longer than a pipe holds would end with 0. So `cli.main` puts a
+  `watch.Quiet` in the place of both streams while the command runs: its `write` and its `flush`, and those of the
+  bytes under it (`buffer`), take that error, turn the stream to the null device (`watch.silenced`), where what it
+  still buffers and every later write are dropped, count as made, and keep that the reader went (`gone`). That is
+  the one place where a write to a reader that went is taken: no command catches `BrokenPipeError` for what it
+  prints, and one that reaches `cli.carried_out` is of a pipe to another program, which fails as every failure
+  does. The interpreter writes what both streams still hold on its way out and, where that fails, says so in words
+  of its own and ends with 120; so `cli.main` writes it first (`watch.finished`), however the command ended, a
+  usage error and a help among them, and the exit status stays. A silenced stream stands on the null device, which
+  the system never calls closed, so `watch.closed` answers by `gone` first, and a command that must end once
+  nobody reads its lines asks it: `coduck watch`, which ends with 0 at the line that found the reader gone
+  (`watch.told`), and `coduck gh sync watch`, which ends with 1 once its sync run is over (`syncrun.Output`, under
+  "The GitHub sync"). No other command ends on it: a server serves, a wait waits, a command that asks a question
+  waits for its answer, and a program that a command passes the terminal to gets the descriptors as they are, the
+  null device once a write of CoDuck's found the reader gone. A defect, an exception that no handler takes, is none
+  of this: it ends with its traceback and an exit status that is not 0, whichever reader went.
 - The server holds the catalog of the state repository, with the stamps of its history, for the last commit of
   `main` it read (`issues.current()`, under a lock), with the reviews it knows: their names, summaries and the refs it
   cannot read. It is a cache of a pure function of that commit and of the review refs, not state: it is keyed by the
@@ -2074,8 +2081,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   request: in `reached`, in `planned`, and in `Run.finish_creates`, where a create in doubt cannot be looked up;
   where GitHub refused the request (`Refusal`), the refusal is `Unreachable` alone and ends the watch. It ends by a
   refusal as well once its output is closed, which it learns between two sync runs as `coduck watch` does
-  (`watch.closed`) and during one from the write that fails (`syncrun.Output`): such a write is turned to the null
-  device, which reads as open ever after, so the watch must keep that it failed, and ends once the sync run is over.
+  (`watch.closed`) and during one at the line it writes (`syncrun.Output`), through the stream that takes a write
+  to a reader that went and keeps that it did (`watch.Quiet`, rule 910), and ends once the sync run is over.
   No module of the GitHub sync may look a program up (rule 580), so the watch learns that gh is gone from its row:
   before each sync run it runs again what the row checks first (`Command.first`), which `synccommands.watch_command`
   hands it.

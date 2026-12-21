@@ -1164,13 +1164,17 @@ def creates_allowed(db: Db, now: float) -> int:
 
 def known_again(db: Db, locals_: Sequence[Local], remotes: dict[str, Remote]) -> None:
     """Rules 662 and 826: a twin that was transferred into what the look read, the issues of the repository of a
-    product sync or the items of the GitHub Project of a project sync, known again with no request. An issue that
-    was transferred keeps its node id and gets a new address, which no twin field names yet. Where a twin field
-    names an address that the look did not read, and the node id that the database keeps for that address is the
-    node id of an issue the look read which no twin field names, that issue is the twin at its new place: the
-    look holds it under the address its field names too, as it holds a twin that a read by its number found
-    moved, so that the plan follows it and gives it no second local issue, also where no read by its number asks
-    for the twin, since its local issue is in no sync set."""
+    product sync or the items of the GitHub Project of a project sync, known again with no request, by its node
+    id, where GitHub keeps that id. An issue that was transferred gets a new address, which no twin field names
+    yet. Where a twin field names an address that the look did not read, and the node id that the database keeps
+    for that address is the node id of an issue the look read which no twin field names, that issue is the twin
+    at its new place: the look holds it under the address its field names too, as it holds a twin that a read by
+    its number found moved, so that the plan follows it and gives it no second local issue, also where no read by
+    its number asks for the twin, since its local issue is in no sync set.
+
+    A check of a transfer on GitHub showed a new node id. There this finds no twin: a transferred twin is followed
+    only where a look reads its old address by its number, and one that no look reads so gets a second local
+    issue, which the sync later reports as a twin that is named twice. The stand-in for GitHub keeps the node id."""
     named = {local.twin for local in locals_ if local.twin is not None}
     unnamed = {remote.node_id: address for address, remote in remotes.items() if address not in named and remote.node_id}
     for twin in sorted(named - set(remotes)) if unnamed else ():
@@ -1898,7 +1902,10 @@ def read_items(sides: Sides, look: Look, remotes: dict[str, Remote], queries: Se
 
     Rule 662: an issue that was transferred to another repository is an item still, by the address it has now, which
     no twin field names yet. The look knows such an item again as the twin it is, by its node id, as it knows an
-    issue that was transferred into the repository of a product sync (`known_again`)."""
+    issue that was transferred into the repository of a product sync (`known_again`), where GitHub keeps that id.
+    A check of a transfer on GitHub showed a new node id: there the twin is followed only where a look reads its
+    old address by its number, and one that no look reads so gets a second local issue, which the sync later
+    reports as a twin that is named twice."""
     config, db, github = sides.config, sides.db, sides.github
     members: dict[str, frozenset[str]] = {}
     for spec in named_projects(config):

@@ -3448,7 +3448,10 @@ address that no `twin` field names. A look knows it again by the node id that th
 the field names, with no request, also where its local issue is in no sync set and its twin is read by its number
 no more: the plan holds `follow the twin` for it and no create of a local issue, and once the field followed, the
 address it left is taken out of the database. Where the database holds no such address, as after it was lost, the
-issue reads as one without a local issue.
+issue reads as one without a local issue. The look knows a twin again so where GitHub keeps the node id of an
+issue that is transferred. A check of a transfer on GitHub showed a new node id: there a transferred twin is
+followed only where a look reads its old address by its number, and one that no look reads so gets a second local
+issue, which the sync later reports as a twin that is named twice.
 
 It then prints its report, made from the sync log: `sync run N of NAME`, a line for each issue created, each sync
 attribute written to GitHub (`pushed`) and locally (`pulled`), each message posted and each comment brought in,
@@ -3955,7 +3958,9 @@ that address is the node id of an item, was transferred: the look takes that ite
 with no request, so that the sync run follows it, as it follows a twin that a read by its number found moved, and
 creates no local issue for it. That holds for a twin of any local issue of the store, also one in no sync set,
 whose twin no read by number asks for. It rests on an issue keeping its node id and its item when it is
-transferred, which has not been run against GitHub.
+transferred. A check of a transfer on GitHub showed a new node id: there such a twin is followed only where a look
+reads its old address by its number, and one that no look reads so gets a second local issue, which the sync later
+reports as a twin that is named twice. Whether the item stays has not been run against GitHub.
 
 **Creates.** A new twin is created in the repository of `create_in`, and is then put into the GitHub Project by a
 request of its own, before its pair is committed; the first entry of the create in the sync log names the

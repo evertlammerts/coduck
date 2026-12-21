@@ -1299,7 +1299,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   belong to that. A twin is one issue on GitHub (rule 656): one that was transferred into the repository and that
   no plan followed yet is taken at the address the database holds it under now, by the node id that the database
   keeps for the address its twin field names, so that `known_again` knows it with no request (rule 826) and
-  nothing is asked of the address it left. The GitHub Projects that the GitHub filter names are left out of the
+  nothing is asked of the address it left, where GitHub keeps the node id of an issue that is transferred, which a
+  check on GitHub did not show, as the bullet of rule 826 says. The GitHub Projects that the GitHub filter names are left out of the
   question whether an issue passes, since a look takes the GitHub Projects of an issue from the lists of their
   items alone (rule 775). And the lists lack an issue that came to pass the filters before the day `since`. Such
   an issue gets no local issue (rule 665) and is in the sync set of GitHub all the same, which `plan` counts, and
@@ -1623,8 +1624,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   also where its local issue is in no sync set and no read by number asks for its twin: one function does that for the
   items of a GitHub Project and for the issues of a repository (`syncrun.known_again`). The address a twin left is taken
   out of the database once its field followed (`Run.follow`), and not by the look, which could not know the twin again
-  at a later look without it. That an issue keeps its node id and its item when it is transferred is the stand-in's, and
-  no more than that was run. A project sync for CoDuck names no product for a new local issue, so `at_home` gives it the
+  at a later look without it. That an issue keeps its node id and its item when it is transferred is the stand-in's.
+  Of the node id it is not what GitHub was seen to do: a check of a transfer on GitHub showed a new node id, so there
+  the look knows no twin again by it, a transferred twin is followed only where a look reads its old address by its
+  number, and one that no look reads so gets a second local issue, which the sync later reports as a twin that is
+  named twice. Whether the item stays was not run. A project sync for CoDuck names no product for a new local issue, so `at_home` gives it the
   product of its project (`syncrun.with_product`). The sync of a project was built against GitHub's published schema and
   the stand-in alone: nothing of it has been run against GitHub.
 - A look of a project sync asks GitHub for what its sync set needs, whatever the GitHub Project holds (rules 860 to
@@ -2223,7 +2227,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   issue the look read which no field names, the look holds that issue under the address the field names too, as
   it holds a twin that a read by its number found moved, and the plan follows it. The address it left stays in
   the database until then, since it alone ties the field to the node id: `Run.follow` takes it out in the
-  transaction that commits the pair at its new place. A gh that has no login for GitHub ends with 4, gh's own
+  transaction that commits the pair at its new place. The sync knows a twin again so where GitHub keeps the node
+  id of an issue that is transferred, as the stand-in for GitHub does, whose docstring says that this is not what
+  GitHub was seen to do: a check of a transfer on GitHub showed a new node id. There `known_again` finds nothing,
+  a transferred twin is followed only where a look reads its old address by its number, and one that no look
+  reads so does get a second local issue, which the sync later reports as a twin that is named twice (rule 656).
+  The code and the tests of that mechanism stay as they are. A gh that has no login for GitHub ends with 4, gh's own
   status for that, and sends nothing: `gh.api` tells it from a gh that printed no answer because it did not reach
   GitHub and raises `gh.NoLogin` (rule 827), a `common.Refused` whose words name `gh auth login` and no kind of
   `gh.Unreached`, of `syncgithub.Passing` or of `syncrun.Unreachable`. It is no failure that goes away, so

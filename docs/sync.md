@@ -160,8 +160,9 @@ of gh. The issues in `inbox` and `proposed` get none: they stay local until you 
 `complete` or `cancelled` is created and then closed.
 
 **Pair issues that exist on both sides.** Write the issue on GitHub into `twin` of the local issue, with `coduck
-issue set ISSUE twin OWNER/NAME#N`. The next sync run overwrites nothing: where the two differ, it leaves a
-conflict for each sync attribute that differs, and from then on carries what either side changes.
+issue set ISSUE twin OWNER/NAME#N`. The first sync run then overwrites nothing: it leaves a conflict for each sync
+attribute in which the two differ, each settled with `coduck gh sync take ISSUE ATTRIBUTE local`, or `github`, and
+from then on the sync carries what either side changes.
 
 **A folder of Markdown files.** With the second sync config above, `coduck gh sync run NAME` creates a twin for
 every issue file under the pattern and a file for every issue of the repository, and writes `twin` into each
@@ -396,11 +397,13 @@ where the sync config says so, the children of an issue
    they can pass, open and closed, which for a sync config without a filter is every issue of the repository (see
    "What a look of a product sync costs"). A twin that these lists cannot hold, as one in another repository or
    one that the GitHub filter does not pass, is read by its number. An issue that was transferred into
-   the repository is in that list under a new address, and the sync knows it again as the twin it is, by the id
-   GitHub gave the issue, which a transfer keeps: the `twin` field follows it, and it gets no second local issue,
-   also where its local issue is in no sync set. A project sync reads the items of its GitHub Project in the place
-   of that list (see "A project sync"), or the sub-issues of its parent issue (see "A project synced with a parent
-   issue").
+   the repository is in that list under a new address. The sync knows it again as the twin it is by the id
+   GitHub gave the issue, its node id, where GitHub keeps that id: the `twin` field then follows it, and it gets
+   no second local issue, also where its local issue is in no sync set. A check of a transfer on GitHub showed a
+   new node id, though. There a transferred twin is followed only where a look reads its old address by its
+   number, and one that no look reads so gets a second local issue, which the sync later reports as a twin that
+   is named twice. A project sync reads the items of its GitHub Project in the place of that list (see "A project
+   sync"), or the sub-issues of its parent issue (see "A project synced with a parent issue").
 4. It works out its plan. The pairs come from the `twin` fields. A local issue of the sync config without a twin
    gets one, and an issue of the repository that no local issue names gets a local issue. For each pair and each
    sync attribute, what one side changed since the two were last equal is written to the other; what both changed
@@ -979,9 +982,12 @@ exactly when its twin is an item of the GitHub Project, and a file is out of `ar
   the sync never had in the project, is not put into the GitHub Project.
 - A twin that is transferred to another repository stays an item of the GitHub Project, under its new address. The
   sync knows it again among the items by its node id, GitHub's own id of the issue, which it keeps of every twin it
-  read: the `twin` field follows the twin, and the twin gets no second local issue, also where its local issue is
-  in no sync set, as a proposed one. This rests on the issue keeping its node id and its item when it is
-  transferred, which, as all of a project sync, has not been run against GitHub.
+  read, where GitHub keeps that id: the `twin` field then follows the twin, and the twin gets no second local
+  issue, also where its local issue is in no sync set, as a proposed one. A check of a transfer on GitHub showed
+  a new node id, though: there the twin is followed only where a look reads its old address by its number, and
+  one that no look reads so gets a second local issue, which the sync later reports as a twin that is named
+  twice. That the issue keeps its item when it is transferred has, as all of a project sync, not been run against
+  GitHub.
 
 A plan shows such a step as `put into`, `take out of` or `move to`, with the project or the path, and a report
 lists it under `pushed`, for the GitHub Project, or `pulled`, for the board or the file, with the sync attribute

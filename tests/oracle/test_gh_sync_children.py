@@ -463,6 +463,36 @@ def test_a_conflict_of_the_parent_taken_locally_moves_the_twin(sync, isolated, t
     assert named.out.splitlines() == [f"{C} and {c}", "parent", f"  local   {P}", f"  github  {p}", f"  base    {P} locally, {p} on GitHub"]
 
 
+def test_a_conflict_of_the_parent_stays_an_open_item_where_the_rest_of_its_pair_is_merged_anew(sync, isolated, tmp_path, monkeypatch):
+    """Rule 902: the open item of a conflict of `parent` is that of the plan, whatever becomes of the other sync
+    attributes of its pair. A plan that merges a pair it found as a sync run does, as one whose milestone the
+    repository lacks, keeps the conflict of its parent; and so does a sync run that merges a pair again because its
+    twin changed between the look and the write: the conflict is in its report, it ends with 3, and coduck gh sync
+    take settles it."""
+    store, twins = family(sync, isolated, {P: [C]}, more={C: local(C, None, milestone="1.0")})
+    q, c = twins[Q], twins[C]
+    sf.hand_commit(store, {f"issues/{C}.md": local(C, c, milestone="1.0")}, when=None)
+    sync.github.sub_issue(q, c)
+    conflict = {"kind": "conflict", "local": C, "github": c, "attribute": "parent", "since": None}
+
+    first = planned(sync, tmp_path)
+    report(sync, tmp_path, status=(3,))
+    sf.hand_commit(store, {f"issues/{C}.md": sf.issue("The height of a row", product=ONE, state="todo", twin=c, milestone="1.0")}, when=None)
+    run_, out = going(monkeypatch)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    sync.github.edit(c, body="Written meanwhile.")
+    run_.keep(look)
+    run_.carry(look, plan)
+    status = run_.report(plan)
+    taken = sync.run(tmp_path, "gh", "sync", "take", "3", "parent", "github")
+
+    found = json.loads(out.getvalue())
+    assert conflict in first["open_items"]
+    assert [(one["attribute"], one["to"]) for one in found["pushed"]] == [("title", "The height of a row")] and C in run_.remerged
+    assert (status, [one | {"since": None} for one in found["open_items"] if one["attribute"] == "parent"]) == (3, [conflict])
+    assert (taken.status, taken.err) == (0, "")
+
+
 # ==== rule 903: one parent on GitHub, several in CoDuck
 
 
@@ -500,6 +530,101 @@ def test_of_several_local_parents_the_first_by_name_is_linked_where_the_twin_has
     assert (of_parent(first), first["local_parents"]) == (([pushed(C, c, None, p)], []), [{"local": C, "github": c, "parent": Q}])
     assert (of_parent(second), second["local_parents"]) == (([pushed(C, c, p, None), pushed(C, c, None, q)], []), [])
     assert (sync.github.parent_of(c), base_of(C), second["status"]) == (q, Base(Q, q), 0)
+
+
+def test_a_twin_that_a_colleague_unlinked_is_linked_under_the_local_parent_that_is_left(sync, isolated, tmp_path):
+    """Rule 903: the twin of a local issue with several local parents is a sub-issue of the twin of one of them
+    while it has any. A colleague who unlinks the twin on GitHub takes the local issue out of the children of the
+    parent that was merged, and the local parent that is left is then the one merged: the next round of the sync
+    run links the twin under its twin. The twin is free once it was unlinked on GitHub for each local parent."""
+    store, twins = family(sync, isolated, {P: [C], Q: [C]})
+    q, c = twins[Q], twins[C]
+    report(sync, tmp_path)
+
+    sync.github.unlink(c)
+    found = report(sync, tmp_path)
+    after = (children_of(store, P), children_of(store, Q), sync.github.parent_of(c), base_of(C))
+    sync.github.unlink(c)
+    freed = report(sync, tmp_path)
+
+    assert of_parent(found) == ([pushed(C, c, None, q)], [pushed(C, c, P, None)])
+    assert (after, found["local_parents"], found["status"]) == (([], [C], q, Base(Q, q)), [], 0)
+    assert of_parent(freed) == ([], [pushed(C, c, Q, None)])
+    assert (children_of(store, Q), sync.github.parent_of(c), base_of(C), freed["status"]) == ([], None, Base(None, None), 0)
+
+
+# ==== rule 909: a parent that is no pair of a look
+
+
+def test_a_parent_that_leaves_the_pairs_keeps_the_sync_base_of_its_children(sync, isolated, tmp_path):
+    """Rule 909: a parent that left the sync sets is no pair of the looks that follow, and equals none on both
+    sides, which is no change of either: while both sides hold the relation, the sync base of the child stays. A
+    colleague who unlinks the twin meanwhile changed GitHub's side alone, and nothing is written while the parent
+    is away. Once the parent is a pair again, the local issue is taken out of its children, as for any sub-issue
+    that was removed on GitHub: the relation does not come back from the local side."""
+    sync.github.repo(WORK)
+    twins = {name: sync.github.issue(WORK, TITLES[name], status="Todo", labels=["work"]) for name in (P, C)}
+    p, c = twins[P], twins[C]
+    sync.github.sub_issue(p, c)
+    store = gs.seeded(isolated, {P: local(P, p, [C], labels=["work"]), C: local(C, c, labels=["work"])})
+    sync.registered(NAME, gs.coduck_config(more='[sync]\nrelations = ["children"]\n\n[sync.filters]\nlabels = { any = ["work"] }\n'))
+    first = (report(sync, tmp_path)["status"], base_of(C))
+
+    sf.hand_commit(store, {f"issues/{P}.md": local(P, p, [C])}, when=None)
+    sync.github.edit(p, labels=[])
+    away = report(sync, tmp_path)
+    kept = base_of(C)
+    sync.github.unlink(c)
+    unlinked = report(sync, tmp_path)
+    still = (base_of(C), children_of(store, P))
+    sf.hand_commit(store, {f"issues/{P}.md": local(P, p, [C], labels=["work"])}, when=None)
+    sync.github.edit(p, labels=["work"])
+    back = report(sync, tmp_path)
+
+    assert (first, kept, still) == ((0, Base(P, p)), Base(P, p), (Base(P, p), [C]))
+    assert [(of_parent(one), one["open_items"], one["failures"], one["status"]) for one in (away, unlinked)] == [(([], []), [], [], 0)] * 2
+    assert of_parent(back) == ([], [pushed(C, c, P, None)])
+    assert (children_of(store, P), sync.github.parent_of(c), base_of(C), back["status"]) == ([], None, Base(None, None), 0)
+    assert sent(sync, 0, LINK, UNLINK) == []
+
+
+# ==== rule 902: a sync config that takes the place of another
+
+
+@pytest.mark.parametrize("synced", [True, False], ids=["the old one synced the children", "the old one synced no relation"])
+def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept_of_the_parents(sync, isolated, tmp_path, synced):
+    """Rule 902: the sync base and the failures of `parent` are kept under the name of a sync config. coduck gh
+    sync new -r OLD hands those of OLD to the sync config that takes its place, where both sync the children: so
+    a relation that a colleague removed on GitHub while OLD synced it is removed locally by the new one, and does
+    not come back from the local side, and a failure that stays is no failure anew. Where OLD synced no relation
+    there is nothing to hand over: the first sync run of the new one merges each relation for the first time, and
+    one that only one side holds is made on the other."""
+    sync.github.repo(NOTES)
+    away = sync.github.issue(NOTES, "In another repository")
+    store, twins = family(sync, isolated, {P: [C, X]}, config=gs.coduck_config(more=CHILDREN if synced else ""), names=(P, C, X))
+    p, c, x = (twins[name] for name in (P, C, X))
+    sync.github.sub_issue(away, x)
+    report(sync, tmp_path, status=(3,) if synced else (0,))
+    before = (sync.github.parent_of(c), kept_failures())
+    sync.github.unlink(c)
+
+    sync.registered("next", gs.coduck_config(more=CHILDREN), "-r", NAME)
+    handed = ({name: one.base.get("parent next") for one in syncdb.Db().pairs(STORE) for name in [one.local]}, [SLOT in one.base for one in syncdb.Db().pairs(STORE)], kept_failures())
+    found = report(sync, tmp_path, name="next", status=(3,))
+
+    words = {"local": X, "github": x, "attribute": "parent", "step": "link", "answer": under_another(away, X)}
+    if synced:
+        assert before == (p, [(X, SLOT, P, {"parent": away})])
+        assert handed == ({P: Base(None, None), C: Base(P, p), X: None}, [False] * 3, [(X, "parent next", P, {"parent": away})])
+        assert (of_parent(found), found["failures"]) == (([], [pushed(C, c, P, None)]), [])
+        assert (children_of(store, P), sync.github.parent_of(c)) == ([X], None)
+    else:
+        assert before == (None, [])
+        assert handed == ({P: None, C: None, X: None}, [False] * 3, [])
+        assert (of_parent(found), found["failures"]) == (([pushed(C, c, None, p)], []), [words])
+        assert (children_of(store, P), sync.github.parent_of(c)) == ([C, X], p)
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in found["open_items"]], kept_failures()) == ([("failure", X, "parent")], [(X, "parent next", P, {"parent": away})])
+    assert never_replaces(sync) and sync.github.unsent() == []
 
 
 # ==== rule 907: a relation never brings an issue into a sync set
@@ -542,19 +667,24 @@ def kept_failures() -> list[tuple[str, str | None, object, object]]:
 
 def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_it_is_freed(sync, isolated, tmp_path):
     """Rules 905 and 906: a twin that is a sub-issue of an issue outside the pairs is never taken from it. The
-    link that the local relation asks for fails for good, in words that name the other parent, as a failure of
-    `parent` of the pair, kept for the sync config with the local parent and that other parent. It stays while
-    the twin has that parent, which the look reads with the request it sends anyway: no step asks again and no
-    link is sent. A twin that was moved under a third issue fails anew, in words that name that one. Once a
-    colleague unlinked the twin, the next sync run links it, with no retry; and no request ever names what takes
-    an issue from its parent."""
+    look reads that parent with the request it sends anyway, so the plan holds no link that GitHub would refuse:
+    it names the pair among the open items that a sync run would leave, as the failure it would be, in the words
+    of that failure, which name the other parent. A sync run records that failure of `parent` of the pair, kept
+    for the sync config with the local parent and that other parent, and sends no request for it. It stays while
+    the twin has that parent: no step asks again and no link is sent. A twin that was moved under a third issue
+    fails anew, in words that name that one. Once a colleague unlinked the twin, the next sync run links it, with
+    no retry; and no request ever names what takes an issue from its parent."""
     sync.github.repo(NOTES)
     away, third = sync.github.issue(NOTES, "In another repository"), sync.github.issue(NOTES, "A third")
     twins = family(sync, isolated, {P: [C]})[1]
     p, c = twins[P], twins[C]
     sync.github.sub_issue(away, c)
 
+    plan = planned(sync, tmp_path)
+    lines = sync.run(tmp_path, "gh", "sync", "plan", NAME)
+    before = len(sync.github.requests())
     first = report(sync, tmp_path, status=(3,))
+    unasked = steps_sent(sync, before)
     kept = kept_failures()
     before = len(sync.github.requests())
     again = report(sync, tmp_path, status=(3,))
@@ -569,11 +699,13 @@ def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_
     before = len(sync.github.requests())
     mended = report(sync, tmp_path)
 
-    assert first["failures"] == [{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}]
+    assert ([one["step"] for one in plan["steps"]], plan["open_items"]) == (["found"] * 3, [{"kind": "failure", "local": C, "github": c, "attribute": "parent", "since": None, "answer": under_another(away)}])
+    assert (lines.status, lines.out.splitlines()[-2:]) == (0, ["A sync run would leave 1 open item:", f"  F {C} {c} parent: {under_another(away)}"])
+    assert (first["failures"], unasked) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}], [])
     assert kept == [(C, SLOT, P, {"parent": away})]
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], ([], [LOOK]))
     assert (status.status, status.out.splitlines()[1].split()[:4]) == (3, ["F", C, c, "parent"])
-    assert (moved["failures"], tried) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(third)}], ([asks(sync, c)], [(C, SLOT, P, {"parent": third})]))
+    assert (moved["failures"], tried) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(third)}], ([], [(C, SLOT, P, {"parent": third})]))
     assert (of_parent(mended), steps_sent(sync, before)) == (([pushed(C, c, None, p)], []), [asks(sync, c), links(sync, p, c)])
     assert (sync.github.parent_of(c), base_of(C), kept_failures(), mended["status"], mended["open_items"]) == (p, Base(P, p), [], 0, [])
     assert [one.op for one in sent(sync, 0, LINK, UNLINK)] == [LINK]
@@ -584,7 +716,7 @@ def test_the_failure_of_a_link_goes_when_the_local_relation_is_removed_or_after_
     """Rule 906: the failure of a link stays only while the local issue has the parent it had. Once the local
     relation is removed, nothing is left to link: the failure goes and the sync run ends with 0, the twin where it
     was. And coduck gh sync retry ISSUE parent makes the next sync run try a failure again, which fails as before
-    while the twin has that parent."""
+    while the twin has that parent, with no request for the link."""
     sync.github.repo(NOTES)
     away = sync.github.issue(NOTES, "In another repository")
     store, twins = family(sync, isolated, {P: [C]})
@@ -600,11 +732,37 @@ def test_the_failure_of_a_link_goes_when_the_local_relation_is_removed_or_after_
     before = len(sync.github.requests())
     removed = report(sync, tmp_path)
 
-    assert (retried.status, retried.out, tried) == (0, f"the next sync run tries again what failed for {C}: parent\n", [asks(sync, c)])
+    assert (retried.status, retried.out, tried) == (0, f"the next sync run tries again what failed for {C}: parent\n", [])
     assert [(one["step"], one["answer"]) for one in after_retry["failures"]] == [("link", under_another(away))]
     assert [entry["run"] for entry in syncdb.Db().log(NAME) if entry["step"] == "retry"] == [after_retry["run"]]
     assert (removed["status"], removed["open_items"], removed["failures"], of_parent(removed), kept_failures()) == (0, [], [], ([], []), [])
     assert (steps_sent(sync, before), sync.github.parent_of(c), base_of(C)) == ([], away, Base(None, None))
+
+
+def test_a_failure_whose_step_learnt_no_parent_stays_only_while_the_twin_has_the_parent_that_the_look_read(sync, isolated, tmp_path):
+    """Rule 906: a step whose request for the parent of the twin GitHub refused learnt no parent. Its failure is
+    kept with the parent that the look read, here none, so that the one judgement holds for it too: it stays while
+    the twin has that parent, with no request for a step, and goes once the twin has another, here the wanted one
+    that a colleague linked it under, after which both sides say the same and nothing is left."""
+    store, twins = family(sync, isolated)
+    p, c = twins[P], twins[C]
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C]})
+    sync.github.refuse(ASK, 200, {"data": {"node": None}, "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]})
+
+    first = report(sync, tmp_path, status=(3,))
+    kept = kept_failures()
+    before = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+    quiet = steps_sent(sync, before)
+    sync.github.sub_issue(p, c)
+    mended = report(sync, tmp_path)
+
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("link", "GitHub answered 403: Resource not accessible by integration")]
+    assert kept == [(C, SLOT, P, {"parent": None})]
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], [])
+    assert (mended["status"], mended["open_items"], mended["failures"], of_parent(mended), kept_failures(), base_of(C)) == (0, [], [], ([], []), [], Base(P, p))
+    assert sent(sync, 0, LINK, UNLINK) == []
 
 
 def test_a_loop_is_carried_to_github_link_by_link_until_github_refuses_the_link_that_closes_it(sync, isolated, tmp_path):
@@ -709,6 +867,38 @@ def test_a_link_that_finds_the_twin_under_the_wanted_parent_sends_nothing_and_is
     assert (status, of_parent(found), found["failures"], found["open_items"], base_of(C)) == (0, ([], []), [], [], Base(P, p))
 
 
+def test_a_link_whose_twin_came_under_another_issue_since_the_look_is_refused_by_the_step(sync, isolated, tmp_path, monkeypatch):
+    """Rules 905 and 906: a plan holds a link only for a twin that the look read with no parent, so the step of a
+    link finds its twin under another issue only where it came there between the look and the step. It asks for
+    the parent of the twin first, sends no link, and fails in the words that name that issue, as a failure of
+    `parent` kept with the local parent and that issue, which the next sync run leaves as it is, with no request
+    of a step."""
+    sync.github.repo(NOTES)
+    away = sync.github.issue(NOTES, "In another repository")
+    store, twins = family(sync, isolated)
+    p, c = twins[P], twins[C]
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C]})
+    run_, out = going(monkeypatch)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    sync.github.sub_issue(away, c)
+    before = len(sync.github.requests())
+
+    run_.keep(look)
+    run_.carry(look, plan)
+    status = run_.report(plan)
+    asked = steps_sent(sync, before)
+    before = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+
+    found = json.loads(out.getvalue())
+    assert [(one.step, one.after) for one in plan.steps if one.step in syncplan.KIN] == [("link", p)] and plan.answers == {}
+    assert (status, asked, last_entry("link")) == (3, [asks(sync, c)], ("failed", under_another(away)))
+    assert (found["failures"], kept_failures()) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}], [(C, SLOT, P, {"parent": away})])
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], steps_sent(sync, before)) == ([("failure", C, "parent")], [], [])
+    assert (sync.github.parent_of(c), never_replaces(sync), sync.github.unsent()) == (away, True, [])
+
+
 def test_a_child_and_its_parent_that_one_sync_run_creates_are_linked_in_its_next_round(sync, isolated, tmp_path):
     """Rule 905: the steps of a parent stand after the creates, and a pair that the sync run creates is no pair of
     the plan that created it. A local issue and its child that have no twin yet both get one in the first round of
@@ -748,6 +938,32 @@ def test_a_link_that_was_cut_off_is_made_once(sync, isolated, tmp_path, when):
     assert results == (["begun", "done"] if when == "after" else ["begun", "failed", "begun", "done"])
     assert of_parent(found) == ([pushed(C, c, None, p)], [])
     assert ([one.op for one in sent(sync, 0, LINK)], sync.github.parent_of(c), base_of(C), syncdb.Db().open_steps(NAME), found["status"]) == ([LINK], p, Base(P, p), [], 0)
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_move_whose_unlink_was_cut_off_is_carried_on_by_the_next_sync_run(sync, isolated, tmp_path, when):
+    """Rule 905: a move is an unlink and a link, and a sync run that stopped at the request of the unlink left
+    that step open. Where GitHub took the unlink before the stop, the next sync run finds the twin with no parent:
+    it ends the step as made, with the sync base of no parent that the step leaves, and so merges the move on, as
+    a link under the new parent, and no conflict. Where the request never came, the step is ended as never made
+    and the plan holds the whole move. Either way the twin is unlinked once and linked once after the link of
+    the first sync run."""
+    store, twins = family(sync, isolated, {P: [C]})
+    p, q, c = (twins[name] for name in (P, Q, C))
+    report(sync, tmp_path)
+    edited(store, twins, {P: [], Q: [C]})
+    sync.github.cut(UNLINK, when)
+
+    killed = run(sync, tmp_path, "-y")
+    open_ = [(step[0]["step"], step[-1]["result"]) for step in syncdb.Db().open_steps(NAME)]
+    found = report(sync, tmp_path)
+
+    results = [entry["result"] for entry in syncdb.Db().log(NAME) if entry["step"] == "unlink"]
+    assert (killed.status, open_) == (-9, [("unlink", "begun")])
+    assert results == (["begun", "done"] if when == "after" else ["begun", "failed", "begun", "done"])
+    assert of_parent(found) == ([pushed(C, c, p, None), pushed(C, c, None, q)], [])
+    assert ([one.op for one in sent(sync, 0, LINK, UNLINK)], sync.github.parent_of(c), base_of(C)) == ([LINK, UNLINK, LINK], q, Base(Q, q))
+    assert (syncdb.Db().open_steps(NAME), found["open_items"], found["failures"], found["status"]) == ([], [], [], 0)
 
 
 def test_a_sync_run_takes_its_own_link_as_made_while_github_still_answers_the_twin_without_its_parent(sync, isolated, tmp_path):

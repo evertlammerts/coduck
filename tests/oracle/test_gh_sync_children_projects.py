@@ -158,18 +158,18 @@ def test_with_a_github_project_the_children_are_synced_between_the_issues_on_the
 # ==== a project sync with a parent issue
 
 
-def parent_sync(sync: gs.Sync, isolated, issues: dict[str, tuple[str | None, list[str]]], on_board: tuple[str, ...], under: tuple[str, ...]) -> tuple[Path, str, dict[str, str]]:
-    """A project sync of the project of the tests with a parent issue, which syncs the children: the parent issue
-    with the title and the text of the project, a twin for each local issue that is given one, those named in
-    `under` as sub-issues of the parent issue, and the local issues with their children; answers the state
-    repository, the parent issue and the twins."""
+def parent_sync(sync: gs.Sync, isolated, issues: dict[str, tuple[str | None, list[str]]], on_board: tuple[str, ...], under: tuple[str, ...], relations: str = CHILDREN) -> tuple[Path, str, dict[str, str]]:
+    """A project sync of the project of the tests with a parent issue, which syncs the children, or the relations
+    given: the parent issue with the title and the text of the project, a twin for each local issue that is given
+    one, those named in `under` as sub-issues of the parent issue, and the local issues with their children;
+    answers the state repository, the parent issue and the twins."""
     sync.github.repo(WORK)
     parent = sync.github.issue(WORK, TITLE, BRIEF)
     twins = {name: sync.github.issue(WORK, TITLES[name], status="Todo") for name, (twin, _) in issues.items() if twin is not None}
     for name in under:
         sync.github.sub_issue(parent, twins[name])
     store = seeded(isolated, {name: local(name, twins.get(name), children) for name, (_, children) in issues.items()}, on_board, parent)
-    sync.registered(NAME, f'format = 1\n\n[project.coduck]\nproject = "{PROJECT}"\n\n[project.github]\nparent = "{parent}"\n\n{CHILDREN}')
+    sync.registered(NAME, f'format = 1\n\n[project.coduck]\nproject = "{PROJECT}"\n\n[project.github]\nparent = "{parent}"\n\n{relations}')
     return store, parent, twins
 
 
@@ -235,6 +235,152 @@ def test_a_sub_issue_that_a_colleague_moved_below_another_leaves_the_board_and_s
     assert (children_of(store, P), sf.file_at(store, BOARD_FILE), sync.github.parent_of(c), base_of(C)) == ([C], board(P, twin=parent), p, Base(P, p))
     assert (moved["status"], moved["failures"], moved["local_parents"]) == (0, [], [])
     assert (later["status"], of_parent(later), of_board(later), later["local_parents"], steps_sent(sync, before)) == (0, ([], []), ([], []), [], [])
+
+
+def test_an_issue_that_a_sync_run_puts_onto_the_board_stays_a_direct_sub_issue_of_the_parent_issue(sync, isolated, tmp_path):
+    """Rule 907: whether an issue is one of the board is read from the board that the plan leaves. A local issue off
+    the board that is a child of a board issue, and whose twin a colleague made a sub-issue of the parent issue, is
+    put onto the board; its twin stays a direct sub-issue, no link under the twin of its local parent is sent, which
+    GitHub would refuse, and the local relation is named as left alone, at that sync run and at the next. Both end
+    with 0 and leave no failure."""
+    store, parent, twins = parent_sync(sync, isolated, {P: ("", [C]), C: ("", [])}, (P,), (P, C))
+    p, c = twins[P], twins[C]
+
+    first = report(sync, tmp_path)
+    again = report(sync, tmp_path)
+
+    left = [{"local": C, "github": c, "parent": P}]
+    assert of_board(first) == ([], [written(C, c, False, True, "projects")])
+    assert [(one["local_parents"], of_parent(one), one["failures"], one["open_items"], one["status"]) for one in (first, again)] == [(left, ([], []), [], [], 0)] * 2
+    assert (steps_sent(sync, 0), sync.github.sub_issues(parent), sf.file_at(store, BOARD_FILE), children_of(store, P)) == ([], [p, c], board(P, C, twin=parent), [C])
+    assert syncdb.Db().failures(STORE) == []
+
+
+def test_an_issue_that_was_taken_off_the_board_is_not_linked_under_the_twin_of_its_local_parent(sync, isolated, tmp_path):
+    """Rule 907: a local issue that is taken off the board has its twin unlinked from the parent issue, and leaves
+    the pairs of the project sync with that. Its twin is not linked under the twin of the board issue that it is a
+    child of locally, in that sync run or a later one: the user asked for the issue to leave the project, and a
+    child of a board issue that does not stand on the board is not reached."""
+    store, parent, twins = parent_sync(sync, isolated, {P: ("", [C]), C: ("", [])}, (P, C), (P, C))
+    p, c = twins[P], twins[C]
+    report(sync, tmp_path)
+    edited(store, {BOARD_FILE: board(P, twin=parent)})
+
+    taken = report(sync, tmp_path)
+    later = report(sync, tmp_path)
+
+    assert (of_board(taken), of_parent(taken), taken["failures"], taken["status"]) == (([written(C, c, True, False, "projects")], []), ([], []), [], 0)
+    assert (of_board(later), of_parent(later), later["local_parents"], later["status"]) == (([], []), ([], []), [], 0)
+    assert (sync.github.parent_of(c), sync.github.sub_issues(p), children_of(store, P), base_of(C)) == (None, [], [C], None)
+    assert [one.op for one in sent(sync, 0, LINK, UNLINK)] == [UNLINK]
+
+
+def test_two_different_parents_of_a_board_issue_leave_no_open_item(sync, isolated, tmp_path):
+    """Rule 907: for an issue of the board, two different parents are no conflict to settle, since GitHub's side
+    holds. A twin that a colleague moved under the twin of a board issue and back under the parent issue, while its
+    local issue was moved to the children of another board issue, changed on both sides since the sync base: it
+    stands on the board again, its twin stays a direct sub-issue, and the local relation is left alone and named.
+    Two sync runs in a row leave no open item for it and end with 0, nothing is linked or unlinked for a parent,
+    and coduck gh sync take finds nothing to settle."""
+    store, parent, twins = parent_sync(sync, isolated, {P: ("", []), C: ("", []), X: ("", [])}, (P, C, X), (P, C, X))
+    p, c, x = (twins[name] for name in (P, C, X))
+    report(sync, tmp_path)
+    sync.github.unlink(c)
+    sync.github.sub_issue(p, c)
+    report(sync, tmp_path)
+    kept = (base_of(C), children_of(store, P), sf.file_at(store, BOARD_FILE))
+    sync.github.unlink(c)
+    sync.github.sub_issue(parent, c)
+    edited(store, {f"issues/{P}.md": local(P, p), f"issues/{X}.md": local(X, x, [C])})
+    before = len(sync.github.requests())
+
+    back = report(sync, tmp_path)
+    again = report(sync, tmp_path)
+    take = sync.run(tmp_path, "gh", "sync", "take", "2", "parent", "local")
+
+    left = [{"local": C, "github": c, "parent": X}]
+    assert kept == (Base(P, p), [C], board(P, X, twin=parent))
+    assert (of_board(back), of_parent(back)) == (([], [written(C, c, False, True, "projects")]), ([], []))
+    assert [(one["open_items"], one["conflicts"], one["failures"], one["local_parents"], one["status"]) for one in (back, again)] == [([], [], [], left, 0)] * 2
+    assert (children_of(store, P), children_of(store, X), sync.github.parent_of(c), sync.github.sub_issues(x)) == ([], [C], parent, [])
+    assert (take.status, "there is no open item to settle for the parent" in take.err, steps_sent(sync, before)) == (1, True, [])
+
+
+def test_a_product_sync_beside_a_project_synced_with_a_parent_issue_leaves_the_board_issues_where_they_are(sync, isolated, tmp_path):
+    """Rule 907: the board comes first for every sync config of the store. A product sync that syncs the children
+    pairs the issues of the board of a project synced with a parent issue too, and that parent issue is taken for
+    it, so it reads as outside. The twin of a board issue that is locally a child of another board issue is a
+    direct sub-issue of the parent issue and stays one: the product sync sends no link for it and keeps no failure,
+    names the local relation as left alone at every sync run, and ends with 0."""
+    store, parent, twins = parent_sync(sync, isolated, {P: ("", [C]), C: ("", [])}, (P, C), (P, C))
+    c = twins[C]
+    of_project = report(sync, tmp_path)
+    sync.registered("product", gs.coduck_config(more=CHILDREN))
+
+    def of_product() -> dict:
+        ran = sync.run(tmp_path, "gh", "sync", "run", "-j", "-y", "product", timeout=120)
+        assert ran.status == 0, (ran.status, ran.out, ran.err)
+        return json.loads(ran.out)
+
+    first, again = of_product(), of_product()
+
+    left = [{"local": C, "github": c, "parent": P}]
+    assert of_project["local_parents"] == left
+    assert [(one["local_parents"], of_parent(one), one["failures"], one["open_items"]) for one in (first, again)] == [(left, ([], []), [], [])] * 2
+    assert (steps_sent(sync, 0), sync.github.parent_of(c), children_of(store, P), syncdb.Db().failures(STORE)) == ([], parent, [C], [])
+
+
+# ==== rule 900: a project sync that names no relation
+
+
+def no_relation(sync: gs.Sync, isolated, mode: str) -> tuple[Path, dict[str, str], list[str]]:
+    """A project sync that names no relation, with a GitHub Project or with a parent issue, over a state that holds
+    children locally and sub-issues on GitHub: three issues on the board whose twins are in the project, the second
+    a child of the first locally, and the twin of the third a sub-issue of the twin of the first, which with a
+    parent issue a colleague moved there after the first sync run. Answers the state repository, the twins, and
+    the lines that the sync run after that prints for what it wrote."""
+    if mode == "parent":
+        store, _, twins = parent_sync(sync, isolated, {P: ("", [C]), C: ("", []), X: ("", [])}, (P, C, X), (P, C, X), relations="")
+        assert sync.run(store, "gh", "sync", "run", "-y", NAME, timeout=120).status == 0
+        sync.github.unlink(twins[X])
+        sync.github.sub_issue(twins[P], twins[X])
+        return store, twins, [f"  pulled             {X}  {twins[X]}  projects: in to out", f"  left its sync sets {X}  {twins[X]}"]
+    sync.github.repo(WORK)
+    sync.github.project(SPEC, "The split view")
+    twins = {name: sync.github.issue(WORK, TITLES[name], status="Todo") for name in (P, C, X)}
+    for address in twins.values():
+        sync.github.item(SPEC, address)
+    store = seeded(isolated, {P: local(P, twins[P], [C]), C: local(C, twins[C]), X: local(X, twins[X])}, (P, C, X), SPEC)
+    sync.registered(NAME, f'format = 1\n\n[project.coduck]\nproject = "{PROJECT}"\n\n[project.github]\nproject = "{SPEC}"\ncreate_in = "{WORK}"\n')
+    assert sync.run(store, "gh", "sync", "run", "-y", NAME, timeout=120).status == 0
+    sync.github.sub_issue(twins[P], twins[X])
+    return store, twins, ["  nothing to write"]
+
+
+@pytest.mark.parametrize("mode", ["project", "parent"], ids=["with a GitHub Project", "with a parent issue"])
+def test_a_project_sync_that_names_no_relation_asks_nothing_of_a_parent_and_syncs_none(sync, isolated, tmp_path, mode):
+    """Rule 900: on a state that holds children locally and sub-issues on GitHub, a project sync that names no
+    relation plans, sends and prints what it did before, in both of its modes: its plan holds no step of a parent,
+    no request asks for the parent of a twin or links or unlinks one, the local children and the sub-issues stay
+    as they are, and its report holds the lines it held before, with no local parent named. With a parent issue,
+    a twin that a colleague moved under another twin leaves the board, as before, and its local issue becomes no
+    child of anything."""
+    store, twins, wrote = no_relation(sync, isolated, mode)
+    p, x = twins[P], twins[X]
+    before = len(sync.github.requests())
+
+    planned = sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME)
+    first = sync.run(tmp_path, "gh", "sync", "run", "-y", NAME, timeout=120)
+    again = report(sync, tmp_path)
+
+    plan = json.loads(planned.out)
+    assert [one["step"] for one in plan["steps"]] == (["take-out"] if mode == "parent" else []) and plan["open_items"] == []
+    assert (first.status, first.out.splitlines()[1:-2], first.out.splitlines()[-1]) == (0, wrote, "Nothing is left.")
+    assert (again["pushed"], again["pulled"], again["failures"], again["open_items"], again["status"]) == ([], [], [], [], 0)
+    assert sent(sync, before, LOOK, *STEPS) == []
+    assert (children_of(store, P), sync.github.parent_of(x), sync.github.parent_of(twins[C]) is None or mode == "parent") == ([C], p, True)
+    assert [pair.base.get(SLOT) for pair in syncdb.Db().pairs(STORE) if not pair.local.startswith("project:")] == [None, None, None]
+    assert again["local_parents"] == []
 
 
 def test_the_sync_base_of_a_parent_is_kept_for_each_sync_config_apart(sync, isolated, tmp_path):

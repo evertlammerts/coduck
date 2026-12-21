@@ -547,9 +547,31 @@ def kept(found: Registration, out: TextIO) -> None:
             for read in db.connection.execute("SELECT source, since, etag FROM reads WHERE config = ?", (replaces,)).fetchall():
                 if read["source"] == found.repo or read["source"].startswith(f"{found.repo} "):
                     db.keep_read(name, read["source"], read["since"], read["etag"])
+            handed_over(db, replaces, found)
     print(f"registered sync config {name}: {local_side(found.config, found.repository)} with {github_side(found.config)}", file=out)
     if replaces is not None:
         print(f"retired sync config {replaces}, from whose last read of GitHub {name} goes on", file=out)
+
+
+def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
+    """Rule 902: hands what the sync config `replaces` kept of the parents of its pairs to the one that takes its
+    place, where both sync the children of an issue of the same local issue store: the sync base of `parent` of
+    each pair and each failure of it, which are kept under the name of a sync config (`syncplan.parent_key`), now
+    under the new name and no more under the old one. Without them the new sync config would merge every relation
+    as one with no sync base, and a relation that one side removed while the old one synced it would come back
+    from the other side. Where the old one did not sync the children it kept none, and there is nothing to hand
+    over. The file of the old one is not read, since it may be gone or changed, which is what it is replaced for."""
+    store_key = next(row["store_key"] for row in db.configs() if row["name"] == replaces)
+    if store_key != found.store_key or not syncplan.syncs_children(found.config):
+        return
+    was, now = syncplan.parent_key(replaces), syncplan.parent_key(found.name)
+    for pair in db.pairs(found.store_key):
+        if was in pair.base:
+            db.keep_pair(found.store_key, replace(pair, base={**{name: base for name, base in pair.base.items() if name != was}, now: pair.base[was]}))
+    for failure in db.failures(found.store_key):
+        if failure["attribute"] == was:
+            db.fail(found.store_key, failure["local"], now, failure["answer"], failure["local_form"], failure["github_form"])
+            db.drop_failure(found.store_key, failure["local"], was)
 
 
 def last_run(db: syncdb.Db, name: str) -> dict | None:
@@ -1612,8 +1634,10 @@ def looked(sides: Sides) -> Look:
                 stays = failure["local_form"] == syncplan.inside(config, local) and as_it_failed(failure["github_form"], member, above.get(local.twin), local.twin in anew)
         elif attribute == PART_OF:
             # Rule 906: the failure of a step of the parent stays while the local issue has the parent it had and
-            # its twin the one it had, as the look read it now, and goes with a pair whose parent is merged no more.
+            # its twin the one it had, as the look read it now, and goes with a pair whose parent is merged no more,
+            # as one that left the pairs and one that the board of rule 907 has come to hold.
             stays = key in kin and failure["local_form"] == kin[key].local and as_it_failed(failure["github_form"], False, [kin[key].above], False)
+            stays = stays and (kin[key].merged is not None or kin[key].blocked is not None)
         elif local is not None and local.values is not None and local.twin in remotes and attribute in local.values:
             remote = remotes[local.twin]
             stays = same_shape(attribute, failure["local_form"], syncvalues.described(attribute, local.values[attribute])) and same_shape(attribute, failure["github_form"], syncvalues.described(attribute, remote.values[attribute]))
@@ -1657,8 +1681,8 @@ def read_parents(sides: Sides, world: World) -> dict[str, str | None]:
     syncs the children of an issue asks at every look, by the node ids of the twins, `syncgithub.NODES` in a
     request, and that of any other sync config does not call this. A twin that GitHub cannot resolve has no
     answer, and its parent is not merged. A parent that the look holds is named in the spelling by which it holds
-    it, since GitHub reads an owner and a repository without regard to case and a plan compares addresses as they
-    are written.
+    it, and the issue that a project of the store is paired with as the World names it (rule 907), since GitHub
+    reads an owner and a repository without regard to case and a plan compares addresses as they are written.
 
     As for the board of a project synced with a parent issue (rule 875), the sync takes its own write as made: an
     issue that the sync run which goes linked or unlinked for the parent of a pair has the parent that the step
@@ -1666,7 +1690,7 @@ def read_parents(sides: Sides, world: World) -> dict[str, str | None]:
     `DOUBT_SECONDS`, which the database keeps (`Sides.place`)."""
     twins = {str(pair.local.twin): pair.remote for pair in merged_pairs(world)}
     answers = attempt(lambda: sides.github.parents([remote.node_id for remote in twins.values()]))
-    spelled = {remote.address.casefold(): remote.address for remote in world.remotes.values()}
+    spelled = {twin.casefold(): twin for twin in as_read(world.projects, world.remotes).values()} | {remote.address.casefold(): remote.address for remote in world.remotes.values()}
     written = {address: one[0] for address, one in linked_lately(sides.db, sides.name, PARENTS_WRITTEN, time.time(), is_parent).items()} | sides.placed
     found: dict[str, str | None] = {}
     for twin, remote in twins.items():
@@ -2305,20 +2329,28 @@ class Run:
         self.expected[local.key] = local.twin
         self.commit(step_id, local, read.issue, read.etag, maps, writes_field, False)
 
-    def close_writes(self, world: World) -> None:
+    def close_writes(self, world: World) -> bool:
         """Rules 741 and 742: ends the writes that an earlier sync run of this sync config began and did not
         complete, once both sides are read, each with an entry of this sync run: a write whose side holds the value
         was made, and the merge that follows moves its sync base where both sides hold it; any other never
         happened, and the plan merges its pair again. Rule 905: so is an open step of the parent of a pair, which
-        was made where the look found its side as the step was to leave it (`kin_made`)."""
+        was made where the look found its side as the step was to leave it (`kin_made`). The step that takes a
+        relation away, `unlink` or `remove-child`, is the first of a move, and the merge that follows finds no two
+        sides equal after it: so one that was made is committed with the sync base it leaves, of no parent, as it
+        is where it ends in its own sync run (`settled`), and the move is carried on by the merge with that sync
+        base. Answers whether a sync base moved so, after which the plan that was made before is made anew."""
         by_key = {local.key: local for local in world.locals}
+        moved = False
         for step in self.db.open_steps(self.name):
             first, last = step[0], step[-1]
             if syncplan.recovery(step, None, None, world.now, DOUBT_SECONDS) != "remerge":
                 continue
             local, attribute = by_key.get(first["local"]), str(first["attribute"])
             if first["step"] in syncplan.KIN:
-                if local is not None and kin_made(world, local, first):
+                if local is not None and local.twin is not None and kin_made(world, local, first) and first["step"] in ("unlink", "remove-child"):
+                    self.settled(int(first["step_id"]), local.key, local.twin, None, False, Base(None, None), self.numbered(), None, syncplan.parent_key(self.name))
+                    moved = True
+                elif local is not None and kin_made(world, local, first):
                     self.db.note(int(first["step_id"]), "done", run=self.numbered())
                 else:
                     self.db.note(int(first["step_id"]), "failed", f"{CUT_OFF} before this step was made; the parent of its pair is merged again", run=self.numbered())
@@ -2332,6 +2364,7 @@ class Run:
                 self.db.note(int(first["step_id"]), "done", run=self.numbered())
             else:
                 self.db.note(int(first["step_id"]), "failed", f"{CUT_OFF} before this write was made; its pair is merged again", run=self.numbered())
+        return moved
 
     def finish_comments(self) -> None:
         """Rule 794: finishes the steps of comments that an earlier sync run of this sync config began and did not
@@ -2446,7 +2479,8 @@ class Run:
             return self.told(replace(syncplan.plan(world), world=replace(world, locals=tuple(self.store.read()))), self.db.open_items(self.name))
         look, plan, found = planned(self.sides, True)
         self.expected = {local.key: local.twin for local in look.world.locals} | self.expected
-        self.close_writes(look.world)
+        if self.close_writes(look.world):
+            look, plan, found = planned(self.sides, True)
         self.close_edits(look.world)
         try:
             agrees = self.agreed(plan, found)
@@ -3162,7 +3196,7 @@ class Run:
         if (above is not None and above[0] == over) == inside:
             return ALREADY_UNDER.format(parent=named) if inside else NOT_UNDER.format(parent=named, where="" if above is None else f" but one of {above[1]}")
         if inside and above is not None:
-            raise common.Refused(f"its twin is a sub-issue of {above[1]} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {above[1]} there, or {way_out}")
+            raise common.Refused(syncplan.UNDER_ANOTHER.format(other=above[1], way_out=way_out))
         self.sent_for.add(node_id)
         after = self.github.add_sub_issue(over, node_id) if inside else self.github.remove_sub_issue(over, node_id)
         if (after == over) != inside:
@@ -3320,9 +3354,12 @@ class Run:
         pair by pair, a pair whose twin field changed being skipped, and one whose step did not end as done being
         left for the next look, so that the link of a move is not sent after an unlink that failed. A step that
         makes a relation is not taken either where the twin field of the local parent changed, since the twin that
-        the plan named for it is its twin no more. Once the last
-        step of a pair is done, the choice of the user for its parent is over (rule 759). Then it commits the sync
-        bases of `parent` that move without a write: of a pair whose two sides say the same, as at its first merge."""
+        the plan named for it is its twin no more. Once the last step of a pair is done, the choice of the user
+        for its parent is over (rule 759). A link that the plan left out since the look read the twin under an
+        issue outside the pairs (`Kin.blocked`) is the failure it would be: a step of this sync run that failed,
+        in the words that name that issue, and a failure of `parent` kept with the local parent and that issue,
+        with no request sent for it. Then it commits the sync bases of `parent` that move without a write: of a
+        pair whose two sides say the same, as at its first merge."""
         if not syncplan.syncs_children(self.config):
             return
         world = look.world
@@ -3341,6 +3378,11 @@ class Run:
             elif last[key] is step:
                 with self.db.transaction():
                     choice_written(self, key, step)
+        for key, one in kin.items():
+            if one.blocked is not None and one.local is not None and not self.changed(key):
+                over = syncplan.place(world, str(by_key[one.local].twin))
+                step = Step("link", key, syncplan.place(world, str(by_key[key].twin)), PART_OF, None, over, over, None)
+                self.fail(self.begin(step), step, syncplan.stopped(key, one), one.local, under(one.blocked))
         self.rebased(syncplan.parent_key(self.name), {key: one.merged for key, one in kin.items() if one.merged is not None})
 
     def kin(self, world: World, local: Local, held: syncplan.Kin, step: Step) -> bool:
@@ -3357,12 +3399,13 @@ class Run:
         for a later round of this sync run, which takes it up where it plans the same step, or for the next sync
         run, which ends it once both sides are read (`close_writes`). One that stays is a failure of `parent` of
         the pair, kept for the sync config with the local parent that was merged and the parent that the step found
-        the twin under (`under`), so that it stays only while both are so (rule 906); GitHub's own refusal of a
-        link, as of one that would close a loop, is kept with GitHub's words. A step that is done is committed with
-        the sync base it leaves, in one transaction (`settled`), and the sync run keeps the parent that a write to
-        GitHub left the twin under, for the looks that follow (`Sides.place`). Rule 891 holds here as for the
-        board: a link that found the twin under the wanted parent sent nothing, which its last entry says and no
-        report lists, unless a request of the step may have made it so."""
+        the twin under (`under`), or where the step learnt none, as one whose request for that parent GitHub
+        refused, the parent that the look read, so that it stays only while both are so (rule 906); GitHub's own
+        refusal of a link, as of one that would close a loop, is kept with GitHub's words. A step that is done is
+        committed with the sync base it leaves, in one transaction (`settled`), and the sync run keeps the parent
+        that a write to GitHub left the twin under, for the looks that follow (`Sides.place`). Rule 891 holds here
+        as for the board: a link that found the twin under the wanted parent sent nothing, which its last entry
+        says and no report lists, unless a request of the step may have made it so."""
         key, run = local.key, self.numbered()
         remote = world.remotes[str(local.twin)]
         to_github, inside = step.step in syncplan.KIN_ON_GITHUB, step.step in ("link", "add-child")
@@ -3376,14 +3419,14 @@ class Run:
         store = self.store
 
         def forms() -> tuple[object, object]:
-            return held.local, self.found_out(remote.node_id) if to_github else under(held.above)
+            return held.local, under(self.above[remote.node_id] if to_github and remote.node_id in self.above else held.above)
 
         try:
             if to_github:
                 over = next((one.node_id for one in world.remotes.values() if one.address == step.where), None)
                 if over is None:
                     raise common.Refused(f"the look read no issue at {step.where}, which the twin was to be {'linked under' if inside else 'unlinked from'}")
-                found = attempt(lambda: self.set_child(remote.node_id, inside, (over, str(step.where)), f"take {key} out of the children of {held.local}"))
+                found = attempt(lambda: self.set_child(remote.node_id, inside, (over, str(step.where)), syncplan.OUT_OF_THE_CHILDREN.format(child=key, parent=held.local)))
             elif not isinstance(store, CoduckStore):
                 raise common.Refused("the children of an issue are synced for issues in CoDuck alone")
             elif store.nest(str(step.where), key, inside) != inside:
@@ -3570,9 +3613,10 @@ class Run:
         """Rules 730, 751 and 755: ends a sync run that carried a plan out: the open items it leaves are kept, with
         an entry of the sync log for each conflict, merged text that waits and twin that is gone which arose in it,
         the choices of the user that have nothing left to settle are dropped, and the report is made and printed
-        (`told`)."""
+        (`told`). The open items of a pair that was merged again take the place of those the plan held for it, but
+        for a conflict of its parent, which that merge does not hold (rule 902)."""
         had = {(item["kind"], item["local"], item["github"], item["attribute"]) for item in self.db.open_items(self.name)}
-        items = [item for item in plan.open_items if item["local"] not in self.remerged or item["kind"] not in syncplan.OPEN]
+        items = [item for item in plan.open_items if item["local"] not in self.remerged or item["kind"] not in syncplan.OPEN or item["attribute"] == PART_OF]
         for item in (*(one for found in self.remerged.values() for one in found), *self.arisen):
             if item not in items:
                 items.append(item)
@@ -3711,7 +3755,8 @@ def as_a_sync_run_merges(plan: Plan, checks: Checks) -> Plan:
     open items of its merge by that sync base take the place of those the plan holds for it, so that a plan holds
     the writes a sync run makes and the open items it leaves. That merge reads the milestone as unchanged and every
     other sync attribute as the plan did, so it holds no step and no open item that the plan lacks: of what the
-    plan holds for the pair, what this merge holds too stays where it is."""
+    plan holds for the pair, what this merge holds too stays where it is. Rule 902: the parent of a pair is none of
+    the sync attributes that this merge holds, so the open item of a conflict of it stays as the plan has it."""
     world = plan.world
     there = {local.key: local for local in world.locals}
     steps, items = plan.steps, plan.open_items
@@ -3726,7 +3771,7 @@ def as_a_sync_run_merges(plan: Plan, checks: Checks) -> Plan:
             continue
         _, _, again, left = merged_alone(world, pair, remote.address)
         steps = tuple(step for step in steps if step.local != key or step.step not in OF_A_PAIR or step in again)
-        items = tuple(item for item in items if item["local"] != key or item["kind"] not in syncplan.OPEN or item in left)
+        items = tuple(item for item in items if item["local"] != key or item["kind"] not in syncplan.OPEN or item["attribute"] == PART_OF or item in left)
     return replace(plan, steps=steps, open_items=items)
 
 
@@ -4361,9 +4406,10 @@ def kin_differences(db: syncdb.Db, configs: Sequence[tuple[dict, Config]], local
         twins = {one.key: str(one.twin) for one in locals_ if one.twin in kept}
         spelled = {address.casefold(): address for address in twins.values()}
         above = None if kept[twin] is None else spelled.get(str(kept[twin]).casefold(), str(kept[twin]))
-        chosen = syncplan.local_parent(here.parents, twins, above, local)[0]
+        held = base.get(syncplan.parent_key(row["name"]))
+        chosen = syncplan.local_parent(here.parents, twins, above, local, held.local if held is not None and isinstance(held.local, str) else None)[0]
         equal = above not in twins.values() if chosen is None else twins[chosen] == above
-        return [] if differing and equal else [Difference(PART_OF, chosen, kept[twin], base.get(syncplan.parent_key(row["name"])))]
+        return [] if differing and equal else [Difference(PART_OF, chosen, kept[twin], held)]
     return []
 
 

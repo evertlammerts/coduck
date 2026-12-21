@@ -104,7 +104,6 @@ FIRST = [
     ("the local issue holds a parent and its twin none: the twin is linked", (A,), None, [link(B, H, G)], Base(A, G), "push"),
     ("the twin holds a parent and the local issue none: the local issue becomes a child", (), G, [add(B, H, A)], Base(A, G), "pull"),
     ("the twin is under an issue outside the pairs, and the local issue holds no parent: nothing differs", (), OUTSIDE, [], Base(None, None), "equal"),
-    ("the twin is under an issue outside the pairs, and the local issue holds a parent: the link is planned, and the sync run fails it", (A,), OUTSIDE, [link(B, H, G)], Base(A, G), "push"),
 ]
 
 
@@ -120,6 +119,32 @@ def test_a_pair_without_a_sync_base_of_its_parent_is_merged_for_the_first_time(l
     assert merged is not None
     assert (of_parent(plan), items(plan), merged.outcome, merged.base) == (steps, [], outcome, left)
     assert [one.base for one in plan.steps if one.step in syncplan.KIN] == [left] * len(steps)
+
+
+def under_another(other: str, child: str, parent: str) -> str:
+    """What the link of a twin that is a sub-issue of another issue is refused with."""
+    return f"its twin is a sub-issue of {other} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {other} there, or take {child} out of the children of {parent}"
+
+
+@pytest.mark.parametrize("was", [None, Base(None, None)], ids=["with no sync base", "with a sync base of no parent"])
+def test_a_link_that_an_issue_outside_the_pairs_stops_is_no_step_but_the_failure_a_sync_run_would_make(was):
+    """Rule 905: where the local issue holds a parent and the look read its twin under an issue outside the pairs,
+    GitHub will not take the link, and the sync never takes a twin from another parent. So the plan holds no link:
+    the pair is not merged, and its open item is the failure that a sync run would make of it, with the words of
+    that failure, which name the other parent. The document of the plan gives those words in `answer`, its lines
+    after the line of the open item, and the local parent is not named as one that is left alone."""
+    pairs = [synced(A, G), synced(B, H) if was is None else base(B, H, was.local, was.github)]
+    found = world([issue(A, G), issue(B, H, A)], [pc.remote(G), pc.remote(H)], pairs, {H: OUTSIDE})
+    plan = syncplan.plan(found)
+
+    one = kin(found)[B]
+    words = under_another(OUTSIDE, B, A)
+    document = syncplan.plan_json(plan, {})
+    assert (of_parent(plan), items(plan), plan.local_parents) == ([], [("failure", B, H, "parent")], ())
+    assert (one.merged, one.blocked, one.local, one.github, one.above) == (None, OUTSIDE, A, None, OUTSIDE)
+    assert plan.answers == {(B, "parent"): words}
+    assert document["open_items"] == [{"kind": "failure", "local": B, "github": H, "attribute": "parent", "since": None, "answer": words}]
+    assert syncplan.plan_lines(document, {})[1:] == ["A sync run would write nothing to either side.", "A sync run would leave 1 open item:", f"  F {B} {H} parent: {words}"]
 
 
 def test_two_different_parents_without_a_sync_base_are_a_conflict_that_a_choice_settles():
@@ -229,6 +254,85 @@ def test_a_local_issue_with_several_parents_is_else_merged_with_the_first_by_the
 
     assert of_parent(plan) == [link(C, J, H)]
     assert plan.local_parents == ({"local": C, "github": J, "parent": ten},)
+
+
+HELD = [
+    ("GitHub moved the twin under the twin of a third pair: the local issue is moved", (A, B), Base(B, H), J, [remove(D, K, B), add(D, K, C)], (A,)),
+    ("the same where the parent of the sync base is the first by name", (A, B), Base(A, G), J, [remove(D, K, A), add(D, K, C)], (B,)),
+    ("GitHub unlinked the twin: the local issue leaves the parent that the sync base holds", (A, B), Base(B, H), None, [remove(D, K, B)], (A,)),
+    ("a pair that comes first by name was added: the parent of the sync base stays the one merged", (A, B), Base(B, H), H, [], (A,)),
+    ("the local issue left the parent of the sync base: the first by name of those left is merged", (A, C), Base(B, H), H, [unlink(D, K, H), link(D, K, G)], (C,)),
+]
+
+
+@pytest.mark.parametrize(("local_parents", "was", "above", "steps", "others"), [case[1:] for case in HELD], ids=[case[0] for case in HELD])
+def test_of_several_local_parents_the_one_that_the_sync_base_holds_is_merged_before_the_first_by_name(local_parents, was, above, steps, others):
+    """Rules 902 and 903: where the parent on GitHub is the twin of none of the local parents, the local parent
+    that the sync base holds is the value of the local side, before the first by the order of names. So a change
+    that GitHub alone made is read as one whatever the names of the parents are: the local issue leaves the parent
+    that GitHub took it from, and no conflict is left for a change of one side. The others are left alone."""
+    locals_ = [issue(A, G), issue(B, H), issue(C, J), issue(D, K, *local_parents)]
+    remotes = [pc.remote(G), pc.remote(H), pc.remote(J), pc.remote(K)]
+    pairs = [synced(A, G), synced(B, H), synced(C, J), base(D, K, was.local, was.github)]
+    found = world(locals_, remotes, pairs, {K: above})
+
+    plan = syncplan.plan(found)
+
+    assert (of_parent(plan), items(plan)) == (steps, [])
+    assert kin(found)[D].others == others
+
+
+# Rule 909: a sync base whose parent is no pair of this look, or no pair of the store any more.
+
+AWAY = [
+    ("both sides hold the relation still: nothing is merged, and the sync base stays", (A,), G, [], [], "equal", None, ()),
+    ("GitHub unlinked the twin: nothing is written, and the sync base stays until the parent is a pair again", (A,), None, [], [], "equal", None, ()),
+    ("GitHub moved the twin under the twin of a pair: the local issue becomes a child of that one too", (A,), H, [add(C, J, B)], [], "pull", Base(B, H), ()),
+    ("the local issue left the parent: nothing is written, and the sync base stays", (), G, [], [], "equal", None, ()),
+    ("the local issue moved to a pair: its link is stopped by the parent that the twin still has", (B,), G, [], [("failure", C, J, "parent")], None, None, ()),
+    ("the local issue became a child of a pair too: that one is left alone and named", (A, B), G, [], [], "equal", None, (B,)),
+    ("both sides let go of the relation: the sync base moves", (), None, [], [], "both", Base(None, None), ()),
+    ("both sides moved to the same pair: the sync base moves", (B,), H, [], [], "both", Base(B, H), ()),
+]
+
+
+@pytest.mark.parametrize(("local_parents", "above", "steps", "open_", "outcome", "left", "others"), [case[1:] for case in AWAY], ids=[case[0] for case in AWAY])
+def test_while_the_parent_of_the_sync_base_is_no_pair_a_side_that_still_holds_it_is_unchanged(local_parents, above, steps, open_, outcome, left, others):
+    """Rule 909: the parent that the sync base of a pair names can be no pair of a look, as one that left the sync
+    sets or whose twin could not be read. It then equals none on both sides, which is no change of either: each
+    side is read by the relation itself, unchanged while the local issue is a child of that local parent and
+    while the twin has that parent on GitHub. While either is so, the sync base stays and no step names that
+    parent, so that the change of the other side is carried once the parent is a pair again, and a relation that
+    one side removed meanwhile does not come back from the other. What a side came to hold among the pairs of the
+    look is merged as for a pair with no sync base."""
+    locals_ = [issue(A, G), issue(B, H), issue(C, J, *local_parents)]
+    pairs = [synced(A, G), synced(B, H), base(C, J, A, G)]
+    found = world(locals_, [pc.remote(H), pc.remote(J)], pairs, {J: above}, failed={(A, "twin"): "GitHub answered 403"})
+
+    plan = syncplan.plan(found)
+    one = kin(found)[C]
+
+    assert (of_parent(plan), [entry for entry in items(plan) if entry[3] == "parent"]) == (steps, open_)
+    assert (None if one.merged is None else (one.merged.outcome, one.merged.base), one.others) == (None if outcome is None else (outcome, left), others)
+    assert plan.local_parents == tuple({"local": C, "github": J, "parent": parent} for parent in others)
+    assert (one.blocked, sorted(kin(found))) == (G if outcome is None else None, [B, C])
+
+
+def test_a_sync_base_whose_parent_is_no_pair_of_the_store_any_more_is_none():
+    """Rule 909: the sync base of a parent names a relation between two pairs, and holds while those two are a
+    pair of the store, by the twin field of that local issue. A local parent that was deleted and whose twin got a
+    new local issue, and one that names another twin by now, are that pair no more: the child is merged as a pair
+    with no sync base, so that its twin under the same issue on GitHub makes it a child of the new local issue,
+    and the child of a parent with a new twin has its twin linked under that one. Nothing is unlinked and no child
+    is taken out for a parent that was deleted or paired anew."""
+    new, other = "20-the-list-again", f"{pc.REPO}#50"
+    again = world([issue(new, G), issue(C, J)], [pc.remote(G), pc.remote(J)], [synced(new, G), base(C, J, A, G)], {J: G})
+    anew = world([issue(A, other), issue(C, J, A)], [pc.remote(other), pc.remote(J)], [synced(A, other), base(C, J, A, G)], {J: None})
+
+    assert of_parent(syncplan.plan(again)) == [add(C, J, new)]
+    assert of_parent(syncplan.plan(anew)) == [link(C, J, other)]
+    assert [syncplan.standing(found, Base(A, G)) for found in (again, anew)] == [None, None]
+    assert syncplan.standing(world([issue(A, G)], [pc.remote(G)]), Base(A, G)) == Base(A, G)
 
 
 def test_a_parent_that_the_sync_config_does_not_pair_is_no_parent_on_either_side():
@@ -359,6 +463,88 @@ def test_a_sub_issue_that_was_moved_below_another_on_github_arrives_as_a_child_o
 
     assert shown(plan.steps) == [step("take-out", B, H, "projects", True, False, BOARD), add(B, H, A)]
     assert sorted(kin(found)) == [A, B] and plan.local_parents == ()
+
+
+def parent_config() -> syncconfig.Config:
+    """A project sync of the board with the parent issue, which syncs the board and the children."""
+    return pc.config("coduck", root="project", project=BOARD, create_product=pc.PRODUCT, repo=None, parent=PARENT_ISSUE, fields=pc.FIELDS | {"projects"}, relations=CHILDREN)
+
+
+def on_the_board(config: syncconfig.Config, key: str, twin: str) -> syncplan.Cached:
+    """A pair whose sync base says that both of its issues are in the project."""
+    return syncplan.Cached(key, twin, {**synced(key, twin).base, syncplan.projects_key(config): Base(True, True)}, None)
+
+
+def test_an_issue_that_the_plan_puts_onto_the_board_keeps_its_local_relation_local():
+    """Rule 907: whether an issue is one of the board is read from the board that the plan leaves, not from the
+    local board alone. A local issue off the board whose twin a colleague made a sub-issue of the parent issue is
+    put onto the board by the merge of `projects`, and its twin stays a direct sub-issue: no link under the twin
+    of its local parent is planned, which GitHub would refuse, and the local relation is named as left alone."""
+    config = parent_config()
+    locals_ = [issue(A, G, boards=(BOARD,)), issue(B, H, A)]
+    remotes = [pc.remote(G, projects=(PARENT_ISSUE,)), pc.remote(H, projects=(PARENT_ISSUE,))]
+    found = pc.world(config, locals_, remotes, [on_the_board(config, A, G), synced(B, H)], parents={G: PARENT_ISSUE, H: PARENT_ISSUE})
+
+    plan = syncplan.plan(found)
+
+    assert shown(plan.steps) == [step("put-in", B, H, "projects", False, True, BOARD)]
+    assert (items(plan), plan.local_parents, kin(found)[B].merged, kin(found)[B].blocked) == ([], ({"local": B, "github": H, "parent": A},), None, None)
+
+
+def test_an_issue_that_was_taken_off_the_board_is_not_linked_under_the_twin_of_its_local_parent():
+    """Rule 907: a local issue that was taken off the board has its twin unlinked from the parent issue by the
+    merge of `projects`. Its twin is a direct sub-issue at this look still, so no link under the twin of its local
+    parent is planned: the issue leaves the pairs of the project sync, and its local relation stays as it is."""
+    config = parent_config()
+    locals_ = [issue(A, G, boards=(BOARD,)), issue(B, H, A)]
+    remotes = [pc.remote(G, projects=(PARENT_ISSUE,)), pc.remote(H, projects=(PARENT_ISSUE,))]
+    found = pc.world(config, locals_, remotes, [on_the_board(config, A, G), on_the_board(config, B, H)], parents={G: PARENT_ISSUE, H: PARENT_ISSUE})
+
+    plan = syncplan.plan(found)
+
+    assert shown(plan.steps) == [step("take-out", B, H, "projects", True, False, PARENT_ISSUE)]
+    assert (items(plan), plan.local_parents) == ([], ({"local": B, "github": H, "parent": A},))
+
+
+def test_a_board_issue_of_another_sync_config_of_the_store_keeps_its_local_relation_local():
+    """Rule 907: the board comes first for every sync config of the store. A product sync that syncs the children
+    pairs the issues of a board too, and the parent issue of that project is taken for it, so it reads as outside.
+    A twin that is a sub-issue of the issue which a project of the store is paired with, and the twin of a local
+    issue that stands on the board of such a project, is not linked under the twin of its local parent: the local
+    relation is named as left alone, and is no failure. A twin under any other issue outside the pairs stops its
+    link as a failure."""
+    locals_ = [issue(A, G), issue(B, H, A), issue(C, J, A, boards=(BOARD,)), issue(D, K, A)]
+    remotes = [pc.remote(G), pc.remote(H), pc.remote(J), pc.remote(K)]
+    pairs = [synced(A, G), synced(B, H), synced(C, J), synced(D, K)]
+    found = world(locals_, remotes, pairs, {G: PARENT_ISSUE, H: PARENT_ISSUE, K: OUTSIDE}, projects={syncplan.project_key(BOARD): PARENT_ISSUE})
+
+    plan = syncplan.plan(found)
+
+    assert (of_parent(plan), items(plan)) == ([], [("failure", D, K, "parent")])
+    assert plan.local_parents == ({"local": B, "github": H, "parent": A}, {"local": C, "github": J, "parent": A})
+    assert of_parent(syncplan.plan(replace(found, projects={}))) == [link(C, J, G)]
+
+
+@pytest.mark.parametrize("taken", [None, "local"])
+def test_a_conflict_of_the_parent_of_a_board_issue_is_none_to_settle(taken):
+    """Rule 907: for an issue of the board, two different parents are no conflict to settle, since GitHub's side
+    holds: its twin is a direct sub-issue of the parent issue, or a sub-issue of the twin of another board issue
+    that a colleague moved it under, and no link is planned for it. So no open item is left, with the local side
+    taken or with no choice: the local relation is left alone and named. With GitHub's side taken, the local issue
+    is moved, as the two local steps are planned for a board issue as for any pair."""
+    config = parent_config()
+    locals_ = [issue(A, G, boards=(BOARD,)), issue(B, H, boards=(BOARD,)), issue(C, J, A, boards=(BOARD,))]
+    remotes = [pc.remote(G, projects=(PARENT_ISSUE,)), pc.remote(H, projects=(PARENT_ISSUE,)), pc.remote(J)]
+    pairs = [on_the_board(config, A, G), on_the_board(config, B, H), on_the_board(config, C, J)]
+    choice = {} if taken is None else {(C, "parent"): Taken(taken, None)}
+    found = pc.world(config, locals_, remotes, pairs, parents={G: PARENT_ISSUE, H: PARENT_ISSUE, J: H}, taken=choice)
+
+    plan = syncplan.plan(found)
+    theirs = syncplan.plan(replace(found, taken={(C, "parent"): Taken("github", None)}))
+
+    assert shown(plan.steps) == [step("take-out", C, J, "projects", True, False, BOARD)]
+    assert (items(plan), plan.local_parents) == ([], ({"local": C, "github": J, "parent": A},))
+    assert of_parent(theirs) == [remove(C, J, A), add(C, J, B)]
 
 
 # Rule 905: the documents of a plan and of a report, and what the next sync run does with an open step.

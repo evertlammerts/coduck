@@ -753,11 +753,11 @@ def test_a_blocker_whose_twin_was_transferred_or_deleted_on_github_is_not_remove
         sync.github.delete(c)
     before = len(sync.github.requests())
 
-    found = report(sync, tmp_path, status=(0, 3))
-    again = report(sync, tmp_path, status=(0, 3))
+    found = report(sync, tmp_path)
+    again = report(sync, tmp_path)
 
     assert of_blockers(first) == ([written(P, p, None, c)], [])
-    assert [(of_blockers(one), [entry for entry in one["failures"] if entry["attribute"] == "blocked-by"]) for one in (found, again)] == [(([], []), [])] * 2
+    assert [(of_blockers(one), one["failures"], one["open_items"]) for one in (found, again)] == [(([], []), [], [])] * 2
     assert (blockers_of(store, P), base_of(P), writes_sent(sync, before)) == ([C], held((C,), (c,)), [])
     assert sync.github.blocked_by(p) == ([now] if what == "transferred" else [])
 

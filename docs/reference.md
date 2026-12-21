@@ -3143,9 +3143,11 @@ repository, the GitHub Project or the parent issue; with `-r OLD` the line of
 the sync config it retired; and then what a first sync run would do, as `coduck gh sync plan NAME` prints it, with
 the same links. Where that plan cannot be made just then, as where gh does not reach GitHub at that moment, it
 prints `the plan of a first sync run cannot be made now: WHY; coduck gh sync plan NAME prints it` in its place and
-ends with 0 all the same, since the sync config is registered. Its checks send each of their requests once. That
-plan is made after them as `coduck gh sync plan` makes one, from a look of its own, which asks GitHub again for
-the login and for the repository, the GitHub Project or the parent issue. It needs gh on the PATH.
+ends with 0 all the same, since the sync config is registered. Its checks and that plan send each request that
+reads one thing by its name once: the login, the repository, the parent issue or the GitHub Project, and the issue
+statuses of a repository. The plan is made after the checks, from a look of its own, which takes what GitHub
+answered them and reads its lists anew, as that of the issues, of the items or of the sub-issues. It needs gh on the
+PATH.
 
 It is refused, with exit 1 and nothing registered, where one of these does not hold, checked in this order, those
 that ask GitHub nothing first:

@@ -1758,9 +1758,8 @@ anew by each. Where `setup` does not take an answer of yours because of what Git
 which your login may not write issues or a GitHub Project that it may not change, it forgets what it read, so that
 the same answer is read anew once you mended that on GitHub. After the yes the checks of `new` run once more and
 ask GitHub again, each thing once: they are there to find what changed while you read and answered, as a repository
-that turned public. The checks of `coduck gh sync new` ask GitHub once for each such thing too; the plan of a first
-sync run that it prints after them is made from a look of its own, as `coduck gh sync plan` makes one, and asks
-again.
+that turned public. `coduck gh sync new` asks GitHub once for each such thing too, for its checks and for the plan
+of a first sync run that it prints after them: that plan takes what the checks read and reads its lists anew.
 
 ```
 $ coduck gh sync setup

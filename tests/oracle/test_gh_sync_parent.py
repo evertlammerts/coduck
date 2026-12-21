@@ -877,6 +877,22 @@ def test_new_registers_a_project_sync_with_a_parent_issue_and_writes_nothing(syn
     assert (sf.main(store), sync.github.holds()) == (before_local, before)
 
 
+def test_new_sends_each_of_its_reads_once_for_a_parent_issue(sync, isolated, tmp_path):
+    """Rule 893: new reads GitHub for its checks and then for the plan of a first sync run that it prints, and a
+    request that reads one thing by its name is sent once for the two: the checks read the login, the parent
+    issue, the issue statuses of its repository and that repository, and the plan, whose look asks for the login
+    and reads the parent issue by its number again, with no tag since the database holds none, sends the list of
+    the sub-issues alone."""
+    parent = hub(sync)
+    child(sync, "From work")
+    seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+
+    ran = sync.run(tmp_path, "gh", "sync", "new", NAME, sync.written(NAME, parent_config()))
+
+    assert (ran.status, ran.err, [row["name"] for row in syncdb.Db().configs()]) == (0, "", [NAME])
+    assert came(sync, 0) == [("user", None, 200), ("issue", parent, 200), ("statuses", None, 200), ("repository", None, 200), (LIST, parent, 200)]
+
+
 def test_a_new_sub_issue_arrives_on_the_board_and_one_that_is_unlinked_leaves_it(sync, isolated, tmp_path):
     """Rules 765 and 873, from GitHub: an issue that a colleague links under the parent issue gets a local issue on
     the board, at its end, and one that is unlinked there has its issue taken off the board; linked again, the

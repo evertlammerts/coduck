@@ -509,17 +509,20 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
     retired and hands over the time up to which it read the repository. After the line of the registration it
     prints the plan of a first sync run. Where that plan cannot be made, as where gh does not reach GitHub at that
     moment, it says so in a line and ends with 0 all the same, since the sync config is registered. Rule 895: the
-    look of that plan asks GitHub afresh what it can take."""
+    look of that plan asks GitHub afresh what it can take. Rule 893: the checks and that plan share one call, so
+    that the look sends none of the requests of the checks again, as the one for the login; its lists it reads
+    anew."""
     try:
         raw = file.read_bytes()
     except OSError as error:
         raise common.Refused(f"the sync config cannot be read from {file}: {error.strerror or error}") from None
-    found = registration(name, raw, replaces)
+    once = syncgithub.Remembered()
+    found = registration(name, raw, replaces, call=once)
     if found.public and not public:
         raise common.Refused(f"the repository {found.config.create_repo}, in which the sync config creates twins, is public, so anyone can read everything that is synced there; agree to that with -y")
     kept(found, out)
     try:
-        plan, links = plan_of(name, True)
+        plan, links = plan_of(name, True, once)
     except common.Refused as refused:
         print(f"the plan of a first sync run cannot be made now: {refused}; coduck gh sync plan {name} prints it", file=out)
         return 0
@@ -2046,14 +2049,16 @@ def names_by_repository(github: GitHub | None = None, db: Db | None = None) -> d
     return {repo: {status.id: status.name for status in found or ()} for repo, found in lists.items()}
 
 
-def plan_of(name: str, afresh: bool = False) -> tuple[Plan, dict]:
+def plan_of(name: str, afresh: bool = False, call: Callable[..., gh.ApiAnswer] | None = None) -> tuple[Plan, dict]:
     """Rule 733: the plan of a sync run of the sync config NAME with its links, made from one look at both sides.
     It writes nothing to GitHub and nothing locally, and in the database it keeps neither what it read nor the
     time it read up to, and binds no issue status. It takes no lock, so it also works while a sync run goes. Rule
     895: the one thing its look keeps in the database is what GitHub answered about what it can take, and `afresh`
-    is for a look that takes none of those answers from there."""
+    is for a look that takes none of those answers from there. Rule 893: with the call that the checks of a
+    registration were made through, its look sends none of their requests again; without one it remembers nothing,
+    as the plan of coduck gh sync plan."""
     row, config = at_home(name)
-    return planned(sides_of(name, row, config, afresh=afresh))[1:]
+    return planned(sides_of(name, row, config, call=call, afresh=afresh))[1:]
 
 
 def plan_document(name: str) -> tuple[dict, dict[str, str]]:

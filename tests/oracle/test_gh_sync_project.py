@@ -1898,7 +1898,8 @@ def test_new_registers_a_project_sync_where_the_answers_of_github_name_no_scopes
     """Rule 777: the scope project is asked of a login whose answers name its scopes. One whose answers name none,
     as a token of the kind that has rights and no scopes, is not refused for it: what it may do shows in what GitHub
     answers when the GitHub Project is read, and a project sync whose GitHub Project it reads and may change is
-    registered."""
+    registered. Rule 893: the GitHub Project is read once, for the checks of new and for the plan of a first sync
+    run that it prints."""
     hub(sync)
     sync.github.account(scopes=None)
     seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
@@ -1908,7 +1909,24 @@ def test_new_registers_a_project_sync_where_the_answers_of_github_name_no_scopes
     assert (ran.status, ran.err) == (0, "")
     assert ran.out.splitlines()[0] == f"registered sync config {NAME}: project {PROJECT} in default with {SPEC}"
     assert f"create on GitHub  1-fold-accents  in {WORK}" in ran.out
-    assert ([row["name"] for row in syncdb.Db().configs()], ops(sync, 0, "project", "items")) == ([NAME], ["project", "project", "items"])
+    assert ([row["name"] for row in syncdb.Db().configs()], ops(sync, 0, "project", "items")) == ([NAME], ["project", "items"])
+
+
+def test_new_sends_each_of_its_reads_once_for_a_github_project(sync, isolated, tmp_path):
+    """Rule 893: new reads GitHub for its checks and then for the plan of a first sync run that it prints, and a
+    request that reads one thing by its name is sent once for the two: the checks read the login, the GitHub
+    Project, the repository in which twins are made and its issue statuses, and the plan, whose look asks for the
+    login and the GitHub Project again, sends the list of the items alone, and the read of each issue among them
+    by its number."""
+    hub(sync)
+    item = sync.github.issue(WORK, "From GitHub")
+    sync.github.item(SPEC, item)
+    seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+
+    ran = sync.run(tmp_path, "gh", "sync", "new", NAME, sync.written(NAME, project_config()))
+
+    assert (ran.status, ran.err, [row["name"] for row in syncdb.Db().configs()]) == (0, "", [NAME])
+    assert [(one.op, one.address) for one in sync.github.requests()] == [("user", None), ("project", None), ("repository", None), ("statuses", None), ("items", None), ("issue", item)]
 
 
 def test_new_refuses_a_project_sync_whose_github_project_the_login_may_not_change(sync, isolated, tmp_path):

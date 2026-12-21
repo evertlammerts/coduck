@@ -1901,11 +1901,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   answers a query of GraphQL that failed with 200, as one that met a rate limit. Every other request it sends: a write,
   a list, a search, a count, a read with a tag, and a read that failed before, so that whoever asks for a list gets what
   is there now. `registration` takes the call of its caller or makes one of its own, so the checks of `new` send the
-  issue statuses of a repository once, which the read of a parent issue asks for too. The plan of a first sync run
-  that `new` prints once the sync config is registered (`plan_of`) is a plan as any other, but for asking GitHub
-  afresh what it can take (rule 895), and remembers nothing: its
-  look asks again for the login and for the repository, the GitHub Project or the parent issue, which the oracle tests
-  of `new` hold for a GitHub Project (`tests/oracle/test_gh_sync_project.py`). `setup` holds one call for its
+  issue statuses of a repository once, which the read of a parent issue asks for too. `new` holds one call for its
+  checks and for the plan of a first sync run that it prints once the sync config is registered (`register`,
+  `plan_of`), which asks GitHub afresh what it can take (rule 895): the look of that plan asks for the login and for
+  the repository, the GitHub Project or the parent issue again, and sends none of those requests a second time,
+  while it reads its lists anew, which the oracle tests of `new` hold for a product sync, a GitHub Project and a
+  parent issue (`tests/oracle/test_gh_sync_new.py`, `test_gh_sync_project.py`, `test_gh_sync_parent.py`). The read
+  of a parent issue by that look carries no tag, since the database holds none before the first sync run, and is so
+  answered from what the checks read; where the database holds a tag of it, as from another sync config, the look
+  sends its conditional read. `setup` holds one call for its
   questions, for the checks of `new` before its last question and for the plan of a first sync run (`Setup.once`,
   `syncrun.first_plan`, `sides_of`), so that up to its last question each such request is sent once, while the plan
   reads its lists anew. Where `setup` does not take an answer because of what a read of a repository or
@@ -1915,7 +1919,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   pull request or an issue that moved, stays one whatever is mended on GitHub. The checks after the yes are made
   through a call of their own and so ask GitHub anew, each thing once: rule 806 has them run on what both sides hold
   then, to find a repository that is out of reach or turned public since. Never give them the call of the questions.
-  A sync run, a plan and a watch remember nothing in this way, since each look must read what is there; what a look
+  A sync run, `coduck gh sync plan` and a watch remember nothing in this way, since each look must read what is
+  there; what a look
   takes from the database of the answers of GitHub about assignees and milestones is rule 895.
 - What a project sync with a parent issue keeps in the table `reads` as JSON, in the place of a time, is read as
   nothing kept where it is in another form than this version writes (rule 894, `syncrun.kept_json`): the list of

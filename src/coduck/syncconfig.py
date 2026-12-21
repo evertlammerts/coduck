@@ -466,9 +466,10 @@ def a_parent_is_of_coduck(root: str, store: str, github: Mapping[str, object]) -
 
 
 def relations_are_of_coduck(root: str, store: str, sync: Mapping[str, object]) -> None:
-    """Rule 900: a sync config that syncs a relation between issues has issues of CoDuck as its local side: an
-    issue of CoDuck names its children in its file, and nothing says which file of a folder is a part of which."""
-    if store == "files" and sync.get("relations"):
+    """Rule 900: a sync config that names `relations` has issues of CoDuck as its local side: an issue of CoDuck
+    names its children in its file, and nothing says which file of a folder is a part of which. The key is refused
+    for a folder of files whatever it holds, a list of no relation among it."""
+    if store == "files" and "relations" in sync:
         key = "sync.relations"
         raise Invalid(f"{key}: a relation between issues is synced for issues in CoDuck, which name their children, and this sync config is for a folder of files; leave {key} out, or name a product or a project of CoDuck under {root}.coduck", key)
 

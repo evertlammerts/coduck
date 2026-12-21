@@ -423,7 +423,7 @@ def test_a_report_lists_a_step_of_a_parent_among_what_was_written_and_names_the_
     assert report["pulled"] == [{"local": D, "github": K, "attribute": "parent", "from": B, "to": None}, {"local": D, "github": K, "attribute": "parent", "from": None, "to": A}]
     assert report["local_parents"] == [{"local": C, "github": J, "parent": B}]
     assert report["failures"] == [{"local": A, "github": G, "attribute": "parent", "step": "link", "answer": "GitHub answered 422: Sub issue may not create a circular dependency"}]
-    assert list(report)[list(report).index("stays_local") :][:3] == ["stays_local", "local_parents", "left"]
+    assert list(report)[list(report).index("stays_local") :][:4] == ["stays_local", "left", "local_parents", "edits"]
     assert lines[1:6] == [
         f"  pushed             {C}  {J}  parent: {H} to none",
         f"  pushed             {C}  {J}  parent: none to {G}",

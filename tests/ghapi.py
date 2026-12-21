@@ -55,14 +55,18 @@ order in which they were added, in pages by number, and takes no filter; a sub-i
 JSON, so its tag moves when it is linked and when it is unlinked, as the tag of GitHub was seen to move for each
 (rule 890), while the JSON of the parent holds nothing of its sub-issues, so its tag stays;
 linking and unlinking move the update time of neither. GraphQL answers the parent of an issue by
-its node id, links an issue under a parent by the two node ids, and refuses a link with one error of the type
+its node id, and the parent of each issue of several node ids as it answers their update times, rule 904: null and
+an error of the type NOT_FOUND for an id that names nothing, and an object with no field for a pull request. It
+links an issue under a parent by the two node ids, and refuses a link with one error of the type
 VALIDATION, in the words GitHub was seen to give each: for an issue that is a sub-issue of that parent already,
 for one that has another parent, and for one that the parent is itself a sub-issue of, at any depth. It unlinks an
 issue, with the same success for one that has no parent. An unlink of an issue that is a sub-issue of another parent
 is none it answers: the GitHub sync asks for the parent first and never sends one (rule 875), and what GitHub does
 with it was not seen, so the stand-in fails on it, which the check after every test names.
 While a lag of links is set, the next lists of a parent lack an issue that a request linked under it, as a list of
-GitHub shows a write only some seconds after it was made.
+GitHub shows a write only some seconds after it was made, and the next answers about the parents of issues by their
+node ids name no parent for it. Whether GitHub answers that query late after a link was not seen: the stand-in does
+so that the tests hold the sync to the seconds for which it takes its own write as made (rule 904).
 A read with the tag of what it would answer is answered 304 with no body and
 is not counted against the requests left. The clock moves a second with every request and every change, and never
 runs behind the machine's.
@@ -142,6 +146,7 @@ OPERATIONS = {
     "SyncUpdateTimes": ("update-times", ("query", "nodes", "updatedAt")),
     "SyncMemberships": ("memberships", ("query", "nodes", "updatedAt", "projectItems", "includeArchived")),
     "SyncParent": ("parent", ("query", "node", "parent")),
+    "SyncParents": ("parents", ("query", "nodes", "parent")),
     "SyncAddSubIssue": ("add-sub-issue", ("mutation", "addSubIssue", "issueId", "subIssueId")),
     "SyncRemoveSubIssue": ("remove-sub-issue", ("mutation", "removeSubIssue", "issueId", "subIssueId")),
 }
@@ -729,6 +734,35 @@ def update_times(hub: dict, ids: Sequence[object], items: bool = False) -> tuple
     return 200, {"data": {"nodes": nodes}} | ({"errors": errors} if errors else {}), {}
 
 
+def parents(hub: dict, ids: Sequence[object]) -> tuple[int, object, dict]:
+    """Rule 904: the node of each id, in the order asked: of an issue its id and its parent, with the id, the
+    number and the repository of that parent, or null for an issue that is a sub-issue of none; of a pull request
+    an object with no field; and null for an id that names nothing, with an error of the type NOT_FOUND beside the
+    data. An issue that a request linked while a lag of links is set is answered with no parent, the times that
+    the lag names."""
+    nodes: list[dict | None] = []
+    errors = []
+    late = hub.get("late", {})
+    for at, node in enumerate(ids):
+        address = node_issue(hub, node)
+        issue = None if address is None else hub["issues"][address]
+        if issue is None:
+            nodes.append(None)
+            errors.append({"type": "NOT_FOUND", "path": ["nodes", at], "message": f"Could not resolve to a node with the global id of '{node}'"})
+        elif issue["pull_request"]:
+            nodes.append({})
+        else:
+            above = None if address in late else node_issue(hub, issue.get("parent"))
+            held = None if above is None else {"id": hub["issues"][above]["node_id"], "number": hub["issues"][above]["number"], "repository": {"nameWithOwner": hub["issues"][above]["repo"]}}
+            nodes.append({"id": issue["node_id"], "parent": held})
+    for address in [node_issue(hub, node) for node in ids]:
+        if address in late:
+            late[address] -= 1
+            if not late[address]:
+                del late[address]
+    return 200, {"data": {"nodes": nodes}} | ({"errors": errors} if errors else {}), {}
+
+
 def queried(hub: dict, item: dict, query: str) -> bool:
     """Rule 860: whether an item of a GitHub Project passes a query of its list, as GitHub was seen to read one:
     each `label:` names labels in quotes with commas between them, of which the item holds one, in any case;
@@ -783,9 +817,11 @@ def graphql(hub: dict, op: str, name: str, query: str, given: Mapping[str, objec
     needed = {"project"} | ({"read:project"} if op in PROJECT_READS else set())
     if hub["scopes"] is not None and op in (*PROJECT_READS, "add-item", "archive-item", "unarchive-item") and not needed & set(scopes):
         return graphql_error("INSUFFICIENT_SCOPES", f"Your token has not been granted the required scopes to execute this query. The 'projectV2' field requires one of the following scopes: ['read:project'], but your token has only been granted the: {scopes} scopes.", None)
-    if op in ("update-times", "memberships"):
+    if op in ("update-times", "memberships", "parents"):
         ids = given.get("ids")
-        return update_times(hub, ids, op == "memberships") if isinstance(ids, list) else graphql_error("UNPROCESSABLE", "Variable $ids of type [ID!]! was provided invalid value", None)
+        if not isinstance(ids, list):
+            return graphql_error("UNPROCESSABLE", "Variable $ids of type [ID!]! was provided invalid value", None)
+        return parents(hub, ids) if op == "parents" else update_times(hub, ids, op == "memberships")
     if op == "statuses":
         if NUMBER in query:
             return 200, {"errors": [NO_NUMBER]}, {}

@@ -717,7 +717,7 @@ BEYOND = (
     # Rule 900.
     Beyond("the children of an issue for a folder of files", PRODUCT_FILES + CHILDREN, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under product.coduck"),
     Beyond("the children of an issue for the files of a project sync", PROJECT_FILES + CHILDREN, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under project.coduck"),
-    Beyond("relations that name none, for a folder of files", PRODUCT_FILES + "\n[sync]\nrelations = []\n"),
+    Beyond("relations that name none, for a folder of files", PRODUCT_FILES + "\n[sync]\nrelations = []\n", "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under product.coduck"),
     Beyond("the children of an issue for a product of CoDuck", PRODUCT + CHILDREN),
     Beyond("the children of an issue for a project of CoDuck with a parent issue", PARENT + CHILDREN),
     Beyond("the children of an issue in a version that builds four sync attributes, since it is none of them", PRODUCT + CHILDREN, None, None, FIRST),

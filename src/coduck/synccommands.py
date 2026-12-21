@@ -115,7 +115,7 @@ PARENT_NEEDS_A_PROJECT = "A parent issue needs a project of CoDuck, whose title,
 # values of a table before its tables.
 LOCAL_KEYS = ("product", "project", "glob", "create_in", "archive")
 GITHUB_KEYS = ("repo", "project", "parent", "create_in", "username", "poll_interval")
-SYNC_KEYS = ("fields", "excluded_fields", "since", "text_merge")
+SYNC_KEYS = ("fields", "excluded_fields", "relations", "since", "text_merge")
 FILTER_KEYS = ("state", "milestone", "labels", "assignees", "projects", "author")
 # The sync attributes a filter names with all or any of their values, and how setup names the values of the others.
 CHOICES = ("labels", "assignees", "projects")
@@ -859,8 +859,9 @@ class Setup:
             del table_of["filters"]
 
     def what_is_synced(self) -> None:
-        """What is synced: every sync attribute this version syncs, or a choice of those that are and those that
-        are not."""
+        """What is synced: every sync attribute this version syncs and no relation between issues, or a choice
+        of the sync attributes that are synced and of those that are not, and for issues in CoDuck of the relations
+        between issues that are (rule 900): nothing leaves `relations` out, and none writes it with no relation."""
         if menu("What is synced?", [("everything this version syncs", ""), ("a choice", "")], 0) == 0:
             return
         built = [attribute for attribute in syncconfig.ATTRIBUTES if attribute in syncconfig.BUILT]
@@ -875,6 +876,8 @@ class Setup:
 
         asked(f"Which sync attributes are synced? {syncs} Separate them with commas; nothing for all of them, none for none.", taken("fields"))
         asked("Which sync attributes are left out? Separate them with commas; nothing for none.", taken("excluded_fields"))
+        if self.store == "coduck":
+            asked(f"Which relations between issues are synced? This version syncs {joined(syncconfig.RELATIONS)}, the children of an issue with the sub-issues of its twin. Separate them with commas; nothing for none.", taken("relations"))
 
     def state_rows(self) -> list[dict[str, Any]]:
         return self.sync.setdefault("value_mappings", {}).setdefault("state", [])
@@ -1456,8 +1459,9 @@ SETTLES = {
 
 def attributes(valued: bool) -> list[str]:
     """The sync attributes this version syncs, in their order: those in which a pair holds a value on each side, or
-    all of them."""
-    return [attribute for attribute in (syncplan.VALUED if valued else syncconfig.ATTRIBUTES) if attribute in syncconfig.BUILT]
+    all of them; and after them `parent`, which a sync config that syncs the children of an issue merges for each
+    of its pairs (rule 901)."""
+    return [*(attribute for attribute in (syncplan.VALUED if valued else syncconfig.ATTRIBUTES) if attribute in syncconfig.BUILT), syncconfig.PART_OF]
 
 
 def status_arguments(sub: argparse.ArgumentParser) -> None:

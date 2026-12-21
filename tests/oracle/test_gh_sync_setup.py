@@ -1446,7 +1446,8 @@ def test_the_state_of_the_github_filter_is_asked_for_as_issue_statuses(sync, sta
 
 def test_setup_asks_again_for_a_value_that_a_sync_config_cannot_hold(sync, started, isolated, tmp_path):
     """What is synced, a setting and a row enter the sync config only where the checks of a sync config take them:
-    a word that is no sync attribute, a date that is none, a number of seconds below the least, and a row whose
+    a word that is no sync attribute, a relation that this version does not sync, a date that is none, a number of
+    seconds below the least, and a row whose
     local state is no state of CoDuck are refused with the key at fault, as new names it, and asked for again. The
     sync config holds what was taken alone."""
     gs.seeded(isolated)
@@ -1459,6 +1460,8 @@ def test_setup_asks_again_for_a_value_that_a_sync_config_cannot_hold(sync, start
         ("Which sync attributes are synced?", "title, author"),
         ("Which sync attributes are synced?", "title, text"),
         ("Which sync attributes are left out?", ""),
+        ("Which relations between issues are synced?", "parents"),
+        ("Which relations between issues are synced?", ""),
         ("More settings? [no]", "y"),
         ("Leave out issues without a twin", "yesterday"),
         ("Leave out issues without a twin", "2026-01-31"),
@@ -1480,9 +1483,9 @@ def test_setup_asks_again_for_a_value_that_a_sync_config_cannot_hold(sync, start
     )
     ran = setup.refused_all()
 
-    refused = {7: 'sync.fields.2 must be a sync attribute', 11: 'sync.since must be a date in quotes, as "2026-01-31": "yesterday"', 13: 'sync.text_merge must be "auto" or "confirm": "ask"'}
-    refused |= {15: "Type a whole number of seconds, 60 or more.", 16: "product.github.poll_interval must be a whole number of seconds, 60 or more: 59", 19: "there is no product 9-nowhere"}
-    refused |= {22: "Name one of state, labels, assignees and milestone, or nothing.", 25: 'sync.value_mappings.state.1.local: "doing" is no state of an issue in CoDuck'}
+    refused = {7: 'sync.fields.2 must be a sync attribute', 10: "sync.relations.1 must be a relation between issues that this version syncs, which is children", 13: 'sync.since must be a date in quotes, as "2026-01-31": "yesterday"', 15: 'sync.text_merge must be "auto" or "confirm": "ask"'}
+    refused |= {17: "Type a whole number of seconds, 60 or more.", 18: "product.github.poll_interval must be a whole number of seconds, 60 or more: 59", 21: "there is no product 9-nowhere"}
+    refused |= {24: "Name one of state, labels, assignees and milestone, or nothing.", 27: 'sync.value_mappings.state.1.local: "doing" is no state of an issue in CoDuck'}
     assert {at: said[at].startswith(f"  {words}") for at, words in refused.items()} == dict.fromkeys(refused, True)
     assert config_in(ran.out) == f'format = 1\n\n[product.coduck]\nproduct = "{PRODUCT}"\n\n[product.github]\nrepo = "{REPO}"\npoll_interval = 60\n\n[sync]\nfields = ["title", "text"]\nsince = "2026-01-31"\n'
 
@@ -1665,12 +1668,15 @@ class Robot:
             assert isinstance(self.held, dict)
             return numbered(block, "all of them" if "all" in self.held else "any one of them")
         if asked.startswith("What is synced?"):
-            return "2" if "fields" in self.sync or "excluded_fields" in self.sync else ""
+            return "2" if any(key in self.sync for key in ("fields", "excluded_fields", "relations")) else ""
         if asked.startswith("Which sync attributes are synced?"):
             fields = self.sync.get("fields")
             return "" if fields is None else ", ".join(fields) or "none"
         if asked.startswith("Which sync attributes are left out?"):
             return ", ".join(self.sync.get("excluded_fields", ()))
+        if asked.startswith("Which relations between issues are synced?"):
+            relations = self.sync.get("relations")
+            return "" if relations is None else ", ".join(relations) or "none"
         if asked.startswith("Which ") and asked.endswith("Separate them with commas."):
             values = next(iter(self.held.values())) if isinstance(self.held, dict) else self.held
             assert isinstance(values, (str, list))

@@ -185,7 +185,9 @@ page file or fixtures file an entry of its own.
   (`glob_root`, `selects`, `in_archive`, `new_path`). A project sync names a GitHub Project or a parent issue
   (`GITHUB_PROJECT`, `PARENT`, whose forms `PROJECT_FORM` and `ISSUE_FORM` are those of the twin of a project in
   `issues.py`), and `Config.github_root` is the one it names. `ATTRIBUTES` are the sync attributes, `MAPPED` those a
-  config can map the values of, and `BUILT` those this version syncs. `folded` is what a value is compared by, a label
+  config can map the values of, and `BUILT` those this version syncs; `RELATIONS` are the relations between issues
+  that `sync.relations` can name (`Config.relations`), and `PART_OF` the sync attribute `parent` that `children`
+  adds to each pair. `folded` is what a value is compared by, a label
   and a login without regard to case (`CASELESS`), for this module and the two after it. It is pure (rule 582): it runs
   no git and reads no file, no clock, no setting and no database, and of CoDuck's modules it imports `common`, without
   its names that run git or read outside, `model` and `tasks` alone.
@@ -204,7 +206,10 @@ page file or fixtures file an entry of its own.
   merged anew, with `merges`, the merge of each of its sync attributes), what finishing an open step of the sync log
   does (`recovery`), the membership of the project of a project sync (`membership`, with its steps,
   `membership_steps`), the key of the pair of a project and its parent issue (`project_key`, `is_project`,
-  `own_project`) and the step that writes the twin field of a project (`record_steps`, `RECORD`), the sets of
+  `own_project`) and the step that writes the twin field of a project (`record_steps`, `RECORD`), the parent of
+  each pair of a sync config that syncs the children of an issue (`kinship`, a `Kin` for each pair, with
+  `local_parent`, the key of its sync base, `parent_key`, its steps, `kin_steps` and `KIN`, and the local parents
+  that are left alone, `local_parents`), the sets of
   comments of a mirrored thread, and
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
   a plan and a report are printed as (`plan_lines`, `report_lines`), whether a report says that something is
@@ -221,7 +226,8 @@ page file or fixtures file an entry of its own.
   which writes through the makers of `issues.py` and the actions of `comments.py` under the name `WRITER`, and that
   of files (`FilesStore`), which reads headers with `tasks.parse_header`, writes them with `tasks.with_field` and
   skips a write where the file changed (`Skipped`); what puts an issue into the project of a project sync and takes
-  it out (`put`), onto the board and off it, or for a file into the archive and back; for a project sync with a
+  it out (`put`), onto the board and off it, or for a file into the archive and back; what makes an issue of CoDuck
+  a child of another and takes it out (`CoduckStore.nest`, which shares `listed` with `put`); for a project sync with a
   parent issue the project itself as the local side of a pair (`CoduckStore.project_local`, `thing_of`), and for
   every project sync the twin field of its project (`project_twin`, `pair_project`), with that of every project
   of the state repository (`twins_of_projects`); and a text merged by lines
@@ -233,7 +239,8 @@ page file or fixtures file an entry of its own.
   beside a time (`Selection`, and `WHOLE` for the whole list); the update times of issues by their node ids
   (`update_times`, `NODES` in a request), the number of issues of a repository (`count`) and its labels
   (`labels`); the direct sub-issues of an issue (`sub_issues`), the parent an issue has (`parent_of`), which the
-  read of an issue by its number names too (`Read.parent`, `parent_named`), and the two
+  read of an issue by its number names too (`Read.parent`, `parent_named`), the parent of each issue of node ids
+  (`parents`), and the two
   writes that link an issue under a parent and unlink it (`add_sub_issue`, `remove_sub_issue`); the issue statuses
   of each repository
   it met (`known`, `listed`); how often a list whose pages moved while it was read is read again (`READS`); the
@@ -250,7 +257,9 @@ page file or fixtures file an entry of its own.
   its sync runs linked or unlinked lately, `linked_under` and `linked_lately`, the parent of each twin that it
   read by its number, `parents_beside`, with what the failure of a link keeps of it and whether it stays, `under`
   and `as_it_failed`, what the database keeps of these as JSON, read as nothing where it is in another form,
-  `kept_json`, `sub_issues_kept` and `parents_kept`, the twins of the pairs that were in
+  `kept_json`, `sub_issues_kept` and `parents_kept`, for a sync config that syncs the children of an issue the
+  parent of each twin of its pairs, `read_parents`, kept under `PARENTS_READ` and `PARENTS_WRITTEN`, the twins of
+  the pairs that were in
   the project, which a look reads also outside the sync sets, `standing_in`, the projects that other sync configs
   of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
   `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`, which
@@ -552,6 +561,7 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   filters the items of a GitHub Project by the query of their list as GitHub was seen to (`queried`),
   holds sub-issues as GitHub was seen to, an issue with one parent and the list of a parent's sub-issues in the
   order added (`link`, `unlink`, `sub_issues`), with a lag of that list after a link for a test that asks for one,
+  answers the query for the parents of issues by their node ids (`parents`),
   and fails on an unlink of an issue that has another parent, which the GitHub sync never sends,
   and notes each request in `requests.jsonl`, with why under `failed` for a start that is no request as
   the GitHub sync makes one and for a request it failed on. It is run by its path and imports nothing of the tests.
@@ -567,6 +577,13 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   beside the other sync configs of its state repository, and `setup` with a parent issue, for which it starts the
   `Setup` of `tests/oracle/test_gh_sync_setup.py`. A pair in no sync set of a project sync with a GitHub Project
   is in `tests/oracle/test_gh_sync_project.py` and `tests/oracle/test_gh_sync_project_looks.py`.
+- `tests/oracle/test_gh_sync_children.py`, `tests/oracle/test_gh_sync_children_plan.py` and
+  `tests/oracle/test_gh_sync_children_projects.py` are the oracle tests of the children of an issue, synced with
+  the sub-issues of its twin: the first holds the sync config, the request of the look and a product sync end to
+  end, each direction of a change, the first merge, a conflict with `diff` and `take`, several local parents, a
+  twin under an issue outside the pairs, a loop, a step that was cut off and the seconds for which the sync takes
+  its own link as made; the second the plan, with Worlds made by hand, and the documents of a plan and of a
+  report; the third a project sync with a GitHub Project and one with a parent issue.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

@@ -1,4 +1,4 @@
-"""Rules 900 to 909: the children of an issue, synced with the sub-issues of its twin. A sync config that names
+"""Rules 900 to 908: the children of an issue, synced with the sub-issues of its twin. A sync config that names
 `relations = ["children"]` under `[sync]` keeps, for its pairs, a local issue a child of another exactly where its
 twin is a sub-issue of the twin of the other: the sync attribute `parent` of the pair of the child, merged against a
 sync base that is kept for the sync config. A look asks GitHub for the parent of each twin of its pairs, by node

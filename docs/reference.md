@@ -4179,8 +4179,9 @@ names another twin, is that pair no more, and its children are merged as with no
 the sync base names is no pair of a look, as one that left the sync sets or whose twin was not read, each side is
 read by the relation itself: the local side is unchanged while the local issue is a child of that local parent,
 and GitHub's side while the twin has that parent. While either is so, the sync base stays and no step names that
-parent, and what a side came to hold among the pairs of the look is merged as with no sync base; once neither is
-so, both sides changed and are merged as they are.
+parent, where neither side holds a parent among the pairs. What the sides hold among the pairs of the look is
+merged as with no sync base, also once neither side holds the relation, so that a twin which you unlinked from
+that parent by hand, as the failure of its link says, is linked under the twin of its local parent.
 
 **The look.** A look of such a sync config asks GitHub's GraphQL API for the parent of each twin of the pairs
 that the sync run merges, by their node ids in the order of the local issues, a hundred in a request, at every

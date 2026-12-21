@@ -291,8 +291,9 @@ AWAY = [
     ("the local issue left the parent: nothing is written, and the sync base stays", (), G, [], [], "equal", None, ()),
     ("the local issue moved to a pair: its link is stopped by the parent that the twin still has", (B,), G, [], [("failure", C, J, "parent")], None, None, ()),
     ("the local issue became a child of a pair too: that one is left alone and named", (A, B), G, [], [], "equal", None, (B,)),
-    ("both sides let go of the relation: the sync base moves", (), None, [], [], "both", Base(None, None), ()),
-    ("both sides moved to the same pair: the sync base moves", (B,), H, [], [], "both", Base(B, H), ()),
+    ("both sides let go of the relation: the sync base moves", (), None, [], [], "equal", Base(None, None), ()),
+    ("both sides moved to the same pair: the sync base moves", (B,), H, [], [], "equal", Base(B, H), ()),
+    ("the local issue moved to a pair and the twin was unlinked by hand: the twin is linked", (B,), None, [link(C, J, H)], [], "push", Base(B, H), ()),
 ]
 
 
@@ -301,10 +302,12 @@ def test_while_the_parent_of_the_sync_base_is_no_pair_a_side_that_still_holds_it
     """Rule 909: the parent that the sync base of a pair names can be no pair of a look, as one that left the sync
     sets or whose twin could not be read. It then equals none on both sides, which is no change of either: each
     side is read by the relation itself, unchanged while the local issue is a child of that local parent and
-    while the twin has that parent on GitHub. While either is so, the sync base stays and no step names that
-    parent, so that the change of the other side is carried once the parent is a pair again, and a relation that
-    one side removed meanwhile does not come back from the other. What a side came to hold among the pairs of the
-    look is merged as for a pair with no sync base."""
+    while the twin has that parent on GitHub. While either is so and neither side holds a parent among the pairs,
+    the sync base stays and no step names that parent, so that the change of the other side is carried once the
+    parent is a pair again, and a relation that one side removed meanwhile does not come back from the other.
+    What the sides hold among the pairs of the look is merged as for a pair with no sync base, also once neither
+    side holds the relation: a twin that was unlinked from that parent by hand, as the failure of its link says,
+    is linked under the twin of the local parent."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J, *local_parents)]
     pairs = [synced(A, G), synced(B, H), base(C, J, A, G)]
     found = world(locals_, [pc.remote(H), pc.remote(J)], pairs, {J: above}, failed={(A, "twin"): "GitHub answered 403"})

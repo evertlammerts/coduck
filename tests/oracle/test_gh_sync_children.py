@@ -966,6 +966,31 @@ def test_a_move_whose_unlink_was_cut_off_is_carried_on_by_the_next_sync_run(sync
     assert (syncdb.Db().open_steps(NAME), found["open_items"], found["failures"], found["status"]) == ([], [], [], 0)
 
 
+def test_a_move_whose_local_step_was_cut_off_is_carried_on_by_the_next_sync_run(sync, isolated, tmp_path, monkeypatch):
+    """Rule 905: a move that GitHub made is taken locally as a `remove-child` and an `add-child`. A sync run that
+    stopped after it took the local issue out of the one list of children, before its step said so, left that step
+    open. The next sync run finds the local issue no child of that parent: it ends the step as made, with the sync
+    base of no parent, and adds the local issue to the children of the new parent, with no conflict."""
+    store, twins = family(sync, isolated, {P: [C]})
+    q, c = twins[Q], twins[C]
+    sync.github.sub_issue(twins[P], c)
+    report(sync, tmp_path)
+    sync.github.unlink(c)
+    sync.github.sub_issue(q, c)
+    run_, _ = going(monkeypatch)
+    plan = syncrun.planned(run_.sides, True)[1]
+    run_.begin(next(one for one in plan.steps if one.step == "remove-child"))
+    edited(store, twins, {P: []})
+
+    open_ = [(step[0]["step"], step[-1]["result"]) for step in syncdb.Db().open_steps(NAME)]
+    found = report(sync, tmp_path)
+
+    assert ([one.step for one in plan.steps if one.step in syncplan.KIN], open_) == (["remove-child", "add-child"], [("remove-child", "begun")])
+    assert of_parent(found) == ([], [pushed(C, c, P, None), pushed(C, c, None, Q)])
+    assert (children_of(store, P), children_of(store, Q), base_of(C), sync.github.parent_of(c)) == ([], [C], Base(Q, q), q)
+    assert (syncdb.Db().open_steps(NAME), found["open_items"], found["failures"], found["status"]) == ([], [], [], 0)
+
+
 def test_a_sync_run_takes_its_own_link_as_made_while_github_still_answers_the_twin_without_its_parent(sync, isolated, tmp_path):
     """Rule 904: the sync takes its own write as made. A sync run that linked a twin reads both sides again, and
     where GitHub still answers that twin with no parent, the twin has the parent all the same; so has it for a

@@ -2297,19 +2297,20 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   one side removed while OLD synced it would come back from the other. A conflict of `parent` is an open item of
   the plan whatever becomes of the other sync attributes of its pair: neither a pair that a plan found and merges
   as a sync run does (`as_a_sync_run_merges`) nor one that a sync run merged again loses it (`Run.report`).
-- The sync base of `parent` names a relation between two pairs, and holds only while the local parent and the
-  parent on GitHub that it names are a pair of the store, by the twin field of that local issue (rule 909,
-  `syncplan.standing`): for a local parent that is gone or names another twin, as one that was deleted and whose
-  twin got a new local issue, the child is merged as a pair with no sync base, so that nothing is unlinked and no
-  child is taken out for a parent that was deleted or paired anew. While the parent that the sync base names is
-  no pair of a look, as one that left the sync sets or whose twin was not read, it equals none on both sides,
-  which is no change of either: each side is read by the relation itself, unchanged while the local issue is a
-  child of that local parent (`Local.parents` holds every parent, a pair or not) and while the twin has that
-  parent (`World.parents`). While either is so, the sync base stays, no step names that parent, and no other
-  local parent is merged in the place of one that the local issue is still a child of (`local_parent`); what a
-  side came to hold among the pairs of the look is merged as for a pair with no sync base. So the change that the
-  other side made meanwhile is carried once the parent is a pair again, and a relation that one side removed does
-  not come back from the other. Once neither side holds the relation, both changed and are merged as they are.
+- The sync base of `parent` names a relation between two pairs, and holds only while the local parent and the parent
+  on GitHub that it names are a pair of the store, by the twin field of that local issue (rule 909,
+  `syncplan.standing`): for a local parent that is gone or names another twin, as one that was deleted and whose twin
+  got a new local issue, the child is merged as a pair with no sync base, so that nothing is unlinked and no child is
+  taken out for a parent that was deleted or paired anew. While the parent that the sync base names is no pair of a
+  look, as one that left the sync sets or whose twin was not read, it equals none on both sides, which is no change
+  of either: each side is read by the relation itself, unchanged while the local issue is a child of that local
+  parent (`Local.parents` holds every parent, a pair or not) and while the twin has that parent (`World.parents`).
+  While either is so, the sync base stays, no step names that parent, and no other local parent is merged in the
+  place of one that the local issue is still a child of (`local_parent`); what a side came to hold among the pairs of
+  the look is merged as for a pair with no sync base. So the change that the other side made meanwhile is carried
+  once the parent is a pair again, and a relation that one side removed does not come back from the other. Once
+  neither side holds the relation, the two are merged as with no sync base too, so that a twin which the user
+  unlinked from that parent by hand, as the failure of its link says, is linked.
 - GitHub gives an issue one parent, and an issue in CoDuck can be a child of several (rule 903). A local issue
   with several parents among the pairs is merged with the one whose twin is the parent on GitHub, or else the one
   that the sync base holds, or else the first by the order of names (`syncplan.order`, `local_parent`): the

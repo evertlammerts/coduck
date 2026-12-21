@@ -888,10 +888,12 @@ def kinship(world: World, reading: Reading, found: Sets) -> dict[str, Kin]:
     Rule 909: the sync base names a relation between two pairs, and holds while those two are a pair of the store
     (`standing`). While the parent that it names is no pair of this look, as one that left the sync sets or whose
     twin was not read, each side is read by the relation itself: the local side is unchanged while the local issue
-    is a child of that local parent, and GitHub's side while the twin has that parent. While either is so, the
-    sync base stays and no step names that parent, so that what the other side changed meanwhile is carried once
-    the parent is a pair again, and nothing is taken for new that the sync made itself; what a side came to hold
-    among the pairs of this look is merged as for a pair with no sync base.
+    is a child of that local parent, and GitHub's side while the twin has that parent. While either is so and
+    neither side holds a parent among the pairs, nothing is merged: the sync base stays and no step names that
+    parent, so that what the other side changed meanwhile is carried once the parent is a pair again, and nothing
+    is taken for new that the sync made itself. What the sides hold among the pairs of this look is merged as for
+    a pair with no sync base, also once neither side holds the relation, so that a twin which the user unlinked
+    from that parent by hand, as the failure of its link says, is linked under the twin of its local parent.
 
     Rule 905: a link that the merge asks for is not planned where the look read the twin under an issue outside
     the pairs: GitHub gives an issue one parent and the sync takes none from another, so the pair is not merged
@@ -929,9 +931,10 @@ def kinship(world: World, reading: Reading, found: Sets) -> dict[str, Kin]:
         if (key, PART_OF) in world.failed:
             kin[key] = Kin(local, github, above, others, None)
             continue
-        # Rule 909: whether the parent that the sync base names is no pair of this look while a side still holds it.
-        still = base is not None and held is not None and held not in twins and (held in pair.local.parents or above == base.github)
-        first = base is None or still
+        # Rule 909: whether the parent that the sync base names is no pair of this look, and a side still holds it.
+        away = base is not None and held is not None and held not in twins
+        still = away and base is not None and (held in pair.local.parents or above == base.github)
+        first = base is None or away
         if still and local is None and github is None:
             one = Merged("equal", None, None, None)
         elif first and local is not None and github is None:

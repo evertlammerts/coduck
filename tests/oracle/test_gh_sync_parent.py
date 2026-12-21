@@ -600,9 +600,11 @@ def test_a_change_of_a_sub_issue_arrives_through_the_list_with_no_read_by_its_nu
 # The requests of a look while nothing changed on GitHub: the login, and the two conditional reads of rule 874.
 QUIET = [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304)]
 SPEC, OTHER_SPEC = "orgs/acme/projects/7", "orgs/acme/projects/8"
+# One request as the tests of a look hold it: what the stand-in took it for, the issue it names, the status answered.
+Noted = tuple[str, str | None, int]
 
 
-def look_of_a_plan(sync: gs.Sync, cwd: Path, ahead: float = 0) -> tuple[dict, list[tuple[str, str | None, int]], int]:
+def look_of_a_plan(sync: gs.Sync, cwd: Path, ahead: float = 0) -> tuple[dict, list[Noted], int]:
     """One coduck gh sync plan -j, from a command whose clock is ahead by the seconds given, as one that is run
     that much later: its document, each request of its look, as what the stand-in took it for, the issue it names
     and the status answered, and how many requests GitHub counted against the hourly limit."""
@@ -612,30 +614,49 @@ def look_of_a_plan(sync: gs.Sync, cwd: Path, ahead: float = 0) -> tuple[dict, li
     return json.loads(done.stdout), [(one.op, one.address, one.status) for one in sent(sync, before)], left - sync.github.remaining()
 
 
+def what_github_can_take(sync: gs.Sync, since: int, until: int | None = None) -> list[tuple[str, str]]:
+    """The requests that ask what GitHub can take, of those that came after the first `since` and up to the first
+    `until`: whether a login can be assigned and the milestones of a repository, each with its path, sorted, since
+    no rule says in which order a look asks them."""
+    return sorted((one.op, one.path) for one in sync.github.requests()[since:until] if one.op in ("assignable", "milestones"))
+
+
+def as_a_rule_orders(noted: list[Noted]) -> tuple[Noted, list[Noted], list[Noted]]:
+    """The requests of a look as far as a rule orders them: the first, which is the request for the login that every
+    command of the sync starts with; the reads of an issue by its number and of a list of sub-issues as they came,
+    since rule 874 reads the parent issue before its list; and every other request sorted, since no rule says when
+    a look sends it."""
+    reads = [one for one in noted[1:] if one[0] in ("issue", LIST)]
+    return noted[0], reads, sorted((one for one in noted[1:] if one[0] not in ("issue", LIST)), key=str)
+
+
 def test_a_look_asks_what_github_can_take_of_an_assignee_and_a_milestone_once_in_the_hour(sync, isolated, tmp_path):
     """Rules 874 and 895, with 780 to 782: an issue on the board that holds an assignee and a milestone has GitHub
-    asked, beside the two conditional reads, whether that login can be assigned in the repository of its twin and
-    which milestones that repository has, since the sync sends GitHub neither where it cannot take it. Each of the
-    two requests counts against the hourly limit, so the database keeps what GitHub answered: the registration
-    asked both, once, the sync run after it asks neither, and a plan within the hour of that answer sends the two
-    reads and nothing else. The plan after the hour asks both again, of the repository of the twin, and the hour
-    then counts from that answer."""
-    sync.github.repo(WORK, assignable=(gh.LOGIN, "ada"), milestones=("1.8.0",))
-    sync.github.repo(NOTES)
+    asked, beside the two conditional reads, whether that login can be assigned and which milestones there are,
+    since the sync sends GitHub neither where it cannot take it. Both are asked of every repository that the look
+    meets: here that of the twin, a sub-issue in another repository than the parent issue, and that of the parent
+    issue. Each of these requests counts against the hourly limit, so the database keeps what GitHub answered: the
+    registration asked each, once, the sync run after it asks none, and a plan within the hour of that answer
+    sends the two reads and nothing else. The plan after the hour asks each again, after its two reads and in no
+    order that a rule gives, and the hour then counts from that answer."""
+    for repo in (WORK, NOTES):
+        sync.github.repo(repo, assignable=(gh.LOGIN, "ada"), milestones=("1.8.0",))
     sync.github.issue(WORK, TITLE, BRIEF)
-    twin = child(sync, "Fold accents", body="Fold them.", status="Todo", assignees=["ada"], milestone="1.8.0")
+    twin = child(sync, "Fold accents", repo=NOTES, body="Fold them.", status="Todo", assignees=["ada"], milestone="1.8.0")
     started(sync, isolated, {"1-fold-accents": issue("Fold accents", text="Fold them.", assignees=["ada"], milestone="1.8.0", twin=twin)}, ("1-fold-accents",))
+    registered = len(sync.github.requests())
     found = report(sync, tmp_path)
-    at_first = [(one.op, one.path) for one in sent(sync, 0, "assignable", "milestones")]
+    ran = len(sync.github.requests())
 
     looks = [look_of_a_plan(sync, tmp_path, ahead) for ahead in (0, 3000, 3700, 6000, 7400)]
 
-    asking = [*QUIET, ("assignable", None, 204), ("milestones", None, 200)]
-    assert at_first == [("assignable", f"repos/{WORK}/assignees/ada"), ("milestones", f"repos/{WORK}/milestones")]
+    questions = sorted((op, f"repos/{repo}/{asked}") for repo in (WORK, NOTES) for op, asked in (("assignable", "assignees/ada"), ("milestones", "milestones")))
+    answers = sorted([("assignable", None, 204), ("milestones", None, 200)] * 2)
+    assert (what_github_can_take(sync, 0, registered), what_github_can_take(sync, registered, ran)) == (questions, [])
     assert (found["pushed"], found["pulled"], found["status"]) == ([], [], 0)
-    assert [(came, counted) for _, came, counted in looks] == [(QUIET, 1), (QUIET, 1), (asking, 3), (QUIET, 1), (asking, 3)]
+    assert [(came[:3], sorted(came[3:]), counted) for _, came, counted in looks] == [(QUIET, [], 1), (QUIET, [], 1), (QUIET, answers, 5), (QUIET, [], 1), (QUIET, answers, 5)]
     assert [(plan["steps"], plan["open_items"]) for plan, _, _ in looks] == [([], [])] * 5
-    assert [(one.op, one.path) for one in sent(sync, 0, "assignable", "milestones")] == at_first * 3
+    assert what_github_can_take(sync, ran) == sorted(questions * 2)
     assert syncrun.ANSWER_SECONDS == 3600
 
 
@@ -643,10 +664,11 @@ def test_a_github_filter_on_projects_has_each_github_project_listed_whole_at_eve
     """Rules 874 and 775: the GitHub filter of a project sync with a parent issue may name GitHub Projects, and the
     list of the sub-issues does not say which GitHub Projects an issue is an item of. So every look reads, beside
     its two conditional reads, each GitHub Project that the filter names: its node id, and the whole list of its
-    items, asked with no query. These requests come also while nothing changed, and each counts against the hourly
-    limit. The GitHub Projects of a sub-issue are taken from those lists alone: a sub-issue that a colleague puts
-    into one of them, which moves neither its update time nor the tag of the list of the sub-issues, is in the sync
-    set at the next look and gets its local issue."""
+    items, asked with no query. These requests come also while nothing changed, each counts against the hourly
+    limit, and no rule says in which order a look sends them, or whether before or after its two reads. The GitHub
+    Projects of a sub-issue are taken from those lists alone: a sub-issue that a colleague puts into one of them,
+    which moves neither its update time nor the tag of the list of the sub-issues, is in the sync set at the next
+    look and gets its local issue."""
     hub(sync)
     ids = [sync.github.project(SPEC, "The split view"), sync.github.project(OTHER_SPEC, "Another project")]
     in_first, in_other, in_none = child(sync, "In the first"), child(sync, "In the other", repo=NOTES), child(sync, "In none")
@@ -662,11 +684,11 @@ def test_a_github_filter_on_projects_has_each_github_project_listed_whole_at_eve
     before = len(sync.github.requests())
     put_in = report(sync, tmp_path)
 
-    each = [("project", None, 200), ("items", None, 200)]
+    quiet = as_a_rule_orders([*QUIET, *[("project", None, 200), ("items", None, 200)] * 2])
     assert ([(one["local"], one["github"]) for one in first["created"]["local"]], in_none in json.dumps(first)) == ([("1-in-the-other", in_other), ("2-in-the-first", in_first)], False)
-    assert [(came, counted, plan["steps"]) for plan, came, counted in looks] == [([QUIET[0], *each, *each, *QUIET[1:]], 5, [])] * 2
-    assert listed == [{"project": ident, "after": None} for ident in ids] * 2
-    assert [(one.op, one.address, one.status) for one in sent(sync, before)][:7] == [QUIET[0], *each, *each, *QUIET[1:]]
+    assert [(as_a_rule_orders(came), counted, plan["steps"]) for plan, came, counted in looks] == [(quiet, 5, [])] * 2
+    assert sorted(listed, key=lambda one: one["project"]) == [{"project": ident, "after": None} for ident in sorted(ids) for _ in looks]
+    assert as_a_rule_orders([(one.op, one.address, one.status) for one in sent(sync, before)][:7]) == quiet
     assert ([(one["local"], one["github"]) for one in put_in["created"]["local"]], put_in["status"]) == ([("3-in-none", in_none)], 0)
     assert sf.file_at(store, BOARD_FILE) == board("1-in-the-other", "2-in-the-first", "3-in-none")
 

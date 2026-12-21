@@ -302,9 +302,10 @@ def test_a_sync_config_that_names_no_relation_asks_nothing_of_a_parent_and_syncs
 
     assert [one["step"] for one in plan["steps"]] == ["found", "found", "found"] and plan["open_items"] == []
     assert first.out.splitlines() == [f"sync run 1 of {NAME}", *(f"  pair found         {name}  {twins[name]}" for name in (P, Q, C)), f"folder: {syncdb.open_folder(NAME)}", "Nothing is left."]
-    assert (again["pushed"], again["pulled"], again["local_parents"], again["failures"], again["open_items"], again["status"]) == ([], [], [], [], [], 0)
+    assert (again["pushed"], again["pulled"], again["failures"], again["open_items"], again["status"]) == ([], [], [], [], 0)
     assert sent(sync, 0, LOOK, *STEPS) == []
     assert (children_of(store, P, twins), sync.github.parent_of(twins[C]), [pair.base.get(SLOT) for pair in syncdb.Db().pairs(STORE)]) == ([C], twins[Q], [None, None, None])
+    assert again["local_parents"] == []
 
 
 # ==== rules 902 and 905: a product sync, in each direction

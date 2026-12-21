@@ -8,7 +8,7 @@ checks that need neither side (`checked`), of which the first is the schema
 value differently (`clash`), the key of a local issue store, and the paths of a config for files. `BUILT` is the set
 of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
 between issues that a sync config can turn on under `sync.relations` (rule 900), of which `children` gives each pair
-one more sync attribute, `PARENT`, that no `fields` names. `folded` is what a value is
+one more sync attribute, `PART_OF`, that no `fields` names. `folded` is what a value is
 compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in the modules
 after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as product.github.repo, with a
 row of a mapping and a value of a list by its number from 1. The module is pure, rule 582: it runs no git and reads
@@ -40,7 +40,7 @@ BUILT: frozenset[str] = frozenset({"title", "text", "state", "labels", "assignee
 # Rule 900: the relations between issues that `sync.relations` can name, and the sync attribute that `children` adds
 # to each pair, which issue the pair is a part of. It is no sync attribute of `fields`, a filter or a mapping.
 RELATIONS = ("children",)
-PARENT = "parent"
+PART_OF = "parent"
 POLL_INTERVAL = 300
 LEAST_POLL_INTERVAL = 60
 TEXT_MERGES = ("auto", "confirm")

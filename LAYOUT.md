@@ -208,8 +208,9 @@ page file or fixtures file an entry of its own.
   `membership_steps`), the key of the pair of a project and its parent issue (`project_key`, `is_project`,
   `own_project`) and the step that writes the twin field of a project (`record_steps`, `RECORD`), the parent of
   each pair of a sync config that syncs the children of an issue (`kinship`, a `Kin` for each pair, with
-  `local_parent`, the key of its sync base, `parent_key`, its steps, `kin_steps` and `KIN`, and the local parents
-  that are left alone, `local_parents`), the sets of
+  `local_parent`, the key of its sync base, `parent_key`, whether that sync base still names a pair, `standing`,
+  its steps, `kin_steps` and `KIN`, the words of a link that an issue outside the pairs stops, `stopped` and
+  `UNDER_ANOTHER`, and the local parents that are left alone, `local_parents`), the sets of
   comments of a mirrored thread, and
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
   a plan and a report are printed as (`plan_lines`, `report_lines`), whether a report says that something is
@@ -258,7 +259,8 @@ page file or fixtures file an entry of its own.
   read by its number, `parents_beside`, with what the failure of a link keeps of it and whether it stays, `under`
   and `as_it_failed`, what the database keeps of these as JSON, read as nothing where it is in another form,
   `kept_json`, `sub_issues_kept` and `parents_kept`, for a sync config that syncs the children of an issue the
-  parent of each twin of its pairs, `read_parents`, kept under `PARENTS_READ` and `PARENTS_WRITTEN`, the twins of
+  parent of each twin of its pairs, `read_parents`, kept under `PARENTS_READ` and `PARENTS_WRITTEN`, what a
+  sync config that takes the place of another is handed of the parents, `handed_over`, the twins of
   the pairs that were in
   the project, which a look reads also outside the sync sets, `standing_in`, the projects that other sync configs
   of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
@@ -581,9 +583,11 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   `tests/oracle/test_gh_sync_children_projects.py` are the oracle tests of the children of an issue, synced with
   the sub-issues of its twin: the first holds the sync config, the request of the look and a product sync end to
   end, each direction of a change, the first merge, a conflict with `diff` and `take`, several local parents, a
-  twin under an issue outside the pairs, a loop, a step that was cut off and the seconds for which the sync takes
-  its own link as made; the second the plan, with Worlds made by hand, and the documents of a plan and of a
-  report; the third a project sync with a GitHub Project and one with a parent issue.
+  parent that leaves the pairs, a sync config that takes the place of another, a twin under an issue outside the
+  pairs, a loop, a step that was cut off and the seconds for which the sync takes its own link as made; the second
+  the plan, with Worlds made by hand, and the documents of a plan and of a report; the third a project sync with
+  a GitHub Project and one with a parent issue, a product sync beside such a project, and a project sync that
+  names no relation.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

@@ -2287,10 +2287,37 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   parent and the other none gets the relation on the side that lacks it, which `kinship` says before it asks the
   merge, as `membership` does for a board; and two different parents are a conflict. The three pure modules
   change the case of no letter but in `syncconfig.folded`, so a plan compares two addresses as they are written,
-  and the look gives each parent in the spelling by which it holds that issue (`syncrun.read_parents`).
+  and the look gives each parent in the spelling by which it holds that issue, and the issue that a project of
+  the store is paired with as the World names it (`syncrun.read_parents`). A sync config that takes the place of
+  another, `coduck gh sync new -r OLD`, is handed the sync bases and the failures of `parent` that OLD kept for
+  the pairs of the same local issue store, under its own name and no more under that of OLD, where it syncs the
+  children (`syncrun.handed_over`, in the transaction of the registration, as the read times of rule 851): OLD
+  kept them only where it synced the children too, and its file is not read for it, since it may be gone. Without
+  them the first sync run of the new one would merge each relation as one with no sync base, and a relation that
+  one side removed while OLD synced it would come back from the other. A conflict of `parent` is an open item of
+  the plan whatever becomes of the other sync attributes of its pair: neither a pair that a plan found and merges
+  as a sync run does (`as_a_sync_run_merges`) nor one that a sync run merged again loses it (`Run.report`).
+- The sync base of `parent` names a relation between two pairs, and holds only while the local parent and the
+  parent on GitHub that it names are a pair of the store, by the twin field of that local issue (rule 909,
+  `syncplan.standing`): for a local parent that is gone or names another twin, as one that was deleted and whose
+  twin got a new local issue, the child is merged as a pair with no sync base, so that nothing is unlinked and no
+  child is taken out for a parent that was deleted or paired anew. While the parent that the sync base names is
+  no pair of a look, as one that left the sync sets or whose twin was not read, it equals none on both sides,
+  which is no change of either: each side is read by the relation itself, unchanged while the local issue is a
+  child of that local parent (`Local.parents` holds every parent, a pair or not) and while the twin has that
+  parent (`World.parents`). While either is so, the sync base stays, no step names that parent, and no other
+  local parent is merged in the place of one that the local issue is still a child of (`local_parent`); what a
+  side came to hold among the pairs of the look is merged as for a pair with no sync base. So the change that the
+  other side made meanwhile is carried once the parent is a pair again, and a relation that one side removed does
+  not come back from the other. Once neither side holds the relation, both changed and are merged as they are.
 - GitHub gives an issue one parent, and an issue in CoDuck can be a child of several (rule 903). A local issue
-  with several parents among the pairs is merged with the one whose twin is the parent on GitHub, or else the
-  first by the order of names (`syncplan.order`), and the others are left alone: no step names them, and
+  with several parents among the pairs is merged with the one whose twin is the parent on GitHub, or else the one
+  that the sync base holds, or else the first by the order of names (`syncplan.order`, `local_parent`): the
+  parent of the sync base comes before the first by name so that a change which GitHub alone made is read as one,
+  whatever the names of the parents are and whichever issue became a pair since, and never as a conflict. The
+  others are left alone while the twin has a parent: once it is unlinked on GitHub, the local issue leaves the
+  parent that was merged, and the first by name of those left is merged, which links the twin under its twin in
+  the next round. No step names the others, and
   `syncplan.local_parents` gives them, each with its child and the twin of that child, as `Plan.local_parents`.
   Every report names them, in a list of its own, `local_parents`, with `local`, `github` and `parent`, after
   `left`, and in a line `parent left local` (`syncplan.report_json`, `report_lines`): the list is made from the
@@ -2314,62 +2341,85 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   kept as well, under `syncrun.PARENTS_READ`, by the address that each twin field names, for `coduck gh sync
   diff`, which sends no request (`syncrun.kin_differences`); both rows are read through `kept_json` (rule 894),
   so one in another form is nothing kept, and the database stays in format 1.
-- The steps of a parent are `unlink` and `link`, which write GitHub, and `remove-child` and `add-child`, which
-  write the local issue (rule 905, `syncplan.KIN`, `KIN_ON_GITHUB`, `kin_steps`). They stand in a plan after the
-  creates, after the writes of every pair and after the steps of the project, so that both twins exist and stand
-  where the board puts them, and before the comments; a pair that the same sync run creates is no pair of the
-  plan that created it, and is linked in the next round. A move is the two steps of its side, the one that takes
-  the relation away first; that one leaves a sync base of no parent and the other the sync base of the new
-  relation, so that a move which stopped between the two is carried on by the next merge. `Run.relate` carries
-  them out, pair by pair, and leaves the rest of a pair whose step did not end as done to the next look;
-  `Run.kin` is one step. The local steps go through `CoduckStore.nest`, by the makers of `issue add` and `issue
-  remove`, which `put` shares for a board (`CoduckStore.listed`): a child that arrives is added at the end, and
-  the order of the children is not synced (rule 908). A link and an unlink go through `Run.set_child`, the one
-  function that links and unlinks on GitHub, for a board and for a parent alike, given the issue to link under or
-  unlink from: it asks first for the parent that the twin has (`GitHub.parent_of`), sends `addSubIssue` only for a
-  twin that has none, sends nothing for one under the wanted parent, and refuses one under another issue; an
-  unlink is sent only for a twin under the parent that the step names, which is the one the sync base holds. No
-  request names what replaces a parent (rule 875), which the stand-in takes for no request of the GitHub sync and
-  the oracle tests of the children hold with `never_replaces`. What the two callers do with an unlink that found
-  the twin elsewhere differs, and each says so where it calls: for a board the twin is out of the sub-issues
-  already and the step is done (rule 891); for a parent GitHub changed since the look, so `Run.kin` ends the step
-  as failed, with no failure kept, in words that end with `syncrun.MERGED_ANEW`, and the next look merges anew,
-  unless a request of the step itself that got no answer may have unlinked the twin. A link that found the twin
-  under the wanted parent is done, with its sync base, says what it found as the answer of its last entry
-  (`syncrun.ALREADY_UNDER`, which names the parent), and is in no list of a report, by rule 891. A report lists
-  a link and an unlink that were sent under `pushed` and the two local steps under `pulled`, by the word of the
-  step, and the file `STATUS` marks them `>` and `<` (`syncplan.did_mark`). An open step of a parent that an
-  earlier sync run left is merged again (`syncplan.recovery`): `Run.close_writes` ends it once both sides are
-  read, as made where the look found its side as the step was to leave it (`syncrun.kin_made`) and else as never
-  made, and the plan carries what is left. The choice of the user for a parent is over once the last step of the
-  pair is done (`choice_written`), and after a yes at a terminal an issue whose parents changed since the plan is
-  skipped (`Run.held_to`).
-- A failure of a step of a parent is a failure of `parent` of that pair (rule 906), kept for the sync config with
-  the local parent that was merged and, in the form `syncrun.under` gives, the parent that the step found the
-  twin under. It stays only while the local issue has that local parent and the twin that parent, by the one
-  judgement of rule 890, `syncrun.as_it_failed`, which the look asks with the parent that its own request
-  answered (`Kin.above`), so that no further request is sent: a twin that was freed is linked by the next sync
-  run with no `retry`, one that was moved under a third issue fails anew, and a failure whose local relation was
-  removed goes with nothing left to link. A failure of a pair whose parent is merged no more, as one that left
-  the pairs, is dropped. What GitHub itself refuses, as a link that would close a loop, is a failure with
-  GitHub's words, kept with no parent, which stays while the twin has none; a loop among the local issues is so
-  carried to GitHub link by link until GitHub refuses the link that would close it, and CoDuck reports the loop
-  among its issues itself. While a failure of `parent` stays, `kinship` merges nothing for the pair and still
-  names the local parents that are left alone.
-- In a project sync with a parent issue, an issue on the board stays a direct sub-issue of the parent issue,
-  whatever its local relations say (rule 907). The parent issue is the twin of no pair of an issue, so it reads
-  as outside, as any parent outside the pairs does. The twin of an issue on the board is a direct sub-issue of
-  the parent issue or is made one by the steps of the project, which stand before those of a parent, so where the
-  merge of the parent of such an issue would link its twin under another issue, `kinship` merges nothing for it
-  (`Kin.merged` is None while `syncplan.inside` holds and the outcome would write a parent to GitHub): the local
-  relation stays local and is named among `local_parents`, as no failure and no open item. That is the one case
-  that this rule adds, and it is said in `kinship` alone: an unlink and the two local steps are planned for a
-  board issue as for any pair, so a twin that a colleague moved from the parent issue under the twin of another
-  board issue leaves the board by the merge of `projects` and its local issue becomes a child of that issue by
-  the merge of `parent`. With a GitHub Project nothing is special: the pairs are the issues on the board, the
-  children are synced between the items, and a child of a board issue that does not stand on the board is no pair
-  and is not reached. The sync of the children was built against the stand-in for GitHub alone, but for the
-  request of the look, which was tried on GitHub by itself.
+- The steps of a parent are `unlink` and `link`, which write GitHub, and `remove-child` and `add-child`, which write
+  the local issue (rule 905, `syncplan.KIN`, `KIN_ON_GITHUB`, `kin_steps`). They stand in a plan after the creates,
+  after the writes of every pair and after the steps of the project, so that both twins exist and stand where the
+  board puts them, and before the comments; a pair that the same sync run creates is no pair of the plan that created
+  it, and is linked in the next round. A move is the two steps of its side, the one that takes the relation away
+  first; that one leaves a sync base of no parent and the other the sync base of the new relation, so that a move
+  which stopped between the two is carried on by the next merge. `Run.relate` carries them out, pair by pair, and
+  leaves the rest of a pair whose step did not end as done to the next look; `Run.kin` is one step. The local steps
+  go through `CoduckStore.nest`, by the makers of `issue add` and `issue remove`, which `put` shares for a board
+  (`CoduckStore.listed`): a child that arrives is added at the end, and the order of the children is not synced (rule
+  908). A link and an unlink go through `Run.set_child`, the one function that links and unlinks on GitHub, for a
+  board and for a parent alike, given the issue to link under or unlink from: it asks first for the parent that the
+  twin has (`GitHub.parent_of`), sends `addSubIssue` only for a twin that has none, sends nothing for one under the
+  wanted parent, and refuses one under another issue, in the words of `syncplan.UNDER_ANOTHER`; an unlink is sent
+  only for a twin under the parent that the step names, which is the one that the look read the twin under: the
+  parent that the sync base holds, unless the user took `local` for a conflict, after which it is the parent that the
+  twin has. No request names what replaces a parent (rule 875), which the stand-in takes for no request of the GitHub
+  sync and the oracle tests of the children hold with `never_replaces`. A link that the look knows GitHub will not
+  take is no step of a plan: where the merge asks for a link and the look read the twin as a sub-issue of an issue
+  outside the pairs, `kinship` merges nothing and names that issue (`Kin.blocked`), and the plan holds the pair among
+  its open items as the failure that a sync run would make, with the words of that failure (`syncplan.stopped`,
+  `Plan.answers`), which the document of a plan gives as `answer` of that open item and its lines after the line of
+  the open item; every other open item of a plan keeps its five keys. `Run.relate` makes that failure: a step `link`
+  of the sync run that failed, in those words, and the failure kept as rule 906 has it, with no request. So a step
+  itself refuses a link only for a twin that came under another issue between the look and the step. What the two
+  callers do with an unlink that found the twin elsewhere differs, and each says so where it calls: for a board the
+  twin is out of the sub-issues already and the step is done (rule 891); for a parent GitHub changed since the look,
+  so `Run.kin` ends the step as failed, with no failure kept, in words that end with `syncrun.MERGED_ANEW`, and the
+  next look merges anew, unless a request of the step itself that got no answer may have unlinked the twin. A link
+  that found the twin under the wanted parent is done, with its sync base, says what it found as the answer of its
+  last entry (`syncrun.ALREADY_UNDER`, which names the parent), and is in no list of a report, by rule 891. A report
+  lists a link and an unlink that were sent under `pushed` and the two local steps under `pulled`, by the word of the
+  step, and the file `STATUS` marks them `>` and `<` (`syncplan.did_mark`). An open step of a parent that an earlier
+  sync run left is merged again (`syncplan.recovery`): `Run.close_writes` ends it once both sides are read, as made
+  where the look found its side as the step was to leave it (`syncrun.kin_made`) and else as never made, and the plan
+  carries what is left. An `unlink` or a `remove-child` that was made is the first step of a move, after which no two
+  sides are equal, so it is ended with the sync base of no parent that the step leaves (`settled`), and `Run.go`
+  makes its plan anew with that sync base: the move is carried on as the link or the `add-child` that is left, and
+  never ends as a conflict. The choice of the user for a parent is over once the last step of the pair is done
+  (`choice_written`), and after a yes at a terminal an issue whose parents changed since the plan is skipped
+  (`Run.held_to`).
+- A failure of a step of a parent is a failure of `parent` of that pair (rule 906), kept for the sync config with the
+  local parent that was merged and, in the form `syncrun.under` gives, the parent that the step found the twin under,
+  or where the step learnt none, as one whose request for that parent GitHub refused, the parent that the look read:
+  every failure of `parent` holds a parent in that form, so that none stays whatever the twin has. It stays only
+  while the local issue has that local parent and the twin that parent, by the one judgement of rule 890,
+  `syncrun.as_it_failed`, which the look asks with the parent that its own request answered (`Kin.above`), so that no
+  further request is sent: a twin that was freed is linked by the next sync run with no `retry`, one that was moved
+  under a third issue fails anew, and a failure whose local relation was removed goes with nothing left to link. A
+  failure of a pair whose parent is merged no more, as one that left the pairs and one that the board of rule 907 has
+  come to hold, is dropped. What GitHub itself refuses, as a link that would close a loop, is a failure with GitHub's
+  words, kept with no parent, which stays while the twin has none; a loop among the local issues is so carried to
+  GitHub link by link until GitHub refuses the link that would close it, and CoDuck reports the loop among its issues
+  itself. While a failure of `parent` stays, `kinship` merges nothing for the pair and still names the local parents
+  that are left alone.
+- An issue of the board of a project synced with a parent issue stays a direct sub-issue of the parent issue,
+  whatever its local relations say (rule 907). The parent issue is the twin of no pair of an issue, so it reads as
+  outside, as any parent outside the pairs does. The twin of an issue on the board is a direct sub-issue of the
+  parent issue or is made one by the steps of the project, which stand before those of a parent, so where the merge
+  of the parent of such an issue would link its twin under another issue, `kinship` merges nothing for it
+  (`Kin.merged` is None, and `Kin.blocked` too): the local relation stays local and is named among `local_parents`,
+  as no failure and no open item. Neither is a conflict of two different parents one to settle for such an issue,
+  since GitHub's side holds: nothing is merged and the local relation is named, so that a choice of `take` which
+  could plan no link does not come back as a conflict at every sync run. An issue of the board is read from the board
+  that the plan leaves and for every sync config of the store, not from the local board of the project sync alone:
+  one that stands on the board of a project of the store which is paired with an issue (`World.projects`, and the
+  project of the sync config itself), one whose twin is a sub-issue of such an issue, and for the project sync one
+  whose twin the look gives as a direct sub-issue (`syncplan.member`). So an issue that the plan puts onto the board
+  is not linked under the twin of its local parent, which GitHub would refuse for good; an issue that the user takes
+  off the board is not linked there in the sync run that unlinks it from the parent issue; and a product sync of the
+  same store that syncs the children leaves the twins of the board where they are. These cases are said in `kinship`
+  alone: an unlink and the two local steps are planned for a board issue as for any pair, so a twin that a colleague
+  moved from the parent issue under the twin of another board issue leaves the board by the merge of `projects` and
+  its local issue becomes a child of that issue by the merge of `parent`, where it is a child of no other board
+  issue; it is then on no board, outside the sync sets of that project sync, which syncs its pair no more until it
+  stands on the board again. With a GitHub Project nothing is special: the pairs are the issues on the board, the
+  children are synced between the items, and a child of a board issue that does not stand on the board is no pair and
+  is not reached. The sync of the children was built against the stand-in for GitHub alone, but for the request of
+  the look, which was tried on GitHub by itself.
 
 ## `coduck upgrade`
 

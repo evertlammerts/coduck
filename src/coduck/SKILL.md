@@ -667,9 +667,13 @@ program, where that is installed, and the rest of CoDuck works without it.
   that. GitHub gives an issue one parent: of several local parents the sync carries one, and each report names the
   others in a line `parent left local`, with `-j` in `local_parents`, which is no failure. So it names the local
   parent of an issue on the board of a project synced with a parent issue, whose twin stays a direct sub-issue of
-  that issue. A twin that is a sub-issue of an issue outside the sync is never taken from it: the step fails as a
-  failure of `parent`, `coduck gh sync status NAME` names it, and the user decides which parent it belongs to.
-  `coduck gh sync diff`, `take` and `retry` take `parent` as ATTRIBUTE.
+  that issue, in the project sync and in every other sync config of the state repository. A twin that is a
+  sub-issue of an issue outside the sync is never taken from it: `coduck gh sync plan NAME` shows no link for it
+  and names it as the failure that a sync run would make, a sync run keeps that failure of `parent`, `coduck gh
+  sync status NAME` names it, and the user decides which parent it belongs to. Where a colleague unlinks the twin
+  of an issue with several local parents, the sync takes the issue out of the children of the parent it carried
+  and then links the twin under the twin of a local parent that is left: take the issue out of those children too
+  where it is to have no parent. `coduck gh sync diff`, `take` and `retry` take `parent` as ATTRIBUTE.
 - A project sync writes what its sync config names on GitHub, the GitHub Project or the parent issue, into the
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with

@@ -3964,8 +3964,8 @@ creates no local issue for it. That holds for a twin of any local issue of the s
 whose twin no read by number asks for. It rests on an issue keeping its node id and its item when it is
 transferred. A check of a transfer on GitHub showed a new node id: there such a twin is followed only where a look
 reads its old address by its number, and one that no look reads so gets a second local issue. Once a look does read
-the old address by its number, as when that local issue comes into a sync set, the two local issues name one twin,
-which the sync reports as a twin that is named twice. That the item stays is what the sync takes GitHub to do:
+the old address by its number, as when its first local issue comes into a sync set, the two local issues name one
+twin, which the sync reports as a twin that is named twice. That the item stays is what the sync takes GitHub to do:
 nothing that was seen of it on GitHub is written down here.
 
 **Creates.** A new twin is created in the repository of `create_in`, and is then put into the GitHub Project by a

@@ -987,8 +987,8 @@ exactly when its twin is an item of the GitHub Project, and a file is out of `ar
   issue, also where its local issue is in no sync set, as a proposed one. A check of a transfer on GitHub showed
   a new node id, though: there the twin is followed only where a look reads its old address by its number, and
   one that no look reads so gets a second local issue. Once a look does read the old address by its number, as
-  when that local issue comes into a sync set, the two local issues name one twin, which the sync reports as a
-  twin that is named twice. That the issue keeps its item when it is transferred is what the sync takes GitHub to
+  when its first local issue comes into a sync set, the two local issues name one twin, which the sync reports as
+  a twin that is named twice. That the issue keeps its item when it is transferred is what the sync takes GitHub to
   do: nothing that was seen of it on GitHub is written down here.
 
 A plan shows such a step as `put into`, `take out of` or `move to`, with the project or the path, and a report

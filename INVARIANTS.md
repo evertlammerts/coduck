@@ -2482,8 +2482,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   sync base holds what the two values held at the merge, so a blocker that is no pair of a look is out of it after
   that look and is merged as with no sync base once it is a pair again: each side then gets what either holds, and
   nothing keeps what a side removed meanwhile, as rule 909 does for a parent. A sync config that takes the place of
-  another, `coduck gh sync new -r OLD`, is handed the sync bases and the failures of `blocked-by` that OLD kept, under its own name,
-  where it syncs `blocked-by` (`syncrun.handed_over`, `renamed`), as rule 902 has it for `parent`.
+  another, `coduck gh sync new -r OLD`, is handed the sync bases and the failures of `blocked-by` that OLD kept,
+  under its own name, where it syncs `blocked-by` (`syncrun.handed_over`, `renamed`), as rule 902 has it for
+  `parent`.
 - A look of a sync config that syncs `blocked-by` asks for the issues that block each twin of its pairs (rule 912,
   `syncrun.read_relations`, `GitHub.related`, `syncplan.related_pairs`): by their node ids, in the order of the local
   issues, `syncgithub.NODES` in a request to GitHub's GraphQL API, at every look, since adding and removing a blocker

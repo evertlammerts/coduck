@@ -231,7 +231,8 @@ without the program, a command that runs it says so, and everything else works a
   synced with that issue too: its title, its brief and whether it is open. A project names what it is synced with
   in its field `twin`, which a sync run writes, and which `coduck project set PROJECT twin VALUE` and `coduck
   project unset PROJECT twin` write by hand. A sync config, a TOML file, says which issues and how; where it
-  says so, with `relations = ["children"]`, the children of an issue are kept equal to the sub-issues of its twin.
+  says so, with `relations = ["children"]`, the children of an issue are kept equal to the sub-issues of its twin,
+  and with `blocked-by` among its `relations` the issues that block an issue to those that block its twin.
   `coduck gh sync setup` builds one by questions at a terminal, and registers it after your yes.
   `coduck gh sync new NAME FILE` checks one that you wrote against both sides and registers it under a name,
   writing nothing to either side; `coduck gh sync list` and `coduck gh sync show NAME` print what is registered,
@@ -245,7 +246,8 @@ without the program, a command that runs it says so, and everything else works a
   waits; `coduck gh sync diff ISSUE` prints both values of a pair, `coduck gh sync take ISSUE ATTRIBUTE SIDE`
   chooses one for the next sync run to write, and `coduck gh sync retry ISSUE` makes it try a failure again. The
   three take `project:` and a project, as `project:4`, for the pair of a project and its parent issue, and `parent`
-  as ATTRIBUTE for the issue that a pair is a part of.
+  as ATTRIBUTE for the issue that a pair is a part of; `diff` and `retry` also take `blocked-by`, for the issues
+  that block a pair.
   `setup`, `new`, `plan`, `run` and `watch` run gh. [The GitHub sync](sync.md) explains it.
 - **herdr.** `coduck herdr marks watch`, run as a service, shows in herdr's sidebar which sessions have open
   reviews and which of those wait on you, and `coduck herdr marks line` gives a session's status line the links

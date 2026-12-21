@@ -674,6 +674,18 @@ program, where that is installed, and the rest of CoDuck works without it.
   of an issue with several local parents, the sync takes the issue out of the children of the parent it carried
   and then links the twin under the twin of a local parent that is left: take the issue out of those children too
   where it is to have no parent. `coduck gh sync diff`, `take` and `retry` take `parent` as ATTRIBUTE.
+- A sync config whose `relations` under `[sync]` name `blocked-by`, alone or beside `children`, also keeps the
+  issues that block an issue equal to those that block its twin, between the issues it pairs. Change what blocks
+  an issue as you would without the sync, with `coduck issue add ISSUE blocked-by OTHER` and `coduck issue remove
+  ISSUE blocked-by OTHER`, and know that the change is carried: the next sync run has the twin blocked by the twin
+  of the other issue on GitHub, or not any more. The other way round, a sync run adds a blocker or takes one out
+  when a colleague did so on GitHub; do not undo that. A blocker that the sync config does not pair, as an issue
+  in the inbox or an issue of another repository, stays on its side and is never removed. Nothing of it is a
+  conflict: a blocker added on each side stays on both, and `coduck gh sync take` does not take `blocked-by`.
+  GitHub refuses a blocker that would close a cycle: that is a failure of `blocked-by`, which `coduck gh sync
+  status NAME` names and which stays until what blocks the local issue changes. Tell the user, who takes the
+  blocker that closes the cycle out, or says `coduck gh sync retry ISSUE blocked-by` once the cycle is gone on
+  GitHub. `coduck gh sync diff ISSUE blocked-by` prints the two sets and the sync base.
 - A project sync writes what its sync config names on GitHub, the GitHub Project or the parent issue, into the
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with

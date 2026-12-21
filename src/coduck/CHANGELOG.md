@@ -3,6 +3,146 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.10.1, 2026-12-21
+
+1.10.1 is a release of fixes, with one thing more that `coduck gh sync` can sync: what blocks an issue. A sync
+config that names `blocked-by` among its `relations` keeps, between the issues it pairs, the issues that block a
+local issue equal to those that block its twin. It is off unless a sync config names it, so every sync config
+that exists syncs what it did. Small things of the GitHub sync are mended, in what `status`, `take` and `new` say
+and send. And a command whose reader stops reading, as in `coduck issue list -a | head -1`, says nothing of it
+and ends with the exit status it would have ended with. Nothing is to be done after the upgrade: 1.10.0 and
+1.10.1 read and write the same state and the same database of the sync. Only a sync config that names
+`blocked-by` is for 1.10.1 alone. 1.10.0 takes `children` as its one relation: its `coduck gh sync new` refuses
+such a file, and its `run` and `plan` refuse a sync config that 1.10.1 registered with it, each in words that say
+`must be a relation between issues that this version syncs, which is children`.
+
+**`coduck gh sync`, what blocks an issue:**
+
+- A sync config turns it on with `blocked-by` among `relations` under `[sync]`, as `relations = ["blocked-by"]`
+  or `relations = ["children", "blocked-by"]`: each of the two relations is synced without the other, and the
+  format of a sync config stays 1. The local side is a product or a project in CoDuck: with a folder of files
+  `relations` is refused. It is no sync attribute, so `fields` and `excluded_fields` do not name it.
+- To turn it on for a sync config that exists, register its file with `blocked-by` among `relations` under a new
+  name in its place, `coduck gh sync new -r OLD NAME FILE`. The first sync run of NAME merges what blocks each
+  pair for the first time: it gives each side the blockers that either holds, and removes none. Where OLD synced
+  `blocked-by` too, NAME goes on from the sync base and the failures that OLD kept for each pair, so that a
+  blocker which one side removed while OLD synced it is removed on the other and does not come back.
+- What is synced is, for each pair, the set of issues that block it, among the issues that the sync config pairs:
+  the sync attribute `blocked-by` of the pair. Locally it is the field `blocked-by` of the local issue, which you
+  change as before, with `coduck issue add ISSUE blocked-by OTHER` and `coduck issue remove ISSUE blocked-by
+  OTHER`, and on GitHub the issues that block the twin. The set is merged by its members, as the labels of an
+  issue are: a blocker that is added on one side is added on the other, one that is removed is removed there, and
+  a blocker that each side added since the last sync run stays on both. Nothing of it is a conflict, so `coduck
+  gh sync take` does not take `blocked-by`.
+- A blocker that is no pair of the sync config is never removed, on either side, and gets no counterpart. A local
+  issue that the sync config does not pair, as one in the inbox or one of another product, stays in the field
+  `blocked-by` and gets no twin for it, and an issue on GitHub that is the twin of no pair, as one of another
+  repository, goes on blocking the twin and gets no local issue. A relation never brings an issue into a sync
+  set. In a project sync the pairs are the issues on the board. A blocker that is no pair for a while, as one
+  that lost the label of a filter, is kept in the sync base, and nothing is merged for it meanwhile: once it is a
+  pair again, what a side changed meanwhile is carried.
+- A plan, a report and the sync log name four new steps, each of one blocker and with the sync attribute
+  `blocked-by`: `block` and `unblock` write GitHub, and `add-blocker` and `remove-blocker` write the local issue.
+  `coduck gh sync plan` prints them as `block on GitHub by BLOCKER`, `unblock on GitHub from BLOCKER`, `block
+  locally by BLOCKER` and `unblock locally from BLOCKER`, each before the local issue and its twin. They stand
+  after the steps of a parent and before the comments. A report lists a `block` and an `unblock` that were sent
+  under `pushed` and the two local steps under `pulled`. A local issue and its blocker that both get their twin
+  in one sync run are carried in its next round, which `run -y` and `watch` make; `run` at a terminal makes one
+  round, and the next sync run carries them.
+- `coduck gh sync diff ISSUE blocked-by` prints the issues that block the local issue now, those that blocked its
+  twin when the sync last read it, each among the issues that the sync config pairs, and the sync base. `diff`
+  and `retry` take `blocked-by` as ATTRIBUTE, and `take` does not. Where a sync config syncs a relation and no
+  sync run of it has read it from GitHub for the pair yet, as right after `coduck gh sync new`, `diff ISSUE
+  blocked-by` and `diff ISSUE parent` are refused in words that name that sync config and say that a sync run of
+  it reads it. For `parent`, 1.10.0 said there that no sync config syncs it.
+- What GitHub refuses is a failure of `blocked-by` of that pair, an open item `F` with GitHub's words, and it is
+  the failure of one blocker: the other blockers of the pair are synced as ever. GitHub was seen to refuse a
+  cycle of two issues, a blocker of an issue that the blocker is itself blocked by, in the words `this dependency
+  would create a cycle where the target is already blocked by the source`, and to take a blocker that closes a
+  longer cycle. CoDuck lets both stand among your issues. The failure stays while the local issue is blocked by
+  that blocker and the twin is not, and no sync run sends that blocker again meanwhile. It goes once you take
+  that blocker out of the local issue, once the twin is blocked by it on GitHub, or once you say `coduck gh sync
+  retry ISSUE blocked-by`, which tries every refused blocker of the pair again. Another change on GitHub does not
+  end it, as where a colleague takes away the blocker that made the cycle: say `retry` then. Two blockers of one
+  pair that GitHub refuses are two failures and one open item.
+- GitHub refuses a blocker that the issue has already, and answers the removal of one that it does not have as
+  done. So a `block` whose answer was lost is sent again, and the refusal that follows is the step done, listed
+  under `pushed`. Where a colleague added that very blocker between the look and the step, the step is done too
+  and is in no list of the report: `coduck gh sync log` says `the twin was blocked by BLOCKER already, so nothing
+  was sent`.
+- A look of a sync config that syncs `blocked-by` asks GitHub at every look, also while nothing changed, for the
+  issues that block each twin of its pairs, since adding and removing a blocker move no update time there. Where
+  the sync config syncs the children too, that is the request which asks for the parent of each twin, so it sends
+  no request more than in 1.10.0; where it does not, it is one request of that kind for every hundred pairs. The
+  request names the first fifty issues that block each twin, and a twin that more issues block is asked about by
+  itself, a hundred blockers in a request. Tried on GitHub by itself, the request counted one point for a hundred
+  issues with their parents beside it. GitHub was also seen to answer the list of the issues of a repository
+  anew, and not as not modified, after a blocker changed, so a look after such a change costs one request for
+  that list. A sync config that names no relation sends none of this. Sync runs that sync `blocked-by` were tried
+  against a repository on GitHub for a product sync; a project sync that syncs it, and the request for a twin
+  with more than fifty blockers, ran against a stand-in for GitHub alone. `coduck docs sync` says all of it under
+  "What blocks an issue".
+- `coduck gh sync setup` names `blocked-by` beside `children` where it asks `Which relations between issues are
+  synced?`. Two refusals of a sync config changed their words: `relations` for a folder of files is refused with
+  `which name their children and what blocks them`, and a word that is no relation with `which is children or
+  blocked-by`.
+
+**`coduck gh sync`, every sync config:**
+
+- `coduck gh sync status` says both ways in which a failure goes, in the line that says how an `F` is settled:
+  `Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself,
+  and for every other failure coduck gh sync retry ISSUE makes the next sync run try again.` 1.10.0 named `retry`
+  for every failure.
+- `coduck gh sync take` for a sync attribute of which the last sync run left a failure and no conflict is refused
+  as before, with 1, now in words that name the failure and what settles it: `the pair of ISSUE holds a failure
+  of its ATTRIBUTE, which take does not settle: take its cause away, and coduck gh sync retry ISSUE makes the
+  next sync run try again where it does not by itself`. 1.10.0 said `there is no open item to settle`, while
+  `status` lists that failure among the open items.
+- The file `STATUS` of the folder of open items holds no line for a step that sent nothing: a step of the board
+  of a project synced with a parent issue, of `parent` or of `blocked-by` that found the twin as it was to leave
+  it. 1.10.0 marked such a step of the board or of `parent` with `>`, as a write to GitHub, while the report
+  listed it nowhere.
+- `coduck gh sync new` sends each read of its checks once: the login, the repository, the parent issue or the
+  GitHub Project. The plan of a first sync run that it prints takes what the checks read, and reads its lists
+  anew. 1.10.0 sent each of these requests twice. One read still comes twice: with `-r OLD` after a sync run of
+  OLD, for a project synced with a parent issue, the plan sends the read of the parent issue that every look
+  sends, which GitHub answers as not modified.
+- `coduck docs sync` and `coduck docs reference` say what a check on GitHub showed of an issue that is
+  transferred to another repository: it gets a new node id, where the two pages said that it keeps the one it
+  had. So a twin that was transferred is followed only where a look reads its old address by its number. One that
+  no look reads so, as the twin of a local issue in no sync set, gets a second local issue, and the sync reports
+  the two as a twin that is named twice once a look does read the old address. Nothing of the sync changed with
+  it. The guide also says that a pair made by hand leaves a conflict for each sync attribute in which the two
+  differ, each settled with `coduck gh sync take`.
+
+**The command line:**
+
+- A command whose reader stops reading says nothing of it and goes on: `head` after its lines, as in `coduck
+  issue list -a | head -1`, a `grep -q` that found its line, a pager that is quit. The command drops what nobody
+  reads, does everything it would have done, and ends with the exit status it would have ended with, 0 for a
+  command that succeeds. 1.10.0 printed `coduck: [Errno 32] Broken pipe`, or Python's `Exception ignored` with
+  `BrokenPipeError`. So the exit status says what the command did, never who read it: `coduck state problems |
+  head -1` ends with 1 where it found a problem, and `coduck upgrade` takes every step. The same holds for
+  standard error whose reader went. `coduck watch` still ends with 0 and `coduck gh sync watch` with 1 once
+  nobody reads their lines.
+- A question that nobody can read counts as answered with no. Where the reader of the output on which a command
+  asks went before the question, as after `head -1` took its line of a long plan in `coduck gh sync run NAME |
+  head -1` at a terminal, the command waits for no answer. `coduck gh sync run` writes nothing and ends with 3,
+  as after a no; with `-j` it asks on standard error, so there the reader of standard error counts. `coduck gh
+  sync setup` registers nothing, writes nothing and ends with 0, as after a no to its last question, at whichever
+  question the reader went. A reader that goes while a question waits is not looked for: the command waits for
+  its answer, as before.
+
+**`coduck gh pr`:**
+
+- `coduck gh pr watch` and `coduck gh pr checkout` no longer end with a traceback of Python on JSON of gh that is
+  nested too deep to read. A look of the watch fails on it as on an answer that is no JSON, with 2, at once
+  without `-s` and with `-s` after five looks in a row, and the checkout says that `gh pr view` printed no JSON
+  object.
+- A look of `coduck gh pr watch` also fails, with 2 and in words that name the entry, on a review that names no
+  state, and on a check that names no status, no conclusion and no state; a field that is null counts as missing.
+  Before, such a review was left out, and such a check counted as running at every look.
+
 ## 1.10.0, 2026-12-21
 
 `coduck gh sync` can now sync the children of an issue with the sub-issues of its twin. A sync config that names

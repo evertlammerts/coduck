@@ -235,3 +235,44 @@ def test_a_sub_issue_that_a_colleague_moved_below_another_leaves_the_board_and_s
     assert (children_of(store, P), sf.file_at(store, BOARD_FILE), sync.github.parent_of(c), base_of(C)) == ([C], board(P, twin=parent), p, Base(P, p))
     assert (moved["status"], moved["failures"], moved["local_parents"]) == (0, [], [])
     assert (later["status"], of_parent(later), of_board(later), later["local_parents"], steps_sent(sync, before)) == (0, ([], []), ([], []), [], [])
+
+
+def test_the_sync_base_of_a_parent_is_kept_for_each_sync_config_apart(sync, isolated, tmp_path):
+    """Rule 902: which issues are pairs differs between the sync configs of a local issue store, so the sync base
+    of `parent` is kept for each sync config, under its name. A product sync and a project sync of the same issues
+    each merge the relation for the first time by themselves: the one that runs first links the twin, and the other
+    finds both sides equal and takes that as its own sync base, with no request for a step. An issue that then
+    leaves the board is no pair of the project sync any more, and the product sync carries its relation on."""
+    sync.github.repo(WORK)
+    sync.github.project(SPEC, "The split view")
+    p, c = (sync.github.issue(WORK, TITLES[name], status="Todo") for name in (P, C))
+    for address in (p, c):
+        sync.github.item(SPEC, address)
+    store = seeded(isolated, {P: local(P, p, [C]), C: local(C, c)}, (P, C), SPEC)
+    sync.registered(NAME, f'format = 1\n\n[project.coduck]\nproject = "{PROJECT}"\n\n[project.github]\nproject = "{SPEC}"\ncreate_in = "{WORK}"\n\n{CHILDREN}')
+    sync.registered("product", gs.coduck_config(more=CHILDREN))
+
+    def of_product() -> dict:
+        ran = sync.run(tmp_path, "gh", "sync", "run", "-j", "-y", "product", timeout=120)
+        assert ran.status == 0, (ran.status, ran.out, ran.err)
+        return json.loads(ran.out)
+
+    first = of_product()
+    before = len(sync.github.requests())
+    second = report(sync, tmp_path)
+    quiet = steps_sent(sync, before)
+    pair = next(one for one in syncdb.Db().pairs(STORE) if one.local == C)
+    edited(store, {BOARD_FILE: board(P, twin=SPEC)})
+    off_board = report(sync, tmp_path)
+    edited(store, {f"issues/{P}.md": local(P, p)})
+    no_pair = report(sync, tmp_path)
+    still = sync.github.parent_of(c)
+    removed = of_product()
+
+    assert (of_parent(first), of_parent(second), quiet) == (([written(C, c, None, p)], []), ([], []), [])
+    assert (pair.base.get("parent product"), pair.base.get(SLOT)) == (Base(P, p), Base(P, p))
+    assert (of_parent(off_board), of_board(off_board)[0]) == (([], []), [written(C, c, True, False, "projects")])
+    assert (of_parent(no_pair), no_pair["status"], still) == (([], []), 0, p)
+    assert of_parent(removed) == ([written(C, c, p, None)], [])
+    kept = next(one for one in syncdb.Db().pairs(STORE) if one.local == C)
+    assert (kept.base.get("parent product"), kept.base.get(SLOT), sync.github.parent_of(c)) == (Base(None, None), Base(P, p), None)

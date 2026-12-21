@@ -1279,8 +1279,8 @@ which parent the twin has now.
 - What GitHub itself refuses is a failure with GitHub's words, which stays until the local relation changes or
   you say `coduck gh sync retry ISSUE parent`: a link that would close a loop, and what its documentation names as
   limits, a hundred sub-issues of one issue and eight levels. A loop among the local issues is carried to GitHub
-  link by link until GitHub refuses the link that would close it; `coduck state problems` names a loop among your
-  issues.
+  link by link until GitHub refuses the link that would close it; the Problems page of CoDuck lists the loops among
+  your issues, and `coduck issue show` marks one with `(loop)`.
 
 **When the steps are taken.** In a plan they are `unlink` and `link`, for the twin, and `remove-child` and
 `add-child`, for the local issue, each with the sync attribute `parent` and the parent it unlinks from or links

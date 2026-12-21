@@ -38,8 +38,8 @@ NO_DATE = 'must be a date in quotes, as "2026-01-31"'
 NO_FORMAT = "format must be 1, the one format this version reads"
 NO_FIELD = "must be a sync attribute, one of title, text, state, labels, assignees, milestone, projects and comments"
 NOT_YET = "this version of CoDuck does not sync"
-NO_RELATION = "must be a relation between issues that this version syncs, which is children"
-NO_FILES = "a relation between issues is synced for issues in CoDuck, which name their children, and this sync config is for a folder of files"
+NO_RELATION = "must be a relation between issues that this version syncs, which is children or blocked-by"
+NO_FILES = "a relation between issues is synced for issues in CoDuck, which name their children and what blocks them, and this sync config is for a folder of files"
 ONE_ROW = "and a value stands in one row only on each side"
 SAME_VALUE = "which is the same value without regard to case"
 NO_STATE = "is no state of an issue in CoDuck, whose states are inbox, proposed, todo, paused, in progress, complete and cancelled"
@@ -89,6 +89,9 @@ labels = { any = ["python"] }
 PROJECT_FILES = FORMAT + PROJECT_FILES_TABLE + GITHUB_OF_PROJECT_FILES
 # Rule 900: what turns the sync of the children of an issue on.
 CHILDREN = '\n[sync]\nrelations = ["children"]\n'
+# Rule 913: what turns the sync of what blocks an issue on, alone and beside the children.
+BLOCKED = '\n[sync]\nrelations = ["blocked-by"]\n'
+BOTH_RELATIONS = '\n[sync]\nrelations = ["children", "blocked-by"]\n'
 
 
 class Case(NamedTuple):
@@ -329,6 +332,12 @@ TAKEN = (
     Case("the children of an issue synced, in a project sync with a GitHub Project", PROJECT + CHILDREN),
     Case("the children of an issue synced, in a project sync with a parent issue", PARENT + CHILDREN),
     Case("the children of an issue synced, beside what else is synced", PRODUCT + '\n[sync]\nfields = ["title", "state"]\nrelations = ["children"]\ntext_merge = "confirm"\n'),
+    # Rule 913.
+    Case("what blocks an issue synced, in a product sync", PRODUCT + BLOCKED),
+    Case("what blocks an issue synced, in a project sync with a GitHub Project", PROJECT + BLOCKED),
+    Case("what blocks an issue synced, in a project sync with a parent issue", PARENT + BLOCKED),
+    Case("the children of an issue and what blocks it synced", PRODUCT + BOTH_RELATIONS),
+    Case("what blocks an issue named before the children", PRODUCT + '\n[sync]\nrelations = ["blocked-by", "children"]\n'),
 )
 
 # Sync configs that the schema takes and that say no more than a smaller one does: a whole number written with a
@@ -434,7 +443,9 @@ WRONG = (
     Case("a since as a date of TOML, without quotes", PRODUCT + "\n[sync]\nsince = 2026-01-01\n", "sync.since", f"sync.since {NO_DATE}: 2026-01-01"),
     Case("a text_merge of another word", PRODUCT + '\n[sync]\ntext_merge = "ask"\n', "sync.text_merge", 'sync.text_merge must be "auto" or "confirm": "ask"'),
     # Rule 900.
-    Case("a relation that this version does not sync", PRODUCT + '\n[sync]\nrelations = ["blocked-by"]\n', "sync.relations.1", f'sync.relations.1 {NO_RELATION}: "blocked-by"'),
+    Case("a relation that this version does not sync", PRODUCT + '\n[sync]\nrelations = ["blocks"]\n', "sync.relations.1", f'sync.relations.1 {NO_RELATION}: "blocks"'),
+    Case("what blocks an issue twice", PRODUCT + '\n[sync]\nrelations = ["blocked-by", "children", "blocked-by"]\n', "sync.relations", 'sync.relations names "blocked-by" twice'),
+    Case("blocked-by among the sync attributes of fields", PRODUCT + '\n[sync]\nfields = ["title", "blocked-by"]\n', "sync.fields.2", f'sync.fields.2 {NO_FIELD}: "blocked-by"'),
     Case("a second relation that this version does not sync", PRODUCT + '\n[sync]\nrelations = ["children", "parent"]\n', "sync.relations.2", f'sync.relations.2 {NO_RELATION}: "parent"'),
     Case("a relation that is a number", PRODUCT + "\n[sync]\nrelations = [1]\n", "sync.relations.1", f"sync.relations.1 {NO_RELATION}: 1"),
     Case("a relation twice", PRODUCT + '\n[sync]\nrelations = ["children", "children"]\n', "sync.relations", 'sync.relations names "children" twice'),
@@ -718,6 +729,9 @@ BEYOND = (
     Beyond("the children of an issue for a folder of files", PRODUCT_FILES + CHILDREN, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under product.coduck"),
     Beyond("the children of an issue for the files of a project sync", PROJECT_FILES + CHILDREN, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under project.coduck"),
     Beyond("relations that name none, for a folder of files", PRODUCT_FILES + "\n[sync]\nrelations = []\n", "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under product.coduck"),
+    Beyond("what blocks an issue for a folder of files", PRODUCT_FILES + BLOCKED, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under product.coduck"),
+    Beyond("both relations for the files of a project sync", PROJECT_FILES + BOTH_RELATIONS, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under project.coduck"),
+    Beyond("what blocks an issue for a product of CoDuck", PRODUCT + BLOCKED),
     Beyond("the children of an issue for a product of CoDuck", PRODUCT + CHILDREN),
     Beyond("the children of an issue for a project of CoDuck with a parent issue", PARENT + CHILDREN),
     Beyond("the children of an issue in a version that builds four sync attributes, since it is none of them", PRODUCT + CHILDREN, None, None, FIRST),
@@ -848,6 +862,8 @@ MEANINGS = (
     # Rule 900.
     Meaning("the children of an issue synced, which is no sync attribute of fields", PRODUCT + CHILDREN, {"relations": frozenset({"children"}), "fields": EVERY - {"projects"}}),
     Meaning("the children of an issue synced, in a project sync with a parent issue", PARENT + CHILDREN, {"relations": frozenset({"children"}), "parent": "acme/launch#128", "fields": EVERY}),
+    Meaning("what blocks an issue synced, which is no sync attribute of fields", PRODUCT + BLOCKED, {"relations": frozenset({"blocked-by"}), "fields": EVERY - {"projects"}}),
+    Meaning("the children of an issue and what blocks it synced, in a project sync with a parent issue", PARENT + BOTH_RELATIONS, {"relations": frozenset({"children", "blocked-by"}), "parent": "acme/launch#128", "fields": EVERY}),
     Meaning("relations that name none", PRODUCT + "\n[sync]\nrelations = []\n", {"relations": frozenset()}),
     Meaning("a project sync that names no relations", PROJECT, {"relations": frozenset()}),
     Meaning(

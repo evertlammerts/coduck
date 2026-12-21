@@ -165,18 +165,19 @@ def never_replaces(sync: gs.Sync) -> bool:
 def test_a_sync_config_syncs_the_children_only_where_its_relations_name_them():
     """Rule 900: `relations = ["children"]` under `[sync]` turns the sync of the children on, for a product and for
     a project of CoDuck; a sync config that does not name it, or names no relation, syncs none. The format stays 1
-    and `children` is the one relation this version takes; a folder of files is refused, in words that name the key."""
+    and `children` is the first of the relations this version takes; a folder of files is refused, in words that
+    name the key."""
     on = syncconfig.checked(tomllib.loads(gs.coduck_config(more=CHILDREN)), Path.home())
     off = syncconfig.checked(tomllib.loads(gs.coduck_config()), Path.home())
     none = syncconfig.checked(tomllib.loads(gs.coduck_config(more="[sync]\nrelations = []\n")), Path.home())
 
     assert (on.relations, off.relations, none.relations) == (frozenset({"children"}), frozenset(), frozenset())
     assert (syncplan.syncs_children(on), syncplan.syncs_children(off), syncplan.syncs_children(none)) == (True, False, False)
-    assert on.fields == off.fields and "parent" not in on.fields and syncconfig.FORMAT == 1 and syncconfig.RELATIONS == ("children",)
+    assert on.fields == off.fields and "parent" not in on.fields and syncconfig.FORMAT == 1 and syncconfig.RELATIONS[0] == "children"
     with pytest.raises(syncconfig.Invalid) as files:
         syncconfig.checked(tomllib.loads(gs.files_config(Path("/work/issues"), more=CHILDREN)), Path.home())
     with pytest.raises(syncconfig.Invalid) as another:
-        syncconfig.checked(tomllib.loads(gs.coduck_config(more='[sync]\nrelations = ["blocked-by"]\n')), Path.home())
+        syncconfig.checked(tomllib.loads(gs.coduck_config(more='[sync]\nrelations = ["parents"]\n')), Path.home())
     assert (files.value.key, another.value.key) == ("sync.relations", "sync.relations.1")
     assert "a folder of files" in str(files.value) and "children" in str(another.value)
 
@@ -1356,7 +1357,7 @@ def test_what_the_database_keeps_of_the_parents_in_another_form_is_read_as_nothi
     found = report(sync, tmp_path)
     again = sync.run(tmp_path, "gh", "sync", "diff", "3", "parent")
 
-    assert (diff.status, diff.out, diff.err) == (1, "", f"coduck: the GitHub sync holds no parent of both {C} and {c}: no sync config that is not retired syncs it for them\n")
+    assert (diff.status, diff.out, diff.err) == (1, "", f"coduck: the GitHub sync holds no parent of both {C} and {c} yet: the sync config {NAME} syncs it, and no sync run of it has read it from GitHub for the two; a sync run of {NAME} reads it, where the two are a pair that it merges\n")
     assert (found["status"], of_parent(found), found["failures"], sync.github.parent_of(c), base_of(C)) == (0, ([], []), [], p, Base(P, p))
     assert (again.status, again.out.splitlines()[2:4]) == (0, [f"  local   {P}", f"  github  {p}"])
     assert json.loads(str(syncdb.Db().read_of(NAME, syncrun.PARENTS_READ)[0])) == {twins[P]: None, twins[Q]: None, c: p}

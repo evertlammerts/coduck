@@ -5,10 +5,12 @@ issues that changed since a time and that a selection passes, the update times o
 issue by its number, its comments, and a GitHub Project with its items, all of them or those that a query selects
 (rules 860 and 861), and of issues by their node ids the update time and the items of each (rule 862), the direct
 sub-issues of an issue and the parent that an issue has (rule 874), which the read of an issue by its number names
-too (rule 890), and the parent of each issue of node ids (rule 904); and it creates an issue, updates one, sets its
+too (rule 890), the parent of each issue of node ids (rule 904), and the issues that block each of them, with
+their parents or alone (rule 915); and it creates an issue, updates one, sets its
 issue status, adds and removes labels and assignees,
-posts a comment, puts an item into a GitHub Project, archives it and brings it back, and links an issue under a
-parent issue and unlinks it (rule 875). It sends no request that deletes an issue, a comment or an item, none that
+posts a comment, puts an item into a GitHub Project, archives it and brings it back, links an issue under a
+parent issue and unlinks it (rule 875), and adds a blocker to an issue and removes one (rule 916). It sends no
+request that deletes an issue, a comment or an item, none that
 transfers an issue, and none that takes an issue from the parent it has.
 
 An issue is read into the values of its sync attributes on GitHub: `title` and `text`, the body, each a string;
@@ -97,6 +99,20 @@ PARENT = "query SyncParent($issue: ID!) { node(id: $issue) { ... on Issue { pare
 PARENTS = "query SyncParents($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id parent { id number repository { nameWithOwner } } } } }"
 ADD_SUB_ISSUE = "mutation SyncAddSubIssue($parent: ID!, $child: ID!) { addSubIssue(input: {issueId: $parent, subIssueId: $child}) { issue { id } subIssue { id parent { id } } } }"
 REMOVE_SUB_ISSUE = "mutation SyncRemoveSubIssue($parent: ID!, $child: ID!) { removeSubIssue(input: {issueId: $parent, subIssueId: $child}) { issue { id } subIssue { id parent { id } } } }"
+# Rule 915: the issues that block each issue of node ids, the first `BLOCKERS` of each with whether there are more:
+# in the request that asks for the parent of each, for a sync config that syncs the children too, or in one of that
+# kind that asks for nothing else. Adding a blocker moves no update time, so no list shows it. An issue that more
+# issues block is asked about by itself, in pages after a cursor.
+BLOCKERS = 50
+BLOCKED_BY_FIELD = f"blockedBy(first: {BLOCKERS}) {{ nodes {{ id number repository {{ nameWithOwner }} }} pageInfo {{ hasNextPage }} }}"
+PARENTS_AND_BLOCKERS = f"query SyncParents($ids: [ID!]!) {{ nodes(ids: $ids) {{ ... on Issue {{ id parent {{ id number repository {{ nameWithOwner }} }} {BLOCKED_BY_FIELD} }} }} }}"
+BLOCKERS_ALONE = f"query SyncBlockedBy($ids: [ID!]!) {{ nodes(ids: $ids) {{ ... on Issue {{ id {BLOCKED_BY_FIELD} }} }} }}"
+BLOCKERS_OF = "query SyncBlockedByOf($issue: ID!, $after: String) { node(id: $issue) { ... on Issue { blockedBy(first: 100, after: $after) { nodes { id number repository { nameWithOwner } } pageInfo { hasNextPage endCursor } } } } }"
+# Rule 916: the two writes that add a blocker to an issue and remove one, each by the node ids of the two issues.
+ADD_BLOCKER = "mutation SyncAddBlockedBy($issue: ID!, $blocker: ID!) { addBlockedBy(input: {issueId: $issue, blockingIssueId: $blocker}) { issue { id } blockingIssue { id } } }"
+REMOVE_BLOCKER = "mutation SyncRemoveBlockedBy($issue: ID!, $blocker: ID!) { removeBlockedBy(input: {issueId: $issue, blockingIssueId: $blocker}) { issue { id } blockingIssue { id } } }"
+# Rule 916: the words by which GitHub's refusal of a blocker says that the issue has that blocker already.
+TAKEN_ALREADY = "has already been taken"
 
 
 @dataclass(frozen=True)
@@ -115,6 +131,15 @@ class Read:
     status: int | None = None
     answer: str | None = None
     parent: str | None = None
+
+
+@dataclass(frozen=True)
+class Blocker:
+    """Rule 915: an issue that blocks another, as GitHub names it now: its node id, which stays where the issue is
+    moved to another repository, and its address."""
+
+    node_id: str
+    address: str
 
 
 @dataclass(frozen=True)
@@ -349,6 +374,11 @@ def place_of(found: Mapping[str, object]) -> str:
 def same_place(one: str, other: str) -> bool:
     """Whether two addresses name one issue: GitHub reads an owner and a repository without regard to case."""
     return one.casefold() == other.casefold()
+
+
+def named(nodes: Sequence[Mapping]) -> tuple[Blocker, ...]:
+    """Rule 915: the issues that GraphQL lists as blocking an issue, each with its node id and its address."""
+    return tuple(Blocker(str(one["id"]), f"{one['repository']['nameWithOwner']}#{one['number']}") for one in nodes)
 
 
 def parent_named(found: Mapping[str, object]) -> str | None:
@@ -610,6 +640,71 @@ class GitHub:
                     above = node.get("parent")
                     found[node_id] = None if above is None else f"{above['repository']['nameWithOwner']}#{above['number']}"
         return found
+
+    def related(self, node_ids: Sequence[str], parents: bool) -> tuple[dict[str, str | None], dict[str, tuple[Blocker, ...]]]:
+        """Rule 915: the issues that block each issue of the node ids now, by the node id of the issue: each with
+        its own node id and its address, in the order GitHub gives them, asked for with one query of GraphQL for
+        each `NODES` of the ids, which reads no issue and no list. With `parents` that query is the one that asks
+        for the parent of each issue, and the parents are answered too, as `parents` gives them; without, it asks
+        for the blockers alone and no parent is answered. The query asks for the first `BLOCKERS` of each issue and
+        whether there are more: an issue that more issues block is asked about by itself (`blockers_of`). An id
+        that names no issue any more is in neither answer, and so is one that named an issue in the query and none
+        when it was asked about by itself."""
+        above: dict[str, str | None] = {}
+        blockers: dict[str, tuple[Blocker, ...]] = {}
+        with reading():
+            for node_id, node in self.nodes(PARENTS_AND_BLOCKERS if parents else BLOCKERS_ALONE, node_ids).items():
+                if node is None:
+                    continue
+                listed = node["blockedBy"]
+                every = self.blockers_of(node_id) if listed["pageInfo"]["hasNextPage"] else named(listed["nodes"])
+                if every is None:
+                    continue
+                if parents:
+                    held = node.get("parent")
+                    above[node_id] = None if held is None else f"{held['repository']['nameWithOwner']}#{held['number']}"
+                blockers[node_id] = every
+        return above, blockers
+
+    def blockers_of(self, node_id: str) -> tuple[Blocker, ...] | None:
+        """Rule 915: every issue that blocks the issue of the node id now, in the order GitHub gives them, page by
+        page, each page after the first by the cursor that the answer before it named. None for an id that names no
+        issue any more, as `nodes` gives it: one that GitHub cannot resolve and one that names something else. An
+        answer that names a cursor already sent is refused, since nothing else would end the read."""
+        found: list[Blocker] = []
+        after: str | None = None
+        sent: set[str | None] = set()
+        while after not in sent:
+            sent.add(after)
+            node = self.asked(BLOCKERS_OF, {"issue": node_id, "after": after}, ("NOT_FOUND",)).get("node")
+            if not node:
+                return None
+            with reading():
+                listed = node["blockedBy"]
+                found += named(listed["nodes"])
+                if not listed["pageInfo"]["hasNextPage"]:
+                    return tuple(found)
+                after = str(listed["pageInfo"]["endCursor"])
+        raise Refusal(200, "the answer of GitHub cannot be read: it names a page of blockers that was read already")
+
+    def add_blocker(self, node_id: str, blocker_id: str) -> None:
+        """Rule 916: has the issue of the node id blocked by the other issue. GitHub refuses a blocker that the
+        issue has already, in words that hold `TAKEN_ALREADY`, and one that the issue itself blocks."""
+        self.blocked(ADD_BLOCKER, "addBlockedBy", node_id, blocker_id)
+
+    def remove_blocker(self, node_id: str, blocker_id: str) -> None:
+        """Rule 916: takes the other issue out of those that block the issue of the node id, which GitHub answers
+        as done also for an issue that this one does not block."""
+        self.blocked(REMOVE_BLOCKER, "removeBlockedBy", node_id, blocker_id)
+
+    def blocked(self, mutation: str, root: str, node_id: str, blocker_id: str) -> None:
+        """One write of a blocker, whose answer names the two issues that were sent: an answer that names others
+        is a write that failed."""
+        data = self.asked(mutation, {"issue": node_id, "blocker": blocker_id})
+        with reading():
+            named = (str(data[root]["issue"]["id"]), str(data[root]["blockingIssue"]["id"]))
+        if named != (node_id, blocker_id):
+            raise Refusal(422, "GitHub answered the write of a blocker with other issues than were sent")
 
     def sub_issues(self, address: str, etag: str | None) -> Listing:
         """Rule 874: the direct sub-issues of an issue, each as the whole issue that the list holds, in the order in

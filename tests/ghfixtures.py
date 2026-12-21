@@ -580,6 +580,23 @@ class GitHub:
         with self.changing() as hub:
             return ghapi.node_issue(hub, hub["issues"][address].get("parent"))
 
+    def block(self, address: str, blocker: str) -> None:
+        """Has the issue at the address blocked by the other, as a colleague does there, with no change of an
+        update time."""
+        with self.changing() as hub:
+            ghapi.block(hub, address, blocker)
+
+    def unblock(self, address: str, blocker: str) -> None:
+        """Takes the other issue out of those that block the issue at the address, as a colleague does there."""
+        with self.changing() as hub:
+            ghapi.unblock(hub, address, blocker)
+
+    def blocked_by(self, address: str) -> list[str]:
+        """The addresses of the issues that block the issue as the stand-in holds them, in the order they were
+        added."""
+        with self.changing() as hub:
+            return ghapi.blockers(hub, address)
+
     def state_of(self, address: str) -> dict:
         """The issue as the stand-in holds it, with its issue status by its name under `status`, its labels and
         assignees sorted, and its comments."""

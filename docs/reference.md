@@ -1802,7 +1802,9 @@ whose reader went. So the exit status says what the command did, never who read 
 `coduck state problems | head -1` exits 1 where it found a problem, a wait whose time ran out exits 1, a refused
 command 1 and a usage error 2, also where nobody reads their words, and what a command writes, to the state
 repository or anywhere else, it writes in full: `coduck upgrade` takes every step, and `coduck server run` serves.
-A command that asks a question still waits for its answer. Two commands end once nobody reads their lines:
+A question that nobody can read counts as answered with no: where the reader of the output that a command asks on
+went before the question, `coduck gh sync run` at a terminal writes nothing and ends with 3, and `coduck gh sync
+setup` registers nothing and ends with 0, each as after a no. Two commands end once nobody reads their lines:
 `coduck watch` with 0, since printing them is all it does, and `coduck gh sync watch` with 1, as
 [its section](#coduck-gh-sync-watch) says.
 
@@ -2947,7 +2949,9 @@ sync](sync.md) explains it and its words. A sync config, a TOML file registered 
 issues, those of a product in CoDuck, those on the board of a project there or the Markdown files that a pattern
 matches, are synced with the issues of which repository or GitHub Project, or with the sub-issues of which parent
 issue, and how; with `relations = ["children"]` under `[sync]` it also keeps the children of an issue equal to the
-sub-issues of its twin ([The children of an issue](#the-children-of-an-issue-in-a-sync-run)). The schema of a sync
+sub-issues of its twin ([The children of an issue](#the-children-of-an-issue-in-a-sync-run)), and with `blocked-by`
+among its `relations` the issues that block an issue equal to those that block its twin ([What blocks an
+issue](#what-blocks-an-issue-in-a-sync-run)). The schema of a sync
 config ships in the package as `stored/syncconfig/1/syncconfig.schema.json`. Every request to GitHub is one that `gh api`
 carries, with the login you gave gh, and CoDuck holds no credential; the server has no part in the sync and no
 route for it.
@@ -3074,7 +3078,8 @@ order, each left out where the answers so far settled it:
 - `What is synced?`: `everything this version syncs`, the default, or `a choice`, which asks for the sync
   attributes that are synced, nothing for all of them and `none` for none, and for those that are left out. For
   issues in CoDuck it then asks `Which relations between issues are synced?`: `children` writes `relations =
-  ["children"]`, the return key leaves `relations` out, `none` writes it with no relation, which says the same,
+  ["children"]`, `blocked-by` writes `relations = ["blocked-by"]`, the two with a comma between them write both,
+  the return key leaves `relations` out, `none` writes it with no relation, which says the same,
   and another word is refused in the words of `new` and asked for again.
 - Which values mean the same, where `state` is synced. Where every issue status has a counterpart in the built-in
   table of states and every state word of the files is one of the seven states, it prints `States: the built-in
@@ -3139,7 +3144,8 @@ checks refuse the sync config then, or the repository in which twins are made tu
 the file stays, and the refusal names `coduck gh sync new NAME FILE` as what registers it once that is mended. A no
 to either of the last two questions prints `Nothing was registered, and nothing was written.` and ends with 0. An
 end of the input or an interrupt at any question ends with 1 and `coduck gh sync setup was stopped before its last
-question was answered with yes, so nothing was registered and nothing was written`.
+question was answered with yes, so nothing was registered and nothing was written`. A question that nobody can
+read, since the reader of standard output went before it, ends `setup` as a no to its last question does, with 0.
 
 The text of the sync config is a function of its data alone: `format`, then the table of the local side and the
 table of the side of GitHub, each followed by its filter, then `[sync]`, the rows of the attribute value mappings,
@@ -3219,6 +3225,8 @@ same, what changed since. Where NAME syncs the children of an issue and OLD did,
 NAME is also given what OLD kept of the parent of each pair, its sync base and its failures, which are kept under
 the name of a sync config, and OLD keeps them no more: without them the first sync run of NAME would merge each
 relation as one with no sync base, and one that a side removed while OLD synced it would come back from the other.
+Where NAME syncs `blocked-by` and OLD did, NAME is given what OLD kept of the issues that block each pair in the
+same way, the sync base of `blocked-by` and the failure of each blocker that GitHub refused.
 
 A sync config for CoDuck belongs to the state repository that is current when it is registered. A sync config for
 files reads and writes no state repository, whichever one is current, and none need exist.
@@ -3382,8 +3390,8 @@ issues, a request for each hundred at every look.
 With `-j`: `format`; `config`; `sets`, with `gh`, `local`, `paired`, `missing_remote` and `missing_local`, each a
 list of issues, a local issue as `local` and an issue on GitHub as `github`, and one of `paired` with both; `steps`,
 a list with for each step its `step` (`found`, `renamed`, `drop`, `follow`, `create-github`, `create-local`,
-`write-github`, `write-local`, `put-in`, `take-out`, `move`, `unlink`, `link`, `remove-child`, `add-child`, `post`,
-`receive` or `edit-message`), `local`,
+`write-github`, `write-local`, `put-in`, `take-out`, `move`, `unlink`, `link`, `remove-child`, `add-child`, `block`,
+`unblock`, `add-blocker`, `remove-blocker`, `post`, `receive` or `edit-message`), `local`,
 `github`, `attribute`, `from`, `to` and `where`; `links`, with `local` and `github`, each an address or null, and
 `shown_too_many`; `not_issue_files`, each with `path`, `problem` and `github`; `open_items`, each with `kind`,
 `local`, `github`, `attribute` and `since`, as in the report of a sync run, with `since` null, and for a failure
@@ -3417,7 +3425,10 @@ ends it. Each entry that finishes a step holds this sync run. Then it reads both
   the question, as Ctrl-C, ends it with 130: it ends the line of the question, prints `coduck: coduck gh sync run
   was interrupted at its question, so nothing of its plan was written` on standard error, with no traceback, and
   writes nothing of the plan; with `-j` standard output stays empty. A sync run that finished a step of an
-  earlier one before it asked keeps 130 as the status it ended with.
+  earlier one before it asked keeps 130 as the status it ended with. A question that nobody can read, since the
+  reader of the output it is printed on went before it, standard output or with `-j` standard error, counts as
+  answered with no: the sync run waits for no answer, writes nothing and ends with 3, and with `-j` standard
+  output holds the document of the plan, as after a no.
 - Where standard input is no terminal, it prints the plan, writes nothing and ends with 3.
 - A plan that holds no write to either side is carried out without a question: the pairs cache is brought in line
   with the `twin` fields.
@@ -3451,7 +3462,9 @@ most, over every sync config, and leaves the rest for a later sync run; a create
 looked up ends the creates and the rounds of the sync run. A conflict or a failure does not stop it. After the
 pairs, a project sync puts issues into its project and takes them out, as "A project sync" says; a sync config
 that syncs the children of an issue then links and unlinks twins and adds and removes children, as [The children
-of an issue](#the-children-of-an-issue-in-a-sync-run) says; and last the sync run carries the comments, as
+of an issue](#the-children-of-an-issue-in-a-sync-run) says; one that syncs `blocked-by` then adds and removes
+blockers on both sides, as [What blocks an issue](#what-blocks-an-issue-in-a-sync-run) says; and last the sync
+run carries the comments, as
 [Comments in a sync run](#comments-in-a-sync-run) says.
 
 The names of labels and the logins of assignees are compared without regard to case, as GitHub knows them, in the
@@ -3621,8 +3634,8 @@ to the one that held another text, which has no line of its writes, `>` for a sy
 for one written locally, and `+` for an issue created. An issue that a project sync put into its project or took
 out is a write of `projects`, with `>` for the GitHub Project and `<` for the board or the move of a file, and a
 step of the parent of a pair is a write of `parent`, `>` for a link and an unlink and `<` for the two local steps.
-A step of the board of a project synced with a parent issue, or of `parent`, that is done and sent nothing, since
-it found the twin as it was to leave it, has no line, as it is in no list of a report. The
+A step of the board of a project synced with a parent issue, of `parent` or of `blocked-by`, that is done and sent
+nothing, since it found the twin as it was to leave it, has no line, as it is in no list of a report. The
 lines stand pair by pair in the order of the local issues. For each pair with a `C`, a `W` or an `M` on its text
 the folder holds a folder with `local.md`, `github.md`, `base.md` and `merged.md`: the local text, the text on
 GitHub, the text of the sync base, empty for a pair that has none, and the merge by lines of the two over that
@@ -3648,7 +3661,17 @@ ISSUE is `project:` and a project, in full, by its id or by its words, as `proje
 well; LOCAL is then `project:` and the full name of the project, and the sync attributes are `title`, `text` and
 `state`, the state as `open` or `closed`. A bare id names an issue.
 
-ATTRIBUTE is one of `title`, `text`, `state`, `labels`, `assignees`, `milestone` and `parent`. `parent` is shown
+ATTRIBUTE is one of `title`, `text`, `state`, `labels`, `assignees`, `milestone`, `parent` and `blocked-by`.
+`blocked-by` is shown for a pair of a sync config that syncs what blocks an issue, once a sync run of it read what
+blocks the twin: `local` holds the issues that block the local issue now, among the local issues whose twins that
+sync run read the blockers of; `github` the issues that blocked the twin then, among those twins, by their
+addresses; and the sync base is the one that the sync config keeps. Without ATTRIBUTE it is listed where the twins
+of the first are not the second. Named as ATTRIBUTE before a sync run of that sync config read it for the pair, as
+right after `coduck gh sync new`, `blocked-by` is refused, with exit 1, as `the GitHub sync holds no blocked-by of
+both LOCAL and GITHUB yet: the sync config NAME syncs it, and no sync run of it has read it from GitHub for the
+two; a sync run of NAME reads it, where the two are a pair that it merges`, and so is `parent`; where no sync
+config that is not retired syncs the sync attribute for the pair, the refusal ends `no sync config that is not
+retired syncs it for them`. `parent` is shown
 for a pair of a sync config that syncs the children of an issue, once a sync run of it read the parent of the twin:
 `local` is the local issue whose children name the local issue, among those whose twins that sync run read the
 parent of, the one that is merged where several do; `github` is the issue that the twin was a sub-issue of then, by
@@ -3685,7 +3708,9 @@ a local issue that cannot be read. It needs no gh, reads no screen name, and wor
 conflict or a merged text that waits, by recording which value the next sync run writes to both sides. SIDE is:
 
 - `local` or `github`, the value of that side; for `parent`, `local` has the next sync run move the twin under
-  the twin of the local parent, and `github` move the local issue under the local issue of the parent on GitHub;
+  the twin of the local parent, and `github` move the local issue under the local issue of the parent on GitHub.
+  ATTRIBUTE is one of the sync attributes of `diff` but `blocked-by`, which is merged blocker by blocker and leaves
+  no conflict to settle;
 - `merged`, for a text that merged by lines and waits, the merge by lines, as the next sync run makes it of the two
   texts as they are then;
 - the path of a file, for a text, which holds the text you made of the two, as a copy of the pair's `merged.md`
@@ -3726,7 +3751,8 @@ take is a failure of the sync attribute `comments`, and is posted again only aft
 behind it. A step of the project of a project sync that failed is a failure of `projects`, and the next sync run of
 that project sync takes it again; a sync run of another sync config leaves the try waiting. So it is for a link of
 a twin under the twin of its parent that failed, a failure of `parent`, which the sync config that syncs the
-children takes again. ISSUE may be a local
+children takes again, and for a blocker that GitHub refused, a failure of `blocked-by`, which the sync config that
+syncs it takes again. ISSUE may be a local
 issue that has no pair yet, as one whose twin GitHub refused to create. It is
 refused, with exit 1, where nothing failed for good for the pair, or for ATTRIBUTE. It only records and waits for
 the write of another process, as `take` does, and the failure stays an open item until that sync run. A choice of
@@ -3740,9 +3766,9 @@ in UTC, and a text that is no time is refused. A line holds the time, `run N`, `
 says of it, the local issue and the twin where the step has them, the sync attribute with its value before and
 after, or for `stays-local` with the values that stay local, as `milestone: 2.0 stays local`, for a step of the
 project of a project sync the project it changes or the path a file is moved to, and what GitHub answered where
-the step failed, why the entry left the step open, or, for a step of a project synced with a parent issue or of
-the children of an issue that is done and had nothing to write, what it found. A step that writes nothing, as
-`conflict` and `merged`, holds
+the step failed, why the entry left the step open, or, for a step of a project synced with a parent issue, of
+the children of an issue or of what blocks an issue that is done and had nothing to write, what it found. A step
+that writes nothing, as `conflict` and `merged`, holds
 the sync attribute alone, as the report of a sync run prints a conflict, and with `-j` its `from` and `to` are null.
 An entry of a post names its message in the place of the sync attribute, as `message 5be07d21`, and as
 `message 5be07d21 as ADDRESS` once GitHub made the comment.
@@ -4077,7 +4103,9 @@ repos/OWNER/NAME/issues/N/sub_issues?per_page=100`, the list of its direct sub-i
 keeps for this sync config and this list, each page after the first at the address that GitHub named for it. While
 nothing changed on GitHub, both are answered as not modified, which costs nothing, and the look sends nothing else,
 but for a sync config that syncs the children of an issue, which also asks at every look for the parent of each twin
-of its pairs, a request that counts ([The children of an issue](#the-children-of-an-issue-in-a-sync-run)). Answered
+of its pairs, a request that counts ([The children of an issue](#the-children-of-an-issue-in-a-sync-run)), and
+for one that syncs `blocked-by`, which asks for the issues that block each twin, in that request or in one of its
+kind ([What blocks an issue](#what-blocks-an-issue-in-a-sync-run)). Answered
 as not modified, the sub-issues are those that the list last named, each with the values the database holds; answered
 anew, each issue of the list is taken as the list holds it, whole, with no read by its number, and the database keeps
 what the list said, with its tag, once the sync run may write. On GitHub the tag of the parent issue was seen to
@@ -4190,11 +4218,13 @@ of the state repository, with the step `drop`, after which the issue is an issue
 
 A sync config whose `[sync]` holds `relations = ["children"]` keeps the children of an issue equal to the
 sub-issues of its twin, for its pairs; [The GitHub sync](sync.md#the-children-of-an-issue) explains it. Without the
-key, or with `relations = []`, no relation is synced and no request asks for a parent. `children` is the one
-relation this version takes; any other word is refused with the key `sync.relations.N`, and the key itself with
+key, or with `relations = []`, no relation is synced and no request asks for a parent. `children` and `blocked-by`
+([What blocks an issue](#what-blocks-an-issue-in-a-sync-run)) are the relations this version takes, each without
+the other; any other word is refused with the key `sync.relations.N`, and the key itself with
 `[product.files]` or `[project.files]`, in the words `sync.relations: a relation between issues is synced for
-issues in CoDuck, which name their children, and this sync config is for a folder of files; leave sync.relations
-out, or name a product or a project of CoDuck under product.coduck`, or `under project.coduck` for a project sync.
+issues in CoDuck, which name their children and what blocks them, and this sync config is for a folder of files;
+leave sync.relations out, or name a product or a project of CoDuck under product.coduck`, or `under project.coduck`
+for a project sync.
 The format of a sync config stays 1.
 
 **The sync attribute `parent`.** For each pair that a sync run merges, but the pair of a project and its parent
@@ -4335,6 +4365,105 @@ again.
 
 After a yes at a terminal, a local issue that became a child of another issue, or ceased to be one, since the plan
 was made is skipped, as one whose values changed is.
+
+#### What blocks an issue in a sync run
+
+A sync config whose `relations` under `[sync]` name `blocked-by` keeps the issues that block an issue equal to
+those that block its twin, for its pairs; [The GitHub sync](sync.md#what-blocks-an-issue) explains it. It is named
+without `children` or beside it, and a sync config that does not name it plans, sends and prints what it would
+without it: no request asks what blocks a twin. With `[product.files]` or `[project.files]` the key `relations`
+is refused, as for the children.
+
+**The sync attribute `blocked-by`.** For each pair that a sync run merges, but the pair of a project and its
+parent issue, the sync merges the set of issues that block the pair, among the issues of those pairs:
+
+- locally, the issues that the field `blocked-by` of the local issue names;
+- on GitHub, the issues that block the twin.
+
+A member of the one is a member of the other where the two are the local issue and the twin of one pair. A blocker
+that is no pair is in neither set: no step names it, it is never removed, and it brings no issue into a sync set.
+The set is merged by its members, as `labels` are, against a sync base that is kept for the sync config, under its
+name, as that of `parent` is; so are the failures of `blocked-by`. What one side added since the sync base is
+added on the other and what it removed is removed there, so a blocker added on each side stays on both and
+nothing is a conflict: `coduck gh sync take` does not take `blocked-by`, and `diff` and `retry` do. A pair with no
+sync base of it gets, on each side, what either holds.
+
+**The sync base.** Before a step of a pair is taken, its sync base takes every blocker on which the two sides
+agree: one that both hold is in it, and one that both lack is out of it. Each step that is done then moves it by
+its one blocker. So a step that fails, gets no answer or is never taken leaves a sync base that knows what the two
+sides agreed on, and a blocker of it that one side removes later is removed on the other. A blocker that the sync
+base holds and that is no pair of a look, as one that left the sync sets, one whose twin was not read and one
+whose twin GitHub could not resolve, stays in the sync base, and nothing is merged for it in that look, whatever
+the two sides hold of it: once it is a pair again, the merge carries what a side changed meanwhile, so a blocker
+that one side removed while it was no pair is removed on the other and does not come back. A blocker whose local
+issue is gone, or whose twin field names no twin or another, leaves the sync base.
+
+**The look.** A look of such a sync config asks GitHub's GraphQL API for the issues that block each twin of the
+pairs that the sync run merges, by their node ids in the order of the local issues, a hundred in a request, at
+every look, since adding and removing a blocker move no update time: in the request that asks for the parent of
+each twin, where the sync config syncs the children too, and else in one request of that kind that asks for no
+parent. The request names the first fifty issues that block each twin and whether there are more; a twin with
+more is asked about by itself, a hundred blockers in a request, each page after the first by the cursor that
+GitHub named. A twin that GitHub cannot resolve has no answer, in that request or when it is asked about by
+itself: what blocks it is not merged, and its local issue is no blocker of that look, so a twin that was deleted
+on GitHub is not read as a blocker that was removed there. GitHub gives each blocker with its node id, and the look
+names it by the address under which it holds the issue of that id: a twin that was moved to another repository, and
+that the look still holds where it was, is the blocker it was. The database keeps what the look of a sync run
+read, for `coduck gh sync diff`, and nothing of the blockers that a sync run wrote itself: GitHub was seen to
+answer this request with a blocker right after `addBlockedBy` answered, and without it right after
+`removeBlockedBy`. The update time of an issue stays where one of its blockers changes, so no list names the issue
+as changed; but GitHub was seen to answer the list of the issues of a repository anew, and not as not modified,
+after a blocker changed, since each entry of that list holds a count of what blocks its issue, so a look after
+such a change costs one request for that list.
+
+**The steps.** They stand in a plan after the steps of a parent and before the comments, pair by pair in the
+order of the local issues, each of one blocker, for each pair those that write GitHub first and an addition
+before a removal:
+
+- `block LOCAL TWIN`, with `from` none and `to` the blocker, and `unblock LOCAL TWIN`, with `from` the blocker and
+  `to` none, the blocker an issue on GitHub by its address, which `where` names as well. A plan prints `block on
+  GitHub by BLOCKER  LOCAL  TWIN` and `unblock on GitHub from BLOCKER  LOCAL  TWIN`. They send `addBlockedBy` and
+  `removeBlockedBy` with the node ids of the twin and of the twin of the blocker, and no request before it;
+- `add-blocker LOCAL TWIN` and `remove-blocker LOCAL TWIN`, the same for the local issue, the blocker a local
+  issue by its name: `block locally by BLOCKER  LOCAL  TWIN` and `unblock locally from BLOCKER  LOCAL  TWIN`. They
+  are made by the makers of `coduck issue add` and `coduck issue remove`, under the name `gh-sync`, and a blocker
+  that arrives is added at the end of the field.
+
+A report lists a `block` and an `unblock` under `pushed` and the two local steps under `pulled`, each with the
+sync attribute `blocked-by`, and the file `STATUS` marks them `>` and `<`. Each step is of one blocker, so a step
+that fails keeps no other blocker of the pair back. A pair that the
+same sync run creates is no pair of the plan that creates it: what blocks it is carried in the next round of that
+sync run, which `run -y` and `watch` make, and else by the next sync run.
+
+GitHub refuses a blocker that the issue has already, and answers the removal of one that it does not have as
+done. A `block` that GitHub refuses so is done: the twin is as the step was to leave it. Its last entry says `the
+twin was blocked by BLOCKER already, so nothing was sent`, the report lists it in no group, and the file `STATUS`
+has no line for it; but where a request of the step itself may have added the blocker, as one whose answer was lost
+and that was sent again, the step is listed under `pushed`, is marked `>`, and its last entry holds no answer. A
+`block` or an `unblock` that got no answer
+leaves its step open, and the rest of its pair for the next look; the next sync run reads both sides, ends the
+step as made or as never made by what it finds, and merges the set again.
+
+**Failures.** A step that failed for good is a failure of `blocked-by` of its pair, an open item `F`, with the
+words of the refusal. GitHub was seen to refuse a blocker of an issue that the blocker is itself blocked by, in
+the words `this dependency would create a cycle where the target is already blocked by the source`, and to take a
+blocker that closes a cycle of more than two issues. The failure is that of one blocker, kept for the sync config
+with that blocker, with the side that held it and the side that did not:
+
+- it stays while the local issue is blocked by that blocker and the twin is not, or for a removal that failed the
+  other way round, whatever else of the set changes, so no sync run and no later round of a sync run sends the
+  request again;
+- while it stays, nothing is merged for that one blocker, and the sync base keeps what it held of it; the other
+  blockers of the pair are merged as ever;
+- it goes once the blocker leaves the side that held it, once the other side holds it too, once the blocker is no
+  pair of a look or its twin field names another twin, and after `coduck gh sync retry ISSUE blocked-by`, which
+  tries every blocker of the pair again whose failure stays. A change on GitHub of another issue's blockers, which
+  would let the refused blocker through, does not end it;
+- two blockers of one pair that failed are two failures, each with its own answer, and one open item: `status`
+  names the pair and `blocked-by`, and the report of the sync run and the sync log name each blocker.
+
+After a yes at a terminal, a local issue that another issue came to block, or blocks no more, since the plan was
+made is skipped, as one whose values changed is.
 
 #### Comments in a sync run
 

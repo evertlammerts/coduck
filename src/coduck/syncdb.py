@@ -7,7 +7,7 @@ sync run holds at a time, and the folder of open items of each sync config, open
 sync run. The module brings the database to a newer format itself when it opens it. It runs no git and no gh.
 
 The database keeps a value as JSON, a set as a sorted list and a sync base as its two halves, and gives the labels
-and the assignees back as sets. Of a text the sync log keeps the number of lines and the digest alone. A time is one
+and the assignees back as sets, and so what blocks an issue (rule 914). Of a text the sync log keeps the number of lines and the digest alone. A time is one
 that common.now gives."""
 
 from __future__ import annotations
@@ -128,8 +128,10 @@ def kept(value: object) -> object:
 
 def given(attribute: str | None, value: object) -> object:
     """A value as it was given to the database, from the form the database kept it in: the labels and the assignees
-    as a set again."""
-    return frozenset(value) if attribute in syncvalues.SETS and isinstance(value, list) else value
+    as a set again. Rule 914: so are the two halves of a sync base of what blocks an issue, which is kept for a
+    sync config under that word and its name."""
+    is_set = attribute in syncvalues.SETS or (attribute is not None and attribute.startswith(f"{syncconfig.BLOCKED_BY} "))
+    return frozenset(value) if is_set and isinstance(value, list) else value
 
 
 def logged(attribute: str | None, value: object) -> str:

@@ -7,8 +7,9 @@ checks that need neither side (`checked`), of which the first is the schema
 (`Config`), its digest, the built-in table of states (`STATE_ROWS`), the check that two configs of one store map no
 value differently (`clash`), the key of a local issue store, and the paths of a config for files. `BUILT` is the set
 of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
-between issues that a sync config can turn on under `sync.relations` (rule 900), of which `children` gives each pair
-one more sync attribute, `PART_OF`, that no `fields` names. `folded` is what a value is
+between issues that a sync config can turn on under `sync.relations` (rules 900 and 913), each without the other:
+`children` gives each pair one more sync attribute, `PART_OF`, and `blocked-by` one, `BLOCKED_BY`, neither of which
+a `fields` names. `folded` is what a value is
 compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in the modules
 after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as product.github.repo, with a
 row of a mapping and a value of a list by its number from 1. The module is pure, rule 582: it runs no git and reads
@@ -39,8 +40,10 @@ CASELESS = ("labels", "assignees", "author")
 BUILT: frozenset[str] = frozenset({"title", "text", "state", "labels", "assignees", "milestone", "projects", "comments"})
 # Rule 900: the relations between issues that `sync.relations` can name, and the sync attribute that `children` adds
 # to each pair, which issue the pair is a part of. It is no sync attribute of `fields`, a filter or a mapping.
-RELATIONS = ("children",)
+# Rule 913: neither is the one that `blocked-by` adds, the set of issues that block the pair, under the same word.
+RELATIONS = ("children", "blocked-by")
 PART_OF = "parent"
+BLOCKED_BY = "blocked-by"
 POLL_INTERVAL = 300
 LEAST_POLL_INTERVAL = 60
 TEXT_MERGES = ("auto", "confirm")
@@ -94,8 +97,8 @@ class Config:
     board (rule 873), and in `create_repo` the repository a new twin is made in, which is `repo`, or the repository
     of the parent issue, where the config names no other. `fields` holds the sync attributes that are synced, `rows`
     the rows of each attribute value mapping by its sync attribute, and `both`, `local` and `github` the three
-    filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rule
-    900), none where the sync config names none."""
+    filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rules
+    900 and 913), none where the sync config names none."""
 
     data: dict
     root: str
@@ -253,8 +256,8 @@ def attributes(key: str, value: object) -> None:
 
 
 def relations(key: str, value: object) -> None:
-    """Rule 900: the relations between issues that a sync config syncs: a list of those of `RELATIONS`, none of
-    them twice."""
+    """Rules 900 and 913: the relations between issues that a sync config syncs: a list of those of `RELATIONS`,
+    none of them twice."""
     if not isinstance(value, list):
         raise Invalid(f"{key} must be a list of relations", key)
     for number, item in enumerate(value, start=1):
@@ -466,12 +469,13 @@ def a_parent_is_of_coduck(root: str, store: str, github: Mapping[str, object]) -
 
 
 def relations_are_of_coduck(root: str, store: str, sync: Mapping[str, object]) -> None:
-    """Rule 900: a sync config that names `relations` has issues of CoDuck as its local side: an issue of CoDuck
-    names its children in its file, and nothing says which file of a folder is a part of which. The key is refused
-    for a folder of files whatever it holds, a list of no relation among it."""
+    """Rules 900 and 913: a sync config that names `relations` has issues of CoDuck as its local side: an issue of
+    CoDuck names its children and the issues that block it in its file, and nothing says which file of a folder is
+    a part of which or blocks which. The key is refused for a folder of files whatever it holds, a list of no
+    relation among it."""
     if store == "files" and "relations" in sync:
         key = "sync.relations"
-        raise Invalid(f"{key}: a relation between issues is synced for issues in CoDuck, which name their children, and this sync config is for a folder of files; leave {key} out, or name a product or a project of CoDuck under {root}.coduck", key)
+        raise Invalid(f"{key}: a relation between issues is synced for issues in CoDuck, which name their children and what blocks them, and this sync config is for a folder of files; leave {key} out, or name a product or a project of CoDuck under {root}.coduck", key)
 
 
 def names_what_is_synced(store: str, fields: list[str], filters: Mapping[str, dict], mappings: dict) -> None:

@@ -674,6 +674,21 @@ program, where that is installed, and the rest of CoDuck works without it.
   of an issue with several local parents, the sync takes the issue out of the children of the parent it carried
   and then links the twin under the twin of a local parent that is left: take the issue out of those children too
   where it is to have no parent. `coduck gh sync diff`, `take` and `retry` take `parent` as ATTRIBUTE.
+- A sync config whose `relations` under `[sync]` name `blocked-by`, alone or beside `children`, also keeps the
+  issues that block an issue equal to those that block its twin, between the issues it pairs. Change what blocks
+  an issue as you would without the sync, with `coduck issue add ISSUE blocked-by OTHER` and `coduck issue remove
+  ISSUE blocked-by OTHER`, and know that the change is carried: the next sync run has the twin blocked by the twin
+  of the other issue on GitHub, or not any more. The other way round, a sync run adds a blocker or takes one out
+  when a colleague did so on GitHub; do not undo that. A blocker that the sync config does not pair, as an issue
+  in the inbox or an issue of another repository, stays on its side and is never removed. Nothing of it is a
+  conflict: a blocker added on each side stays on both, and `coduck gh sync take` does not take `blocked-by`.
+  GitHub was seen to refuse a blocker of an issue that the blocker is itself blocked by, two issues that block
+  each other, and to take a longer cycle: that is a failure of `blocked-by` for that one blocker, which `coduck
+  gh sync status NAME` names by its pair and which stays while the local issue is blocked by that blocker and the
+  twin is not; the other blockers of the pair are synced as ever. Tell the user, who takes that blocker out of the
+  local issue, or says `coduck gh sync retry ISSUE blocked-by` once the two block each other no more on GitHub.
+  `coduck gh sync diff ISSUE blocked-by` prints the two sets and the sync base, once a sync run of the sync config
+  read what blocks the twin.
 - A project sync writes what its sync config names on GitHub, the GitHub Project or the parent issue, into the
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with

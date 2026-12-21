@@ -156,7 +156,7 @@
           "$ref": "#/$defs/fields"
         },
         "relations": {
-          "description": "The relations between issues that are synced, for issues in CoDuck's state repository. Left out, none is. With children, a local issue is a child of another exactly when its twin is a sub-issue of the twin of the other, for the pairs of this sync config.",
+          "description": "The relations between issues that are synced, for issues in CoDuck's state repository. Left out, none is. With children, a local issue is a child of another exactly when its twin is a sub-issue of the twin of the other, for the pairs of this sync config. With blocked-by, a local issue is blocked by another exactly when its twin is blocked by the twin of the other, for those pairs. Each is named without the other.",
           "type": "array",
           "items": { "$ref": "#/$defs/relation" },
           "uniqueItems": true
@@ -277,7 +277,8 @@
     "relation": {
       "description": "A relation between issues that a sync config can sync.",
       "enum": [
-        "children"
+        "children",
+        "blocked-by"
       ]
     },
     "fields": {

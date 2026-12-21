@@ -1,8 +1,9 @@
 """A sync run of the GitHub sync, rules 715 to 800: the lock that one sync run holds at a time, finishing the steps
 that an earlier sync run of the sync config left open, the look at both sides, with what a look of a product sync
 asks GitHub for (rules 850 to 852) and what a look takes from the database of the answers of GitHub about
-assignees and milestones (rule 895), and for a sync config that syncs the children of an issue the parent of
-each twin of its pairs (rule 904), the plan, the agreement of the user,
+assignees and milestones (rule 895), for a sync config that syncs the children of an issue the parent of
+each twin of its pairs (rule 904), and for one that syncs what blocks an issue the issues that block each of those
+twins (rule 915), the plan, the agreement of the user,
 the rounds, the execution of each step with its entries in the sync log, and the report. It also holds the
 registration of a sync config with its checks against both sides, the loop of coduck gh sync watch, and the
 recording of what the user chose for an open item or asked to try again. Its constants are read from the module at
@@ -39,7 +40,7 @@ from coduck import (
     syncvalues,
 )
 from coduck import watch as watching
-from coduck.syncconfig import PART_OF, Config, Row
+from coduck.syncconfig import BLOCKED_BY, PART_OF, Config, Row
 from coduck.syncdb import Db
 from coduck.syncgithub import WHOLE, GitHub, Passing, Read, Refusal, Selection, paced
 from coduck.syncplan import (
@@ -564,18 +565,32 @@ def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
     under the new name and no more under the old one. Without them the new sync config would merge every relation
     as one with no sync base, and a relation that one side removed while the old one synced it would come back
     from the other side. Where the old one did not sync the children it kept none, and there is nothing to hand
-    over. The file of the old one is not read, since it may be gone or changed, which is what it is replaced for."""
+    over. The file of the old one is not read, since it may be gone or changed, which is what it is replaced for.
+    Rule 914: what the old one kept of the issues that block its pairs, the sync base of `blocked-by` of each
+    (`syncplan.blocked_key`) and each failure of one of its blockers (`syncplan.refused_key`), is handed over in
+    the same way where the new one syncs `blocked-by`: without it a blocker that one side removed while the old one
+    synced it would come back from the other side."""
     store_key = next(row["store_key"] for row in db.configs() if row["name"] == replaces)
-    if store_key != found.store_key or not syncplan.syncs_children(found.config):
+    if store_key != found.store_key:
         return
-    was, now = syncplan.parent_key(replaces), syncplan.parent_key(found.name)
-    for pair in db.pairs(found.store_key):
+    if syncplan.syncs_children(found.config):
+        renamed(db, found.store_key, syncplan.parent_key(replaces), syncplan.parent_key(found.name))
+    if syncplan.syncs_blockers(found.config):
+        renamed(db, found.store_key, syncplan.blocked_key(replaces), syncplan.blocked_key(found.name))
+
+
+def renamed(db: syncdb.Db, store_key: str, was: str, now: str) -> None:
+    """Rules 902 and 914: moves the sync base and the failures that the pairs of a local issue store keep under the
+    name `was` to the name `now`, in the pairs cache and in the database: the failure kept under that very name,
+    and each kept under it and a further word, as that of one blocker is (rule 917)."""
+    for pair in db.pairs(store_key):
         if was in pair.base:
-            db.keep_pair(found.store_key, replace(pair, base={**{name: base for name, base in pair.base.items() if name != was}, now: pair.base[was]}))
-    for failure in db.failures(found.store_key):
-        if failure["attribute"] == was:
-            db.fail(found.store_key, failure["local"], now, failure["answer"], failure["local_form"], failure["github_form"])
-            db.drop_failure(found.store_key, failure["local"], was)
+            db.keep_pair(store_key, replace(pair, base={**{name: base for name, base in pair.base.items() if name != was}, now: pair.base[was]}))
+    for failure in db.failures(store_key):
+        kept_under = str(failure["attribute"])
+        if kept_under == was or kept_under.startswith(f"{was} "):
+            db.fail(store_key, failure["local"], f"{now}{kept_under[len(was) :]}", failure["answer"], failure["local_form"], failure["github_form"])
+            db.drop_failure(store_key, failure["local"], kept_under)
 
 
 def last_run(db: syncdb.Db, name: str) -> dict | None:
@@ -769,8 +784,18 @@ MERGED_ANEW = "GitHub changed since the look, and the next look merges the paren
 # parent it has after and when the write was made, each as a JSON object in the place of a time.
 PARENTS_READ = "parents of the twins"
 PARENTS_WRITTEN = "parents written"
+# Rule 915: the source under which the database keeps, for a sync config that syncs what blocks an issue, the
+# issues that block each twin of its pairs as its last look that was kept read them, by the address the twin field
+# names, as a JSON object in the place of a time.
+BLOCKERS_READ = "blockers of the twins"
+# Rule 916: what the last entry of a `block` says where GitHub refused the blocker as one that the twin has already,
+# so that nothing was added.
+FOUND_BLOCKED = "the twin was blocked by {blocker} already, so nothing was sent"
 # The sync attributes whose sync base and whose failure are kept for one sync config, under a name of its own.
-KEYED = ("projects", PART_OF)
+KEYED = ("projects", PART_OF, BLOCKED_BY)
+# Rules 904 and 915: what coduck gh sync diff is refused with for a relation between issues that a sync config
+# syncs and that no sync run of it has read from GitHub for the pair, as before its first sync run.
+NOT_READ_YET = "the GitHub sync holds no {attribute} of both {local} and {twin} yet: {syncing}, and no sync run of {those} has read it from GitHub for the two; a sync run of {name} reads it, where the two are a pair that it merges"
 # What the last entry of a post says where GitHub answered it with another text than the message has.
 OTHER_TEXT = "GitHub keeps another text of this comment than was sent; the message takes it as an edit once the comments of the twin are read"
 
@@ -789,6 +814,22 @@ def kin_made(world: World, local: Local, first: Mapping[str, Any]) -> bool:
         same = above is not None and named is not None and syncgithub.same_place(above, str(named))
         return same if word == "link" else not same
     return first["after"] in local.parents if word == "add-child" else first["before"] not in local.parents
+
+
+def blocker_made(world: World, local: Local, first: Mapping[str, Any]) -> bool:
+    """Rule 916: whether the side that an open step of what blocks a pair writes is as the step was to leave it, by
+    the first entry of the step: the twin blocked by the issue of a `block`, as the look read it, or not blocked by
+    the one of an `unblock`, and the local issue blocked by the one of an `add-blocker`, or not by the one of a
+    `remove-blocker`. A twin whose blockers the look did not read is not known to be so."""
+    word = str(first["step"])
+    if word in syncplan.BLOCKING_ON_GITHUB:
+        twin = str(local.twin)
+        if twin not in world.blockers:
+            return False
+        named = str(first["after"] if word == "block" else first["before"])
+        held = any(syncgithub.same_place(one, named) for one in world.blockers[twin])
+        return held if word == "block" else not held
+    return first["after"] in local.blockers if word == "add-blocker" else first["before"] not in local.blockers
 
 
 class Interrupted(Exception):
@@ -1462,7 +1503,11 @@ def looked(sides: Sides) -> Look:
     a sync run merges, and of each pair in no sync set that the plan takes off the board, in the same request
     (`read_parents`), which its World holds, and gives what it read to be kept for coduck gh sync diff; a failure
     of `parent` stays while the local issue has the parent it had and its twin the one it had, by that answer and
-    with no further request (rule 906). Rule 890: for a parent
+    with no further request (rule 906). Rule 915: for a sync config that syncs what blocks an issue, that same
+    request asks for the issues that block each of those twins, or one request of that kind does where the sync
+    config does not sync the children (`read_relations`); the World holds them, the look gives what it read to be
+    kept for coduck gh sync diff, and the failure of a blocker stays while the side that held that blocker holds
+    it and the other does not (rule 917). Rule 890: for a parent
     issue, the answer for a twin that is read by its number names the parent that the twin has, and the database
     keeps that parent for the sync config with the tag of the answer (`parents_beside`), so that an answer of not
     modified, which says that the twin has the parent it had at the read whose tag was sent, gives its parent too.
@@ -1563,7 +1608,7 @@ def looked(sides: Sides) -> Look:
     kept = db.failures(store.key)
     own = failure_name(config, sides.name, "projects")
     # The names under which the database keeps the failures of this sync config that are of it alone.
-    ours = {failure_name(config, sides.name, attribute): attribute for attribute in KEYED}
+    ours = {failure_name(config, sides.name, attribute): attribute for attribute in ("projects", PART_OF)}
     # Rule 890: for a parent issue, the parent of each twin that is read by its number here, with the tag of the
     # answer that named it: `had` as the database keeps them from the last look that was kept, `above` as this
     # look knows them, and `anew` the twins whose answer was new. An answer of not modified says that the twin has
@@ -1612,30 +1657,42 @@ def looked(sides: Sides) -> Look:
     # user, each of which makes a push or a pull of a conflict.
     so_far = replace(look.world, config=held_as, maps=maps, taken=taken, failed=cast(Mapping[tuple[str, str], str], failed))
     threads = mirrored_threads(sides, so_far, [failure["local"] for failure in kept if failure["attribute"] == "comments"])
+    # A try again of projects is that of a step of one project sync, one of the parent that of one sync config
+    # that syncs the children, and one of blocked-by that of one that syncs what blocks an issue: the sync config
+    # whose failure it is takes it, and another one only where no sync config of the store keeps such a failure
+    # for the issue any more.
+    of_one = [(failure["local"], failed_as(failure["attribute"]), failure["attribute"] in ours or refused_blocker(sides.name, failure["attribute"]) is not None) for failure in kept if failed_as(failure["attribute"]) in KEYED]
+    here, elsewhere = {one[:2] for one in of_one if one[2]}, {one[:2] for one in of_one if not one[2]}
+    look.retried = [(local, attribute) for local, attribute in retried(db, store.key) if not syncplan.another_project(config, local) and (attribute not in KEYED or (local, attribute) in here or (local, attribute) not in elsewhere)]
     parents: dict[str, str | None] = {}
+    blockers: dict[str, tuple[str, ...]] = {}
     kin: dict[str, syncplan.Kin] = {}
+    blocked: dict[str, syncplan.Blocked] = {}
+    refused: dict[str, dict[str, syncplan.Refused]] = {}
+    if syncplan.syncs_children(config) or syncplan.syncs_blockers(config):
+        parents, blockers = read_relations(sides, so_far)
     if syncplan.syncs_children(config):
-        parents = read_parents(sides, so_far)
         if json.dumps(parents, sort_keys=True) != db.read_of(sides.name, PARENTS_READ)[0]:
             look.since[PARENTS_READ] = (json.dumps(parents, sort_keys=True), None)
         kin = syncplan.kinship(replace(so_far, parents=parents), reading, syncplan.sets(so_far, reading))
-    # A try again of projects is that of a step of one project sync, and one of the parent that of one sync config
-    # that syncs the children: the sync config whose failure it is takes it, and another one only where no sync
-    # config of the store keeps such a failure for the issue any more.
-    of_one = [(failure["local"], failed_as(failure["attribute"]), failure["attribute"] in ours) for failure in kept if failed_as(failure["attribute"]) in KEYED]
-    here, elsewhere = {one[:2] for one in of_one if one[2]}, {one[:2] for one in of_one if not one[2]}
-    look.retried = [(local, attribute) for local, attribute in retried(db, store.key) if not syncplan.another_project(config, local) and (attribute not in KEYED or (local, attribute) in here or (local, attribute) not in elsewhere)]
+    if syncplan.syncs_blockers(config):
+        if json.dumps(blockers, sort_keys=True) != db.read_of(sides.name, BLOCKERS_READ)[0]:
+            look.since[BLOCKERS_READ] = (json.dumps(blockers, sort_keys=True), None)
+        # Rule 917: a kept failure of one blocker is judged by the two values that the merge of this look reads.
+        refused = refusals(sides.name, kept, look.retried)
+        blocked = syncplan.blocking(replace(so_far, blockers=blockers, refused=refused), reading, syncplan.sets(so_far, reading))
     for failure in kept:
         key, kept_under = failure["local"], failure["attribute"]
-        attribute = ours.get(kept_under, kept_under)
+        blocker = refused_blocker(sides.name, kept_under)
+        attribute = BLOCKED_BY if blocker is not None else ours.get(kept_under, kept_under)
         if key in leaving:
             continue
         if syncplan.another_project(config, key):
             # Rule 879: a failure of the pair of a project is left to the sync config that pairs that project.
             continue
-        if attribute is not None and attribute not in (*syncconfig.ATTRIBUTES, PART_OF):
+        if attribute is not None and attribute not in (*syncconfig.ATTRIBUTES, PART_OF, BLOCKED_BY):
             # A name that is no sync attribute is that of the two projects of another project sync of the store, or
-            # of the parent of another sync config of it, whose failure is left to that one.
+            # of the parent or the blockers of another sync config of it, whose failure is left to that one.
             continue
         local = by_key.get(key)
         stays = False
@@ -1654,6 +1711,10 @@ def looked(sides: Sides) -> Look:
             # another issue stopped stays only while this look finds the link stopped by an issue outside the pairs.
             stays = key in kin and failure["local_form"] == kin[key].local and as_it_failed(failure["github_form"], False, [kin[key].above], False, kin[key].blocked is not None)
             stays = stays and (kin[key].merged is not None or kin[key].blocked is not None)
+        elif attribute == BLOCKED_BY:
+            # Rule 917: the failure of a step of one blocker stays while that blocker is on the side that held it
+            # and not on the other, as the merge of this look says, and goes with a pair that is merged no more.
+            stays = key in blocked and blocker in blocked[key].refused
         elif local is not None and local.values is not None and local.twin in remotes and attribute in local.values:
             remote = remotes[local.twin]
             stays = same_shape(attribute, failure["local_form"], syncvalues.described(attribute, local.values[attribute])) and same_shape(attribute, failure["github_form"], syncvalues.described(attribute, remote.values[attribute]))
@@ -1664,7 +1725,7 @@ def looked(sides: Sides) -> Look:
     held = frozenset(one for step in db.open_steps(None) if step[0]["config"] != sides.name or step[0]["step"] in HOLDING for one in (step[0]["local"], step[-1]["github"]) if one is not None)
     naming = {local.twin: local for local in locals_ if local.twin is not None}
     merging = tuple(pair if pair.twin not in remotes else taking_part(pair, naming.get(pair.twin), remotes[pair.twin], maps, taken, sides.checks) for pair in look.world.cached)
-    look.world = replace(look.world, config=held_as, cached=merging, maps=maps, taken=taken, failed=cast(Mapping[tuple[str, str], str], failed), held=held, creates_allowed=creates_allowed(db, look.world.now), projects=as_read(others, remotes), parents=parents)
+    look.world = replace(look.world, config=held_as, cached=merging, maps=maps, taken=taken, failed=cast(Mapping[tuple[str, str], str], failed), held=held, creates_allowed=creates_allowed(db, look.world.now), projects=as_read(others, remotes), parents=parents, blockers=blockers, refused=refused)
     look.world = conversing(sides, replace(look.world, threads=threads))
     return look
 
@@ -1689,26 +1750,53 @@ def is_parent(value: object) -> bool:
     return value is None or isinstance(value, str)
 
 
-def read_parents(sides: Sides, world: World) -> dict[str, str | None]:
+def read_relations(sides: Sides, world: World) -> tuple[dict[str, str | None], dict[str, tuple[str, ...]]]:
+    """Rules 904 and 915: what the look of a sync config that syncs a relation between issues asks GitHub about the
+    twins of its pairs (`syncplan.related_pairs`), by their node ids, `syncgithub.NODES` in a request: the parent of
+    each, for one that syncs the children of an issue, as `read_parents` gives them, and the issues that block
+    each, for one that syncs `blocked-by`, by the address the twin field names, in the order GitHub gives them. A
+    sync config that syncs both asks for both in the one request for the parents, one that syncs `blocked-by` alone
+    sends one request of that kind which asks for no parent, and one that syncs the children alone sends the
+    request for the parents as it was. The request names the first fifty issues that block each twin, and a twin
+    that more of them block is asked about by itself. Adding and removing a blocker move no update time on GitHub,
+    so the look asks at every look. A twin that GitHub cannot resolve has no answer, and what blocks it is not
+    merged. A blocker is named by the address under which the look holds the issue of its node id: a twin that was
+    moved to another repository, and that the look holds where it was, is the blocker it was. One that the look
+    does not hold is named by the address that GitHub gives it."""
+    config = sides.config
+    reading = syncplan.read_world(world)
+    twins = {str(pair.local.twin): pair.remote for pair in syncplan.related_pairs(world, reading, syncplan.sets(world, reading))}
+    ids = [remote.node_id for remote in twins.values()]
+    blocking: dict[str, tuple[syncgithub.Blocker, ...]] = {}
+    if syncplan.syncs_blockers(config):
+        answers, blocking = attempt(lambda: sides.github.related(ids, syncplan.syncs_children(config)))
+    else:
+        answers = attempt(lambda: sides.github.parents(ids))
+    spelled = {twin.casefold(): twin for twin in as_read(world.projects, world.remotes).values()} | {remote.address.casefold(): remote.address for remote in world.remotes.values()}
+    parents = read_parents(sides, twins, answers, spelled) if syncplan.syncs_children(config) else {}
+    held = {remote.node_id: remote.address for remote in world.remotes.values()}
+    return parents, {twin: tuple(held.get(one.node_id, one.address) for one in blocking[remote.node_id]) for twin, remote in twins.items() if remote.node_id in blocking}
+
+
+def read_parents(sides: Sides, twins: Mapping[str, Remote], answers: Mapping[str, str | None], spelled: Mapping[str, str]) -> dict[str, str | None]:
     """Rule 904: the parent of each twin of the pairs whose parent a plan of the World merges
-    (`syncplan.kin_pairs`): those that a sync run merges, and each pair in no sync set that the plan takes off the
-    board, whose twin the look gives all the same (rule 881). Each is given by the address its twin field names:
+    (`syncplan.kin_pairs`), which are the `twins` given, each with the issue on GitHub that it is, of what GitHub
+    answered for their node ids, `answers`: those that a sync run merges, and each pair in no sync set that the
+    plan takes off the board, whose twin the look gives all the same (rule 881). Each is given by the address its
+    twin field names:
     the address of that parent, None for a twin that is a sub-issue of none. Linking and unlinking move no update
     time on GitHub, so no list of a look shows a changed relation: the look of a sync config that syncs the
     children of an issue asks at every look, by the node ids of the twins, `syncgithub.NODES` in a request, and
     that of any other sync config does not call this. A twin that GitHub cannot resolve has no answer, and its
     parent is not merged. A parent that the look holds is named in the spelling by which it holds it, and the
-    issue that a project of the store is paired with as the World names it (rule 907), since GitHub reads an owner
+    issue that a project of the store is paired with as the World names it (rule 907), which `spelled` holds by
+    the address without regard to case, since GitHub reads an owner
     and a repository without regard to case and a plan compares addresses as they are written.
 
     As for the board of a project synced with a parent issue (rule 875), the sync takes its own write as made: an
     issue that the sync run which goes linked or unlinked for the parent of a pair has the parent that the step
     left it under, whatever GitHub answers, and so has one that a sync run of the sync config wrote in the last
     `DOUBT_SECONDS`, which the database keeps (`Sides.place`)."""
-    reading = syncplan.read_world(world)
-    twins = {str(pair.local.twin): pair.remote for pair in syncplan.kin_pairs(world, reading, syncplan.sets(world, reading))}
-    answers = attempt(lambda: sides.github.parents([remote.node_id for remote in twins.values()]))
-    spelled = {twin.casefold(): twin for twin in as_read(world.projects, world.remotes).values()} | {remote.address.casefold(): remote.address for remote in world.remotes.values()}
     written = {address: one[0] for address, one in linked_lately(sides.db, sides.name, PARENTS_WRITTEN, time.time(), is_parent).items()} | sides.placed
     found: dict[str, str | None] = {}
     for twin, remote in twins.items():
@@ -1723,6 +1811,12 @@ def parents_read(said: str | None) -> dict[str, str | None] | None:
     """Rules 894 and 904: the parent of each twin that a row of `PARENTS_READ` holds, by the address its twin field
     names; None for no row and for a row of another form."""
     return kept_json(said, lambda found: isinstance(found, dict) and all(is_parent(one) for one in found.values()))
+
+
+def blockers_read(said: str | None) -> dict[str, list[str]] | None:
+    """Rules 894 and 915: the issues that block each twin, as a row of `BLOCKERS_READ` holds them, by the address
+    its twin field names; None for no row and for a row of another form."""
+    return kept_json(said, lambda found: isinstance(found, dict) and all(isinstance(one, list) and all(isinstance(address, str) for address in one) for one in found.values()))
 
 
 def under(parent: str | None, stopped: bool = False) -> dict[str, object]:
@@ -1940,17 +2034,44 @@ def failure_name(config: Config, name: str, attribute: str | None) -> str | None
     issue is in a project is a value of those two projects: under the one name `projects`, the failure of a second
     project sync of the local issue store would take the place of the first, and a failure that one of them mended
     would take the other's away. Rule 906: so the failure of a step of `parent` is kept for the sync config NAME
-    (`syncplan.parent_key`), as its sync base is, since which issues are pairs differs between sync configs."""
+    (`syncplan.parent_key`), as its sync base is, since which issues are pairs differs between sync configs. Rule
+    917: the failure of a step of `blocked-by` is that of one blocker, and is kept under a name that holds the
+    sync config and that blocker (`syncplan.refused_key`), which a step gives itself."""
     return syncplan.projects_key(config) if attribute == "projects" else syncplan.parent_key(name) if attribute == PART_OF else attribute
 
 
 def failed_as(kept_under: str | None) -> str | None:
     """The sync attribute of a failure that the database keeps under a name (`failure_name`): `projects` for the
-    two projects of a project sync and `parent` for the name of a sync config after that word, neither of which is
-    a sync attribute of a sync config, and else the name itself."""
+    two projects of a project sync, `parent` for the name of a sync config after that word, and `blocked-by` for
+    the name of a sync config and a blocker after that word, none of which is a sync attribute of a sync config,
+    and else the name itself."""
     if kept_under is None or kept_under in syncconfig.ATTRIBUTES:
         return kept_under
-    return PART_OF if kept_under.startswith(f"{PART_OF} ") else "projects"
+    return next((attribute for attribute in (PART_OF, BLOCKED_BY) if kept_under.startswith(f"{attribute} ")), "projects")
+
+
+def refused_blocker(name: str, kept_under: str | None) -> str | None:
+    """Rule 917: the blocker of a failure that the database keeps under a name, where that is the failure of one
+    blocker for the sync config NAME (`syncplan.refused_key`); None for any other failure."""
+    start = f"{syncplan.blocked_key(name)} "
+    return kept_under[len(start) :] if kept_under is not None and kept_under.startswith(start) else None
+
+
+def refusals(name: str, kept: Sequence[Mapping[str, Any]], retried: Sequence[tuple[str, str | None]]) -> dict[str, dict[str, syncplan.Refused]]:
+    """Rule 917: the failures of `blocked-by` that the database keeps for the sync config NAME, by local issue and
+    by the blocker of each, as they were kept: whether the local issue was blocked by the blocker, and as the form
+    of GitHub's side the twin of the blocker, by its address, with whether the twin of the pair was blocked by it.
+    Those of a pair whose `blocked-by` the user asked to try again are left out, and so is one kept in another
+    form."""
+    found: dict[str, dict[str, syncplan.Refused]] = {}
+    for failure in kept:
+        blocker, here, there = refused_blocker(name, failure["attribute"]), failure["local_form"], failure["github_form"]
+        if blocker is None or (failure["local"], BLOCKED_BY) in retried or not isinstance(here, bool) or not isinstance(there, dict):
+            continue
+        twin, held = there.get("blocker"), there.get("blocked")
+        if isinstance(twin, str) and isinstance(held, bool):
+            found.setdefault(failure["local"], {})[blocker] = syncplan.Refused(twin, here, held)
+    return found
 
 
 def in_projects(remote: Remote, members: Mapping[str, frozenset[str]]) -> Remote:
@@ -2220,7 +2341,7 @@ class Run:
     def begin(self, step: Step, result: str = "begun") -> int:
         """Rule 744: the first entry of a step, which says what the sync run is about to do, with the login a write
         to GitHub is made under; a step that changes neither side is this one entry, which says done."""
-        login = self.sides.login if step.step in ("create-github", "write-github", "post", *syncplan.KIN_ON_GITHUB) or (step.step in syncplan.MEMBERSHIP and step.where == self.config.github_root) else None
+        login = self.sides.login if step.step in ("create-github", "write-github", "post", *syncplan.KIN_ON_GITHUB, *syncplan.BLOCKING_ON_GITHUB) or (step.step in syncplan.MEMBERSHIP and step.where == self.config.github_root) else None
         return self.db.begin(self.numbered(), self.name, self.digest, step, login, result=result)
 
     def skip(self, local: str, why: str) -> None:
@@ -2229,13 +2350,14 @@ class Run:
             self.skipped.add(local)
             self.begin(Step("skip", local, self.expected.get(local), None, None, why, None, None), "done")
 
-    def fail(self, step_id: int, step: Step, answer: str, local_form: object, github_form: object) -> None:
+    def fail(self, step_id: int, step: Step, answer: str, local_form: object, github_form: object, kept_under: str | None = None) -> None:
         """Rule 747: a step that failed for good: its last entry says so with the answer, and the failure stays,
         with the form each side had, until one of them changes. That of a step of the project is kept under the two
-        projects of the sync config (`failure_name`)."""
+        projects of the sync config (`failure_name`), and that of a step of one blocker under the name given
+        (rule 917)."""
         with self.db.transaction():
             self.db.note(step_id, "failed", answer, run=self.numbered())
-            self.db.fail(self.store.key, str(step.local), failure_name(self.config, self.name, step.attribute), answer, local_form, github_form)
+            self.db.fail(self.store.key, str(step.local), kept_under or failure_name(self.config, self.name, step.attribute), answer, local_form, github_form)
         self.arisen.append(syncplan.item("failure", step.local, step.github, step.attribute))
 
     def unfinished(self, step: Sequence[Mapping[str, Any]], why: str) -> None:
@@ -2372,7 +2494,10 @@ class Run:
         relation away, `unlink` or `remove-child`, is the first of a move, and the merge that follows finds no two
         sides equal after it: so one that was made is committed with the sync base it leaves, of no parent, as it
         is where it ends in its own sync run (`settled`), and the move is carried on by the merge with that sync
-        base. Answers whether a sync base moved so, after which the plan that was made before is made anew."""
+        base. Answers whether a sync base moved so, after which the plan that was made before is made anew. Rule
+        916: an open step of what blocks a pair was made where the look found its side as the step was to leave it
+        (`blocker_made`), and never happened otherwise; the sync base that is committed before the steps of its
+        pair (`blockers`) takes a blocker that both sides hold or lack either way."""
         by_key = {local.key: local for local in world.locals}
         moved = False
         for step in self.db.open_steps(self.name):
@@ -2380,6 +2505,12 @@ class Run:
             if syncplan.recovery(step, None, None, world.now, DOUBT_SECONDS) != "remerge":
                 continue
             local, attribute = by_key.get(first["local"]), str(first["attribute"])
+            if first["step"] in syncplan.BLOCKING:
+                if local is not None and local.twin is not None and blocker_made(world, local, first):
+                    self.db.note(int(first["step_id"]), "done", run=self.numbered())
+                else:
+                    self.db.note(int(first["step_id"]), "failed", f"{CUT_OFF} before this step was made; what blocks its pair is merged again", run=self.numbered())
+                continue
             if first["step"] in syncplan.KIN:
                 if local is not None and local.twin is not None and kin_made(world, local, first) and first["step"] in ("unlink", "remove-child"):
                     self.settled(int(first["step_id"]), local.key, local.twin, None, False, Base(None, None), self.numbered(), None, syncplan.parent_key(self.name))
@@ -2550,7 +2681,9 @@ class Run:
         question was answered with yes, is the agreement of the user to the first creates of the sync config, whose
         time the database keeps, also where its plan holds nothing to write; a sync run without -y whose plan holds
         no write asks nothing and is no agreement. Rule 842: an interrupt at the question, while it is written or
-        while its answer is awaited, ends its line and is `Interrupted`, with nothing of the plan written."""
+        while its answer is awaited, ends its line and is `Interrupted`, with nothing of the plan written. Rule
+        918: a question that nobody can read, since the reader of the output it is printed on went, counts as
+        answered with no, and no answer is awaited."""
         how = self.asked.how
         if how == "watch" or (how != "yes" and not any(step.step in syncplan.WRITES for step in plan.steps)):
             return True
@@ -2563,8 +2696,8 @@ class Run:
                 asking = sys.stderr if self.json_out else self.out
                 try:
                     asking.write(lines + QUESTION)
-                    asking.flush()
-                    agrees = sys.stdin.readline().strip().casefold() in AGREES
+                    typed = watching.answer(asking)
+                    agrees = typed is not None and typed.strip().casefold() in AGREES
                 except KeyboardInterrupt:
                     asking.write("\n")
                     asking.flush()
@@ -2579,14 +2712,15 @@ class Run:
     def held_to(self, plan: Plan) -> None:
         """Rule 732: after a yes at the terminal the sync run writes what its plan showed, and no more: a local issue
         of the plan that changed since the plan was made is skipped and named, and the next sync run shows it. For
-        a project sync, an issue that was put onto the board or taken off it since has changed too, and for a sync
-        config that syncs the children of an issue, one that became a child of another issue or ceased to be one."""
+        a project sync, an issue that was put onto the board or taken off it since has changed too, for a sync
+        config that syncs the children of an issue, one that became a child of another issue or ceased to be one,
+        and for one that syncs what blocks an issue, one that another issue came to block or blocks no more."""
         now = {local.key: local for local in self.store.read()}
         named = {step.local for step in plan.steps if step.step in syncplan.WRITES} | set(plan.sets.paired)
         for local in plan.world.locals:
             found = now.get(local.key)
-            read = (local.twin, local.values, syncplan.inside(self.config, local), local.parents)
-            if local.key in named and (found is None or (found.twin, found.values, syncplan.inside(self.config, found), found.parents) != read):
+            read = (local.twin, local.values, syncplan.inside(self.config, local), local.parents, local.blockers)
+            if local.key in named and (found is None or (found.twin, found.values, syncplan.inside(self.config, found), found.parents, found.blockers) != read):
                 self.skip(local.key, "it changed after the plan was made")
 
     def allowed(self, plan: Plan) -> Plan:
@@ -2622,7 +2756,8 @@ class Run:
     def carry(self, look: Look, plan: Plan) -> None:
         """Rules 735, 737 and 738: carries out one plan: the edits of the pairs cache, the creates on GitHub, the
         creates of local issues, then pair by pair the twin that moved, the writes and the sync bases that move
-        without a write, then the steps of the project, then those of the parent of a pair, and last the comments.
+        without a write, then the steps of the project, then those of the parent of a pair, then those of what
+        blocks a pair, and last the comments.
         A step that fails ends by itself, and the sync run goes on with the next."""
         world, plan = look.world, self.allowed(plan)
         self.taken = dict(world.taken)
@@ -2659,6 +2794,7 @@ class Run:
             self.merge(look, by_key[key], steps.get(key, []))
         self.membership(look, plan)
         self.relate(look, plan)
+        self.blockers(look, plan)
         self.converse(world, plan)
 
     def leaving(self, plan: Plan) -> None:
@@ -3496,6 +3632,128 @@ class Run:
             self.sides.place(remote.address, str(step.after) if inside else None)
         self.settled(step_id, key, str(local.twin), None, inside, step.base, run, None if may_have_written else found, syncplan.parent_key(self.name))
         return True
+
+    # What blocks a pair.
+
+    def blockers(self, look: Look, plan: Plan) -> None:
+        """Rules 914 and 916: carries out the steps of the plan that carry what blocks a pair to the other side,
+        pair by pair, each of one blocker. First it commits the sync base of `blocked-by` of each pair as it is
+        before any step (`syncplan.Blocked.base`): what the two sides agree on, with what is set aside. That also
+        moves the sync bases that move without a write, as of a pair whose two sides hold the same at its first
+        merge, and it is why a step that fails, or that is never taken, leaves a sync base which knows what the
+        two sides agreed on. Each done step then moves the sync base by its one blocker, so the next merge plans
+        what is left. A pair whose twin field changed is skipped, and so is a step whose blocker changed its twin
+        field, since the twin that the plan named for it is its twin no more. A step that fails ends by itself,
+        and the other blockers of its pair are carried all the same; after a step that got no answer the rest of
+        its pair is left for the next look."""
+        if not syncplan.syncs_blockers(self.config):
+            return
+        world = look.world
+        by_key = {local.key: local for local in world.locals}
+        held = syncplan.blocking(world, plan.reading, plan.sets)
+        slot = syncplan.blocked_key(self.name)
+        for key, one in held.items():
+            pair = self.pairs.get(key)
+            if pair is not None and pair.base.get(slot) != one.base and not self.changed(key):
+                self.pairs[key] = replace(pair, base={**pair.base, slot: one.base})
+                self.db.keep_pair(self.store.key, self.pairs[key])
+        unanswered: set[str] = set()
+        for step in plan.steps:
+            key = str(step.local)
+            if step.step not in syncplan.BLOCKING or key in unanswered or key not in held or step.base is None:
+                continue
+            if self.changed(key) or self.changed(str(step.base.local)):
+                continue
+            self.blocker(world, by_key[key], held[key], step, step.base)
+            if (key, step.step, f"{BLOCKED_BY} {step.where}") in self.unanswered:
+                unanswered.add(key)
+
+    def blocker(self, world: World, local: Local, held: syncplan.Blocked, step: Step, member: Base) -> None:
+        """Rules 916 and 917: one step of what blocks a pair, of the blocker whose two issues `member` holds.
+        `block` and `unblock` write GitHub, by the node ids of the twin and of the twin of the blocker, with no
+        request before the write: GitHub refuses a blocker that the twin has already, which is the step done
+        (`set_blocker`), and answers the removal of one that it does not have as done. `add-blocker` and
+        `remove-blocker` write the field of the local issue, through the makers of issue add and issue remove.
+
+        The first entry of the step is committed before the write. A failure that goes away leaves the step open,
+        for a later round of this sync run, which takes it up where it plans the same step, or for the next sync
+        run, which ends it once both sides are read (`close_writes`). One that stays is a failure of `blocked-by`
+        of the pair for that one blocker, kept for the sync config under a name that holds the blocker
+        (`syncplan.refused_key`), with whether the local issue is blocked by it and, as the form of GitHub's side,
+        the twin of the blocker and whether the twin of the pair is blocked by it: it stays while both are so
+        (rule 917), whatever else of the set changes. A step that is done is committed with the sync base of the
+        pair as it is after it, in one transaction (`settled`): the sync base that the pairs cache holds, with the
+        two issues of the blocker added or taken out. A `block` that found the twin blocked by that issue already
+        sent a request that changed nothing, which the last entry of the step says and no report lists, unless a
+        request of the step itself may have added the blocker: an open step that is taken up here, and a try of
+        this call that got no answer."""
+        key, run = local.key, self.numbered()
+        remote = world.remotes[str(local.twin)]
+        to_github, inside = step.step in syncplan.BLOCKING_ON_GITHUB, step.step in ("block", "add-blocker")
+        said = (kept_form(BLOCKED_BY, step.before), kept_form(BLOCKED_BY, step.after))
+        open_as = (key, step.step, f"{BLOCKED_BY} {step.where}")
+        left_open = self.unanswered.pop(open_as, None)
+        taken_up = left_open is not None and left_open[1:] == said
+        step_id = left_open[0] if left_open is not None and taken_up else self.begin(step)
+        found: str | None = None
+        sent: list[str] = []
+        store = self.store
+        forms = (str(member.local) in held.local, {"blocker": str(member.github), "blocked": str(member.github) in held.github})
+        kept_under = syncplan.refused_key(self.name, str(member.local))
+        try:
+            if to_github:
+                over = next((one.node_id for one in world.remotes.values() if one.address == step.where), None)
+                if over is None:
+                    raise common.Refused(f"the look read no issue at {step.where}, which the twin was to be {'blocked by' if inside else 'unblocked from'}")
+                found = attempt(lambda: self.set_blocker(remote.node_id, over, str(step.where), inside, sent))
+            elif not isinstance(store, CoduckStore):
+                raise common.Refused("what blocks an issue is synced for issues in CoDuck alone")
+            elif store.block(key, str(step.where), inside) != inside:
+                raise common.Refused(f"the local issue is {'not blocked' if inside else 'still blocked'} by {step.where} after the write that {'added' if inside else 'took away'} that blocker")
+        except Passing as passing:
+            self.db.note(step_id, "begun", passing.answer, run=run)
+            self.unanswered[open_as] = (step_id, *said)
+            return
+        except Refusal as refusal:
+            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms, kept_under)
+            return
+        except Skipped as skipped:
+            self.db.note(step_id, "failed", str(skipped), run=run)
+            self.skip(key, f"it changed while the sync run went: {skipped}")
+            return
+        except gh.NoLogin:
+            raise
+        except common.Refused as refused:
+            self.fail(step_id, step, str(refused), *forms, kept_under)
+            return
+        self.wrote = True
+        slot = syncplan.blocked_key(self.name)
+        pair = self.pairs.get(key)
+        was = None if pair is None else pair.base.get(slot)
+        halves = (frozenset(), frozenset()) if was is None else (syncvalues.set_form(was.local), syncvalues.set_form(was.github))
+        left = Base(halves[0] | {str(member.local)}, halves[1] | {str(member.github)}) if inside else Base(halves[0] - {str(member.local)}, halves[1] - {str(member.github)})
+        may_have_written = taken_up or len(sent) > 1
+        self.settled(step_id, key, str(local.twin), None, inside, left, run, None if may_have_written else found, slot)
+
+    def set_blocker(self, node_id: str, blocker: str, named: str, inside: bool, sent: list[str]) -> str | None:
+        """Rule 916: has the issue of the node id blocked by the issue of the other node id on GitHub, or takes that
+        blocker away, by one request, which `sent` gains before it goes out, since GitHub may have taken a request
+        that gets no answer. GitHub refuses a blocker that the issue has already, in words that hold
+        `syncgithub.TAKEN_ALREADY`: the issue is then as the step was to leave it, so that refusal is no failure,
+        and this answers in words what it found, `FOUND_BLOCKED` with the blocker by its address; where the
+        request wrote, it answers None. So a `block` whose answer was lost is sent again and ends as done. Any
+        other refusal stands, as that of a blocker which the issue itself blocks."""
+        sent.append(blocker)
+        if not inside:
+            self.github.remove_blocker(node_id, blocker)
+            return None
+        try:
+            self.github.add_blocker(node_id, blocker)
+        except Refusal as refusal:
+            if syncgithub.TAKEN_ALREADY not in refusal.answer:
+                raise
+            return FOUND_BLOCKED.format(blocker=named)
+        return None
 
     def finish_memberships(self) -> None:
         """Rules 742 and 776: finishes the steps of the project that an earlier sync run of this sync config began
@@ -4379,7 +4637,10 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
     differ where they do not mean the same by the attribute value mappings of the sync configs of the store, which
     map alike; the sync attributes are those that one of them syncs. Rule 877: the pair of a project is read by the
     sync config that pairs that project with a parent issue, in its title, its text and its state, the parent issue
-    as the twin of a project, and by no attribute value mapping."""
+    as the twin of a project, and by no attribute value mapping. A sync attribute that is named and that the sync
+    holds nothing of for the pair is refused: in the words of `NOT_READ_YET` for a relation between issues that a
+    sync config of the store syncs and whose last look that was kept holds nothing of the twin, as before its
+    first sync run, and else as one that no sync config syncs."""
     store_key, local, twin = found(issue)
     db = syncdb.Db()
     names = syncing(db, store_key)
@@ -4417,7 +4678,13 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
             differing.append(Difference(one, ours, theirs, base.get(one)))
     if attribute in (None, PART_OF) and not paired:
         differing += kin_differences(db, configs, local, twin, base, attribute is None)
+    if attribute in (None, BLOCKED_BY) and not paired:
+        differing += blocker_differences(db, configs, local, twin, base, attribute is None)
     if attribute is not None and not differing:
+        of_it = [] if paired else [row["name"] for row, held in configs if (attribute == PART_OF and syncplan.syncs_children(held)) or (attribute == BLOCKED_BY and syncplan.syncs_blockers(held))]
+        if of_it:
+            said, those = (f"the sync config {of_it[0]} syncs it", "it") if len(of_it) == 1 else (f"the sync configs {', '.join(of_it)} sync it", "them")
+            raise common.Refused(NOT_READ_YET.format(attribute=attribute, local=local, twin=twin, syncing=said, those=those, name=of_it[0]))
         raise common.Refused(f"the GitHub sync holds no {attribute} of both {local} and {twin}: no sync config that is not retired syncs it for them")
     return local, twin, differing
 
@@ -4446,6 +4713,29 @@ def kin_differences(db: syncdb.Db, configs: Sequence[tuple[dict, Config]], local
         chosen = syncplan.local_parent(here.parents, twins, above, local, held.local if held is not None and isinstance(held.local, str) else None)[0]
         equal = above not in twins.values() if chosen is None else twins[chosen] == above
         return [] if differing and equal else [Difference(PART_OF, chosen, kept[twin], held)]
+    return []
+
+
+def blocker_differences(db: syncdb.Db, configs: Sequence[tuple[dict, Config]], local: str, twin: str, base: Mapping[str, Base], differing: bool) -> list[Difference]:
+    """Rules 914 and 915: the sync attribute `blocked-by` of a pair as coduck gh sync diff shows it, for the first
+    sync config of the store that syncs it and whose last look that was kept read what blocks the twin: the issues
+    that block the local issue as it is now, among the local issues whose twins that look read the blockers of,
+    which are its pairs; the issues that blocked the twin at that look, among those twins; and the sync base that
+    the pairs cache keeps for that sync config. With `differing` it is given only where the two differ: the twins
+    of the first are not the second. None where no such sync config read it, and no request is sent."""
+    for row, config in configs:
+        kept = blockers_read(db.read_of(row["name"], BLOCKERS_READ)[0]) if syncplan.syncs_blockers(config) else None
+        if kept is None or twin not in kept:
+            continue
+        locals_ = syncstores.store_of(config, row["repository"]).read()
+        here = next((one for one in locals_ if one.key == local), None)
+        if here is None:
+            continue
+        twins = {one.key: str(one.twin) for one in locals_ if one.twin in kept}
+        spelled = {address.casefold(): address for address in twins.values()}
+        ours = frozenset(name for name in here.blockers if name in twins)
+        theirs = frozenset(spelled[address.casefold()] for address in kept[twin] if address.casefold() in spelled)
+        return [] if differing and {twins[name] for name in ours} == theirs else [Difference(BLOCKED_BY, ours, theirs, base.get(syncplan.blocked_key(row["name"])))]
     return []
 
 

@@ -573,15 +573,24 @@ class Machine:
                 problems.append("the upgrade would ask the port of the live server")
         return problems
 
-    def run(self, *argv: object, cwd: Path | None = None, env: dict[str, str | None] | None = None, timeout: float = 120) -> Result:
-        """Runs a command of the machine, after checking that it runs in the machine alone."""
+    def run(self, *argv: object, cwd: Path | None = None, env: dict[str, str | None] | None = None, timeout: float = 120, unread: bool = False) -> Result:
+        """Runs a command of the machine, after checking that it runs in the machine alone; with unread, its standard
+        output is a pipe whose reader went before it started."""
         words = [str(word) for word in argv]
         full = self.env(env)
         problems = self.isolation_problems(words, full)
         if problems:
             pytest.fail(f"{' '.join(words)} would not run in the test's machine alone: {'; '.join(problems)}", pytrace=False)
-        proc = subprocess.run(words, cwd=cwd or self.home, env=full, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=False)
-        return Result(proc.returncode, proc.stdout, proc.stderr)
+        out = subprocess.PIPE
+        if unread:
+            reader, out = os.pipe()
+            os.close(reader)
+        try:
+            proc = subprocess.run(words, cwd=cwd or self.home, env=full, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
+        finally:
+            if unread:
+                os.close(out)
+        return Result(proc.returncode, proc.stdout or "", proc.stderr)
 
     def ok(self, *argv: object, cwd: Path | None = None, env: dict[str, str | None] | None = None) -> Result:
         ran = self.run(*argv, cwd=cwd, env=env)
@@ -920,12 +929,13 @@ def snapshot(machine: Machine) -> Snapshot:
     )
 
 
-def upgrade(machine: Machine, candidate: Candidate, *args: object, before: Sequence[str] = (), again: bool = False, cwd: Path | None = None, env: dict[str, str | None] | None = None, timeout: float = 120) -> Result:
+def upgrade(machine: Machine, candidate: Candidate, *args: object, before: Sequence[str] = (), again: bool = False, cwd: Path | None = None, env: dict[str, str | None] | None = None, timeout: float = 120, unread: bool = False) -> Result:
     """Rule 578: the candidate's driver, the real uvx running its wheel's command outside every tool's environment,
     or with again the copy of the wheel, for a machine whose tool was installed from the wheel; with the options given
-    before the command's name; uvx quiet, so that what the driver prints is all there is."""
+    before the command's name; uvx quiet, so that what the driver prints is all there is; with unread, nobody reads
+    its standard output."""
     wheel = candidate.again if again else candidate.wheel
-    return machine.run(machine.programs / "uvx", "-q", FROM, wheel, "coduck", *before, "upgrade", *args, cwd=cwd, env=env, timeout=timeout)
+    return machine.run(machine.programs / "uvx", "-q", FROM, wheel, "coduck", *before, "upgrade", *args, cwd=cwd, env=env, timeout=timeout, unread=unread)
 
 
 def upgrade_installed(machine: Machine, *args: object, cwd: Path | None = None, timeout: float = 120) -> Result:

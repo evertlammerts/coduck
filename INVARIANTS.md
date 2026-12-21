@@ -586,6 +586,27 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   other reader of those exists. It ends on an interrupt with 130 and on a closed output with 0, and leaves no process
   behind: beside the batch of `cat-file` it reads objects through (`git.Batch`), it runs one git at a time; an interrupt
   ends the git that runs, and the batch ends as every command's does, from `cli.main` and from `atexit`.
+- A reader that closed the standard output or the standard error of a command is no failure and ends nothing (rule
+  910, `tests/oracle/test_command_line.py`): the command does what it does, says nothing of the reader, and ends
+  with the exit status it would have ended with, so that the status says what the command did, never who read it or
+  how much it printed. A write that finds its stream closed raises `BrokenPipeError`, and a command that ended there
+  would leave undone what it had still to do and lose its own exit status: an upgrade would stop between two steps
+  with its service down, and a list of problems longer than a pipe holds would end with 0. So `cli.main` puts a
+  `watch.Quiet` in the place of both streams while the command runs: its `write` and its `flush`, and those of the
+  bytes under it (`buffer`), take that error, turn the stream to the null device (`watch.silenced`), where what it
+  still buffers and every later write are dropped, count as made, and keep that the reader went (`gone`). That is
+  the one place where a write to a reader that went is taken: no command catches `BrokenPipeError` for what it
+  prints, and one that reaches `cli.carried_out` is of a pipe to another program, which fails as every failure
+  does. The interpreter writes what both streams still hold on its way out and, where that fails, says so in words
+  of its own and ends with 120; so `cli.main` writes it first (`watch.finished`), however the command ended, a
+  usage error and a help among them, and the exit status stays. A silenced stream stands on the null device, which
+  the system never calls closed, so `watch.closed` answers by `gone` first, and a command that must end once
+  nobody reads its lines asks it: `coduck watch`, which ends with 0 at the line that found the reader gone
+  (`watch.told`), and `coduck gh sync watch`, which ends with 1 once its sync run is over (`syncrun.Output`, under
+  "The GitHub sync"). No other command ends on it: a server serves, a wait waits, a command that asks a question
+  waits for its answer, and a program that a command passes the terminal to gets the descriptors as they are, the
+  null device once a write of CoDuck's found the reader gone. A defect, an exception that no handler takes, is none
+  of this: it ends with its traceback and an exit status that is not 0, whichever reader went.
 - The server holds the catalog of the state repository, with the stamps of its history, for the last commit of
   `main` it read (`issues.current()`, under a lock), with the reviews it knows: their names, summaries and the refs it
   cannot read. It is a cache of a pure function of that commit and of the review refs, not state: it is keyed by the
@@ -895,6 +916,20 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   session with reviews, and the file `discussions/NAME.json` of a session that discusses a thread are a contract with
   the user's status line from 1.7.0 on, which reads them to call `herdr marks line` only where something shows (rule
   537), so they change only as a change of the command does.
+- What `coduck gh pr watch` and `coduck gh pr checkout` read of gh is the JSON of `gh pr list` and `gh pr view`,
+  through one reader, `gh.parsed` (rule 911): JSON nested deeper than Python's reader goes raises `RecursionError`,
+  which is no `ValueError`, so the reader makes it one, as `herdr.parsed` does for herdr, and no answer of gh ends
+  a command with a traceback. A look of the watch fails on it as on an answer that is no JSON (`gh.Unread`, exit 2
+  and the tries of `-s`, rule 528), and the checkout says that the view printed no JSON object. A new read of that
+  JSON goes through `gh.parsed`. A look reads its answer down to each pull request, each check and each review
+  (`gh.entries_of`), and an entry of another kind fails it, since passing the entry over would drop what it says. So
+  does an entry that says nothing of how it stands (rule 912): a review that holds no text as its `state`, which
+  would be left out, and a check that holds none as its `status`, its `conclusion` or its `state`
+  (`gh.CHECK_STANDS`), which would count as running at every look; a field that is null counts as missing, in the
+  entry and in what the check came to (`gh.outcome`, `gh.completed`), so that a check whose status and conclusion
+  are null is read by its state. A review
+  whose state is none of `gh.REVIEWED`, as one that is pending, says how it stands and is left out as before
+  (`tests/oracle/test_gh.py`, `tests/test_gh_built_more.py`).
 - `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of
   `discussions/` alone, runs neither git nor herdr, and its row runs no recovery of the log and reads no screen names
   (rule 550), so that it never takes the lock of the log. A round of the marks that cannot read the server's listing,
@@ -2080,8 +2115,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   request: in `reached`, in `planned`, and in `Run.finish_creates`, where a create in doubt cannot be looked up;
   where GitHub refused the request (`Refusal`), the refusal is `Unreachable` alone and ends the watch. It ends by a
   refusal as well once its output is closed, which it learns between two sync runs as `coduck watch` does
-  (`watch.closed`) and during one from the write that fails (`syncrun.Output`): such a write is turned to the null
-  device, which reads as open ever after, so the watch must keep that it failed, and ends once the sync run is over.
+  (`watch.closed`) and during one at the line it writes (`syncrun.Output`), through the stream that takes a write
+  to a reader that went and keeps that it did (`watch.Quiet`, rule 910), and ends once the sync run is over.
   No module of the GitHub sync may look a program up (rule 580), so the watch learns that gh is gone from its row:
   before each sync run it runs again what the row checks first (`Command.first`), which `synccommands.watch_command`
   hands it.

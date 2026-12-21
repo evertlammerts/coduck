@@ -211,7 +211,10 @@ asked = fields(args[2:]) if args[:2] == ["pr", "view"] else None
 if asked is not None and view is not None:
     if view["code"] == 0:
         pull = view["pull"]
-        print(json.dumps({{key: value for key, value in pull.items() if key in asked}} if isinstance(pull, dict) else pull))
+        if isinstance(pull, str):
+            sys.stdout.write(pull)
+        else:
+            print(json.dumps({{key: value for key, value in pull.items() if key in asked}} if isinstance(pull, dict) else pull))
     sys.stderr.write(view["words"])
     sys.exit(view["code"])
 if args[:2] == ["pr", "list"]:
@@ -242,8 +245,9 @@ class Checkout:
 @dataclass(frozen=True)
 class View:
     """What the stand-in's gh pr view answers when it is asked for fields as JSON: with code 0, the fields asked of the
-    pull request where it is a JSON object, or else the pull request as it is; with another code nothing on standard
-    output; the words on standard error either way; and then it ends with the code."""
+    pull request where it is a JSON object, a string as it is, which need be no JSON, or else the pull request as
+    JSON; with another code nothing on standard output; the words on standard error either way; and then it ends with
+    the code."""
 
     pull: object
     code: int = 0

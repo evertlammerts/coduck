@@ -1,11 +1,12 @@
-"""The integration with gh, GitHub's command line program, rules 525 to 529 and 547 to 550: coduck gh pr checkout
-runs gh pr checkout as the user typed it and opens the review of the pull request it checked out, rules 450 to 455;
-coduck gh pr link prints the address of GitHub's form for a new pull request, filled in, and runs no gh; coduck gh pr
-watch reads how the pull request of a branch stands through gh pr list and gh pr view and waits for news on it; and
-api carries one request to GitHub's API through gh api, the one way the GitHub sync reaches GitHub, rules 580 and
-685. It is the one module that runs gh, always as the user's own gh with the user's environment, and only the command
-reaches it, rule 468: nothing of the server imports it. Of what gh prints, only the JSON of gh pr view and gh pr list
-is read, and of gh api the answer it prints with its option -i: the status line, the headers and the body."""
+"""The integration with gh, GitHub's command line program, rules 525 to 529, 547 to 550, 911 and 912: coduck gh pr
+checkout runs gh pr checkout as the user typed it and opens the review of the pull request it checked out, rules 450
+to 455; coduck gh pr link prints the address of GitHub's form for a new pull request, filled in, and runs no gh;
+coduck gh pr watch reads how the pull request of a branch stands through gh pr list and gh pr view and waits for news
+on it; and api carries one request to GitHub's API through gh api, the one way the GitHub sync reaches GitHub, rules
+580 and 685. It is the one module that runs gh, always as the user's own gh with the user's environment, and only the
+command reaches it, rule 468: nothing of the server imports it. Of what gh prints, only the JSON of gh pr view and gh
+pr list is read, through parsed, and of gh api the answer it prints with its option -i: the status line, the headers
+and the body."""
 
 from __future__ import annotations
 
@@ -53,8 +54,10 @@ STATUS_LINE = re.compile(rb"^HTTP/[0-9.]+ ([0-9]{3})(?:[ \t][^\r\n]*)?\r?$", re.
 NOTHING = type(None)
 LIST_FIELDS = {"number": int, "state": str, "headRepositoryOwner": (dict, NOTHING)}
 PULL_FIELDS = {"number": int, "state": str, "url": str, "headRefOid": (str, NOTHING), "statusCheckRollup": (list, NOTHING), "reviews": (list, NOTHING), "comments": (list, NOTHING)}
-# The fields of a check that a look reads, each a text or nothing.
+# The fields of a check that a look reads, each a text or nothing, and those of them that say how the check stands, of
+# which a check holds one at least, rule 912.
 CHECK_TEXTS = ("name", "context", "workflowName", "startedAt", "status", "conclusion", "state")
+CHECK_STANDS = ("status", "conclusion", "state")
 FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
 PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REVIEWED = {"APPROVED": "approved", "CHANGES_REQUESTED": "asked for changes", "COMMENTED": "commented", "DISMISSED": "was dismissed"}
@@ -65,7 +68,8 @@ class Misused(Exception):
 
 
 class Unread(Exception):
-    """A look at a pull request that failed: gh ended with another code than 0, printed no JSON or lacked a field."""
+    """A look at a pull request that failed: gh ended with another code than 0, printed no JSON that CoDuck can read,
+    lacked a field or held an entry that cannot be read."""
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,15 @@ def answered(printed: bytes) -> ApiAnswer | None:
         return ApiAnswer(int(found[1]), headers, text)
 
 
+def parsed(printed: bytes) -> object:
+    """Rule 911: the JSON gh pr list or gh pr view printed, every reader's of the two: ValueError where it holds
+    none that CoDuck can read, one nested deeper than Python's reader goes among them."""
+    try:
+        return json.loads(printed)
+    except RecursionError:
+        raise ValueError("it is nested deeper than CoDuck reads") from None
+
+
 def gh_on_path(words: tuple[str, ...]) -> None:
     """Rule 549: refuses a command that runs gh before anything else where gh is not on the PATH."""
     if shutil.which("gh") is None:
@@ -197,7 +210,7 @@ def pull_base(clone: Path, url: str, base: str) -> tuple[str, str]:
 def viewed(folder: Path, branch: str) -> dict[str, str]:
     """Rules 451 and 454: gh pr view of the pull request the branch checked out in the folder belongs to, by gh's own
     answer, with standard input empty and stopped with its group after VIEW_SECONDS: the fields asked, each a text.
-    Refused where gh fails, runs past its time, prints no JSON object or lacks a field."""
+    Refused where gh fails, runs past its time, prints no JSON object that parsed reads or lacks a field."""
 
     def failed(words: str) -> common.Refused:
         return common.Refused(f"gh checked out branch {branch}, and gh pr view could not say its pull request: {words}; open the review with coduck review new")
@@ -209,7 +222,7 @@ def viewed(folder: Path, branch: str) -> dict[str, str]:
     if proc.returncode != 0:
         raise failed(proc.stderr.decode(errors="replace").strip() or f"it exited with {proc.returncode}")
     try:
-        answer = json.loads(proc.stdout)
+        answer = parsed(proc.stdout)
     except ValueError:
         answer = None
     if not isinstance(answer, dict):
@@ -284,8 +297,8 @@ def pr_link(repository: str, base: str, head: str, title: str, labels: Sequence[
 
 def answer_of(args: list[str], named: str) -> object:
     """The JSON that gh prints for the arguments, run with standard input empty and the user's environment, stopped
-    with its group after GH_SECONDS; a gh that cannot run, ends with another code than 0 or prints no JSON fails the
-    look, in the words of the tool the command took over."""
+    with its group after GH_SECONDS; a gh that cannot run, ends with another code than 0 or prints no JSON that
+    parsed reads fails the look, in the words of the tool the command took over."""
     try:
         proc = git.bounded(["gh", *args], named, None, None, dict(os.environ), GH_SECONDS, None)
     except git.Stopped:
@@ -295,7 +308,7 @@ def answer_of(args: list[str], named: str) -> object:
     if proc.returncode != 0:
         raise Unread(f"gh {named} failed: {proc.stderr.decode(errors='replace').strip() or proc.stdout.decode(errors='replace').strip()}")
     try:
-        return json.loads(proc.stdout)
+        return parsed(proc.stdout)
     except ValueError as error:
         raise Unread(f"gh {named} gave no JSON: {error}") from None
 
@@ -311,13 +324,14 @@ def fields_of(found: object, kinds: Mapping[str, type | tuple[type, ...]], named
     return found
 
 
-def entries_of(found: list, texts: Sequence[str], owners: Sequence[str], named: str, what: str) -> list[dict]:
+def entries_of(found: list, texts: Sequence[str], owners: Sequence[str], stands: Sequence[str], named: str, what: str) -> list[dict]:
     """The entries of a list gh answered, each an object whose fields of texts hold a text or nothing and whose fields
     of an owner an object whose login is a text or nothing; any other entry fails the look, since passing it over
-    would drop what it says."""
+    would drop what it says. Rule 912: so does an entry that holds a text in none of the fields that say how it
+    stands, where stands names any, since it says nothing that a look could count."""
     for entry in found:
         readable = isinstance(entry, dict) and all(isinstance(entry.get(key), str | None) for key in texts) and all(is_owner(entry.get(key)) for key in owners)
-        if not readable:
+        if not readable or (stands and not any(isinstance(entry.get(key), str) for key in stands)):
             raise Unread(f"the answer of gh {named} holds {what} that cannot be read: {json.dumps(entry)[:200]}")
     return found
 
@@ -342,17 +356,24 @@ def latest(rollup: list[dict]) -> list[dict]:
     return list(kept.values())
 
 
+def completed(check: dict) -> bool:
+    """Whether the status of a check says that it completed, as one that names no status did. Rule 912: a status that
+    is null is none."""
+    return check.get("status") in (None, "COMPLETED")
+
+
 def started(check: dict) -> tuple[bool, str]:
     at = check.get("startedAt") or ""
-    return (not at and check.get("status", "COMPLETED") != "COMPLETED", at)
+    return (not at and not completed(check), at)
 
 
 def outcome(check: dict) -> object:
     """What a check came to: a check run's conclusion once its status says it completed, nothing while it runs, and a
-    status context's state, since it has nothing else."""
-    if "status" in check or "conclusion" in check:
-        return check.get("conclusion") if check.get("status", "COMPLETED") == "COMPLETED" else None
-    return check.get("state")
+    status context's state, since it has nothing else. Rule 912: a field that is null counts as missing, so a check
+    whose status and conclusion are null is read by its state."""
+    if check.get("status") is None and check.get("conclusion") is None:
+        return check.get("state")
+    return check.get("conclusion") if completed(check) else None
 
 
 def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:
@@ -362,14 +383,14 @@ def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:
     listed = answer_of(["pr", "list", "-R", repository, "--head", branch, "--state", "all", "--limit", str(LISTED), "--json", ",".join(LIST_FIELDS)], "pr list")
     if not isinstance(listed, list):
         raise Unread("gh pr list printed no JSON list")
-    pulls = entries_of([fields_of(found, LIST_FIELDS, "pr list") for found in listed], ("state",), ("headRepositoryOwner",), "pr list", "a pull request")
+    pulls = entries_of([fields_of(found, LIST_FIELDS, "pr list") for found in listed], ("state",), ("headRepositoryOwner",), (), "pr list", "a pull request")
     ours = [pull for pull in pulls if login_of(pull["headRepositoryOwner"]).casefold() == owner.casefold()]
     if not ours:
         return [f"no pull request for {owner}:{branch} in {repository}"], "none"
     number = max(ours, key=lambda pull: (pull["state"] == "OPEN", pull["number"]))["number"]
     pull = fields_of(answer_of(["pr", "view", str(number), "-R", repository, "--json", ",".join(PULL_FIELDS)], "pr view"), PULL_FIELDS, "pr view")
     failed, running, passed = [], 0, 0
-    checks = entries_of(pull["statusCheckRollup"] or [], CHECK_TEXTS, (), "pr view", "a check")
+    checks = entries_of(pull["statusCheckRollup"] or [], CHECK_TEXTS, (), CHECK_STANDS, "pr view", "a check")
     for check in latest(checks):
         came = outcome(check)
         if came in FAILED:
@@ -379,7 +400,7 @@ def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:
         else:
             running += 1
     failed.sort()
-    given = entries_of(pull["reviews"] or [], ("state",), ("author",), "pr view", "a review")
+    given = entries_of(pull["reviews"] or [], ("state",), ("author",), ("state",), "pr view", "a review")
     reviews = [f"{login_of(one.get('author')) or 'someone'} {REVIEWED[one['state']]}" for one in given if one.get("state") in REVIEWED]
     comments = len(pull["comments"] or [])
     head = pull["headRefOid"] or ""

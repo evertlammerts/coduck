@@ -18,6 +18,7 @@ from datetime import datetime
 from functools import partial, wraps
 from importlib import metadata
 from pathlib import Path
+from typing import TextIO, cast
 
 from coduck import (
     actions,
@@ -2553,12 +2554,11 @@ ROWS = {command.words: command for command in COMMANDS}
 TOP_VALUED = ("-C", "-n")
 
 
-def main(argv: list[str] | None = None) -> int:
+def carried_out(given: list[str]) -> int:
     """Rules 501, 509 and 519: a word that is no command or no verb refused, a group given no verb answered with its
     help, and every usage error refused, each with exit 2 before anything is read; then the command, on the state
     repository it works on, in one operation of git unless it is a loop, after what it checks first and the recovery
     of the log of actions where it runs one."""
-    given = sys.argv[1:] if argv is None else argv
     top = parser()
     refused_word = refusal(given)
     if refused_word is not None:
@@ -2585,3 +2585,21 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         git.end_batches()
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The command with the arguments given, or else those it was started with: its exit status. Rule 910: a reader
+    that closed its standard output or its standard error is no failure and ends nothing. While the command runs,
+    each of the two is a stream that a write which finds its reader gone silences (watch.Quiet), so the command goes
+    on to its end with the lines of that stream dropped, says nothing of it, and ends with the exit status it ends
+    with whoever reads; only a command that asks whether its output is closed, as coduck watch, ends on it. What the
+    two still hold as the command ends is written here, however it ends, so that a reader that went by then is found
+    before the interpreter finds it."""
+    out, err = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = (stream if stream is None else cast(TextIO, watch.Quiet(stream)) for stream in (out, err))
+    try:
+        return carried_out(sys.argv[1:] if argv is None else argv)
+    finally:
+        sys.stdout, sys.stderr = out, err
+        watch.finished(out)
+        watch.finished(err)

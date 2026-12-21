@@ -1,10 +1,10 @@
-"""Rules 560 to 573, 576 and 578: coduck upgrade brings a machine to T, the version of the command that runs it, from
-every version from 1.6.0 on. The candidate's driver, run by uvx from the session's wheel, stops the service it finds
-by its file, backs the state repository up, installs T, migrates, starts the service and confirms that the server
-answers as T, and writes the skill where coduck.skillpath says, one line per step; the installed command hands over to
-the driver of the version asked for. Each test runs in a machine of its own (tests/upgradefixtures.py), whose
-service manager, uv and uvx are stand-ins that note every call, and whose older versions are installed from their tags
-of the repository the tests run in."""
+"""Rules 560 to 573, 576, 578 and 910: coduck upgrade brings a machine to T, the version of the command that runs it,
+from every version from 1.6.0 on. The candidate's driver, run by uvx from the session's wheel, stops the service it
+finds by its file, backs the state repository up, installs T, migrates, starts the service and confirms that the server
+answers as T, and writes the skill where coduck.skillpath says, one line per step, also where nobody reads the lines;
+the installed command hands over to the driver of the version asked for. Each test runs in a machine of its own
+(tests/upgradefixtures.py), whose service manager, uv and uvx are stand-ins that note every call, and whose older
+versions are installed from their tags of the repository the tests run in."""
 
 from __future__ import annotations
 
@@ -814,6 +814,21 @@ def test_the_driver_stops_backs_up_installs_migrates_starts_and_writes_the_skill
         f"wrote the skill to {skill}",
         f"coduck is now {candidate.version}, from {version}; coduck changes -s {version} prints what changed",
     ]
+
+
+def test_an_upgrade_that_nobody_reads_goes_on_to_its_end(machine, candidate):
+    """Rules 572 and 910: the line of each step is printed once the step is done, and the first one, after the stop
+    of the service, finds nobody to read it. That ends nothing: the upgrade installs T, migrates and starts the
+    service again, which answers as T, writes the skill, says nothing on standard error and exits 0."""
+    scene(machine, older())
+    skill = skill_file(machine)
+    machine.skill_setting(str(skill))
+
+    ran = uf.upgrade(machine, candidate, unread=True)
+
+    assert (ran.status, ran.out, ran.err) == (0, "", "")
+    assert service_calls(machine) == [systemd("stop"), systemd("start")]
+    assert (machine.installed_version(), machine.release(), skill.read_bytes()) == (f"coduck {candidate.version}\n", candidate.version, candidate.skill)
 
 
 def test_the_other_state_repositories_of_the_machine_are_named_with_how_to_bring_each_along(machine, candidate, isolated):

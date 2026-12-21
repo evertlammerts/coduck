@@ -84,6 +84,9 @@ reviews: 1-lantern:accent-search (open)
 Who made it and who changed it last, its text and a last line `version: ...` follow. With `-j` the same commands print
 JSON, for a script or an agent that wants fields and not lines: `coduck issue list -p lantern -s todo -j`.
 
+A reader may stop reading: `coduck issue list -a | head -1` prints the first line, and the command says nothing of
+it on standard error and exits as it would have, here with 0.
+
 ## Writing
 
 A verb that takes a text takes it from a Markdown file, or from standard input with `-` in the file's place. For an

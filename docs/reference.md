@@ -1794,6 +1794,18 @@ repository](#the-commands-of-the-state-repository). Neither does `watch`, which 
 projects and reviews as they happen; see [Watching issues, projects and
 reviews](#watching-issues-projects-and-reviews).
 
+A reader that closes the output of a command is no failure, and ends nothing: `head` after its lines, as in
+`coduck issue list -a | head -1`, a `grep -q` that found its line, a pager that is quit. The command says nothing of
+it on standard error, drops what nobody reads, does everything it would have done, and ends with the exit status it
+would have ended with: 0 for a list or a `show`, however much of it was read. The same holds for standard error
+whose reader went. So the exit status says what the command did, never who read it:
+`coduck state problems | head -1` exits 1 where it found a problem, a wait whose time ran out exits 1, a refused
+command 1 and a usage error 2, also where nobody reads their words, and what a command writes, to the state
+repository or anywhere else, it writes in full: `coduck upgrade` takes every step, and `coduck server run` serves.
+A command that asks a question still waits for its answer. Two commands end once nobody reads their lines:
+`coduck watch` with 0, since printing them is all it does, and `coduck gh sync watch` with 1, as
+[its section](#coduck-gh-sync-watch) says.
+
 ### How a review is named
 
 A review is named by its product, its branch and its round: the first review of a branch is `PRODUCT:BRANCH`, as
@@ -2834,7 +2846,9 @@ login`, with their own words in front.
   went between two looks, as a check that failed and passed again on its next run, is not seen. `-t SECONDS` ends
   the wait after that many seconds without news, with exit 1 and
   `coduck: no news on the pull request of OWNER:BRANCH since STATE`, a look under way finished first. A look fails
-  when gh exits with another code than 0, prints no JSON or leaves out a field: then it exits 2 with
+  when gh exits with another code than 0, prints no JSON that CoDuck can read, JSON nested deeper than it reads
+  among that, leaves out a field, or names a review without a state or a check without a status, a conclusion and a
+  state, which says nothing that could be counted: then it exits 2 with
   `coduck: the pull request cannot be read: WHY`, at once without `-s`, and with `-s` after five looks in a row
   failed or when `-t` ran out before any look worked. A head that is not `owner:branch` is a usage error, exit 2.
 

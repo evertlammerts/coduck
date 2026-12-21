@@ -818,6 +818,40 @@ def test_the_failure_of_a_link_goes_once_the_issue_that_stopped_it_is_the_twin_o
     assert sent(sync, 0, LINK, UNLINK) == [] and never_replaces(sync)
 
 
+def test_the_failure_of_a_link_that_a_choice_asks_for_stays_while_an_issue_outside_the_pairs_stops_it(sync, isolated, tmp_path):
+    """Rule 906: a look judges a failure of `parent` with the choices of the user, as the plan merges with them. A
+    local issue that moved to another parent while a colleague moved its twin under an issue outside the pairs is a
+    conflict. With `local` taken, the merge asks for a link, which that issue stops: a failure of the sync run that
+    finds it so, kept as a stopped link. While nothing changes it is a failure that stays: each sync run that
+    follows names it among its open items and not among what failed in it, writes no step into the sync log and
+    sends no request of a step, and the choice waits."""
+    sync.github.repo(NOTES)
+    away = sync.github.issue(NOTES, "In another repository")
+    store, twins = family(sync, isolated, {P: [C]})
+    p, c = twins[P], twins[C]
+    sync.github.sub_issue(p, c)
+    first = (report(sync, tmp_path)["status"], base_of(C))
+
+    edited(store, twins, {P: [], Q: [C]})
+    sync.github.unlink(c)
+    sync.github.sub_issue(away, c)
+    conflict = report(sync, tmp_path, status=(3,))
+    taken = sync.run(tmp_path, "gh", "sync", "take", "3", "parent", "local")
+    stopped = report(sync, tmp_path, status=(3,))
+    kept = kept_failures()
+    before = len(sync.github.requests())
+    later = [report(sync, tmp_path, status=(3,)) for _ in range(2)]
+
+    assert first == (0, Base(P, p))
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in conflict["open_items"]], conflict["failures"], taken.status) == ([("conflict", C, "parent")], [], 0)
+    assert (stopped["failures"], kept) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away, C, Q)}], [(C, SLOT, Q, stopped_by(away))])
+    assert [([(one["kind"], one["local"], one["attribute"]) for one in found["open_items"]], found["failures"]) for found in later] == [([("failure", C, "parent")], [])] * 2
+    assert [(entry["run"], entry["result"]) for entry in syncdb.Db().log(NAME) if entry["step"] == "link"] == [(stopped["run"], "begun"), (stopped["run"], "failed")]
+    assert (steps_sent(sync, before), kept_failures(), base_of(C), sync.github.parent_of(c)) == ([], kept, Base(P, p), away)
+    assert [(one["local"], one["attribute"], one["kind"], one["side"]) for one in syncdb.Db().waiting(STORE)] == [(C, "parent", "take", "local")]
+    assert sent(sync, 0, LINK, UNLINK) == [] and never_replaces(sync) and sync.github.unsent() == []
+
+
 def test_a_failure_whose_step_learnt_no_parent_stays_only_while_the_twin_has_the_parent_that_the_look_read(sync, isolated, tmp_path):
     """Rule 906: a step whose request for the parent of the twin GitHub refused learnt no parent. Its failure is
     kept with the parent that the look read, here none, so that the one judgement holds for it too: it stays while

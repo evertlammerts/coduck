@@ -1595,7 +1595,10 @@ def looked(sides: Sides) -> Look:
     held_as = as_github_holds(config, sides.statuses(named), db.bound(sides.name, named))
     reading = syncplan.read_world(look.world)
     leaving = {pair.local for pair in (*reading.unpaired, *reading.gone)}
-    so_far = replace(look.world, config=held_as, maps=maps, failed=cast(Mapping[tuple[str, str], str], failed))
+    taken = {(choice["local"], choice["attribute"]): Taken(choice["side"], choice["text"]) for choice in db.waiting(store.key) if choice["kind"] == "take"}
+    # Rule 906: a kept failure of the parent is judged by the merge that the plan makes, so with the choices of the
+    # user, each of which makes a push or a pull of a conflict.
+    so_far = replace(look.world, config=held_as, maps=maps, taken=taken, failed=cast(Mapping[tuple[str, str], str], failed))
     threads = mirrored_threads(sides, so_far, [failure["local"] for failure in kept if failure["attribute"] == "comments"])
     parents: dict[str, str | None] = {}
     kin: dict[str, syncplan.Kin] = {}
@@ -1646,7 +1649,6 @@ def looked(sides: Sides) -> Look:
             failed[(key, attribute)] = failure["answer"]
         else:
             look.mended.append((key, kept_under))
-    taken = {(choice["local"], choice["attribute"]): Taken(choice["side"], choice["text"]) for choice in db.waiting(store.key) if choice["kind"] == "take"}
     held = frozenset(one for step in db.open_steps(None) if step[0]["config"] != sides.name or step[0]["step"] in HOLDING for one in (step[0]["local"], step[-1]["github"]) if one is not None)
     naming = {local.twin: local for local in locals_ if local.twin is not None}
     merging = tuple(pair if pair.twin not in remotes else taking_part(pair, naming.get(pair.twin), remotes[pair.twin], maps, taken, sides.checks) for pair in look.world.cached)

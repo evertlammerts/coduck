@@ -1,9 +1,11 @@
-"""Rules 501 to 511, 515 to 519, 526 and 551: the command line is a tree of things and their verbs, with the same verb
-for the same action on every thing; no flag chooses what a command does; a word that is no command is refused, and
+"""Rules 501 to 511, 515 to 519, 526, 551 and 910: the command line is a tree of things and their verbs, with the same
+verb for the same action on every thing; no flag chooses what a command does; a word that is no command is refused, and
 only a near miss is named; the help lists the tree in its four groups; the caller's name and the folder stand before
-the thing; and what a command of 1.5.0 printed, stored and decided by its word, its command in the tree prints, stores
-and decides alike. The tree, the spellings that are gone and the commands that print JSON are the tables of
-tests/commandcases.py; what 1.5.0 printed and stored is written here as its tests and tests/entrycases.py hold it."""
+the thing; what a command of 1.5.0 printed, stored and decided by its word, its command in the tree prints, stores
+and decides alike; and a command whose reader closed its standard output or its standard error ends there, with
+nothing on standard error and exit 0. The tree, the spellings that are gone and the commands that print JSON are the
+tables of tests/commandcases.py; what 1.5.0 printed and stored is written here as its tests and tests/entrycases.py
+hold it."""
 
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ import json
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -1080,6 +1083,166 @@ def test_watch_takes_the_name_of_a_thing_as_its_kind(repo, coduck, server, isola
     assert seen["issue"][0]["thread"] == tid
     assert more == {"review": [], "issue": []}
     assert [(ran.status, ran.out) for ran in plural] == [(2, "")] * 2
+
+
+# Rule 910: a command whose reader closed its standard output or its standard error.
+
+# More than a pipe holds beside what its reader took with the first line, on Linux and on macOS, so that a command
+# with so much to print still writes once its reader has gone.
+BEYOND_A_PIPE = 4 * 65536
+REEDS = 600
+REPORT = "700-the-reeds-counted-one-by-one"
+LONG_FILES = (
+    sf.PRODUCTS
+    | {f"issues/{n}-reed-{n}.md": sf.issue(f"Reed {n} " + "bends in the wind over the pond and stands up again " * 8, state="todo") for n in range(1, REEDS + 1)}
+    | {f"issues/{REPORT}.md": sf.issue("The reeds counted one by one", state="todo", text="\n".join(f"Reed {n} stands at the north bank of the pond, a hand above the water." for n in range(1, 5001)))}
+)
+LONG_VERSION = "1.6.10"
+LONG_CHANGELOG = f"# What changed in the command\n\n## {LONG_VERSION}, 2027-03-02\n\n" + "".join(f"- `coduck reed {n}` counts reed {n} of the pond and says where it stands.\n" for n in range(1, 5001))
+NO_ISSUE = "nothing-of-that-name"
+
+
+def cut_short(coduck: CoDuck, cwd: Path, *args: object, env: dict[str, str | None] | None = None) -> Result:
+    """A command whose standard output is a pipe that its reader closes after one line, as head -1 does: its exit
+    status, that line and what it wrote on standard error."""
+    proc = subprocess.Popen(coduck.command(*args), cwd=cwd, env=environment(env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdout is not None
+    try:
+        line = proc.stdout.readline()
+        proc.stdout.close()
+        _, err = proc.communicate(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate()
+    return Result(proc.returncode, line.decode(), err.decode())
+
+
+def unread(coduck: CoDuck, cwd: Path, *args: object, gone: Sequence[str] = ("out",), env: dict[str, str | None] | None = None) -> Result:
+    """A command whose standard output, standard error or both, as gone names them, are a pipe whose reader went
+    before the command started: its exit status and what it wrote to the one that is read, nothing for one that is
+    gone."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        ran = subprocess.run(
+            coduck.command(*args),
+            cwd=cwd,
+            env=environment(env),
+            stdin=subprocess.DEVNULL,
+            stdout=writer if "out" in gone else subprocess.PIPE,
+            stderr=writer if "err" in gone else subprocess.PIPE,
+            timeout=60,
+            check=False,
+        )
+    finally:
+        os.close(writer)
+    return Result(ran.returncode, (ran.stdout or b"").decode(), (ran.stderr or b"").decode())
+
+
+def long_changelog(tmp_path: Path) -> dict[str, str | None]:
+    """A copy of the package ahead of the installed one on the import path, whose changelog holds one long section
+    of the version it gives as installed."""
+    root = tmp_path / "installed"
+    shutil.copytree(Path(__file__).resolve().parents[2] / "src" / "coduck", root / "coduck", ignore=shutil.ignore_patterns("__pycache__"))
+    (root / "coduck" / "CHANGELOG.md").write_text(LONG_CHANGELOG)
+    (root / f"coduck-{LONG_VERSION}.dist-info").mkdir()
+    (root / f"coduck-{LONG_VERSION}.dist-info" / "METADATA").write_text(f"Metadata-Version: 2.1\nName: coduck\nVersion: {LONG_VERSION}\n")
+    return {"PYTHONPATH": str(root)}
+
+
+LONG = {
+    "a list": ("issue", "list", "-a"),
+    "a list as JSON": ("issue", "list", "-a", "-j"),
+    "a show of a long text": ("issue", "show", REPORT),
+    "changes": ("changes",),
+    "a page of the documentation": ("docs", "reference"),
+}
+
+
+@pytest.mark.parametrize("command", list(LONG))
+def test_a_command_whose_reader_closes_after_one_line_ends_quietly(coduck, isolated, tmp_path, command):
+    """Rule 910: a reader that closes the pipe, as head -1 does after the first line, is the end of the command: it
+    says nothing on standard error and exits 0, whatever it still had to print."""
+    sf.seed(isolated, LONG_FILES)
+    env = long_changelog(tmp_path) if command == "changes" else None
+
+    whole = coduck(tmp_path, *LONG[command], env=env)
+    cut = cut_short(coduck, tmp_path, *LONG[command], env=env)
+
+    assert (whole.status, whole.err, len(whole.out.encode()) > BEYOND_A_PIPE) == (0, "", True), (whole.err, len(whole.out))
+    assert sf.outcome(cut) == (0, whole.out[: whole.out.index("\n") + 1], "")
+
+
+def test_a_watch_whose_reader_closes_after_one_line_ends_as_it_did(coduck, isolated, tmp_path):
+    """Rules 203 and 910: coduck watch ends with 0 on a closed output, with nothing on standard error, also where
+    the write that finds it closed is one of many lines it had to print."""
+    sf.seed(isolated, LONG_FILES)
+
+    cut = cut_short(coduck, tmp_path, "-n", WATCHER, "watch", "-a", "-s", sf.iso(sf.T0))
+
+    assert (cut.status, cut.err) == (0, "")
+    assert (json.loads(cut.out)["kind"], json.loads(cut.out)["event"]) == ("issue", "file")
+
+
+@pytest.mark.parametrize("args", [("issue", "list", "-a"), ("docs",), ("-h",), ("issue", "-h"), ("issue", "show", "-h")], ids=["a list", "the pages of the documentation", "the help", "the help of a thing", "the help of a command"])
+def test_a_command_whose_reader_went_before_it_printed_ends_quietly(coduck, isolated, tmp_path, args):
+    """Rule 910: what a command printed stays in its stream until the interpreter ends, where it is short; a reader
+    that went before then is found as the command ends, which says nothing of it on standard error, and the exit
+    status stays the one the command ended with."""
+    sf.seed(isolated, sf.PRODUCTS | {"issues/1-reed.md": sf.issue("Reed", state="todo")})
+
+    read = coduck(tmp_path, *args)
+    gone = unread(coduck, tmp_path, *args)
+
+    assert (read.status, read.out != "", read.err) == (0, True, "")
+    assert sf.outcome(gone) == (0, "", "")
+
+
+def test_what_a_command_wrote_before_its_reader_went_stays_written(coduck, isolated, tmp_path):
+    """Rule 910: the write is made before its line is printed, and the reader that went takes nothing of it back."""
+    sf.seed(isolated, sf.PRODUCTS)
+    store = sf.state_path(isolated)
+    before = g.rev_parse(store, sf.MAIN)
+
+    made = unread(coduck, tmp_path, "issue", "new", "-p", "1", "-t", "A reed fell over")
+    listed = coduck.ok(tmp_path, "issue", "inbox", "-j")
+
+    assert sf.outcome(made) == (0, "", "")
+    assert g.rev_parse(store, sf.MAIN) != before
+    assert [one["title"] for one in json.loads(listed.out)["issues"]] == ["A reed fell over"]
+
+
+def test_a_command_that_fails_keeps_its_message_and_its_exit_status_whoever_reads_its_output(coduck, isolated, tmp_path):
+    """Rule 910: a refusal is no closed output: it is said on standard error and exits 1 as ever, whether the reader
+    of standard output closes it, went before the command started, or reads it all."""
+    sf.seed(isolated, LONG_FILES)
+
+    refused = coduck(tmp_path, "issue", "show", NO_ISSUE)
+    cut = cut_short(coduck, tmp_path, "issue", "show", NO_ISSUE)
+    gone = unread(coduck, tmp_path, "issue", "show", NO_ISSUE)
+
+    assert (refused.status, refused.out, refused.err.startswith("coduck: "), "Traceback" in refused.err) == (1, "", True, False)
+    assert (sf.outcome(cut), sf.outcome(gone)) == (sf.outcome(refused), sf.outcome(refused))
+
+
+def test_a_closed_standard_error_ends_a_command_as_a_closed_standard_output_does(coduck, isolated, tmp_path):
+    """Rule 910: a command that writes a line to its standard error once the reader of that went ends there, with
+    exit 0, and prints nothing more. One that had ended already keeps its exit status, a refusal 1 and a usage error
+    2, and its words are dropped; nothing of it comes on standard output, a traceback neither."""
+    sf.seed(isolated, sf.PRODUCTS | {"issues/1-reed.md": sf.issue("Reed", state="todo")})
+    waiting = ("-n", WATCHER, "issue", "wait", "-t", "1", "1")
+
+    heard = coduck(tmp_path, *waiting)
+    unheard = unread(coduck, tmp_path, *waiting, gone=("err",))
+    refused = unread(coduck, tmp_path, "issue", "show", NO_ISSUE, gone=("err",))
+    neither = unread(coduck, tmp_path, "issue", "show", NO_ISSUE, gone=("out", "err"))
+    usage = unread(coduck, tmp_path, "issue", gone=("err",))
+    no_command = unread(coduck, tmp_path, "frobnicate", gone=("err",))
+
+    assert sf.outcome(heard) == (1, "", "no news on issue 1-reed\n")
+    assert sf.outcome(unheard) == (0, "", "")
+    assert [sf.outcome(ran) for ran in (refused, neither, usage, no_command)] == [(1, "", ""), (1, "", ""), (2, "", ""), (2, "", "")]
 
 
 # Rule 519: what the code decided by a command's word, it decides by the command.

@@ -1,8 +1,8 @@
 """The watch and the stamps it shares with the listings where the oracle tests do not reach them: the lines of one
 commit on main that changes two issues, a commit by hand, the thread a commit is on, a review's status as its ref
 records it, which reads no clone, a watch whose output is closed or that is interrupted in the same process, a pipe
-whose reader went, the times -s takes, the stamps of the comments refs read by one git call, and the projects of an
-issue through its parents."""
+whose reader went, such an output silenced and the stream of a command that ended, the times -s takes, the stamps of
+the comments refs read by one git call, and the projects of an issue through its parents."""
 
 from __future__ import annotations
 
@@ -194,6 +194,78 @@ def test_a_stream_closed_here_is_closed(tmp_path):
 def test_a_file_and_the_null_device_are_never_closed(tmp_path, target):
     with open(tmp_path / "lines" if target == "file" else os.devnull, "w") as out:
         assert watch.closed(out) is False
+
+
+def lowest_free() -> int:
+    """The lowest number no open descriptor of this process has."""
+    number = os.open(os.devnull, os.O_RDONLY)
+    os.close(number)
+    return number
+
+
+def test_a_silenced_output_takes_what_its_stream_still_holds_and_leaves_no_descriptor_open():
+    """Rule 910: the flush of a stream whose reader went fails each time; silenced, the stream writes into the null
+    device, so the next flush fails no more, and it reads as open."""
+    reader, writer = os.pipe()
+    with os.fdopen(writer, "w") as out:
+        os.close(reader)
+        out.write("a line that nobody reads\n")
+        with pytest.raises(BrokenPipeError):
+            out.flush()
+        with pytest.raises(BrokenPipeError):
+            out.flush()
+        free = lowest_free()
+
+        watch.silenced(out)
+        out.flush()
+
+        assert (watch.closed(out), lowest_free()) == (False, free)
+
+
+def test_a_stream_whose_descriptor_was_closed_under_it_stands_on_the_null_device_once_silenced():
+    """The number of such a descriptor is free, so the null device may be opened as it."""
+    reader, writer = os.pipe()
+    out = os.fdopen(writer, "w")
+    try:
+        os.close(writer)
+
+        watch.silenced(out)
+        out.write("a line that nobody reads\n")
+        out.flush()
+
+        assert (os.path.samestat(os.fstat(out.fileno()), os.stat(os.devnull)), watch.closed(out)) == (True, False)
+    finally:
+        os.close(reader)
+        out.close()
+
+
+def test_the_stream_of_a_command_that_ended_is_written_and_silenced_where_its_reader_went():
+    """Rule 910: what the stream holds reaches a reader that is there, and is dropped without a word once it went."""
+    reader, writer = os.pipe()
+    with os.fdopen(writer, "w") as out:
+        out.write("read\n")
+        watch.finished(out)
+        read = os.read(reader, 100)
+        os.close(reader)
+        out.write("unread\n")
+
+        watch.finished(out)
+        out.flush()
+
+        assert (read, watch.closed(out)) == (b"read\n", False)
+
+
+def test_a_stream_on_no_descriptor_and_one_closed_here_are_left_as_they_are():
+    held, closed = io.StringIO(), io.StringIO()
+    closed.close()
+    held.write("kept")
+
+    for out in (held, closed):
+        watch.silenced(out)
+        watch.finished(out)
+    watch.finished(None)
+
+    assert held.getvalue() == "kept"
 
 
 @pytest.mark.parametrize("given", ["2026-12-04T09:12:00", "yesterday", "2026-12-04 09:12"])

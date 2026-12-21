@@ -4,7 +4,8 @@ moved, within a quarter of a second of a write of CoDuck's and within three seco
 refs of issues and the review refs. A change of an issue is a commit on main that changed its file, or a commit on its
 comments ref; a change of a project is a commit on main that changed its file, its comments being watched by no kind;
 a change of a review is a commit on its ref that wait counts as news. The watch writes nothing, reads the state
-repository alone, and runs until it is interrupted or its output is closed."""
+repository alone, and runs until it is interrupted or its output is closed. How it tells that its output is closed,
+and how it ends on one, every command shares, rule 910: closed, silenced and finished."""
 
 from __future__ import annotations
 
@@ -339,15 +340,46 @@ if sys.platform == "darwin":
             queue.close()
 
 
+def silenced(out: TextIO) -> None:
+    """Rule 910: turns an output whose reader went to the null device, where what the stream still buffers is
+    dropped, since writing it would fail again when the interpreter flushes the stream on its way out. A stream that
+    is closed here or stands on no descriptor has nothing to turn."""
+    try:
+        number = out.fileno()
+    except (OSError, ValueError):
+        return
+    null = os.open(os.devnull, os.O_WRONLY)
+    # A descriptor that was closed under the stream is free, so the null device may have been opened as it.
+    if null != number:
+        try:
+            os.dup2(null, number)
+        finally:
+            os.close(null)
+
+
+def finished(out: TextIO | None) -> None:
+    """Rule 910: writes what the stream of a command that ended still holds, as the interpreter would on its way
+    out, and silences the stream where its reader went, so that the interpreter says nothing of it. Any other
+    failure of the write is left to the interpreter."""
+    if out is None or out.closed:
+        return
+    try:
+        out.flush()
+    except BrokenPipeError:
+        silenced(out)
+    except (OSError, ValueError):
+        return
+
+
 def told(out: TextIO, found: Iterator[dict]) -> bool:
-    """Writes each line as one object of JSON, flushed at once; False once the output is closed."""
+    """Writes each line as one object of JSON, flushed at once; False once the output is closed, which is then
+    silenced."""
     try:
         for each in found:
             out.write(json.dumps(each, ensure_ascii=False) + "\n")
             out.flush()
     except BrokenPipeError:
-        # What the stream still buffers would fail again when the interpreter flushes it on its way out.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), out.fileno())
+        silenced(out)
         return False
     except ValueError:
         return False

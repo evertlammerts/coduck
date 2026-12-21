@@ -1794,6 +1794,16 @@ repository](#the-commands-of-the-state-repository). Neither does `watch`, which 
 projects and reviews as they happen; see [Watching issues, projects and
 reviews](#watching-issues-projects-and-reviews).
 
+A reader that closes the output of a command is the end of that command, and no failure: `head` after its lines, as
+in `coduck issue list -a | head -1`, a `grep -q` that found its line, a pager that is quit. The command ends at the
+write that finds its standard output closed, says nothing of it on standard error and exits 0, as `coduck watch`
+does; a write to standard error whose reader went ends it the same way. What it wrote before, to the state
+repository or anywhere else, stays written, and what it had still to do is left undone. A command that has ended
+when its reader is found gone, since a short output is written as the command ends, keeps its exit status, and what
+it printed is dropped: so a refused command exits 1 and a usage error 2 also where nobody reads their words. A
+command that fails for another reason keeps its message and its exit status. `coduck gh sync watch` alone ends with
+1 once its standard output is closed, as [its section](#coduck-gh-sync-watch) says.
+
 ### How a review is named
 
 A review is named by its product, its branch and its round: the first review of a branch is `PRODUCT:BRANCH`, as

@@ -586,6 +586,20 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   other reader of those exists. It ends on an interrupt with 130 and on a closed output with 0, and leaves no process
   behind: beside the batch of `cat-file` it reads objects through (`git.Batch`), it runs one git at a time; an interrupt
   ends the git that runs, and the batch ends as every command's does, from `cli.main` and from `atexit`.
+- A reader that closed the standard output or the standard error of a command is the end of that command and no
+  failure, for every command as for `coduck watch` (rule 910, `tests/oracle/test_command_line.py`). A write that
+  finds its stream closed raises `BrokenPipeError`, which `cli.carried_out` takes before any other failure: where the
+  reader of either stream went (`watch.closed`, asked of both) it answers 0 and says nothing, and a broken pipe while
+  both are read is a pipe to another program, which fails as every failure does. The interpreter writes what both
+  streams still hold on its way out and, where that fails, says so in words of its own and ends with 120; so
+  `cli.main` writes it first (`watch.finished`), however the command ended, a usage error and a help among them, and
+  the exit status stays the one the command ended with, as does the 1 of a refusal whose words find standard error
+  closed (`cli.failed`). A stream whose reader went is turned to the null device in one way, `watch.silenced`, which
+  `watch.told` uses for the watch too: what the stream still buffers is dropped there, and the stream reads as open
+  ever after, so whoever must know later that it was closed keeps that itself. A print may be the end of its
+  command, so a command prints the line of a write once the write is made: what it wrote before its output was
+  closed stays written, and what it had still to do is not done. `coduck gh sync watch` takes a closed output of
+  its lines itself (`syncrun.Output`, under "The GitHub sync") and ends with 1.
 - The server holds the catalog of the state repository, with the stamps of its history, for the last commit of
   `main` it read (`issues.current()`, under a lock), with the reviews it knows: their names, summaries and the refs it
   cannot read. It is a cache of a pure function of that commit and of the review refs, not state: it is keyed by the

@@ -163,7 +163,9 @@ page file or fixtures file an entry of its own.
 - `src/coduck/watch.py`: `coduck watch`: the refs it watches (`tips`), the commits of those that moved (`changes`)
   or since a time (`since`), the line of a change (`line`) with the fields of its issue, project or review, the
   filters, and the loop (`run`), whose pause between two reads of the signal, `PAUSE`, and the seconds after which it
-  looks at the refs though the signal held, `FALLBACK`, are read from the module at each turn.
+  looks at the refs though the signal held, `FALLBACK`, are read from the module at each turn. It also holds what
+  every command shares of an output whose reader went (rule 910): whether a stream is closed (`closed`), a closed
+  one turned to the null device (`silenced`), and the stream of a command that ended written (`finished`).
 - `src/coduck/wrappers.py`: the two commands that run git as the user typed it and then open a review or register a
   clone, `worktree add` and `clone`: finding the new worktree or clone and the product a clone makes; and what an open
   after git or gh shares, which `gh.py` uses too. No module of the server imports it (rule 468).
@@ -299,7 +301,9 @@ page file or fixtures file an entry of its own.
   things and groups of verbs, `GROUPS`, and the groups of the help, `SECTIONS`, from which the parser is built, with
   a function that adds the arguments of each command and one that runs it. A command of an integration is a row of
   `COMMANDS` under the group named after its program, whose `first` refuses it without that program (rule 549), after
-  its usage errors. The rows of `coduck gh sync` name the functions of `synccommands.py`.
+  its usage errors. The rows of `coduck gh sync` name the functions of `synccommands.py`. `main` runs the command
+  (`carried_out`) and ends one whose reader closed its standard output or its standard error without a word, with
+  exit 0 (rule 910).
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`) and the answer of a
   write (`written`).
 - `src/coduck/upgrade.py`: `coduck upgrade` (rules 560 to 574): the two roles (`upgrade`, `handed_over`), where a

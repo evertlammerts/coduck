@@ -1584,11 +1584,13 @@ def did_mark(entry: Mapping) -> str | None:
     """Rules 756 and 765: the mark of what a step of the sync log did, None for a step that has none: that of `DID`,
     and for a step of the project of a project sync that of a write of `projects`, to GitHub where its entry holds
     the login it was made under and else locally, as the report lists such a step (`report_json`). Rule 905: a
-    step of the parent of a pair has the mark of a write of its side."""
+    step of the parent of a pair has the mark of a write of its side. Rule 891: a step of either kind that found
+    its side as it was to leave it wrote nothing, which its last entry says in its answer, and has no mark, as it
+    is in no list of a report."""
     if entry["step"] in MEMBERSHIP:
-        return ">" if entry["login"] is not None else "<"
+        return None if entry["answer"] is not None else ">" if entry["login"] is not None else "<"
     if entry["step"] in KIN:
-        return ">" if entry["step"] in KIN_ON_GITHUB else "<"
+        return None if entry["answer"] is not None else ">" if entry["step"] in KIN_ON_GITHUB else "<"
     return DID.get(entry["step"])
 
 

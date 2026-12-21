@@ -3580,7 +3580,9 @@ columns: its mark, the local issue, its twin, the sync attribute, each a hyphen 
 that GitHub refused also `message ID`, the message that was refused, and `since
 TIME`, the time it arose; `folder: PATH`, the folder of open items, or `folder: none: no sync run of NAME has
 written one` where there is none, as for a sync config that never ran; and for each kind among them a line that
-says how it is settled. It exits 3 while an open item remains, and 0 otherwise. A name that is not registered is
+says how it is settled. The line of a failure says to take its cause away: the link of a twin that is a sub-issue
+of another issue is then tried again by itself, and for every other failure `coduck gh sync retry ISSUE` makes the
+next sync run try again. It exits 3 while an open item remains, and 0 otherwise. A name that is not registered is
 refused; a retired sync config prints what its last sync run left.
 
 With `-j`: `format`, `config`, `folder`, the path of the folder of open items, or null where no sync run wrote
@@ -3594,7 +3596,10 @@ run did, as the mark, a blank, the local issue, a blank, the twin, a blank, and 
 where there is none: the six marks above, and `M` for a text that merged by lines and was written, to both sides or
 to the one that held another text, which has no line of its writes, `>` for a sync attribute written to GitHub, `<`
 for one written locally, and `+` for an issue created. An issue that a project sync put into its project or took
-out is a write of `projects`, with `>` for the GitHub Project and `<` for the board or the move of a file. The
+out is a write of `projects`, with `>` for the GitHub Project and `<` for the board or the move of a file, and a
+step of the parent of a pair is a write of `parent`, `>` for a link and an unlink and `<` for the two local steps.
+A step of the board of a project synced with a parent issue, or of `parent`, that is done and sent nothing, since
+it found the twin as it was to leave it, has no line, as it is in no list of a report. The
 lines stand pair by pair in the order of the local issues. For each pair with a `C`, a `W` or an `M` on its text
 the folder holds a folder with `local.md`, `github.md`, `base.md` and `merged.md`: the local text, the text on
 GitHub, the text of the sync base, empty for a pair that has none, and the merge by lines of the two over that
@@ -3678,11 +3683,15 @@ came to hold the same, the pair left the sync sets, its twin is gone or its file
 it never settles a later conflict that you did not see. The sync log names each with an entry `take`.
 
 It is refused, with exit 1 and nothing recorded: where the last sync run left no conflict and no merged text that
-waits for ATTRIBUTE of the pair; for `merged` where the two texts clash, with the path of the pair's `merged.md`,
-to mend a copy of; for `merged` or a file where ATTRIBUTE is no text; for a file that cannot be read or is no text
-in UTF-8; and for an issue of which the sync holds no pair. It only records: it writes neither side, asks GitHub
-nothing, needs no gh, reads no screen name and takes no lock, so it also works while a sync run goes. It writes the
-database, so it waits for the write of another process, as said above.
+waits for ATTRIBUTE of the pair, `there is no open item to settle for the ATTRIBUTE of LOCAL: no conflict, and no
+merged text that waits`, or, where it left a failure of ATTRIBUTE, which `status` lists and `take` does not settle,
+`the pair of LOCAL holds a failure of its ATTRIBUTE, which take does not settle: take its cause away, and coduck gh
+sync retry ISSUE makes the next sync run try again where it does not by itself`; for `merged` where the two texts
+clash, with the path of the pair's `merged.md`, to mend a copy of; for `merged` or a file where ATTRIBUTE is no
+text; for a file that cannot be read or is no text in UTF-8; and for an issue of which the sync holds no pair. It
+only records: it writes neither side, asks GitHub nothing, needs no gh, reads no screen name and takes no lock, so
+it also works while a sync run goes. It writes the database, so it waits for the write of another process, as said
+above.
 
 #### `coduck gh sync retry`
 

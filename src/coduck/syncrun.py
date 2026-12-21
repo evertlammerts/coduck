@@ -4270,6 +4270,7 @@ def watch(name: str, json_out: bool, out: TextIO, present: Callable[[], None] = 
 SETTLED = ("conflict", "waits")
 HOLDS = (*SETTLED, "failure")
 NO_ITEM = "coduck gh sync status NAME lists what waits"
+NOT_BY_TAKE = "take its cause away, and coduck gh sync retry ISSUE makes the next sync run try again where it does not by itself"
 
 
 @dataclass(frozen=True)
@@ -4449,10 +4450,14 @@ def take(issue: str, attribute: str, side: str) -> None:
     also `merged`, the merge by lines of a text that waits, or the path of a file, whose text is read as UTF-8 and
     kept whole with the choice. It writes neither side, sends no request and takes no lock, so it also works while
     a sync run goes. It is refused where the last sync run left no conflict and no merged text that waits for that
-    sync attribute of the pair, and for the merge of two texts that clash."""
+    sync attribute of the pair, and for the merge of two texts that clash. A failure of that sync attribute is an
+    open item that status lists and that take does not settle, so the refusal names it and what settles it."""
     store_key, local, twin = found(issue)
     db = syncdb.Db()
-    items = [(name, item) for name, item in waits_for(db, store_key, local, SETTLED) if item["attribute"] == attribute]
+    left = [(name, item) for name, item in waits_for(db, store_key, local, HOLDS) if item["attribute"] == attribute]
+    items = [(name, item) for name, item in left if item["kind"] in SETTLED]
+    if not items and left:
+        raise common.Refused(f"the pair of {local} holds a failure of its {attribute}, which take does not settle: {NOT_BY_TAKE}; {NO_ITEM}")
     if not items:
         raise common.Refused(f"there is no open item to settle for the {attribute} of {local}: no conflict, and no merged text that waits; {NO_ITEM}")
     if side in ("local", "github"):

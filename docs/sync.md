@@ -737,9 +737,12 @@ mark that the sync prints for it:
   to create, a message of a mirrored thread that GitHub refused to take, a twin that could not be linked under the
   twin of its parent, as one that is a sub-issue of another issue, or a twin that the login of gh may not
   read. A write that was refused is not sent again until one of the two sides changes, and a message that was
-  refused not before you ask. Take the cause away, then `coduck gh sync retry ISSUE`. A failure goes with its
-  pair: the sync run that drops a pair from the pairs cache, as after you emptied the `twin` field, takes the
-  failures kept for it out, and leaves no open item of them. A pair that only left the sync sets keeps them.
+  refused not before you ask. A failure stays until its cause is gone, so take the cause away. The link of a twin
+  that is a sub-issue of another issue is then tried again by itself: the next sync run after the twin was
+  unlinked there links it. For every other failure, `coduck gh sync retry ISSUE` makes the next sync run try
+  again. A failure goes with its pair: the sync run that drops a pair from the pairs cache, as after you emptied
+  the `twin` field, takes the failures kept for it out, and leaves no open item of them. A pair that only left
+  the sync sets keeps them.
 - `G`, **a twin that is gone**: a twin that was deleted on GitHub. Empty the `twin` field of the local issue to
   get a new twin, or write another issue into it.
 - `H`, **a paired file that is no issue file any more**: a file that has a twin and whose header does not comply
@@ -767,7 +770,9 @@ that only printed its plan and wrote nothing leaves it as it was. It holds:
   your own that the sync run wrote for a choice is no merge by lines: it shows as its writes, `>` and `<`. An issue
   that a project sync put into its project or took out is a write of `projects`: `>` for the GitHub Project, and
   `<` for the board or the move of a file. A twin that was linked under another or unlinked is a write of
-  `parent`, `>`, and a local issue that became a child of another or ceased to be one is `<`;
+  `parent`, `>`, and a local issue that became a child of another or ceased to be one is `<`. A step of the board
+  of a project synced with a parent issue, or of `parent`, that sent nothing, since it found the twin as it was
+  to leave it, did nothing and has no line, as the report lists it nowhere;
 - for each pair with a `C`, a `W` or an `M` on its text, a folder with four files: `local.md`, the local text,
   `github.md`, the text on GitHub, `base.md`, the text of the sync base, and `merged.md`, the merge by lines of the
   two, with the marks of git where they clash. A pair that has no sync base has an empty `base.md`. The folder of an
@@ -798,7 +803,11 @@ the merge by lines as that sync run makes it, of the two texts as they are then.
 you type the command, and written as it is, so the file may go after. A choice whose write is refused stays, with
 the failure, and so does a choice of `local` for a milestone that the repository lacks, until the repository has
 it. A choice that has nothing left to settle by the end of a sync run, as where the two sides came to hold the same
-or the pair left the sync sets, is dropped: it never settles a later conflict that you did not see.
+or the pair left the sync sets, is dropped: it never settles a later conflict that you did not see. `take` settles
+no failure: where `status` lists an `F` for that sync attribute of the pair and no conflict, `take` is refused in
+words that say so, `the pair of ISSUE holds a failure of its ATTRIBUTE, which take does not settle`, and that name
+what does: its cause taken away, and `coduck gh sync retry ISSUE` where the next sync run does not try again by
+itself.
 
 **`coduck gh sync retry ISSUE [ATTRIBUTE]`** makes the next sync run try again what failed for good for that pair,
 or for one sync attribute of it. A choice of `take` for that sync attribute stays, so a choice whose write was

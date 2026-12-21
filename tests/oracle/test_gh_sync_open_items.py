@@ -69,10 +69,12 @@ MERGED = "One, here.\n\nTwo.\n\nThree, there."
 CLASH = "<<<<<<< local\nOne, here.\n=======\nOne, there.\n>>>>>>> GitHub\n\nTwo."
 # What holds the lock of a sync run until a line comes on its standard input.
 HOLDER = "import sys\nfrom coduck import syncdb\nwith syncdb.lock(False):\n    print('held', flush=True)\n    sys.stdin.readline()\n"
+# What the refusal of take says settles a failure.
+NOT_BY_TAKE = "take its cause away, and coduck gh sync retry ISSUE makes the next sync run try again where it does not by itself"
 SETTLES = {
     "C": "C: a conflict. coduck gh sync diff ISSUE ATTRIBUTE prints both values and the sync base, and coduck gh sync take ISSUE ATTRIBUTE local, or github, takes one of them; for a text, a file of your own can take their place.",
     "W": "W: a merged text that waits. coduck gh sync take ISSUE text merged takes the merge, and local, github or a file of your own takes another text.",
-    "F": "F: a failure that stays. Take its cause away, then coduck gh sync retry ISSUE makes the next sync run try again.",
+    "F": "F: a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, and for every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
     "G": "G: a twin that is gone. Empty the twin field of the local issue to get a new twin, or write another issue into it.",
     "H": "H: a paired file that is no issue file any more, or an issue with a twin that CoDuck cannot read. Mend its header.",
     "T": "T: a twin that is named twice. Change or empty the twin fields until one local issue names it.",
@@ -321,7 +323,9 @@ def test_the_four_texts_of_a_pair_are_its_two_texts_its_sync_base_and_their_merg
 def test_status_lists_what_waits_with_its_marks_and_the_folder_and_ends_with_3(isolated, typed, clock):
     """status prints each open item that the last sync run of the sync config left, a line each: its mark, the
     local issue, the twin, the sync attribute and since when it waits; then the folder of open items, which a sync
-    run wrote, and for each kind among them how it is settled. It ends with 3."""
+    run wrote, and for each kind among them how it is settled. It ends with 3. Rules 890 and 906: the line of a
+    failure says both ways in which one goes once its cause is taken away: the link of a twin that is a sub-issue
+    of another issue is tried again by itself, and every other failure after coduck gh sync retry."""
     db = paired(isolated)
     syncdb.write_open_folder("work", [], {})
     db.keep_open_items("work", [item("conflict", FIRST, TWINS[FIRST], "title"), item("waits", FIRST, TWINS[FIRST], "text")])
@@ -721,11 +725,16 @@ def test_take_of_a_text_takes_the_merge_or_a_file_of_the_users_own(isolated, typ
 
 def test_take_is_refused_without_an_open_item(isolated, typed, tmp_path):
     """take is refused, exit 1, and records nothing: where the sync attribute of the pair has no conflict and no
-    text that waits, as for a failure; for an issue without a pair; for the merge of a text whose two sides clash;
-    for the merge or a file where the sync attribute is no text; and for a file that is not there or is no text in
-    UTF-8."""
+    text that waits; for an issue without a pair; for the merge of a text whose two sides clash; for the merge or a
+    file where the sync attribute is no text; and for a file that is not there or is no text in UTF-8. Where the
+    last sync run left a failure of that sync attribute, which status lists among the open items, the refusal says
+    so: take does not settle a failure, and the words name what does, for a failure of the parent of a pair as for
+    one of any other sync attribute."""
     db = paired(isolated)
-    db.keep_open_items("work", [item("failure", FIRST, TWINS[FIRST], "labels"), item("conflict", FIRST, TWINS[FIRST], "title"), item("conflict", SECOND, TWINS[SECOND], "text")])
+    db.keep_open_items(
+        "work",
+        [item("failure", FIRST, TWINS[FIRST], "labels"), item("conflict", FIRST, TWINS[FIRST], "title"), item("conflict", SECOND, TWINS[SECOND], "text"), item("failure", SECOND, TWINS[SECOND], "parent")],
+    )
     db.drop_pair(STORE, THIRD)
     binary = tmp_path / "binary.md"
     binary.write_bytes(b"One.\xff\xfe")
@@ -733,6 +742,7 @@ def test_take_is_refused_without_an_open_item(isolated, typed, tmp_path):
     refused = {
         "no item": typed("gh", "sync", "take", FIRST, "state", "local"),
         "a failure": typed("gh", "sync", "take", FIRST, "labels", "github"),
+        "a failure of the parent": typed("gh", "sync", "take", SECOND, "parent", "local"),
         "no pair": typed("gh", "sync", "take", THIRD, "title", "local"),
         "a clash": typed("gh", "sync", "take", SECOND, "text", "merged"),
         "no text": typed("gh", "sync", "take", FIRST, "title", "merged"),
@@ -743,7 +753,8 @@ def test_take_is_refused_without_an_open_item(isolated, typed, tmp_path):
 
     assert {why: sf.outcome(ran) for why, ran in refused.items()} == {
         "no item": (1, "", f"coduck: there is no open item to settle for the state of {FIRST}: no conflict, and no merged text that waits; coduck gh sync status NAME lists what waits\n"),
-        "a failure": (1, "", f"coduck: there is no open item to settle for the labels of {FIRST}: no conflict, and no merged text that waits; coduck gh sync status NAME lists what waits\n"),
+        "a failure": (1, "", f"coduck: the pair of {FIRST} holds a failure of its labels, which take does not settle: {NOT_BY_TAKE}; coduck gh sync status NAME lists what waits\n"),
+        "a failure of the parent": (1, "", f"coduck: the pair of {SECOND} holds a failure of its parent, which take does not settle: {NOT_BY_TAKE}; coduck gh sync status NAME lists what waits\n"),
         "no pair": (1, "", f"coduck: the GitHub sync holds no pair of {THIRD}: a sync run pairs an issue with the twin that its twin field names\n"),
         "a clash": (1, "", f"coduck: the text of {SECOND} and that of {TWINS[SECOND]} clash, so there is no merge to take: take local or github, or mend a copy of {folder_of() / SECOND / 'merged.md'} and give that file\n"),
         "no text": (1, "", "coduck: merged is taken for a text alone: for the title, take local or github\n"),

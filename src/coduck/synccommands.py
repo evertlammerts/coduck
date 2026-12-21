@@ -1453,7 +1453,7 @@ ISSUE = (
 SETTLES = {
     "conflict": "a conflict. coduck gh sync diff ISSUE ATTRIBUTE prints both values and the sync base, and coduck gh sync take ISSUE ATTRIBUTE local, or github, takes one of them; for a text, a file of your own can take their place.",
     "waits": "a merged text that waits. coduck gh sync take ISSUE text merged takes the merge, and local, github or a file of your own takes another text.",
-    "failure": "a failure that stays. Take its cause away, then coduck gh sync retry ISSUE makes the next sync run try again.",
+    "failure": "a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, and for every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
     "gone": "a twin that is gone. Empty the twin field of the local issue to get a new twin, or write another issue into it.",
     "not-issue-file": "a paired file that is no issue file any more, or an issue with a twin that CoDuck cannot read. Mend its header.",
     "named-twice": "a twin that is named twice. Change or empty the twin fields until one local issue names it.",
@@ -1581,7 +1581,8 @@ def take_arguments(sub: argparse.ArgumentParser) -> None:
         "The text of the file is read now, as UTF-8, and kept with the choice as it is, so the file may be removed after. "
         "A later choice for the same sync attribute takes the place of the first, and a choice that has nothing left to settle by the end of a sync run is dropped. "
         "It is refused where the last sync run left no conflict and no merged text that waits for ATTRIBUTE of the pair, "
-        f"for the merge of two texts that clash, and for merged or a file where ATTRIBUTE is no text. {RECORDS_ONLY}"
+        "for the merge of two texts that clash, and for merged or a file where ATTRIBUTE is no text. "
+        f"A failure of ATTRIBUTE is an open item that take does not settle: the refusal then says so, and names coduck gh sync retry. {RECORDS_ONLY}"
     )
     sub.add_argument("issue", metavar="ISSUE", help=ISSUE)
     sub.add_argument("attribute", metavar="ATTRIBUTE", choices=attributes(True), help=f"the sync attribute of the open item, one of {', '.join(attributes(True))}")

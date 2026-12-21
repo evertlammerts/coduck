@@ -1369,6 +1369,28 @@ def test_a_twin_that_is_no_sub_issue_of_the_parent_any_more_is_not_reported_as_p
     assert never_replaces(sync) and sync.github.unsent() == []
 
 
+def test_the_file_status_marks_no_step_of_the_board_that_sent_nothing(sync, isolated, tmp_path):
+    """Rules 756 and 891: the file STATUS of the folder of open items holds a line for each thing a sync run did. A
+    step of the board that is done and sent nothing, since it found the twin as it was to leave it, did nothing:
+    it gets no mark there, as it is in no list of the report, while the link that was sent is marked as a write of
+    projects to GitHub."""
+    parent = hub(sync)
+    linked, sent_for = sync.github.issue(WORK, "Fold accents", status="Todo"), sync.github.issue(WORK, "Sort by date", status="Todo")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", twin=linked), "2-sort-by-date": issue("Sort by date", twin=sent_for)}, ("1-fold-accents", "2-sort-by-date"))
+    # A colleague links the first twin after the look read the list: the stand-in links it just before it answers
+    # the request for its parent, the first one after the look.
+    with sync.github.changing() as held:
+        held["issues"][linked]["parent"], held["issues"][linked]["linked"] = held["issues"][parent]["node_id"], 1
+        held["late"] = {linked: 1}
+
+    found = report(sync, tmp_path)
+
+    assert membership(found) == ([{"local": "2-sort-by-date", "github": sent_for, "attribute": "projects", "from": False, "to": True}], [])
+    assert steps_logged("put-in") == [("begun", None), ("done", "the twin was a sub-issue of the parent issue already, so nothing was sent"), ("begun", None), ("done", None)]
+    assert (Path(found["folder"]) / "STATUS").read_text() == f"> 2-sort-by-date {sent_for} projects\n"
+    assert [one.op for one in sent(sync, 0, *LINKS)] == [ASK, ASK, LINK]
+
+
 def test_a_filter_that_passes_some_sub_issues_is_applied_by_the_sync_and_sends_nothing(sync, isolated, tmp_path):
     """Rules 667 and 873: the filters of the sync config apply to the sub-issues as they apply to the items of a
     GitHub Project: a sub-issue that the GitHub filter does not pass gets no local issue, and one that passes it

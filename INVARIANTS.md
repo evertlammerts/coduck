@@ -1521,7 +1521,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `syncrun.retry`): each is a row of the table `waiting`, made with no request and no lock, so that it works while a
   sync run goes, and `status` and `diff` send no request and take no lock either. `take` and `retry` each write the
   database in one transaction, and are refused in words, with nothing recorded, where the database stayed busy for
-  longer than it waits, as `new` and `retire` are (`synccommands.writing`, rule 726). A take and a retry of one sync
+  longer than it waits, as `new` and `retire` are (`synccommands.writing`, rule 726). `take` settles a conflict and a
+  merged text that waits, and no failure: for a sync attribute of which the last sync run left a failure and neither
+  of those two, an open item that `status` lists, its refusal says that the pair holds a failure which `take` does
+  not settle, and what does (`syncrun.NOT_BY_TAKE`). The line with which `status` says how a failure is settled
+  (`synccommands.SETTLES`) holds for both kinds of failure: the cause is taken away, after which the link of a twin
+  that is a sub-issue of another issue is tried again by itself (rules 890 and 906), and every other failure after
+  `retry`. A take and a retry of one sync
   attribute are two rows, and a sync run that carried one out takes out that one alone (`Db.drop_waiting` with its
   kind): the write that failed may be the write of the choice. A look reads a choice into its World, where the merge
   reads it only where it would leave the open item. The sync run takes it out of `waiting` in the transaction that
@@ -1797,8 +1803,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   answer of its last entry (`Run.settled`), with the sync base that a step which wrote leaves, and keeps for the looks
   that follow what the twin is now (`Sides.link`), as before. A step of the project that is done and wrote holds no
   answer, and `syncplan.report_json` takes a step of the project into `pushed` or `pulled` only where its last entry
-  holds none, so that the lines of a report and the document of `-j` agree. `coduck gh sync log` prints the answer at
-  the end of the line of the entry. What a step found is the answer of its last entry only where no request of that
+  holds none, so that the lines of a report and the document of `-j` agree. The file `STATUS` of the folder of open
+  items follows the same answer (`syncplan.did_mark`): a step of the project, and one of the parent of a pair (rule
+  905), that is done and sent nothing has no mark there, since it did nothing. `coduck gh sync log` prints the
+  answer at the end of the line of the entry. What a step found is the answer of its last entry only where no request of that
   step can have made it so, since GitHub may have taken a link or an unlink whose answer never came. So three kinds of
   step are listed as before, their last entry holding no answer, also where GitHub held the twin as the step was to
   leave it: a step whose own link or unlink got no answer and whose next try finds the twin so (`Run.sent_for`, which
@@ -2391,7 +2399,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that found the twin under the wanted parent is done, with its sync base, says what it found as the answer of its
   last entry (`syncrun.ALREADY_UNDER`, which names the parent), and is in no list of a report, by rule 891. A report
   lists a link and an unlink that were sent under `pushed` and the two local steps under `pulled`, by the word of the
-  step, and the file `STATUS` marks them `>` and `<` (`syncplan.did_mark`). An open step of a parent that an earlier
+  step, and the file `STATUS` marks them `>` and `<` (`syncplan.did_mark`), with no mark for a step that sent
+  nothing, by rule 891. An open step of a parent that an earlier
   sync run left is merged again (`syncplan.recovery`): `Run.close_writes` ends it once both sides are read, as made
   where the look found its side as the step was to leave it (`syncrun.kin_made`) and else as never made, and the plan
   carries what is left. An `unlink` or a `remove-child` that was made is the first step of a move, after which no two

@@ -233,7 +233,7 @@ def test_the_steps_of_what_blocks_a_pair_stand_after_those_of_the_children_and_b
     keys, for each pair the writes to GitHub before the local ones, an addition before a removal, and the
     blockers of each in the order of their names."""
     both = pc.coduck_config(relations=BOTH, fields=pc.FIELDS | {"comments"})
-    thread = syncplan.Thread("t1", (syncplan.Message("m1", "A word", None, "evert", "2026-11-01T12:00:00+00:00"),))
+    thread = syncplan.Thread("t1", (syncplan.Message("m1", "A word", None, "ada", "2026-11-01T12:00:00+00:00"),))
     locals_ = [replace(issue(A, G), parents=(B,)), issue(B, H, title="Another title"), issue(C, J, B, A), issue(D, None)]
     remotes = [pc.remote(G), pc.remote(H), pc.remote(J), pc.remote(K)]
     pairs = [synced(A, G), synced(B, H), base(C, J, (D,), (K,))]

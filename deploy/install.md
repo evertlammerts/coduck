@@ -753,7 +753,9 @@ Losing the folder is accepted, and costs four things:
 - the sync log, the record of what every sync run did;
 - the sync bases, the values that each pair of issues last had in common: the pairs come back from the `twin` fields
   of the local issues, and that of a project and its parent issue from the sync config, and the first sync run
-  after the loss makes a conflict, once, of every sync attribute that differs between the two of a pair;
+  after the loss makes a conflict, once, of every sync attribute that differs between the two of a pair. Where a
+  sync config syncs the children of an issue, a relation that one side holds and the other lacks is made on the
+  side that lacks it, also one that was removed there before the loss;
 - a choice made with `coduck gh sync take` that no sync run had written yet, and the time up to which each sync config
   had read GitHub, so that its next sync run reads again everything that it asks GitHub for;
 - the pair of a file whose `twin` field cannot be read, whose twin then gets a new file.

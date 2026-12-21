@@ -207,7 +207,8 @@ page file or fixtures file an entry of its own.
   does (`recovery`), the membership of the project of a project sync (`membership`, with its steps,
   `membership_steps`), the key of the pair of a project and its parent issue (`project_key`, `is_project`,
   `own_project`) and the step that writes the twin field of a project (`record_steps`, `RECORD`), the parent of
-  each pair of a sync config that syncs the children of an issue (`kinship`, a `Kin` for each pair, with
+  each pair of a sync config that syncs the children of an issue (`kinship`, a `Kin` for each pair, with the pairs
+  whose parent a plan merges, `kin_pairs`, the local parent that is merged,
   `local_parent`, the key of its sync base, `parent_key`, whether that sync base still names a pair, `standing`,
   its steps, `kin_steps` and `KIN`, the words of a link that an issue outside the pairs stops, `stopped` and
   `UNDER_ANOTHER`, and the local parents that are left alone, `local_parents`), the sets of

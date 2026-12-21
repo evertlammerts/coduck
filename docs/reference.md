@@ -4189,8 +4189,10 @@ unlinks the twin from it and links it under the twin of the new parent.
 
 **The look.** A look of such a sync config asks GitHub's GraphQL API for the parent of each twin of the pairs
 that the sync run merges, by their node ids in the order of the local issues, a hundred in a request, at every
-look, since linking and unlinking move no update time and no list shows them. A twin that GitHub cannot resolve
-has no answer, and its parent is not merged. The database keeps what the look of a sync run read, for `coduck gh
+look, since linking and unlinking move no update time and no list shows them. The twin of a pair in no sync set
+whose local issue the plan takes off the board of a project sync is asked about in that same request. A twin that
+GitHub cannot resolve has no answer, and its parent is not merged. The database keeps what the look of a sync run
+read, for `coduck gh
 sync diff`, and each link and unlink that a sync run made, with its time: a look of that sync run, and of any sync
 run of the sync config within 15 seconds, takes such a twin as having the parent that the step left it under,
 whatever GitHub answers.
@@ -4283,8 +4285,12 @@ issue that the plan puts onto the board or takes off it, and the pair of any oth
 product sync that syncs the children.
 An unlink and the two local steps are planned for a board issue as for any pair: a twin that a colleague moved from
 the parent issue under the twin of another board issue leaves the board by the merge of `projects`, and its local
-issue becomes a child of that issue, where it is a child of no other board issue. The issue is then on no board:
-it is outside the sync sets of that project sync, which syncs its pair no more until it stands on the board again.
+issue becomes a child of that issue, where it is a child of no other board issue. So it is for an issue outside
+the local sync set, as one in the inbox, whose pair left the sync sets once its twin was no direct sub-issue any
+more: the plan that takes a local issue off the board merges the parent of its pair once more. Where the new
+parent is the twin of no pair, the issue leaves the board and becomes a child of nothing. The issue is then on no
+board: it is outside the sync sets of that project sync, which syncs its pair no more until it stands on the board
+again.
 
 After a yes at a terminal, a local issue that became a child of another issue, or ceased to be one, since the plan
 was made is skipped, as one whose values changed is.

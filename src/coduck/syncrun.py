@@ -1449,9 +1449,10 @@ def looked(sides: Sides) -> Look:
     lack it and the database holds it, with the tag of its last read, so that the plan knows whether it left the
     project; one that cannot be read is no open item, since the pair is in no sync set. Rule 904: for a sync
     config that syncs the children of an issue, the look asks GitHub for the parent of each twin of the pairs that
-    a sync run merges (`read_parents`), which its World holds, and gives what it read to be kept for coduck gh sync
-    diff; a failure of `parent` stays while the local issue has the parent it had and its twin the one it had, by
-    that answer and with no further request (rule 906). Rule 890: for a parent
+    a sync run merges, and of each pair in no sync set that the plan takes off the board, in the same request
+    (`read_parents`), which its World holds, and gives what it read to be kept for coduck gh sync diff; a failure
+    of `parent` stays while the local issue has the parent it had and its twin the one it had, by that answer and
+    with no further request (rule 906). Rule 890: for a parent
     issue, the answer for a twin that is read by its number names the parent that the twin has, and the database
     keeps that parent for the sync config with the tag of the answer (`parents_beside`), so that an answer of not
     modified, which says that the twin has the parent it had at the read whose tag was sent, gives its parent too.
@@ -1679,20 +1680,23 @@ def is_parent(value: object) -> bool:
 
 
 def read_parents(sides: Sides, world: World) -> dict[str, str | None]:
-    """Rule 904: the parent of each twin of the pairs that a sync run of the World merges, by the address its twin
-    field names: the address of that parent, None for a twin that is a sub-issue of none. Linking and unlinking
-    move no update time on GitHub, so no list of a look shows a changed relation: the look of a sync config that
-    syncs the children of an issue asks at every look, by the node ids of the twins, `syncgithub.NODES` in a
-    request, and that of any other sync config does not call this. A twin that GitHub cannot resolve has no
-    answer, and its parent is not merged. A parent that the look holds is named in the spelling by which it holds
-    it, and the issue that a project of the store is paired with as the World names it (rule 907), since GitHub
-    reads an owner and a repository without regard to case and a plan compares addresses as they are written.
+    """Rule 904: the parent of each twin of the pairs whose parent a plan of the World merges
+    (`syncplan.kin_pairs`): those that a sync run merges, and each pair in no sync set that the plan takes off the
+    board, whose twin the look gives all the same (rule 881). Each is given by the address its twin field names:
+    the address of that parent, None for a twin that is a sub-issue of none. Linking and unlinking move no update
+    time on GitHub, so no list of a look shows a changed relation: the look of a sync config that syncs the
+    children of an issue asks at every look, by the node ids of the twins, `syncgithub.NODES` in a request, and
+    that of any other sync config does not call this. A twin that GitHub cannot resolve has no answer, and its
+    parent is not merged. A parent that the look holds is named in the spelling by which it holds it, and the
+    issue that a project of the store is paired with as the World names it (rule 907), since GitHub reads an owner
+    and a repository without regard to case and a plan compares addresses as they are written.
 
     As for the board of a project synced with a parent issue (rule 875), the sync takes its own write as made: an
     issue that the sync run which goes linked or unlinked for the parent of a pair has the parent that the step
     left it under, whatever GitHub answers, and so has one that a sync run of the sync config wrote in the last
     `DOUBT_SECONDS`, which the database keeps (`Sides.place`)."""
-    twins = {str(pair.local.twin): pair.remote for pair in merged_pairs(world)}
+    reading = syncplan.read_world(world)
+    twins = {str(pair.local.twin): pair.remote for pair in syncplan.kin_pairs(world, reading, syncplan.sets(world, reading))}
     answers = attempt(lambda: sides.github.parents([remote.node_id for remote in twins.values()]))
     spelled = {twin.casefold(): twin for twin in as_read(world.projects, world.remotes).values()} | {remote.address.casefold(): remote.address for remote in world.remotes.values()}
     written = {address: one[0] for address, one in linked_lately(sides.db, sides.name, PARENTS_WRITTEN, time.time(), is_parent).items()} | sides.placed

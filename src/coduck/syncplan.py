@@ -66,9 +66,10 @@ choices of the user, the failures that stay and what the open steps of other syn
   that parent is the twin of a pair, and none for any other, which is outside. It is merged as every sync
   attribute is, against a sync base that the pairs cache keeps for the sync config (`parent_key`); a pair with no
   such sync base whose one side holds a parent and the other none gets the relation on the side that lacks it. A
-  relation never brings an issue into a sync set. A link that the look knows GitHub will not take, since the twin
-  is a sub-issue of an issue outside the pairs, is no step: it is an open item, the failure that a sync run would
-  make, with its words (`Plan.answers`).
+  relation never brings an issue into a sync set. A pair in no sync set whose local issue the plan takes off the
+  board of a project is merged in that plan too, the last that reads its two issues (`kin_pairs`). A link that the
+  look knows GitHub will not take, since the twin is a sub-issue of an issue outside the pairs, is no step: it is
+  an open item, the failure that a sync run would make, with its words (`Plan.answers`).
 - The pair of the project (rules 876 to 880). In a project sync with a parent issue, the project itself and the
   parent issue are a pair, merged as every pair is: the World holds the project as a local issue under the key
   `project:NAME` (`project_key`), with the parent issue as its twin and its title, its brief and whether it is open
@@ -870,11 +871,24 @@ def standing(world: World, base: Base | None) -> Base | None:
     return base if twin is not None and base.github in (twin, place(world, twin)) else None
 
 
+def kin_pairs(world: World, reading: Reading, found: Sets) -> list[Pair]:
+    """Rule 901: the pairs whose parent a plan merges, in the order of their local issues, without the pair of a
+    project: the pairs that a sync run merges, and each pair in no sync set whose local issue this plan takes off
+    the board, since its twin is no item and no direct sub-issue any more (rule 881), as the pair of an issue in
+    the inbox. Such a pair left the sync sets with its twin, and no later plan reads the two, so the parent that
+    its twin has now is merged in this one: a twin that was moved from the parent issue under the twin of another
+    pair makes its local issue a child of that pair as it leaves the board, as it does for an issue of the local
+    sync set, whose pair a sync run merges while it stands on the board. A look asks for the parent of the twin of
+    each of these pairs."""
+    leaving = [key for key, one in membership(world, reading, found).items() if key not in found.paired and one.outcome in TO_LOCAL and not one.local]
+    return [pair for pair in pairs_of(world, reading, sorted({*found.paired, *leaving}, key=order)) if not is_project(pair.local.key)]
+
+
 def kinship(world: World, reading: Reading, found: Sets) -> dict[str, Kin]:
     """Rules 901 to 903, 907 and 909: the sync attribute `parent` of each pair that a sync run of a sync config
-    which syncs the children of an issue merges, by local issue, in the order of the local keys; none for any other
-    sync config (rule 900). The pair of a project is none of them, and a pair whose twin the World holds no parent
-    of is left out (rule 904).
+    which syncs the children of an issue merges, and of each pair that its plan takes off the board (`kin_pairs`),
+    by local issue, in the order of the local keys; none for any other sync config (rule 900). The pair of a
+    project is none of them, and a pair whose twin the World holds no parent of is left out (rule 904).
 
     The local value is the local parent among the pairs (`local_parent`), and the value on GitHub the parent of
     the twin where that is the twin of a pair. A parent that is no such twin is outside: it equals none in the
@@ -909,7 +923,7 @@ def kinship(world: World, reading: Reading, found: Sets) -> dict[str, Kin]:
     config = world.config
     if not syncs_children(config):
         return {}
-    pairs = [pair for pair in pairs_of(world, reading, sorted(found.paired, key=order)) if not is_project(pair.local.key)]
+    pairs = kin_pairs(world, reading, found)
     twins = {pair.local.key: pair.remote.address for pair in pairs}
     by_twin = {address: key for key, address in twins.items()}
     vmap = ValueMap(PART_OF, tuple(Row((key,), (address,)) for key, address in twins.items()), False)

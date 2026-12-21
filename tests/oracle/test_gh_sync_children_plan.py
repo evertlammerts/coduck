@@ -478,6 +478,30 @@ def on_the_board(config: syncconfig.Config, key: str, twin: str) -> syncplan.Cac
     return syncplan.Cached(key, twin, {**synced(key, twin).base, syncplan.projects_key(config): Base(True, True)}, None)
 
 
+@pytest.mark.parametrize("rooted", [{"parent": PARENT_ISSUE}, {"github_project": PROJECT}], ids=["with a parent issue", "with a GitHub Project"])
+def test_a_pair_in_no_sync_set_is_merged_for_its_parent_in_the_plan_that_takes_it_off_the_board(rooted):
+    """Rules 881 and 901: an issue in the inbox is outside the local sync set, so its pair is in a sync set only
+    while its twin is in the project. Once the twin is in no more, the pair is in no sync set, and the plan that
+    takes its local issue off the board merges its parent as well, since no later plan reads the two: a twin that
+    was moved under the twin of a board issue makes its local issue a child of that issue, and so does one that
+    was moved under the twin of another issue which leaves the board in the same plan. A pair in no sync set that
+    the plan takes off no board, as one whose issue left the board before, is not merged, whatever parent the
+    World holds of its twin: a relation brings no issue into a sync set."""
+    config = pc.config("coduck", root="project", project=BOARD, create_product=pc.PRODUCT, repo=None, fields=pc.FIELDS | {"projects"}, relations=CHILDREN, **rooted)
+    root = str(config.github_root)
+    locals_ = [issue(A, G, boards=(BOARD,)), issue(B, H, boards=(BOARD,), state="inbox"), issue(C, J, boards=(BOARD,), state="inbox"), issue(D, K, state="inbox")]
+    remotes = [pc.remote(G, projects=(root,)), pc.remote(H), pc.remote(J), pc.remote(K)]
+    left_before = syncplan.Cached(D, K, {**synced(D, K).base, syncplan.projects_key(config): Base(False, False)}, None)
+    pairs = [on_the_board(config, A, G), on_the_board(config, B, H), on_the_board(config, C, J), left_before]
+    found = pc.world(config, locals_, remotes, pairs, parents={G: rooted.get("parent"), H: G, J: H, K: G})
+
+    plan = syncplan.plan(found)
+
+    assert (dict(plan.sets.paired), sorted(kin(found))) == ({A: G}, [A, B, C])
+    assert shown(plan.steps) == [step("take-out", B, H, "projects", True, False, BOARD), step("take-out", C, J, "projects", True, False, BOARD), add(B, H, A), add(C, J, B)]
+    assert ([one.base for one in plan.steps if one.step in syncplan.KIN], items(plan), plan.local_parents) == ([Base(A, G), Base(B, H)], [], ())
+
+
 def test_an_issue_that_the_plan_puts_onto_the_board_keeps_its_local_relation_local():
     """Rule 907: whether an issue is one of the board is read from the board that the plan leaves, not from the
     local board alone. A local issue off the board whose twin a colleague made a sub-issue of the parent issue is

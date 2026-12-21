@@ -215,26 +215,111 @@ def test_a_new_twin_of_a_board_issue_is_linked_under_the_parent_issue_and_not_un
     assert children_of(store, P) == [D]
 
 
-def test_a_sub_issue_that_a_colleague_moved_below_another_leaves_the_board_and_stays_a_child(sync, isolated, tmp_path):
+def made_by_the_sync(sync: gs.Sync, isolated, tmp_path: Path, status: str | None) -> tuple[Path, str, str, str]:
+    """A project sync with a parent issue that syncs the children, whose board the sync made itself: the parent
+    issue with two direct sub-issues, each with the issue status given or with none, and a project with an empty
+    board, so that the first sync run, which is made here, makes a local issue for each sub-issue and puts it onto
+    the board. A sub-issue with no issue status arrives in the inbox, which the default local filter leaves out of
+    the local sync set, so its pair is in a sync set only while its twin is a direct sub-issue; one with Todo
+    arrives in todo, in the local sync set while it stands on the board. Answers the state repository, the parent
+    issue and the two twins, those of the local issues P and C."""
+    sync.github.repo(WORK)
+    parent = sync.github.issue(WORK, TITLE, BRIEF)
+    p, c = (sync.github.issue(WORK, TITLES[name], status=status) for name in (P, C))
+    for twin in (p, c):
+        sync.github.sub_issue(parent, twin)
+    store = seeded(isolated, {}, (), parent)
+    sync.registered(NAME, f'format = 1\n\n[project.coduck]\nproject = "{PROJECT}"\n\n[project.github]\nparent = "{parent}"\n\n{CHILDREN}')
+    made = report(sync, tmp_path)
+    state = "todo" if status else "inbox"
+    assert [(one["local"], one["github"]) for one in made["created"]["local"]] == [(P, p), (C, c)]
+    assert [sf.file_at(store, f"issues/{name}.md") for name in (P, C)] == [sf.issue(TITLES[name], product=ONE, state=state, twin=twin) for name, twin in ((P, p), (C, c))]
+    assert (sf.file_at(store, BOARD_FILE), [base_of(name) for name in (P, C)]) == (board(P, C, twin=parent), [Base(None, None)] * 2)
+    return store, parent, p, c
+
+
+def planned(sync: gs.Sync, cwd: Path) -> dict:
+    """The document of the plan of a sync run, which writes nothing."""
+    ran = sync.run(cwd, "gh", "sync", "plan", "-j", NAME)
+    assert ran.status == 0, (ran.status, ran.out, ran.err)
+    return json.loads(ran.out)
+
+
+def steps_of(plan: dict) -> list[tuple]:
+    return [(one["step"], one["local"], one["github"], one["attribute"], one["from"], one["to"], one["where"]) for one in plan["steps"]]
+
+
+def in_a_set(plan: dict, *named: str) -> list[str]:
+    """The sets of a plan that hold one of the issues named, a local issue by its key and an issue on GitHub by its
+    address."""
+    return [name for name, held in plan["sets"].items() if any(value in named for one in held for value in one.values())]
+
+
+@pytest.mark.parametrize("status", [None, "Todo"], ids=["issues in the inbox, as a sync run makes them", "issues of the local sync set"])
+def test_a_sub_issue_that_a_colleague_moved_below_another_leaves_the_board_and_stays_a_child(sync, isolated, tmp_path, status):
     """Rule 907: only a link is kept back for an issue on the board. A twin that a colleague moved from the parent
-    issue under the twin of another board issue is no direct sub-issue any more: the merge of `projects` takes its
-    local issue off the board, and the merge of `parent` makes it a child of that issue locally, where it is none
-    yet. It is then no pair of the sync config, and a later sync run writes nothing for it."""
-    store, parent, twins = parent_sync(sync, isolated, {P: ("", []), C: ("", [])}, (P, C), (P, C))
-    p, c = twins[P], twins[C]
-    report(sync, tmp_path)
+    issue under the twin of another board issue, by an unlink and a link, is no direct sub-issue any more: the list
+    of the sub-issues lacks it, the look reads it by its number, the merge of `projects` takes its local issue off
+    the board, and the merge of `parent` makes it a child of that issue locally, where it is none yet. So it is for
+    an issue of the local sync set and for one in the inbox, as a sync run makes the issue of a sub-issue that
+    nobody took on: the pair of such an issue left the sync sets with the unlink, and its parent is merged all the
+    same in the plan that takes it off the board, for which the look names its twin in the request for the parents
+    that it sends anyway, and sends no request more. A second sync run writes nothing, asks about that twin no
+    more, and holds the issue and its twin in none of its sets."""
+    store, parent, p, c = made_by_the_sync(sync, isolated, tmp_path, status)
     sync.github.unlink(c)
     sync.github.sub_issue(p, c)
+    plan = planned(sync, tmp_path)
+    before = len(sync.github.requests())
 
     moved = report(sync, tmp_path)
-    before = len(sync.github.requests())
+    of_move = sent(sync, before)
     later = report(sync, tmp_path)
+    of_later = sent(sync, before + len(of_move))
+    after = planned(sync, tmp_path)
 
+    both, one = {"ids": [node(sync, p), node(sync, c)]}, {"ids": [node(sync, p)]}
+    assert (steps_of(plan), plan["open_items"]) == ([("take-out", C, c, "projects", True, False, PROJECT), ("add-child", C, c, "parent", None, P, P)], [])
     assert of_board(moved) == ([], [written(C, c, True, False, "projects")])
     assert of_parent(moved) == ([], [written(C, c, None, P)])
+    assert [(asked.op, asked.address) for asked in of_move] == [("user", None), ("issue", parent), ("sub-issues", parent), ("issue", c), (LOOK, None), ("issue", parent), ("sub-issues", parent), (LOOK, None)]
+    assert [variables(asked) for asked in of_move if asked.op == LOOK] == [both, one]
     assert (children_of(store, P), sf.file_at(store, BOARD_FILE), sync.github.parent_of(c), base_of(C)) == ([C], board(P, twin=parent), p, Base(P, p))
-    assert (moved["status"], moved["failures"], moved["local_parents"]) == (0, [], [])
-    assert (later["status"], of_parent(later), of_board(later), later["local_parents"], steps_sent(sync, before)) == (0, ([], []), ([], []), [], [])
+    assert (moved["status"], moved["failures"], moved["local_parents"], moved["left"]) == (0, [], [], [{"local": C, "github": c}])
+    assert (later["status"], later["pushed"], later["pulled"], later["left"], later["local_parents"]) == (0, [], [], [], [])
+    assert ([(asked.op, asked.address, asked.status) for asked in of_later[:-1]], variables(of_later[-1])) == ([("user", None, 200), ("issue", parent, 304), ("sub-issues", parent, 304)], one)
+    assert (steps_of(after), in_a_set(after, C, c), children_of(store, P), sf.file_at(store, BOARD_FILE)) == ([], [], [C], board(P, twin=parent))
+
+
+@pytest.mark.parametrize("off_the_board", [False, True], ids=["an issue with no local issue", "the twin of a local issue that stands off the board"])
+def test_a_sub_issue_that_a_colleague_moved_below_an_issue_outside_the_pairs_leaves_the_board_and_is_a_child_of_nothing(sync, isolated, tmp_path, off_the_board):
+    """Rules 901 and 907: a parent that is the twin of no pair of the sync config is outside, also for a twin that
+    leaves the board. A twin of an issue in the inbox that a colleague moved from the parent issue under an issue
+    which is no direct sub-issue of it, one that has no local issue or the twin of a local issue that stands off
+    the board, takes its local issue off the board, and that issue becomes a child of nothing: no step of a parent
+    is planned or sent, no failure and no open item is left, and the sync base of its parent stays that of no
+    parent. The sync run after it writes nothing."""
+    store, parent, p, c = made_by_the_sync(sync, isolated, tmp_path, None)
+    outside = sync.github.issue(WORK, TITLES[X], status="Todo")
+    if off_the_board:
+        edited(store, {f"issues/{X}.md": local(X, outside)})
+    sync.github.unlink(c)
+    sync.github.sub_issue(outside, c)
+    plan = planned(sync, tmp_path)
+    before = len(sync.github.requests())
+
+    moved = report(sync, tmp_path)
+    of_move = sent(sync, before)
+    later = report(sync, tmp_path)
+    after = planned(sync, tmp_path)
+
+    assert ([one for one in steps_of(plan) if one[0] != "found"], plan["open_items"]) == ([("take-out", C, c, "projects", True, False, PROJECT)], [])
+    assert (of_board(moved), of_parent(moved)) == (([], [written(C, c, True, False, "projects")]), ([], []))
+    assert (moved["failures"], moved["open_items"], moved["local_parents"], moved["left"], moved["status"]) == ([], [], [], [{"local": C, "github": c}], 0)
+    assert ([variables(one) for one in of_move if one.op == LOOK][:1], [one.op for one in of_move if one.op in STEPS]) == ([{"ids": [node(sync, p), node(sync, c)]}], [])
+    assert (children_of(store, P), children_of(store, X) if off_the_board else [], sf.file_at(store, BOARD_FILE), sync.github.parent_of(c), base_of(C)) == ([], [], board(P, twin=parent), outside, Base(None, None))
+    assert (later["status"], later["pushed"], later["pulled"], later["left"], later["local_parents"], later["failures"]) == (0, [], [], [], [], [])
+    assert (steps_of(after), in_a_set(after, C, c), syncdb.Db().failures(STORE)) == ([], [], [])
 
 
 def test_an_issue_that_a_sync_run_puts_onto_the_board_stays_a_direct_sub_issue_of_the_parent_issue(sync, isolated, tmp_path):

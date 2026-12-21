@@ -2269,7 +2269,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   is the key `local_parents` of a report, which is empty.
 - With `children`, the parent of each pair is merged as a sync attribute, between the issues that the sync config
   pairs and no others (rules 901 and 902, `syncplan.kinship`, a `Kin` for each pair). The pairs are those that a
-  sync run merges (`syncplan.pairs_of` over `Sets.paired`), without the pair of a project. The local value is the
+  sync run merges (`syncplan.pairs_of` over `Sets.paired`), without the pair of a project, and each pair in no sync
+  set whose local issue the plan takes off the board of a project sync, since its twin is no item and no direct
+  sub-issue any more (rule 881), as the pair of an issue in the inbox, which the default local filter leaves out:
+  it left the sync sets with its twin and no later plan reads its two issues, so its parent is merged in the plan
+  that takes it off the board (`syncplan.kin_pairs`, which `kinship` and the look share). The local value is the
   local issue whose list `children` names the local issue, among the local issues of those pairs
   (`Local.parents`, which `CoduckStore.read` fills from `Catalog.parents_of` for such a sync config alone;
   `syncplan.local_parent`); the value on GitHub is the parent of the twin, as the look read it (`World.parents`),
@@ -2329,12 +2333,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   changes no exit status. This is the one key that a report gained; `REPORT_KEYS` of
   `tests/oracle/test_gh_sync_run.py` holds the keys of a report in their order. The document of a plan keeps its
   keys.
-- A look of a sync config that syncs `children` asks for the parent of each twin of its pairs (rule 904,
-  `syncrun.read_parents`, `GitHub.parents`): by their node ids, in the order of the local issues,
-  `syncgithub.NODES` in a request to GitHub's GraphQL API, at every look, since linking and unlinking move no
-  update time and no list of a look holds the issues of a changed relation; a look of any other sync config sends
-  no such request. The request reads no issue and no list, and an id that GitHub cannot resolve has no answer:
-  the World then holds no parent of that twin, and its parent is not merged. It is one of the requests that are
+- A look of a sync config that syncs `children` asks for the parent of each twin of the pairs whose parent a plan
+  merges (rule 904, `syncrun.read_parents`, `GitHub.parents`, `syncplan.kin_pairs`): by their node ids, in the
+  order of the local issues, `syncgithub.NODES` in a request to GitHub's GraphQL API, at every look, since linking
+  and unlinking move no update time and no list of a look holds the issues of a changed relation; a look of any
+  other sync config sends no such request. The twin of a pair in no sync set that the plan takes off the board is
+  asked about in that same request, so the look sends a request more for it only where it merges no other pair or
+  where that twin brings the ids past `NODES`. The request reads no issue and no list, and an id that GitHub
+  cannot resolve has no answer: the World then holds no parent of that twin, and its parent is not merged. It is
+  one of the requests that are
   kept twice, built in `syncgithub.py` (`PARENTS`) and answered in `tests/ghapi.py` (`parents`). The sync takes
   its own link or unlink as made, as rule 875 has it for a board: a sync run keeps the parent that each of its
   steps left a twin under (`Sides.place`, `Sides.placed`, emptied by `Sides.anew`), and the database keeps it
@@ -2437,7 +2444,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   moved from the parent issue under the twin of another board issue leaves the board by the merge of `projects` and
   its local issue becomes a child of that issue by the merge of `parent`, where it is a child of no other board
   issue; it is then on no board, outside the sync sets of that project sync, which syncs its pair no more until it
-  stands on the board again. With a GitHub Project nothing is special: the pairs are the issues on the board, the
+  stands on the board again. So it is for an issue in the inbox, as a sync run makes the issue of a sub-issue that
+  nobody took on: its pair is in a sync set only through its twin and left the sync sets with the unlink, and the
+  plan that takes it off the board merges its parent all the same (`syncplan.kin_pairs`), since no later plan
+  would; where the new parent is the twin of no pair, the issue leaves the board and becomes a child of nothing.
+  With a GitHub Project nothing is special: the pairs are the issues on the board, the
   children are synced between the items, and a child of a board issue that does not stand on the board is no pair and
   is not reached. The sync of the children was built against the stand-in for GitHub alone, but for the request of
   the look, which was tried on GitHub by itself.

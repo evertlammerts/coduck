@@ -659,6 +659,17 @@ program, where that is installed, and the rest of CoDuck works without it.
   parent: its step fails, `coduck gh sync status NAME` names it, and the user decides which parent it belongs to.
   Once the twin is unlinked from the other parent on GitHub, the next sync run links it: say no `retry` for it.
   The parent issue is taken by the project: give it no local issue of its own, and set no issue's `twin` to it.
+- A sync config whose `[sync]` holds `relations = ["children"]` also keeps the children of an issue equal to the
+  sub-issues of its twin, between the issues it pairs. Change the children as you would without the sync, with
+  `coduck issue add PARENT children CHILD` and `coduck issue remove PARENT children CHILD`, and know that the change
+  is carried: the next sync run links the twin of the child under the twin of the parent on GitHub, or unlinks it.
+  The other way round, a sync run adds a child or takes one out when a colleague did so on GitHub; do not undo
+  that. GitHub gives an issue one parent: of several local parents the sync carries one, and each report names the
+  others in a line `parent left local`, with `-j` in `local_parents`, which is no failure. So it names the local
+  parent of an issue on the board of a project synced with a parent issue, whose twin stays a direct sub-issue of
+  that issue. A twin that is a sub-issue of an issue outside the sync is never taken from it: the step fails as a
+  failure of `parent`, `coduck gh sync status NAME` names it, and the user decides which parent it belongs to.
+  `coduck gh sync diff`, `take` and `retry` take `parent` as ATTRIBUTE.
 - A project sync writes what its sync config names on GitHub, the GitHub Project or the parent issue, into the
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with

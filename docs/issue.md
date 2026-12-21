@@ -83,7 +83,8 @@ that says where it comes from:
   and Add to an issue change that other project or issue, never this one.
 - **Children**: the issues that are a part of this one, in their order, each with its state menu and arrows that
   move it up and down. Add issue adds an existing issue at the end, and New issue makes a new one, proposed, as its
-  child.
+  child. A sync config of the GitHub sync can keep them equal to the sub-issues of the issue's twin: [The children
+  of an issue](sync.md#the-children-of-an-issue) says how.
 - **Reviews**: the reviews that do its work, each with its state, a link to the review. Add review finds any review
   by its title, name, product or branch, the open ones first.
 - **Blocked by**: the issues it waits for, each saying whether it still blocks. While one is open, a notice above

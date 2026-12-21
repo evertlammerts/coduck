@@ -574,6 +574,26 @@ def test_a_local_issue_and_its_blocker_that_one_sync_run_creates_are_blocked_in_
     assert blockers_of(store, P) == [C]
 
 
+def test_a_sync_config_that_syncs_both_relations_carries_each_in_one_sync_run(sync, isolated, tmp_path):
+    """Rules 911 and 913: a sync config that names `children` and `blocked-by` merges the parent and the blockers
+    of each pair by themselves, from the one request of each look: a child is linked and a blocker is added in one
+    sync run, the steps of the parent before those of the blockers, and each keeps a sync base of its own."""
+    sync.github.repo(WORK)
+    twins = {name: sync.github.issue(WORK, TITLES[name], status="Todo") for name in (P, Q, C)}
+    p, q, c = (twins[name] for name in (P, Q, C))
+    gs.seeded(isolated, {P: sf.issue(TITLES[P], product=ONE, state="todo", children=[C], twin=p), Q: local(Q, q, [C]), C: local(C, c)})
+    sync.registered(NAME, gs.coduck_config(more=BOTH))
+    before = len(sync.github.requests())
+
+    found = report(sync, tmp_path)
+
+    asked_ = sent(sync, before, *READS)
+    assert found["pushed"] == [{"local": C, "github": c, "attribute": "parent", "from": None, "to": p}, written(Q, q, None, c)]
+    assert (sync.github.parent_of(c), sync.github.blocked_by(q), base_of(Q), base_of(C, f"parent {NAME}")) == (p, [c], held((C,), (c,)), Base(P, p))
+    assert {one.op for one in asked_} == {WITH_PARENTS} and all("blockedBy(first: 50)" in asked(one) and "parent {" in asked(one) for one in asked_)
+    assert (found["status"], found["failures"], found["open_items"]) == (0, [], [])
+
+
 # ==== rule 911: a sync config that takes the place of another
 
 
@@ -796,6 +816,51 @@ def test_a_block_that_was_cut_off_is_made_once(sync, isolated, tmp_path, when):
     assert results == (["begun", "done"] if when == "after" else ["begun", "failed", "begun", "done"])
     assert of_blockers(found) == ([written(P, p, None, c)], [])
     assert ([one.op for one in sent(sync, 0, BLOCK)], sync.github.blocked_by(p), base_of(P), syncdb.Db().open_steps(NAME), found["status"]) == ([BLOCK], [c], held((C,), (c,)), [], 0)
+
+
+def test_an_add_blocker_that_was_cut_off_is_ended_as_made_by_the_next_sync_run(sync, isolated, tmp_path, monkeypatch):
+    """Rule 913: a sync run that stopped after it added a blocker to a local issue, before its step said so, left
+    that step open. The next sync run finds the local issue blocked by that issue: it ends the step as made, lists
+    it as pulled, and the sync base takes the blocker, with nothing written twice."""
+    store, twins = family(sync, isolated)
+    p, c = twins[P], twins[C]
+    report(sync, tmp_path)
+    sync.github.block(p, c)
+    run_, _ = going(monkeypatch)
+    plan = syncrun.planned(run_.sides, True)[1]
+    run_.begin(next(one for one in plan.steps if one.step == "add-blocker"))
+    edited(store, twins, {P: [C]})
+    commits = len(sf.log(store))
+
+    open_ = [(step[0]["step"], step[-1]["result"]) for step in syncdb.Db().open_steps(NAME)]
+    found = report(sync, tmp_path)
+
+    assert ([one.step for one in plan.steps if one.step in syncplan.BLOCKING], open_) == (["add-blocker"], [("add-blocker", "begun")])
+    assert of_blockers(found) == ([], [written(P, p, None, C)])
+    assert (blockers_of(store, P), base_of(P), len(sf.log(store)), writes_sent(sync, 0)) == ([C], held((C,), (c,)), commits, [])
+    assert (syncdb.Db().open_steps(NAME), found["open_items"], found["failures"], found["status"]) == ([], [], [], 0)
+
+
+def test_a_step_is_not_taken_where_the_twin_field_of_its_blocker_changed(sync, isolated, tmp_path, monkeypatch):
+    """Rule 913: a `block` names the twin of the blocker as the plan read it. Where the twin field of that blocker
+    changed while the sync run went, the blocker is skipped and named, as every issue whose twin field changed is,
+    and the step is not sent: the next sync run plans by the twin fields as they are then."""
+    store, twins = family(sync, isolated)
+    p = twins[P]
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C]})
+    run_, out = going(monkeypatch)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    sf.hand_commit(store, {f"issues/{C}.md": local(C, None)}, when=None)
+    before = len(sync.github.requests())
+
+    run_.keep(look)
+    run_.carry(look, plan)
+    run_.report(plan)
+
+    found = json.loads(out.getvalue())
+    assert [one["local"] for one in found["skipped"]] == [C]
+    assert (writes_sent(sync, before), of_blockers(found), sync.github.blocked_by(p), base_of(P)) == ([], ([], []), [], held())
 
 
 def test_after_a_yes_an_issue_whose_blockers_changed_since_the_plan_is_skipped(sync, isolated, tmp_path, monkeypatch):

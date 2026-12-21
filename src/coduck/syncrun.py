@@ -1653,6 +1653,7 @@ def looked(sides: Sides) -> Look:
             look.since[PARENTS_READ] = (json.dumps(parents, sort_keys=True), None)
         kin = syncplan.kinship(replace(so_far, parents=parents), reading, syncplan.sets(so_far, reading))
     if syncplan.syncs_blockers(config):
+        # Rule 914: a kept failure of what blocks a pair is judged by the value that the merge of this look reads.
         if json.dumps(blockers, sort_keys=True) != db.read_of(sides.name, BLOCKERS_READ)[0]:
             look.since[BLOCKERS_READ] = (json.dumps(blockers, sort_keys=True), None)
         blocked = syncplan.blocking(replace(so_far, blockers=blockers), reading, syncplan.sets(so_far, reading))
@@ -1758,8 +1759,9 @@ def read_relations(sides: Sides, world: World) -> tuple[dict[str, str | None], d
 def read_parents(sides: Sides, twins: Mapping[str, Remote], answers: Mapping[str, str | None], spelled: Mapping[str, str]) -> dict[str, str | None]:
     """Rule 904: the parent of each twin of the pairs whose parent a plan of the World merges
     (`syncplan.kin_pairs`), which are the `twins` given, each with the issue on GitHub that it is, of what GitHub
-    answered for their node ids, `answers`: those that a sync run merges, and each pair in no sync set that the plan takes off the
-    board, whose twin the look gives all the same (rule 881). Each is given by the address its twin field names:
+    answered for their node ids, `answers`: those that a sync run merges, and each pair in no sync set that the
+    plan takes off the board, whose twin the look gives all the same (rule 881). Each is given by the address its
+    twin field names:
     the address of that parent, None for a twin that is a sub-issue of none. Linking and unlinking move no update
     time on GitHub, so no list of a look shows a changed relation: the look of a sync config that syncs the
     children of an issue asks at every look, by the node ids of the twins, `syncgithub.NODES` in a request, and

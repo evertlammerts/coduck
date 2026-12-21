@@ -266,6 +266,27 @@ def test_an_issue_read_by_its_number_names_its_parent_and_its_tag_moves_with_the
     assert len({first.etag, freed.etag, moved.etag}) == 3
 
 
+def test_the_tag_of_an_issue_moves_when_it_gains_or_loses_a_sub_issue(sync):
+    """Rule 874: the answer of the stand-in for an issue holds the count of its sub-issues, as that of GitHub does,
+    so its tag moves when the issue gains a sub-issue, which was seen on GitHub some seconds after a link, and when
+    it loses one, which was not seen there, while its update time stays. Asked again with the tag of the new
+    answer, the issue is answered as not modified."""
+    parent = hub(sync)
+    github = syncgithub.GitHub()
+
+    first = github.issue(parent, None)
+    under = child(sync, "Under it")
+    gained = github.issue(parent, first.etag)
+    same = github.issue(parent, gained.etag)
+    sync.github.unlink(under)
+    lost = github.issue(parent, gained.etag)
+
+    assert [read.kind for read in (first, gained, same, lost)] == ["ok", "ok", "same", "ok"]
+    assert first.etag != gained.etag and gained.etag != lost.etag and None not in (first.etag, gained.etag, lost.etag)
+    assert first.issue is not None and gained.issue is not None and lost.issue is not None
+    assert first.issue.updated == gained.issue.updated == lost.issue.updated
+
+
 def test_an_issue_is_linked_under_a_parent_and_unlinked_by_the_node_ids_of_the_two(sync):
     """Rule 875: a link names the parent issue and the sub-issue by their node ids, puts the issue at the end of
     the sub-issues, and answers the parent it has then; it moves the update time of neither. GitHub refuses the
@@ -630,6 +651,43 @@ def as_a_rule_orders(noted: list[Noted]) -> tuple[Noted, list[Noted], list[Noted
     return noted[0], reads, sorted((one for one in noted[1:] if one[0] not in ("issue", LIST)), key=str)
 
 
+def test_a_look_reads_the_parent_issue_anew_once_after_it_gained_or_lost_a_sub_issue(sync, isolated, tmp_path):
+    """Rule 874: where the tag of the parent issue moves when it gains or loses a sub-issue, as in the stand-in,
+    the look after such a change reads the parent issue anew, by a request that counts, and the list with it. For
+    the sync runs that happens once: the sync run keeps the new tag, and the look after it sends its two
+    conditional reads, each answered as not modified. A plan keeps no tag, so every plan after the change reads
+    the parent issue anew until a sync run kept it. So it is after a link that a colleague made, after an unlink,
+    and after a link of the sync run itself, which the look of its next round finds."""
+    hub(sync)
+    child(sync, "From work")
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ())
+    report(sync, tmp_path)
+    anew = [QUIET[0], ("issue", PARENT, 200), (LIST, PARENT, 200)]
+
+    def looks(count: int = 1) -> list[list[Noted]]:
+        return [look_of_a_plan(sync, tmp_path)[1][:3] for _ in range(count)]
+
+    before_any = looks()
+    another = child(sync, "Another")
+    gained = looks(2)
+    report(sync, tmp_path)
+    kept_gained = looks()
+    sync.github.unlink(another)
+    lost = looks(2)
+    report(sync, tmp_path)
+    kept_lost = looks()
+    edited(store, {BOARD_FILE: board("2-from-work", "1-fold-accents")})
+    before = len(sync.github.requests())
+    own = report(sync, tmp_path)
+    of_parent = [one.status for one in sent(sync, before, "issue") if one.address == PARENT]
+    kept_own = looks()
+
+    assert (before_any, kept_gained, kept_lost, kept_own) == ([QUIET], [QUIET], [QUIET], [QUIET])
+    assert (gained, lost) == ([anew] * 2, [anew] * 2)
+    assert [one.op for one in sent(sync, before, *LINKS)] == [ASK, LINK] and len(own["created"]["github"]) == 1
+    assert of_parent == [304, 200]
+
+
 def test_a_look_asks_what_github_can_take_of_an_assignee_and_a_milestone_once_in_the_hour(sync, isolated, tmp_path):
     """Rules 874 and 895, with 780 to 782: an issue on the board that holds an assignee and a milestone has GitHub
     asked, beside the two conditional reads, whether that login can be assigned and which milestones there are,
@@ -875,6 +933,42 @@ def test_new_registers_a_project_sync_with_a_parent_issue_and_writes_nothing(syn
     assert f"  on GitHub        https://github.com/{WORK}/issues/1" in ran.out.splitlines()
     assert [(one["name"], one["kind"], one["local"], one["github"], one["retired"]) for one in listed] == [(NAME, "project", PROJECT, parent, True), ("epic2", "project", PROJECT, parent, False)]
     assert (sf.main(store), sync.github.holds()) == (before_local, before)
+
+
+def test_new_sends_each_of_its_reads_once_for_a_parent_issue(sync, isolated, tmp_path):
+    """Rule 893: new reads GitHub for its checks and then for the plan of a first sync run that it prints, and a
+    request that reads one thing by its name is sent once for the two: the checks read the login, the parent
+    issue, the issue statuses of its repository and that repository, and the plan, whose look asks for the login
+    and reads the parent issue by its number again, with no tag since the database holds none, sends the list of
+    the sub-issues alone."""
+    parent = hub(sync)
+    child(sync, "From work")
+    seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+
+    ran = sync.run(tmp_path, "gh", "sync", "new", NAME, sync.written(NAME, parent_config()))
+
+    assert (ran.status, ran.err, [row["name"] for row in syncdb.Db().configs()]) == (0, "", [NAME])
+    assert came(sync, 0) == [("user", None, 200), ("issue", parent, 200), ("statuses", None, 200), ("repository", None, 200), (LIST, parent, 200)]
+
+
+def test_new_with_r_sends_the_conditional_read_of_a_parent_issue_whose_tag_the_database_holds(sync, isolated, tmp_path):
+    """Rule 893: the call that new holds for its checks and its plan sends every read that carries a tag. After a
+    sync run of the sync config that the new one takes the place of, the database holds the tag of the parent
+    issue. So the checks read the parent issue with no tag, and the look of the plan sends the conditional read of
+    it that every look sends, which GitHub answers as not modified: the parent issue is asked for twice. The login,
+    the issue statuses and the repository are sent once, and the look goes on with the list of the sub-issues."""
+    parent = hub(sync)
+    child(sync, "From work")
+    started(sync, isolated, {}, ())
+    report(sync, tmp_path)
+    before = len(sync.github.requests())
+
+    ran = sync.run(tmp_path, "gh", "sync", "new", "-r", NAME, "epic2", sync.written("epic2", parent_config()))
+
+    noted = [(one.op, one.address, one.status, "if-none-match" in one.headers) for one in sent(sync, before)]
+    assert (ran.status, ran.err, [(row["name"], row["retired"] is not None) for row in syncdb.Db().configs()]) == (0, "", [(NAME, True), ("epic2", False)])
+    assert noted[:5] == [("user", None, 200, False), ("issue", parent, 200, False), ("statuses", None, 200, False), ("repository", None, 200, False), ("issue", parent, 304, True)]
+    assert noted[5][:2] == (LIST, parent) and [one[:2] for one in noted].count(("issue", parent)) == 2
 
 
 def test_a_new_sub_issue_arrives_on_the_board_and_one_that_is_unlinked_leaves_it(sync, isolated, tmp_path):
@@ -1367,6 +1461,28 @@ def test_a_twin_that_is_no_sub_issue_of_the_parent_any_more_is_not_reported_as_p
     assert held_pair is not None and held_pair.base[SLOT] == Base(False, False)
     assert (sync.github.parent_of(twin), sync.github.sub_issues(parent), sf.file_at(store, BOARD_FILE)) == (other if moved else None, [], board())
     assert never_replaces(sync) and sync.github.unsent() == []
+
+
+def test_the_file_status_marks_no_step_of_the_board_that_sent_nothing(sync, isolated, tmp_path):
+    """Rules 756 and 891: the file STATUS of the folder of open items holds a line for each thing a sync run did. A
+    step of the board that is done and sent nothing, since it found the twin as it was to leave it, did nothing:
+    it gets no mark there, as it is in no list of the report, while the link that was sent is marked as a write of
+    projects to GitHub."""
+    parent = hub(sync)
+    linked, sent_for = sync.github.issue(WORK, "Fold accents", status="Todo"), sync.github.issue(WORK, "Sort by date", status="Todo")
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", twin=linked), "2-sort-by-date": issue("Sort by date", twin=sent_for)}, ("1-fold-accents", "2-sort-by-date"))
+    # The first twin is a sub-issue of the parent issue already, and the first list of the sub-issues lacks it, as
+    # one that GitHub lists some seconds late: the look plans its link, and the step finds the twin linked.
+    with sync.github.changing() as held:
+        held["issues"][linked]["parent"], held["issues"][linked]["linked"] = held["issues"][parent]["node_id"], 1
+        held["late"] = {linked: 1}
+
+    found = report(sync, tmp_path)
+
+    assert membership(found) == ([{"local": "2-sort-by-date", "github": sent_for, "attribute": "projects", "from": False, "to": True}], [])
+    assert steps_logged("put-in") == [("begun", None), ("done", "the twin was a sub-issue of the parent issue already, so nothing was sent"), ("begun", None), ("done", None)]
+    assert (Path(found["folder"]) / "STATUS").read_text() == f"> 2-sort-by-date {sent_for} projects\n"
+    assert [one.op for one in sent(sync, 0, *LINKS)] == [ASK, ASK, LINK]
 
 
 def test_a_filter_that_passes_some_sub_issues_is_applied_by_the_sync_and_sends_nothing(sync, isolated, tmp_path):

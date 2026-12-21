@@ -4,7 +4,8 @@ moved, within a quarter of a second of a write of CoDuck's and within three seco
 refs of issues and the review refs. A change of an issue is a commit on main that changed its file, or a commit on its
 comments ref; a change of a project is a commit on main that changed its file, its comments being watched by no kind;
 a change of a review is a commit on its ref that wait counts as news. The watch writes nothing, reads the state
-repository alone, and runs until it is interrupted or its output is closed."""
+repository alone, and runs until it is interrupted or its output is closed. What it knows of an output whose reader
+went, every command shares, rule 910: Quiet, closed, silenced and finished."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TextIO
+from typing import IO, Any, TextIO
 
 from coduck import actions, assets, common, git, issues, review
 from coduck import state as store
@@ -305,10 +306,51 @@ def attached_in(commit: Commit) -> list[tuple[str, str, str]]:
     return [owner for owner in added if owner[0] in ("issues", "reviews", assets.BRANCHES)]
 
 
-def closed(out: TextIO) -> bool:
-    """Whether the output is closed: a stream closed here, or a pipe, socket or terminal whose other side has gone,
-    which the system tells without a write."""
-    if out.closed:
+class Quiet:
+    """Rule 910: the standard output or the standard error of a command while the command runs, or the bytes under
+    one. A write or a flush that finds the reader gone silences the stream and counts as made, so that the command
+    goes on to its end with the lines of that stream dropped; `gone` says ever after that the reader went, which
+    closed answers by. Everything else is the stream's own."""
+
+    def __init__(self, stream: Any, whole: Quiet | None = None) -> None:
+        self.stream, self.whole, self.gone = stream, whole, False
+
+    def write(self, data: str | bytes) -> int:
+        try:
+            return self.stream.write(data)
+        except BrokenPipeError:
+            self.went()
+            return len(data)
+
+    def flush(self) -> None:
+        try:
+            self.stream.flush()
+        except BrokenPipeError:
+            self.went()
+
+    def went(self) -> None:
+        silenced(self.stream)
+        self.gone = True
+        if self.whole is not None:
+            self.whole.gone = True
+
+    @property
+    def buffer(self) -> Quiet:
+        return Quiet(self.stream.buffer, self.whole or self)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stream, name)
+
+
+def quiet(out: TextIO | Quiet) -> Quiet:
+    """The output as a Quiet, itself where it is one already, as the standard output of a command is."""
+    return out if isinstance(out, Quiet) else Quiet(out)
+
+
+def closed(out: TextIO | Quiet) -> bool:
+    """Whether the output is closed: a stream closed here, one that a write found its reader gone from (Quiet), or
+    a pipe, socket or terminal whose other side has gone, which the system tells without a write."""
+    if out.closed or (isinstance(out, Quiet) and out.gone):
         return True
     try:
         number = out.fileno()
@@ -339,27 +381,57 @@ if sys.platform == "darwin":
             queue.close()
 
 
-def told(out: TextIO, found: Iterator[dict]) -> bool:
+def silenced(out: IO) -> None:
+    """Rule 910: turns an output whose reader went to the null device, where what the stream still buffers and
+    every later write are dropped, since each would fail again, the last when the interpreter flushes the stream on
+    its way out. A stream that is closed here or stands on no descriptor has nothing to turn."""
+    try:
+        number = out.fileno()
+    except (OSError, ValueError):
+        return
+    null = os.open(os.devnull, os.O_WRONLY)
+    # A descriptor that was closed under the stream is free, so the null device may have been opened as it.
+    if null != number:
+        try:
+            os.dup2(null, number)
+        finally:
+            os.close(null)
+
+
+def finished(out: TextIO | None) -> None:
+    """Rule 910: writes what the stream of a command that ended still holds, as the interpreter would on its way
+    out, and silences the stream where its reader went, so that the interpreter says nothing of it. Any other
+    failure of the write is left to the interpreter."""
+    if out is None or out.closed:
+        return
+    try:
+        out.flush()
+    except BrokenPipeError:
+        silenced(out)
+    except (OSError, ValueError):
+        return
+
+
+def told(out: Quiet, found: Iterator[dict]) -> bool:
     """Writes each line as one object of JSON, flushed at once; False once the output is closed."""
     try:
         for each in found:
             out.write(json.dumps(each, ensure_ascii=False) + "\n")
             out.flush()
-    except BrokenPipeError:
-        # What the stream still buffers would fail again when the interpreter flushes it on its way out.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), out.fileno())
-        return False
+            if out.gone:
+                return False
     except ValueError:
         return False
     return True
 
 
-def run(filters: Filters, out: TextIO) -> int:
+def run(filters: Filters, printed: TextIO | Quiet) -> int:
     """Rules 203, 209 and 423: prints the lines of the changes since filters.since, when it gives a time, then of each
     change as it happens, until it is interrupted, which answers 130, or its output is closed, which answers 0. It
     reads the signal of a change every PAUSE seconds and looks at the refs when it moved, and every FALLBACK seconds
     for a ref moved by hand. A state repository that cannot be read is refused as a read refuses it; one that is not
     there yet is watched for."""
+    out = quiet(printed)
     try:
         # Read before the refs, so that a write this value misses moved its ref after they were listed.
         moved, looked = common.signalled(), time.monotonic()

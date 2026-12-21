@@ -53,11 +53,14 @@ Sub-issues are as GitHub was seen to have them, rule 874: an issue has one paren
 sub-issues of an issue holds each as a whole issue in the form of the REST API, pull requests among them, in the
 order in which they were added, in pages by number, and takes no filter; a sub-issue names its parent in its own
 JSON, so its tag moves when it is linked and when it is unlinked, as the tag of GitHub was seen to move for each
-(rule 890), while the JSON of the parent holds nothing of its sub-issues, so its tag stays;
-linking and unlinking move the update time of neither. GraphQL answers the parent of an issue by
-its node id, and the parent of each issue of several node ids as it answers their update times, rule 904: null and
-an error of the type NOT_FOUND for an id that names nothing, and an object with no field for a pull request. It
-links an issue under a parent by the two node ids, and refuses a link with one error of the type
+(rule 890). The JSON of an issue holds the count of its sub-issues, `sub_issues_summary`, of which the stand-in
+holds `total` alone, so the tag of an issue moves when it gains or loses a sub-issue, and with it the tag of a list
+that holds the issue. On GitHub the tag of a parent was seen to move some seconds after it gained a sub-issue,
+in one check later than that count, and was not looked at for one taken out; the stand-in moves it at once, with
+the count, for both. Linking and unlinking move the update time of neither. GraphQL answers the parent of an
+issue by its node id, and the parent of each issue of several node ids as it answers their update times, rule
+904: null and an error of the type NOT_FOUND for an id that names nothing, and an object with no field for a pull
+request. It links an issue under a parent by the two node ids, and refuses a link with one error of the type
 VALIDATION, in the words GitHub was seen to give each: for an issue that is a sub-issue of that parent already,
 for one that has another parent, and for one that the parent is itself a sub-issue of, at any depth. It unlinks an
 issue, with the same success for one that has no parent. An unlink of an issue that is a sub-issue of another parent
@@ -67,7 +70,7 @@ While a lag of links is set, the next lists of a parent lack an issue that a req
 GitHub shows a write only some seconds after it was made, and the next answers about the parents of issues by their
 node ids name no parent for it. Whether GitHub answers that query late after a link was not seen: the stand-in does
 so that the tests hold the sync to the seconds for which it takes its own write as made (rule 904).
-What blocks an issue is as GitHub was seen to have it, rules 912 and 913: an issue is blocked by any number of
+What blocks an issue is as GitHub was seen to have it, rules 915 and 916: an issue is blocked by any number of
 issues, and adding or removing one moves the update time of neither. GraphQL answers the issues that block each
 issue of several node ids, in the query that asks for its parent or in one of that kind which asks for nothing
 else: as many of them as the query names, in the order in which they were added, each with its id, its number and
@@ -177,11 +180,11 @@ NOT_LINKED = "Failed to add sub-issue #{child} to parent #{parent}. "
 DUPLICATE = "Issue may not contain duplicate sub-issues and Sub issue may only have one parent"
 ONE_PARENT = "Sub issue may only have one parent"
 CIRCULAR = "Sub issue may not create a circular dependency"
-# Rule 913: what GitHub answers a blocker that it refuses: one that the issue has already, and one that the issue
+# Rule 916: what GitHub answers a blocker that it refuses: one that the issue has already, and one that the issue
 # itself blocks.
 BLOCKED_ALREADY = "An error occurred while adding the blocking issue to the issue. Validation failed: Target issue has already been taken"
 BLOCKED_IN_A_CYCLE = "Validation failed: this dependency would create a cycle where the target is already blocked by the source"
-# Rule 912: how many of the issues that block an issue a query asks for.
+# Rule 915: how many of the issues that block an issue a query asks for.
 FIRST = re.compile(r"blockedBy\(first: ([0-9]+)")
 ITEM_KINDS = ("ISSUE", "PULL_REQUEST", "DRAFT_ISSUE", "REDACTED")
 # Rule 860: a query of the items of a GitHub Project as words with blanks between them, in which quotes keep a
@@ -437,7 +440,9 @@ def delete_comment(hub: dict, number: int) -> None:
 
 def transfer(hub: dict, address: str, repo: str, raw: bool) -> str:
     """Moves the issue to the repository, where it gets a new number and keeps its node id, its comments and its
-    items; its old address answers with the issue at its new place, or raw with 301."""
+    items; its old address answers with the issue at its new place, or raw with 301. That it keeps its node id is
+    not what GitHub was seen to do: a check of a transfer there showed a new node id. The stand-in keeps it, so
+    that the tests hold the sync to what it does where an issue is known again by its node id."""
     issue = hub["issues"][address]
     held = hub["repos"][repo]
     number, held["next"] = held["next"], held["next"] + 1
@@ -459,7 +464,8 @@ def delete_issue(hub: dict, address: str) -> None:
 
 def link(hub: dict, parent: str, child: str) -> None:
     """Makes the issue or the pull request at the address a sub-issue of the parent, at the end of its sub-issues,
-    as a colleague does on GitHub. It moves the update time of neither."""
+    as a colleague does on GitHub. It moves the update time of neither, and the tag of both: the child names its
+    parent, and the parent holds the count of its sub-issues."""
     issue = hub["issues"][child]
     issue["parent"], issue["linked"] = hub["issues"][parent]["node_id"], numbered(hub)
 
@@ -553,6 +559,7 @@ def issue_json(hub: dict, address: str) -> dict:
         "created_at": issue["created_at"],
         "updated_at": issue["updated_at"],
         "body": issue["body"],
+        "sub_issues_summary": {"total": len(sub_issues(hub, address))},
     }
     above = node_issue(hub, issue.get("parent")) if issue.get("parent") else None
     if above is not None:
@@ -781,7 +788,7 @@ def named(hub: dict, address: str) -> dict:
 
 
 def blocked_by(hub: dict, address: str, query: str, start: int = 0) -> dict:
-    """Rule 912: the issues that block an issue as GraphQL lists them: as many as the query names, from the one at
+    """Rule 915: the issues that block an issue as GraphQL lists them: as many as the query names, from the one at
     `start`, each as `named` gives it, whether there are more, and the cursor of the page after, the place of its
     first issue."""
     asked = FIRST.search(query)
@@ -797,7 +804,7 @@ def parents(hub: dict, ids: Sequence[object], query: str = "parent {") -> tuple[
     number and the repository of that parent, or null for an issue that is a sub-issue of none; of a pull request
     an object with no field; and null for an id that names nothing, with an error of the type NOT_FOUND beside the
     data. An issue that a request linked while a lag of links is set is answered with no parent, the times that
-    the lag names. Rule 912: the node holds what the query asks for: the parent, the issues that block the issue,
+    the lag names. Rule 915: the node holds what the query asks for: the parent, the issues that block the issue,
     or both."""
     nodes: list[dict | None] = []
     errors = []

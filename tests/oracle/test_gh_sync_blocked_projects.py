@@ -1,4 +1,4 @@
-"""Rules 910 to 913: what blocks an issue in a project sync. The pairs of a project sync are the issues on the board
+"""Rules 913 to 916: what blocks an issue in a project sync. The pairs of a project sync are the issues on the board
 of its project, so what blocks an issue is synced between them, with a GitHub Project and with a parent issue alike:
 a blocker that does not stand on the board is no pair, stays on its side and is never removed, since a relation
 never brings an issue into a sync set. A project sync that does not name `blocked-by` plans, sends and prints what
@@ -162,7 +162,7 @@ def blockers_of(store: Path, name: str) -> list[str]:
 
 
 def test_with_a_github_project_what_blocks_an_issue_is_synced_between_the_issues_on_the_board(sync, isolated, tmp_path):
-    """Rule 911: the pairs of a project sync are the issues on the board. A blocker of a board issue that stands on
+    """Rule 914: the pairs of a project sync are the issues on the board. A blocker of a board issue that stands on
     the board itself blocks the twin too, both items of the GitHub Project; one that does not stand on the board
     is not reached, though it has a twin: nothing is written for it and it gets no item. A blocker that a colleague
     removes on GitHub is removed locally, and the one that is no pair stays."""
@@ -190,7 +190,7 @@ def test_with_a_github_project_what_blocks_an_issue_is_synced_between_the_issues
 
 
 def test_with_a_parent_issue_what_blocks_an_issue_is_synced_between_the_issues_on_the_board(sync, isolated, tmp_path):
-    """Rules 911 and 912: in a project sync with a parent issue the pairs are the issues on the board, and what
+    """Rules 914 and 915: in a project sync with a parent issue the pairs are the issues on the board, and what
     blocks one of them is synced as for any pair: the board says nothing of blockers. The pair of the project and
     its parent issue has no `blocked-by`, and the parent issue is asked about by no request for it. With the
     children too, one request asks for the parent of each twin and for what blocks it."""
@@ -213,7 +213,7 @@ def test_with_a_parent_issue_what_blocks_an_issue_is_synced_between_the_issues_o
     assert sync.github.unsent() == []
 
 
-# ==== rule 910: a project sync that does not name blocked-by
+# ==== rule 913: a project sync that does not name blocked-by
 
 
 def without_blocked_by(sync: gs.Sync, isolated, mode: str, relations: str) -> tuple[Path, dict[str, str]]:
@@ -233,7 +233,7 @@ def without_blocked_by(sync: gs.Sync, isolated, mode: str, relations: str) -> tu
 @pytest.mark.parametrize("relations", ["", CHILDREN], ids=["no relation", "the children alone"])
 @pytest.mark.parametrize("mode", ["project", "parent"], ids=["with a GitHub Project", "with a parent issue"])
 def test_a_project_sync_that_does_not_name_blocked_by_asks_nothing_of_it_and_syncs_none(sync, isolated, tmp_path, mode, relations):
-    """Rule 910: on a state that holds blockers on both sides, a project sync that does not name `blocked-by`
+    """Rule 913: on a state that holds blockers on both sides, a project sync that does not name `blocked-by`
     plans, sends and prints what it did before, in both of its modes, with no relation and with the children
     alone: its plan holds no step, no request asks what blocks a twin or writes it, the request for the parents of
     one that syncs the children is the one it was, for the twins on the board, the local blockers and those on
@@ -260,7 +260,7 @@ def test_a_project_sync_that_does_not_name_blocked_by_asks_nothing_of_it_and_syn
 
 
 def test_the_sync_base_of_what_blocks_an_issue_is_kept_for_each_sync_config_apart(sync, isolated, tmp_path):
-    """Rule 911: which issues are pairs differs between the sync configs of a local issue store, so the sync base
+    """Rule 914: which issues are pairs differs between the sync configs of a local issue store, so the sync base
     of `blocked-by` is kept for each sync config, under its name. A product sync and a project sync of the same
     issues each merge the set for the first time by themselves: the one that runs first adds the blocker to the
     twin, and the other finds both sides equal and takes that as its own sync base, with no request that writes.

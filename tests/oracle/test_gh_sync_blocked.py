@@ -1,4 +1,4 @@
-"""Rules 910 to 914: what blocks an issue, synced with the issues that block its twin. A sync config that names
+"""Rules 913 to 917: what blocks an issue, synced with the issues that block its twin. A sync config that names
 `blocked-by` among its `relations` keeps, for its pairs, a local issue blocked by another exactly where its twin is
 blocked by the twin of the other: the sync attribute `blocked-by` of the pair, a set that is merged by its members
 against a sync base which is kept for the sync config. A look asks GitHub for the issues that block each twin of its
@@ -200,11 +200,11 @@ def last_entry(word: str) -> tuple[str, str | None]:
     return entry["result"], entry["answer"]
 
 
-# ==== rule 910: the sync config
+# ==== rule 913: the sync config
 
 
 def test_a_sync_config_names_each_of_the_two_relations_without_the_other():
-    """Rule 910: `relations` under `[sync]` takes `blocked-by` beside `children`, each without the other, for a
+    """Rule 913: `relations` under `[sync]` takes `blocked-by` beside `children`, each without the other, for a
     product and for a project of CoDuck; a sync config that names neither syncs none. The format stays 1, the two
     are the relations this version takes, and `blocked-by` is no sync attribute of `fields`. A folder of files is
     refused whichever relation it names, in words that name the key."""
@@ -224,7 +224,7 @@ def test_a_sync_config_names_each_of_the_two_relations_without_the_other():
 
 
 def test_new_refuses_blocked_by_for_a_folder_of_files_and_registers_it_for_coduck(sync, isolated, tmp_path):
-    """Rule 910: coduck gh sync new takes a sync config that syncs what blocks the issues of CoDuck, and refuses
+    """Rule 913: coduck gh sync new takes a sync config that syncs what blocks the issues of CoDuck, and refuses
     one for a folder of files before it asks GitHub anything."""
     gs.seeded(isolated)
     sync.github.repo(WORK)
@@ -241,7 +241,7 @@ def test_new_refuses_blocked_by_for_a_folder_of_files_and_registers_it_for_coduc
 
 
 def test_setup_offers_blocked_by_where_it_asks_which_relations_are_synced(monkeypatch, capsys):
-    """Rule 910: where the user makes a choice of what is synced, for issues in CoDuck, setup asks which relations
+    """Rule 913: where the user makes a choice of what is synced, for issues in CoDuck, setup asks which relations
     between issues are synced and names both; the answer enters the sync config as `relations`, in the order
     typed."""
     setup = synccommands.Setup()
@@ -256,11 +256,11 @@ def test_setup_offers_blocked_by_where_it_asks_which_relations_are_synced(monkey
     assert setup.config().relations == frozenset({"children", "blocked-by"})
 
 
-# ==== rules 912 and 913: the side of GitHub, and the stand-in
+# ==== rules 915 and 916: the side of GitHub, and the stand-in
 
 
 def test_what_blocks_issues_is_asked_by_their_node_ids_with_their_parents_or_alone(sync):
-    """Rule 912: one query of GraphQL names up to a hundred node ids and answers, for each, the issues that block
+    """Rule 915: one query of GraphQL names up to a hundred node ids and answers, for each, the issues that block
     it, each with its node id and its address, in the order GitHub gives them: with the parent of each, in the
     request that asks for the parents, or alone, in one request of that kind. 130 issues take two requests. An id
     that names no issue any more and one that names a pull request are in no answer, and no issue and no list is
@@ -297,7 +297,7 @@ def test_what_blocks_issues_is_asked_by_their_node_ids_with_their_parents_or_alo
 
 
 def test_an_issue_that_more_than_fifty_issues_block_is_asked_about_by_itself(sync):
-    """Rule 912: the request for the issues of node ids asks for the first fifty that block each, with whether
+    """Rule 915: the request for the issues of node ids asks for the first fifty that block each, with whether
     there are more. An issue with more is asked about by itself, in pages of a hundred after a cursor, and every
     one of its blockers is given; one with fifty or fewer costs no further request."""
     sync.github.repo(WORK)
@@ -322,7 +322,7 @@ def test_an_issue_that_more_than_fifty_issues_block_is_asked_about_by_itself(syn
 
 
 def test_a_blocker_is_added_and_removed_by_the_node_ids_of_the_two_issues(sync):
-    """Rule 913: `addBlockedBy` and `removeBlockedBy` name the issue and its blocker by their node ids. GitHub
+    """Rule 916: `addBlockedBy` and `removeBlockedBy` name the issue and its blocker by their node ids. GitHub
     refuses a blocker that the issue has already and one that the issue itself blocks, each in its own words, and
     answers the removal of a blocker that the issue does not have as done. Neither moves an update time."""
     sync.github.repo(WORK)
@@ -347,7 +347,7 @@ def test_a_blocker_is_added_and_removed_by_the_node_ids_of_the_two_issues(sync):
 
 
 def test_the_stand_in_takes_a_blocker_that_closes_a_cycle_of_three_issues(sync):
-    """Rule 913: GitHub was seen to refuse a blocker of an issue that the blocker is blocked by, and to take one
+    """Rule 916: GitHub was seen to refuse a blocker of an issue that the blocker is blocked by, and to take one
     that closes a longer cycle, and the stand-in does the same: of three issues that block each other in a ring,
     the third blocker is taken, and the one that would make two of them block each other is refused."""
     sync.github.repo(WORK)
@@ -375,7 +375,7 @@ def answering(changed) -> syncgithub.GitHub:
 
 
 def test_a_page_of_blockers_that_names_a_cursor_already_sent_is_refused(sync):
-    """Rule 912: the blockers of one issue are read page by page, each after the cursor that the answer before it
+    """Rule 915: the blockers of one issue are read page by page, each after the cursor that the answer before it
     named. An answer that names a cursor which was sent already would never end the read, so it is refused."""
     sync.github.repo(WORK)
     with sync.github.changing() as hub:
@@ -396,7 +396,7 @@ def test_a_page_of_blockers_that_names_a_cursor_already_sent_is_refused(sync):
 
 
 def test_an_issue_that_is_gone_when_it_is_asked_about_by_itself_has_no_answer(sync):
-    """Rule 912: an issue that more than fifty issues block is asked about by itself. One that was deleted between
+    """Rule 915: an issue that more than fifty issues block is asked about by itself. One that was deleted between
     the request for the twins and that one has no answer, as an id that the first request could not resolve has
     none: it is in neither answer, the other issues are, and the look goes on."""
     sync.github.repo(WORK)
@@ -423,7 +423,7 @@ def test_an_issue_that_is_gone_when_it_is_asked_about_by_itself_has_no_answer(sy
 
 @pytest.mark.parametrize("write", ["add_blocker", "remove_blocker"])
 def test_a_write_of_a_blocker_that_is_answered_with_other_issues_has_failed(sync, write):
-    """Rule 913: the answer to `addBlockedBy` and to `removeBlockedBy` names the issue and its blocker. One that
+    """Rule 916: the answer to `addBlockedBy` and to `removeBlockedBy` names the issue and its blocker. One that
     names other issues than were sent is a write that failed."""
     sync.github.repo(WORK)
     p, c, x = (sync.github.issue(WORK, title) for title in ("The list", "The height", "The width"))
@@ -441,7 +441,7 @@ def test_a_write_of_a_blocker_that_is_answered_with_other_issues_has_failed(sync
     assert (refusal.value.status, refusal.value.answer) == (422, "GitHub answered the write of a blocker with other issues than were sent")
 
 
-# ==== rule 912: what a look asks
+# ==== rule 915: what a look asks
 
 
 LOOKS = [
@@ -454,7 +454,7 @@ LOOKS = [
 
 @pytest.mark.parametrize(("relations", "ops", "with_parents"), [case[1:] for case in LOOKS], ids=[case[0] for case in LOOKS])
 def test_a_look_asks_for_what_blocks_each_twin_in_the_request_that_asks_for_its_parent(sync, isolated, tmp_path, relations, ops, with_parents):
-    """Rule 912: a look of a sync config that syncs `blocked-by` asks GitHub for the issues that block each twin of
+    """Rule 915: a look of a sync config that syncs `blocked-by` asks GitHub for the issues that block each twin of
     its pairs, by their node ids in the order of the local issues: in the request that asks for the parents, where
     it syncs the children too, and else in one request of that kind which asks for no parent. A sync config that
     syncs the children alone sends the request for the parents as it was, and one that syncs neither sends none."""
@@ -475,7 +475,7 @@ def test_a_look_asks_for_what_blocks_each_twin_in_the_request_that_asks_for_its_
 
 
 def test_a_look_asks_for_what_blocks_more_than_a_hundred_twins_a_hundred_in_a_request(sync, isolated, tmp_path):
-    """Rule 912: the twins of 101 pairs take two requests, of a hundred node ids and of one."""
+    """Rule 915: the twins of 101 pairs take two requests, of a hundred node ids and of one."""
     sync.github.repo(WORK)
     with sync.github.changing() as hub:
         made = [ghapi.make_issue(hub, WORK, f"Part {number}", status="Todo") for number in range(1, 102)]
@@ -491,7 +491,7 @@ def test_a_look_asks_for_what_blocks_more_than_a_hundred_twins_a_hundred_in_a_re
 
 
 def test_a_twin_that_more_than_fifty_issues_block_is_asked_about_by_itself_and_all_of_them_are_merged(sync, isolated, tmp_path):
-    """Rule 912: the look reads the first fifty issues that block each twin. A twin that more of them block is
+    """Rule 915: the look reads the first fifty issues that block each twin. A twin that more of them block is
     asked about by itself, so a blocker that stands after the fiftieth is merged as any other: the twin of a pair
     among them blocks the local issue too."""
     sync.github.repo(NOTES)
@@ -511,12 +511,12 @@ def test_a_twin_that_more_than_fifty_issues_block_is_asked_about_by_itself_and_a
     assert (blockers_of(store, P), base_of(P), len(sync.github.blocked_by(p)), found["created"], found["status"]) == ([C], held((C,), (c,)), 60, {"local": [], "github": []}, 0)
 
 
-# ==== rules 910 and 911: a sync config without blocked-by, and the first merge
+# ==== rules 913 and 914: a sync config without blocked-by, and the first merge
 
 
 @pytest.mark.parametrize("relations", ["", CHILDREN], ids=["no relation", "the children alone"])
 def test_a_sync_config_that_does_not_name_blocked_by_asks_nothing_of_it_and_syncs_none(sync, isolated, tmp_path, relations):
-    """Rule 910: on a state that holds blockers on both sides, a sync config that does not name `blocked-by` plans,
+    """Rule 913: on a state that holds blockers on both sides, a sync config that does not name `blocked-by` plans,
     sends and prints what it did before: its plan holds no step of a blocker, no request asks what blocks a twin or
     writes it, the request for the parents of a sync config that syncs the children is the one it was, the local
     blockers and those on GitHub stay as they are, and its report holds the lines it held before."""
@@ -548,7 +548,7 @@ FIRST = [
 
 @pytest.mark.parametrize(("locally", "on_github", "wrote", "listed", "blocking"), [case[1:] for case in FIRST], ids=[case[0] for case in FIRST])
 def test_the_first_sync_run_with_blocked_by_makes_each_side_hold_what_either_held(sync, isolated, tmp_path, locally, on_github, wrote, listed, blocking):
-    """Rule 911: the first sync run of a sync config that syncs `blocked-by` finds pairs with no sync base of it,
+    """Rule 914: the first sync run of a sync config that syncs `blocked-by` finds pairs with no sync base of it,
     and gives each side what either holds: a blocker that one side alone holds is added on the other, nothing is
     removed, nothing waits, and after it both sides hold the same, which is the sync base."""
     store, twins = family(sync, isolated, {P: locally})
@@ -564,11 +564,11 @@ def test_the_first_sync_run_with_blocked_by_makes_each_side_hold_what_either_hel
     assert (found["status"], found["open_items"], found["failures"], found["conflicts"]) == (0, [], [], [])
 
 
-# ==== rules 911 and 913: a product sync, in each direction
+# ==== rules 914 and 916: a product sync, in each direction
 
 
 def test_a_blocker_that_is_added_and_removed_locally_is_added_and_removed_on_github(sync, isolated, tmp_path):
-    """Rules 911 and 913: with a sync base, a blocker that was added to a local issue is added to its twin, by one
+    """Rules 914 and 916: with a sync base, a blocker that was added to a local issue is added to its twin, by one
     request that names the twin and the twin of the blocker by their node ids, and one that was removed is removed
     there. No step asks GitHub anything before it writes, and the report lists each write as pushed, with the
     blocker by its address."""
@@ -597,7 +597,7 @@ def test_a_blocker_that_is_added_and_removed_locally_is_added_and_removed_on_git
 
 
 def test_a_blocker_that_is_added_and_removed_on_github_is_added_and_removed_locally(sync, isolated, tmp_path):
-    """Rules 911 and 913: with a sync base, an issue that came to block a twin and is the twin of a pair blocks the
+    """Rules 914 and 916: with a sync base, an issue that came to block a twin and is the twin of a pair blocks the
     local issue too, added to its field `blocked-by` by the maker of coduck issue add under the name of the sync;
     one that blocks the twin no more is taken out of the field, by the maker of coduck issue remove. No request
     writes GitHub for it, and the report lists each write as pulled, with the blocker by its local name."""
@@ -623,7 +623,7 @@ def test_a_blocker_that_is_added_and_removed_on_github_is_added_and_removed_loca
 
 
 def test_a_blocker_added_on_each_side_in_one_look_stays_on_both(sync, isolated, tmp_path):
-    """Rule 911: the set is merged by its members. A blocker that was added locally and another that was added on
+    """Rule 914: the set is merged by its members. A blocker that was added locally and another that was added on
     GitHub since the last sync run both stay: the one is added to the twin and the other to the local issue, in
     one sync run, and nothing is a conflict."""
     store, twins = family(sync, isolated)
@@ -641,7 +641,7 @@ def test_a_blocker_added_on_each_side_in_one_look_stays_on_both(sync, isolated, 
 
 
 def test_a_blocker_that_is_no_pair_stays_on_its_side_and_is_never_removed(sync, isolated, tmp_path):
-    """Rule 911: a local blocker that the sync config does not pair, as one in the inbox with no twin, and an issue
+    """Rule 914: a local blocker that the sync config does not pair, as one in the inbox with no twin, and an issue
     on GitHub that blocks a twin and is the twin of no pair, as one in another repository, stay where they are:
     neither gets a counterpart, nothing is created, and neither is removed, also by the sync runs that add and
     remove a blocker which is a pair beside them."""
@@ -666,7 +666,7 @@ def test_a_blocker_that_is_no_pair_stays_on_its_side_and_is_never_removed(sync, 
 
 
 def test_a_local_issue_and_its_blocker_that_one_sync_run_creates_are_blocked_in_its_next_round(sync, isolated, tmp_path):
-    """Rule 913: the steps of `blocked-by` stand after the creates, and a pair that the sync run creates is no pair
+    """Rule 916: the steps of `blocked-by` stand after the creates, and a pair that the sync run creates is no pair
     of the plan that created it. A local issue and its blocker that have no twin yet both get one in the first
     round of a sync run, and the second round, which finds the two pairs, has the one twin blocked by the other."""
     sync.github.repo(WORK)
@@ -683,7 +683,7 @@ def test_a_local_issue_and_its_blocker_that_one_sync_run_creates_are_blocked_in_
 
 
 def test_a_sync_config_that_syncs_both_relations_carries_each_in_one_sync_run(sync, isolated, tmp_path):
-    """Rules 911 and 913: a sync config that names `children` and `blocked-by` merges the parent and the blockers
+    """Rules 914 and 916: a sync config that names `children` and `blocked-by` merges the parent and the blockers
     of each pair by themselves, from the one request of each look: a child is linked and a blocker is added in one
     sync run, the steps of the parent before those of the blockers, and each keeps a sync base of its own."""
     sync.github.repo(WORK)
@@ -702,11 +702,11 @@ def test_a_sync_config_that_syncs_both_relations_carries_each_in_one_sync_run(sy
     assert (found["status"], found["failures"], found["open_items"]) == (0, [], [])
 
 
-# ==== rule 911: the sync base keeps what the sides agree on, and a blocker that is no pair for a while
+# ==== rule 914: the sync base keeps what the sides agree on, and a blocker that is no pair for a while
 
 
 def test_a_blocker_that_was_removed_on_one_side_while_it_was_no_pair_does_not_come_back(sync, isolated, tmp_path):
-    """Rule 911: a blocker that left the sync sets is no pair of the looks that follow: nothing is merged for it,
+    """Rule 914: a blocker that left the sync sets is no pair of the looks that follow: nothing is merged for it,
     and the sync base keeps it. A colleague who removes it from the twin meanwhile changed GitHub's side alone, and
     nothing is written while the blocker is away. Once it is a pair again, the merge against that sync base takes
     it out of the local issue, as for any blocker that was removed on GitHub: it does not come back from the local
@@ -739,7 +739,7 @@ def test_a_blocker_that_was_removed_on_one_side_while_it_was_no_pair_does_not_co
 
 @pytest.mark.parametrize("what", ["transferred", "deleted"])
 def test_a_blocker_whose_twin_was_transferred_or_deleted_on_github_is_not_removed_locally(sync, isolated, tmp_path, what):
-    """Rules 911 and 912: GitHub names a blocker by the address it has now, and the look knows it by its node id.
+    """Rules 914 and 915: GitHub names a blocker by the address it has now, and the look knows it by its node id.
     A blocker whose twin was moved to another repository, and which the look still holds where it was, is the
     blocker it was: nothing is written. One whose twin was deleted is an id that the look's request cannot resolve,
     so it is no pair of that look on either side: the local issue stays blocked by it, the sync base keeps it, and
@@ -763,7 +763,7 @@ def test_a_blocker_whose_twin_was_transferred_or_deleted_on_github_is_not_remove
 
 
 def test_a_first_merge_whose_step_fails_keeps_what_both_sides_held_as_its_sync_base(sync, isolated, tmp_path):
-    """Rule 911: at the first merge of a pair the sync base takes the blockers that both sides hold already, before
+    """Rule 914: at the first merge of a pair the sync base takes the blockers that both sides hold already, before
     any step. So where a step of that merge fails, a blocker which both sides held and which a colleague removes
     from the twin later is removed locally, and does not come back as a blocker that only the local side holds."""
     store, twins = family(sync, isolated, {P: [C, Q]})
@@ -783,7 +783,7 @@ def test_a_first_merge_whose_step_fails_keeps_what_both_sides_held_as_its_sync_b
 
 
 def test_a_sync_base_takes_a_blocker_that_both_sides_added_though_a_step_of_its_pair_fails(sync, isolated, tmp_path):
-    """Rule 911: a blocker that both sides came to hold since the sync base needs no step, and the sync base takes
+    """Rule 914: a blocker that both sides came to hold since the sync base needs no step, and the sync base takes
     it before the steps of its pair, whatever becomes of them. So beside a blocker that GitHub refuses, one that
     both sides added and that a colleague removes from the twin later is removed locally, and is not added back
     to the twin."""
@@ -805,12 +805,12 @@ def test_a_sync_base_takes_a_blocker_that_both_sides_added_though_a_step_of_its_
     assert (blockers_of(store, P), sync.github.blocked_by(p), base_of(P)) == ([C], [], held())
 
 
-# ==== rule 911: a sync config that takes the place of another
+# ==== rule 914: a sync config that takes the place of another
 
 
 @pytest.mark.parametrize("synced", [True, False], ids=["the old one synced blocked-by", "the old one synced no relation"])
 def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept_of_the_blockers(sync, isolated, tmp_path, synced):
-    """Rule 911: the sync base and the failures of `blocked-by` are kept under the name of a sync config. coduck gh
+    """Rule 914: the sync base and the failures of `blocked-by` are kept under the name of a sync config. coduck gh
     sync new -r OLD hands those of OLD to the sync config that takes its place, where both sync `blocked-by`: so a
     blocker that a colleague removed on GitHub while OLD synced it is removed locally by the new one, and does not
     come back from the local side, and a failure that stays is no failure anew. Where OLD synced no relation there
@@ -842,11 +842,11 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
     assert sync.github.unsent() == []
 
 
-# ==== rule 914: what GitHub refuses
+# ==== rule 917: what GitHub refuses
 
 
 def test_a_cycle_that_github_refuses_is_a_failure_that_stays_until_the_local_relation_changes(sync, isolated, tmp_path):
-    """Rule 914: two local issues that block each other are a cycle, which CoDuck lets stand. The first is carried
+    """Rule 917: two local issues that block each other are a cycle, which CoDuck lets stand. The first is carried
     to GitHub and GitHub refuses the blocker of an issue that the blocker is blocked by: that is a failure of
     `blocked-by` of its pair, with GitHub's words, kept for that one blocker. It stays while the local issue is
     blocked by that blocker and its twin is not, so the next sync run sends no request for it, and it goes once
@@ -873,7 +873,7 @@ def test_a_cycle_that_github_refuses_is_a_failure_that_stays_until_the_local_rel
 
 
 def test_a_longer_cycle_among_the_local_issues_is_carried_to_github_whole(sync, isolated, tmp_path):
-    """Rule 914: GitHub was seen to refuse a blocker of an issue that the blocker is blocked by, and to take a
+    """Rule 917: GitHub was seen to refuse a blocker of an issue that the blocker is blocked by, and to take a
     blocker that closes a longer cycle. So three local issues that block each other in a ring are carried whole:
     each twin is blocked by the next, nothing fails and nothing is left."""
     twins = family(sync, isolated, {P: [C], C: [X], X: [P]}, names=(P, C, X))[1]
@@ -887,7 +887,7 @@ def test_a_longer_cycle_among_the_local_issues_is_carried_to_github_whole(sync, 
 
 
 def test_a_failure_of_a_blocker_is_tried_again_after_a_retry_and_the_rest_of_its_pair_is_merged_meanwhile(sync, isolated, tmp_path):
-    """Rule 914: a failure is that of one blocker. While it stays, the other blockers of its pair are merged as
+    """Rule 917: a failure is that of one blocker. While it stays, the other blockers of its pair are merged as
     ever, so a blocker that came on GitHub meanwhile is added locally; a change on GitHub alone that would let the
     refused blocker through does not end the failure. coduck gh sync retry ISSUE blocked-by makes the next sync
     run merge that blocker again: it is sent once more, and GitHub takes it now."""
@@ -916,7 +916,7 @@ def test_a_failure_of_a_blocker_is_tried_again_after_a_retry_and_the_rest_of_its
 
 
 def test_a_blocker_that_github_refuses_does_not_keep_the_other_blockers_of_its_pair_back(sync, isolated, tmp_path):
-    """Rule 913: each step names one blocker, and a step that fails ends by itself. Of two blockers that a local
+    """Rule 916: each step names one blocker, and a step that fails ends by itself. Of two blockers that a local
     issue got, the one that GitHub refuses is a failure and the other is added, with the sync base of that one
     alone; and once the local relation of the first is removed, nothing is left to write."""
     store, twins = family(sync, isolated, {P: [C], C: [P, Q]})
@@ -934,7 +934,7 @@ def test_a_blocker_that_github_refuses_does_not_keep_the_other_blockers_of_its_p
 
 
 def test_a_refused_blocker_is_sent_once_in_a_sync_run_that_also_pulls_another_blocker_of_its_pair(sync, isolated, tmp_path):
-    """Rule 914: the failure of a blocker stays whatever else of the set changes. In one sync run that goes round
+    """Rule 917: the failure of a blocker stays whatever else of the set changes. In one sync run that goes round
     until nothing is left, a blocker that GitHub refuses and a blocker of the same pair that a colleague added on
     GitHub, which the same round adds locally: the refused one is sent once, the report holds one failure, and the
     round that follows sends nothing. The failure goes, with no request, once GitHub holds the blocker."""
@@ -958,7 +958,7 @@ def test_a_refused_blocker_is_sent_once_in_a_sync_run_that_also_pulls_another_bl
 
 
 def test_two_blockers_of_one_pair_that_github_refuses_are_two_failures_and_one_open_item(sync, isolated, tmp_path):
-    """Rule 914: each blocker that GitHub refuses is a failure of its own, kept with its own answer, and the pair
+    """Rule 917: each blocker that GitHub refuses is a failure of its own, kept with its own answer, and the pair
     is one open item of `blocked-by`. coduck gh sync retry ISSUE blocked-by tries every one of them again, each
     once."""
     twins = family(sync, isolated, {P: [Q, C]})[1]
@@ -982,11 +982,11 @@ def test_two_blockers_of_one_pair_that_github_refuses_are_two_failures_and_one_o
     assert kept_failures() == kept
 
 
-# ==== rule 913: a step whose answer was lost, and one that was cut off
+# ==== rule 916: a step whose answer was lost, and one that was cut off
 
 
 def test_a_block_whose_answer_was_lost_is_sent_again_and_its_refusal_is_taken_as_done(sync, isolated, tmp_path, monkeypatch, capsys):
-    """Rules 747 and 913: GitHub took the blocker of a step and its answer never came, so the step sends its
+    """Rules 747 and 916: GitHub took the blocker of a step and its answer never came, so the step sends its
     request again, and GitHub refuses a blocker that the issue has already. That refusal is the step done: the
     twin is blocked as the step was to leave it, by its own first request, so it is done with its sync base, the
     report lists it as pushed, and its last entry holds no answer."""
@@ -1040,7 +1040,7 @@ def losing_blocks(monkeypatch: pytest.MonkeyPatch, sync: gs.Sync, blocker: str, 
 
 
 def test_a_block_that_gets_no_answer_on_any_try_leaves_the_rest_of_its_pair_to_the_next_look(sync, isolated, tmp_path, monkeypatch, capsys):
-    """Rules 747 and 913: GitHub took the blocker of a step and no try of the step got an answer, so nobody knows
+    """Rules 747 and 916: GitHub took the blocker of a step and no try of the step got an answer, so nobody knows
     what the twin is blocked by: the step stays open, the other blocker of its pair is not sent in that round, and
     the sync run ends with 3. The next sync run reads both sides: it finds the twin blocked, ends the open step as
     made, lists it as pushed once, and sends the blocker that was left."""
@@ -1064,7 +1064,7 @@ def test_a_block_that_gets_no_answer_on_any_try_leaves_the_rest_of_its_pair_to_t
 
 
 def test_a_block_that_got_no_answer_is_taken_up_by_the_next_round_of_its_sync_run(sync, isolated, tmp_path, monkeypatch, capsys):
-    """Rules 747 and 913: a step whose request never reached GitHub got no answer on any try and stays open. A
+    """Rules 747 and 916: a step whose request never reached GitHub got no answer on any try and stays open. A
     later round of the same sync run, which another pair's write brought about, plans the same step: it takes the
     open step up, with no second step for that blocker, sends its request, and the step is done once and listed as
     pushed once."""
@@ -1086,10 +1086,11 @@ def test_a_block_that_got_no_answer_is_taken_up_by_the_next_round_of_its_sync_ru
 
 
 def test_a_block_that_finds_the_twin_blocked_by_that_issue_already_is_done_and_in_no_list(sync, isolated, tmp_path, monkeypatch):
-    """Rule 913: a blocker that a colleague added on GitHub between the look and the step is refused as one that
+    """Rule 916: a blocker that a colleague added on GitHub between the look and the step is refused as one that
     the issue has already. The twin is as the step was to leave it and no request of the step made it so: the step
     is done, with its sync base, says what it found as the answer of its last entry, and is in no list of the
-    report, so the sync run ends with 0."""
+    report, so the sync run ends with 0. Rule 891: the file STATUS of the folder of open items has no line for it
+    either, since it did nothing."""
     store, twins = family(sync, isolated)
     p, c = twins[P], twins[C]
     report(sync, tmp_path)
@@ -1107,11 +1108,12 @@ def test_a_block_that_finds_the_twin_blocked_by_that_issue_already_is_done_and_i
     assert writes_sent(sync, before) == [blocks(sync, p, c)]
     assert (status, of_blockers(found), found["failures"], found["open_items"]) == (0, ([], []), [], [])
     assert last_entry("block") == ("done", f"the twin was blocked by {c} already, so nothing was sent")
+    assert (Path(found["folder"]) / "STATUS").read_text() == ""
     assert (sync.github.blocked_by(p), base_of(P)) == ([c], held((C,), (c,)))
 
 
 def test_an_unblock_whose_answer_was_lost_is_sent_again_and_answered_as_done(sync, isolated, tmp_path, monkeypatch, capsys):
-    """Rules 747 and 913: GitHub answers the removal of a blocker that the issue does not have as done, so an
+    """Rules 747 and 916: GitHub answers the removal of a blocker that the issue does not have as done, so an
     `unblock` whose answer was lost is sent again and ends as any other: done, with its sync base, and listed as
     pushed."""
     store, twins = family(sync, isolated, {P: [C]})
@@ -1141,7 +1143,7 @@ def test_an_unblock_whose_answer_was_lost_is_sent_again_and_answered_as_done(syn
 
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_a_block_that_was_cut_off_is_made_once(sync, isolated, tmp_path, when):
-    """Rule 913: a sync run that stopped at the request which adds a blocker left its step open. The next sync run
+    """Rule 916: a sync run that stopped at the request which adds a blocker left its step open. The next sync run
     reads both sides and merges the set again: where GitHub took the blocker before the stop, the look finds it,
     the step is ended as made and the sync base takes the blocker; where the request never came, the step is ended
     as never made and the plan adds the blocker. Either way it is added once."""
@@ -1163,7 +1165,7 @@ def test_a_block_that_was_cut_off_is_made_once(sync, isolated, tmp_path, when):
 
 
 def test_an_add_blocker_that_was_cut_off_is_ended_as_made_by_the_next_sync_run(sync, isolated, tmp_path, monkeypatch):
-    """Rule 913: a sync run that stopped after it added a blocker to a local issue, before its step said so, left
+    """Rule 916: a sync run that stopped after it added a blocker to a local issue, before its step said so, left
     that step open. The next sync run finds the local issue blocked by that issue: it ends the step as made, lists
     it as pulled, and the sync base takes the blocker, with nothing written twice."""
     store, twins = family(sync, isolated)
@@ -1186,7 +1188,7 @@ def test_an_add_blocker_that_was_cut_off_is_ended_as_made_by_the_next_sync_run(s
 
 
 def test_a_step_is_not_taken_where_the_twin_field_of_its_blocker_changed(sync, isolated, tmp_path, monkeypatch):
-    """Rule 913: a `block` names the twin of the blocker as the plan read it. Where the twin field of that blocker
+    """Rule 916: a `block` names the twin of the blocker as the plan read it. Where the twin field of that blocker
     changed while the sync run went, the blocker is skipped and named, as every issue whose twin field changed is,
     and the step is not sent: the next sync run plans by the twin fields as they are then."""
     store, twins = family(sync, isolated)
@@ -1208,7 +1210,7 @@ def test_a_step_is_not_taken_where_the_twin_field_of_its_blocker_changed(sync, i
 
 
 def test_after_a_yes_an_issue_whose_blockers_changed_since_the_plan_is_skipped(sync, isolated, tmp_path, monkeypatch):
-    """Rule 913: after a yes at a terminal a sync run writes what its plan showed and no more. A local issue that
+    """Rule 916: after a yes at a terminal a sync run writes what its plan showed and no more. A local issue that
     another issue came to block since the plan was made changed, as one whose values changed did: it is skipped
     and named, no step of its blockers is taken, and the next sync run shows it."""
     store, twins = family(sync, isolated)
@@ -1234,11 +1236,11 @@ def test_after_a_yes_an_issue_whose_blockers_changed_since_the_plan_is_skipped(s
     assert sync.github.blocked_by(p) == [q]
 
 
-# ==== rule 912: diff, and what the database keeps of a look
+# ==== rule 915: diff, and what the database keeps of a look
 
 
 def test_diff_shows_the_two_sets_and_the_sync_base_of_what_blocks_a_pair(sync, isolated, tmp_path):
-    """Rules 911 and 912: coduck gh sync diff ISSUE blocked-by prints what blocks the local issue, among the local
+    """Rules 914 and 915: coduck gh sync diff ISSUE blocked-by prints what blocks the local issue, among the local
     issues of the pairs, what blocked its twin when the GitHub sync last read it, among their twins, and the sync
     base, with no request; without the sync attribute it names `blocked-by` only where the two differ. A sync
     config that does not sync it holds none."""
@@ -1266,7 +1268,7 @@ def test_diff_shows_the_two_sets_and_the_sync_base_of_what_blocks_a_pair(sync, i
 
 
 def test_diff_holds_no_blocked_by_for_a_sync_config_that_does_not_sync_it(sync, isolated, tmp_path):
-    """Rule 912: a sync config that does not sync `blocked-by` keeps nothing of what blocks a twin, so coduck gh
+    """Rule 915: a sync config that does not sync `blocked-by` keeps nothing of what blocks a twin, so coduck gh
     sync diff ISSUE blocked-by is refused for its pairs, in words that say that no sync config syncs it. Where one
     syncs it and no sync run of it has read what blocks the twin, as before its first sync run, and where what the
     database keeps of a look is in another form than this version writes, which is read as nothing kept, the

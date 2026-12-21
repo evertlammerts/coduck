@@ -4,8 +4,8 @@ issue, and puts an issue into the project of a project sync or takes it out, rul
 board of the project and off it, and for files out of the folder archive and into it. For a sync config that syncs
 the children of an issue, the store of CoDuck also gives each issue with the issues it is a child of, and makes an
 issue a child of another or takes it out of its children, rules 901 and 905; and for one that syncs what blocks an
-issue, each issue with the issues that block it, and it adds a blocker to an issue or takes one away, rules 911 and
-913. The store of CoDuck is the
+issue, each issue with the issues that block it, and it adds a blocker to an issue or takes one away, rules 914 and
+916. The store of CoDuck is the
 current state repository: it reads the catalog, and writes through the makers of issues.py and the actions of
 comments.py under the name `WRITER`, on the agent's side, each change made over the value it read. The store of
 files is the files that the pattern of a sync config matches: it reads each header with tasks.parse_header, writes a
@@ -213,7 +213,7 @@ class CoduckStore:
         product, the projects whose issues name it, and the time of the last commit that changed its file. An issue
         CoDuck cannot read has no sync attributes and says the first thing wrong with it. Rule 901: for a sync config
         that syncs the children of an issue, an issue comes with the usable issues whose list of children names it,
-        in the order of names, and for any other with none. Rule 911: for a sync config that syncs what blocks an
+        in the order of names, and for any other with none. Rule 914: for a sync config that syncs what blocks an
         issue, an issue comes with the issues that its field `blocked-by` names, in the order of that field, and
         for any other with none."""
         cat = self.catalog(stamps=True)
@@ -362,7 +362,7 @@ class CoduckStore:
         return self.listed("issue", parent, "children", child, inside)
 
     def block(self, local: str, blocker: str, inside: bool) -> bool:
-        """Rules 913 and 711: has an issue blocked by another, at the end of its field `blocked-by`, or takes that
+        """Rules 916 and 711: has an issue blocked by another, at the end of its field `blocked-by`, or takes that
         blocker out of the field, by the makers of issue add and issue remove, over the field as main holds it when
         the change is made. A field that is as asked already is not written, and its other blockers stay. Answers
         whether the issue is blocked by the other after, read back."""

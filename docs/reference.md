@@ -1794,6 +1794,18 @@ repository](#the-commands-of-the-state-repository). Neither does `watch`, which 
 projects and reviews as they happen; see [Watching issues, projects and
 reviews](#watching-issues-projects-and-reviews).
 
+A reader that closes the output of a command is no failure, and ends nothing: `head` after its lines, as in
+`coduck issue list -a | head -1`, a `grep -q` that found its line, a pager that is quit. The command says nothing of
+it on standard error, drops what nobody reads, does everything it would have done, and ends with the exit status it
+would have ended with: 0 for a list or a `show`, however much of it was read. The same holds for standard error
+whose reader went. So the exit status says what the command did, never who read it:
+`coduck state problems | head -1` exits 1 where it found a problem, a wait whose time ran out exits 1, a refused
+command 1 and a usage error 2, also where nobody reads their words, and what a command writes, to the state
+repository or anywhere else, it writes in full: `coduck upgrade` takes every step, and `coduck server run` serves.
+A command that asks a question still waits for its answer. Two commands end once nobody reads their lines:
+`coduck watch` with 0, since printing them is all it does, and `coduck gh sync watch` with 1, as
+[its section](#coduck-gh-sync-watch) says.
+
 ### How a review is named
 
 A review is named by its product, its branch and its round: the first review of a branch is `PRODUCT:BRANCH`, as
@@ -2834,7 +2846,9 @@ login`, with their own words in front.
   went between two looks, as a check that failed and passed again on its next run, is not seen. `-t SECONDS` ends
   the wait after that many seconds without news, with exit 1 and
   `coduck: no news on the pull request of OWNER:BRANCH since STATE`, a look under way finished first. A look fails
-  when gh exits with another code than 0, prints no JSON or leaves out a field: then it exits 2 with
+  when gh exits with another code than 0, prints no JSON that CoDuck can read, JSON nested deeper than it reads
+  among that, leaves out a field, or names a review without a state or a check without a status, a conclusion and a
+  state, which says nothing that could be counted: then it exits 2 with
   `coduck: the pull request cannot be read: WHY`, at once without `-s`, and with `-s` after five looks in a row
   failed or when `-t` ran out before any look worked. A head that is not `owner:branch` is a usage error, exit 2.
 
@@ -3146,9 +3160,13 @@ repository, the GitHub Project or the parent issue; with `-r OLD` the line of
 the sync config it retired; and then what a first sync run would do, as `coduck gh sync plan NAME` prints it, with
 the same links. Where that plan cannot be made just then, as where gh does not reach GitHub at that moment, it
 prints `the plan of a first sync run cannot be made now: WHY; coduck gh sync plan NAME prints it` in its place and
-ends with 0 all the same, since the sync config is registered. Its checks send each of their requests once. That
-plan is made after them as `coduck gh sync plan` makes one, from a look of its own, which asks GitHub again for
-the login and for the repository, the GitHub Project or the parent issue. It needs gh on the PATH.
+ends with 0 all the same, since the sync config is registered. Its checks and that plan send each request that
+reads one thing by its name once: the login, the repository, the parent issue or the GitHub Project, and the issue
+statuses of a repository. The plan is made after the checks, from a look of its own, which takes what GitHub
+answered them and reads its lists anew, as that of the issues, of the items or of the sub-issues. The parent issue
+alone is asked for a second time, where the database holds a tag of it, as with `-r OLD` after a sync run of OLD:
+the checks read it with no tag, and the look of the plan then sends its conditional read of it, as every look does,
+which GitHub answers as not modified while the issue is as it was. It needs gh on the PATH.
 
 It is refused, with exit 1 and nothing registered, where one of these does not hold, checked in this order, those
 that ask GitHub nothing first:
@@ -3453,7 +3471,12 @@ address that no `twin` field names. A look knows it again by the node id that th
 the field names, with no request, also where its local issue is in no sync set and its twin is read by its number
 no more: the plan holds `follow the twin` for it and no create of a local issue, and once the field followed, the
 address it left is taken out of the database. Where the database holds no such address, as after it was lost, the
-issue reads as one without a local issue.
+issue reads as one without a local issue. The look knows a twin again so where GitHub keeps the node id of an
+issue that is transferred. A check of a transfer on GitHub showed a new node id: there a transferred twin is
+followed only where a look reads its old address by its number, and one that no look reads so, as that of a local
+issue in no sync set, gets a second local issue. Once a look does read the old address by its number, as when that
+local issue comes into a sync set, the two local issues name one twin, which the sync reports as a twin that is
+named twice.
 
 It then prints its report, made from the sync log: `sync run N of NAME`, a line for each issue created, each sync
 attribute written to GitHub (`pushed`) and locally (`pulled`), each message posted and each comment brought in,
@@ -3587,7 +3610,9 @@ columns: its mark, the local issue, its twin, the sync attribute, each a hyphen 
 that GitHub refused also `message ID`, the message that was refused, and `since
 TIME`, the time it arose; `folder: PATH`, the folder of open items, or `folder: none: no sync run of NAME has
 written one` where there is none, as for a sync config that never ran; and for each kind among them a line that
-says how it is settled. It exits 3 while an open item remains, and 0 otherwise. A name that is not registered is
+says how it is settled. The line of a failure says to take its cause away: the link of a twin that is a sub-issue
+of another issue is then tried again by itself, and for every other failure `coduck gh sync retry ISSUE` makes the
+next sync run try again. It exits 3 while an open item remains, and 0 otherwise. A name that is not registered is
 refused; a retired sync config prints what its last sync run left.
 
 With `-j`: `format`, `config`, `folder`, the path of the folder of open items, or null where no sync run wrote
@@ -3601,7 +3626,10 @@ run did, as the mark, a blank, the local issue, a blank, the twin, a blank, and 
 where there is none: the six marks above, and `M` for a text that merged by lines and was written, to both sides or
 to the one that held another text, which has no line of its writes, `>` for a sync attribute written to GitHub, `<`
 for one written locally, and `+` for an issue created. An issue that a project sync put into its project or took
-out is a write of `projects`, with `>` for the GitHub Project and `<` for the board or the move of a file. The
+out is a write of `projects`, with `>` for the GitHub Project and `<` for the board or the move of a file, and a
+step of the parent of a pair is a write of `parent`, `>` for a link and an unlink and `<` for the two local steps.
+A step of the board of a project synced with a parent issue, of `parent` or of `blocked-by`, that is done and sent
+nothing, since it found the twin as it was to leave it, has no line, as it is in no list of a report. The
 lines stand pair by pair in the order of the local issues. For each pair with a `C`, a `W` or an `M` on its text
 the folder holds a folder with `local.md`, `github.md`, `base.md` and `merged.md`: the local text, the text on
 GitHub, the text of the sync base, empty for a pair that has none, and the merge by lines of the two over that
@@ -3697,11 +3725,15 @@ came to hold the same, the pair left the sync sets, its twin is gone or its file
 it never settles a later conflict that you did not see. The sync log names each with an entry `take`.
 
 It is refused, with exit 1 and nothing recorded: where the last sync run left no conflict and no merged text that
-waits for ATTRIBUTE of the pair; for `merged` where the two texts clash, with the path of the pair's `merged.md`,
-to mend a copy of; for `merged` or a file where ATTRIBUTE is no text; for a file that cannot be read or is no text
-in UTF-8; and for an issue of which the sync holds no pair. It only records: it writes neither side, asks GitHub
-nothing, needs no gh, reads no screen name and takes no lock, so it also works while a sync run goes. It writes the
-database, so it waits for the write of another process, as said above.
+waits for ATTRIBUTE of the pair, `there is no open item to settle for the ATTRIBUTE of LOCAL: no conflict, and no
+merged text that waits`, or, where it left a failure of ATTRIBUTE, which `status` lists and `take` does not settle,
+`the pair of LOCAL holds a failure of its ATTRIBUTE, which take does not settle: take its cause away, and coduck gh
+sync retry ISSUE makes the next sync run try again where it does not by itself`; for `merged` where the two texts
+clash, with the path of the pair's `merged.md`, to mend a copy of; for `merged` or a file where ATTRIBUTE is no
+text; for a file that cannot be read or is no text in UTF-8; and for an issue of which the sync holds no pair. It
+only records: it writes neither side, asks GitHub nothing, needs no gh, reads no screen name and takes no lock, so
+it also works while a sync run goes. It writes the database, so it waits for the write of another process, as said
+above.
 
 #### `coduck gh sync retry`
 
@@ -3964,7 +3996,11 @@ that address is the node id of an item, was transferred: the look takes that ite
 with no request, so that the sync run follows it, as it follows a twin that a read by its number found moved, and
 creates no local issue for it. That holds for a twin of any local issue of the store, also one in no sync set,
 whose twin no read by number asks for. It rests on an issue keeping its node id and its item when it is
-transferred, which has not been run against GitHub.
+transferred. A check of a transfer on GitHub showed a new node id: there such a twin is followed only where a look
+reads its old address by its number, and one that no look reads so gets a second local issue. Once a look does read
+the old address by its number, as when its first local issue comes into a sync set, the two local issues name one
+twin, which the sync reports as a twin that is named twice. That the item stays is what the sync takes GitHub to do:
+nothing that was seen of it on GitHub is written down here.
 
 **Creates.** A new twin is created in the repository of `create_in`, and is then put into the GitHub Project by a
 request of its own, before its pair is committed; the first entry of the create in the sync log names the
@@ -4066,7 +4102,12 @@ for one that syncs `blocked-by`, which asks for the issues that block each twin,
 kind ([What blocks an issue](#what-blocks-an-issue-in-a-sync-run)). Answered
 as not modified, the sub-issues are those that the list last named, each with the values the database holds; answered
 anew, each issue of the list is taken as the list holds it, whole, with no read by its number, and the database keeps
-what the list said, with its tag, once the sync run may write. The tag is sent only while the database holds every
+what the list said, with its tag, once the sync run may write. On GitHub the tag of the parent issue was seen to
+move some seconds after a sub-issue was linked under it, while the update time of the issue stays; whether it moves
+after an unlink was not seen. Where it moved, the next sync run reads the parent issue anew, by a request that
+counts, and keeps the new tag, after which the read is answered as not modified again. A plan keeps no tag, so each
+plan before that sync run reads the parent issue anew as well. The tag of the list is sent only while the database
+holds every
 issue that the list last named, and a list whose first page was full names none, so that it is read whole at the next
 look. The list takes no filter, so the plan applies every filter, and nothing of them is sent. A pull request in the
 list is left out with no report. A twin that a local issue of the sync set names and that the list lacks is read by
@@ -4390,9 +4431,10 @@ sync run, which `run -y` and `watch` make, and else by the next sync run.
 
 GitHub refuses a blocker that the issue has already, and answers the removal of one that it does not have as
 done. A `block` that GitHub refuses so is done: the twin is as the step was to leave it. Its last entry says `the
-twin was blocked by BLOCKER already, so nothing was sent`, and the report lists it in no group; but where a
-request of the step itself may have added the blocker, as one whose answer was lost and that was sent again, the
-step is listed under `pushed` and its last entry holds no answer. A `block` or an `unblock` that got no answer
+twin was blocked by BLOCKER already, so nothing was sent`, the report lists it in no group, and the file `STATUS`
+has no line for it; but where a request of the step itself may have added the blocker, as one whose answer was lost
+and that was sent again, the step is listed under `pushed`, is marked `>`, and its last entry holds no answer. A
+`block` or an `unblock` that got no answer
 leaves its step open, and the rest of its pair for the next look; the next sync run reads both sides, ends the
 step as made or as never made by what it finds, and merges the set again.
 

@@ -350,16 +350,18 @@ def missing_a_field(head: str) -> gh.View:
 
 
 REFUSED = f'no pull requests found for branch "{BRANCH}"\n'
+# JSON nested deeper than Python's reader goes, rule 911.
+NESTED = "[" * 100_000 + "]" * 100_000
 
 
 @pytest.mark.parametrize(
     ("failure", "said", "exact"),
-    [("gh fails", REFUSED.strip(), True), ("no JSON object", "", False), ("a field missing", "headRefOid", False)],
-    ids=["gh fails", "no JSON object", "a field missing"],
+    [("gh fails", REFUSED.strip(), True), ("no JSON object", "", False), ("a field missing", "headRefOid", False), ("JSON nested too deep", "", False)],
+    ids=["gh fails", "no JSON object", "a field missing", "JSON nested too deep"],
 )
 def test_a_view_that_fails_after_the_checkout_opens_nothing_and_says_so(repo, coduck, isolated, stand_in, failure, said, exact):
     head = pulled(repo)
-    views = {"gh fails": gh.View(None, code=1, words=REFUSED), "no JSON object": gh.View(["not", "an", "object"]), "a field missing": missing_a_field(head)}
+    views = {"gh fails": gh.View(None, code=1, words=REFUSED), "no JSON object": gh.View(["not", "an", "object"]), "a field missing": missing_a_field(head), "JSON nested too deep": gh.View(NESTED)}
     stand_in.play(checkout(head), views[failure])
 
     made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())

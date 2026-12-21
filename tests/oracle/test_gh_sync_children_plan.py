@@ -615,7 +615,8 @@ def test_a_report_lists_a_step_of_a_parent_among_what_was_written_and_names_the_
     twin as it was to leave it and sent nothing says so in the answer of its last entry and is in no list. The
     local parents that the sync leaves alone stand in a list of their own, `local_parents`, each with the local
     issue, its twin and that parent, which the plan gives at every sync run; and the file STATUS marks a step of a
-    parent as a write of its side."""
+    parent as a write of its side, and gives no mark to one that is done and sent nothing, as it is in no list of
+    the report (rule 891)."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J, A, B)]
     plan = syncplan.plan(world(locals_, [pc.remote(G), pc.remote(H), pc.remote(J)], [synced(A, G), synced(B, H), base(C, J, A, G)], {J: G}))
     entries = [
@@ -644,8 +645,7 @@ def test_a_report_lists_a_step_of_a_parent_among_what_was_written_and_names_the_
         f"  pulled             {D}  {K}  parent: none to {A}",
         f"  parent left local  {C}  {J}  {B}",
     ]
-    done = [one for one in entries if one["result"] == "done" and one["answer"] is None]
-    assert syncplan.status_lines([], done) == [f"> {C} {J} parent", f"< {D} {K} parent"]
+    assert syncplan.status_lines([], entries) == [f"> {C} {J} parent", f"< {D} {K} parent"]
 
 
 def test_an_open_step_of_a_parent_is_merged_again_by_the_next_sync_run():

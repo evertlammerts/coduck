@@ -89,7 +89,7 @@ labels = { any = ["python"] }
 PROJECT_FILES = FORMAT + PROJECT_FILES_TABLE + GITHUB_OF_PROJECT_FILES
 # Rule 900: what turns the sync of the children of an issue on.
 CHILDREN = '\n[sync]\nrelations = ["children"]\n'
-# Rule 910: what turns the sync of what blocks an issue on, alone and beside the children.
+# Rule 913: what turns the sync of what blocks an issue on, alone and beside the children.
 BLOCKED = '\n[sync]\nrelations = ["blocked-by"]\n'
 BOTH_RELATIONS = '\n[sync]\nrelations = ["children", "blocked-by"]\n'
 
@@ -332,7 +332,7 @@ TAKEN = (
     Case("the children of an issue synced, in a project sync with a GitHub Project", PROJECT + CHILDREN),
     Case("the children of an issue synced, in a project sync with a parent issue", PARENT + CHILDREN),
     Case("the children of an issue synced, beside what else is synced", PRODUCT + '\n[sync]\nfields = ["title", "state"]\nrelations = ["children"]\ntext_merge = "confirm"\n'),
-    # Rule 910.
+    # Rule 913.
     Case("what blocks an issue synced, in a product sync", PRODUCT + BLOCKED),
     Case("what blocks an issue synced, in a project sync with a GitHub Project", PROJECT + BLOCKED),
     Case("what blocks an issue synced, in a project sync with a parent issue", PARENT + BLOCKED),

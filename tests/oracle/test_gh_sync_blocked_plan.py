@@ -1,4 +1,4 @@
-"""Rules 910 to 914: the plan of the sync of what blocks an issue, held with Worlds made by hand, with no repository,
+"""Rules 913 to 917: the plan of the sync of what blocks an issue, held with Worlds made by hand, with no repository,
 no database and no GitHub. With `blocked-by` among its `relations` a sync config merges one more sync attribute for
 each of its pairs, `blocked-by`: the set of issues that block the pair, among the issues that the sync config pairs.
 Locally that is what the field `blocked-by` of the local issue names; on GitHub the issues that block the twin. It is
@@ -81,12 +81,12 @@ def remove(local: str, twin: str, blocker: str) -> tuple:
     return step("remove-blocker", local, twin, "blocked-by", blocker, None, blocker)
 
 
-# Rule 910: nothing is synced without `blocked-by` among `relations`.
+# Rule 913: nothing is synced without `blocked-by` among `relations`.
 
 
 @pytest.mark.parametrize("relations", [frozenset(), frozenset({"children"})], ids=["no relation", "the children alone"])
 def test_a_sync_config_that_does_not_name_blocked_by_plans_nothing_of_it(relations):
-    """Rule 910: a sync config that does not name `blocked-by` merges nothing of what blocks an issue, whatever the
+    """Rule 913: a sync config that does not name `blocked-by` merges nothing of what blocks an issue, whatever the
     two sides hold: its plan is the plan of the same World without the blockers of either side."""
     plain = pc.coduck_config(relations=relations)
     locals_ = [issue(A, G), issue(B, H, A), issue(C, J, A, B)]
@@ -101,7 +101,7 @@ def test_a_sync_config_that_does_not_name_blocked_by_plans_nothing_of_it(relatio
     assert (syncplan.syncs_blockers(plain), syncplan.syncs_blockers(CONFIG), syncplan.syncs_children(CONFIG)) == (False, True, False)
 
 
-# Rule 911: the two values, and the first merge.
+# Rule 914: the two values, and the first merge.
 
 FIRST = [
     ("neither side holds a blocker: that is the sync base", (), (), [], Base(NONE, NONE)),
@@ -115,7 +115,7 @@ FIRST = [
 
 @pytest.mark.parametrize(("local_blockers", "twin_blockers", "steps", "before"), [case[1:] for case in FIRST], ids=[case[0] for case in FIRST])
 def test_a_pair_without_a_sync_base_of_what_blocks_it_gets_the_union_of_the_two_sides(local_blockers, twin_blockers, steps, before):
-    """Rule 911: a pair with no sync base of `blocked-by` gets, on each side, what either side holds: a blocker
+    """Rule 914: a pair with no sync base of `blocked-by` gets, on each side, what either side holds: a blocker
     that one side alone holds is added on the other, nothing is removed, and nothing is a conflict. The sync base
     that the pair has before its steps holds the blockers that both sides hold already, and each step moves it by
     its one blocker."""
@@ -141,7 +141,7 @@ CHANGED = [
 
 @pytest.mark.parametrize(("local_blockers", "twin_blockers", "was", "steps", "left"), [case[1:] for case in CHANGED], ids=[case[0] for case in CHANGED])
 def test_what_one_side_changed_since_the_sync_base_reaches_the_other_blocker_by_blocker(local_blockers, twin_blockers, was, steps, left):
-    """Rule 911: with a sync base, the set is merged by its members, as the labels of an issue are: a blocker that
+    """Rule 914: with a sync base, the set is merged by its members, as the labels of an issue are: a blocker that
     one side added is added on the other and one that it removed is removed there, so a blocker added on one side
     and another added on the other both stay, and nothing is a conflict."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J, *local_blockers), issue(D, K)]
@@ -154,7 +154,7 @@ def test_what_one_side_changed_since_the_sync_base_reaches_the_other_blocker_by_
 
 
 def test_a_step_holds_the_relation_that_it_makes_or_takes_away():
-    """Rule 913: each step of what blocks a pair names one blocker: `block` and `unblock` the twin of the blocker,
+    """Rule 916: each step of what blocks a pair names one blocker: `block` and `unblock` the twin of the blocker,
     by its address, and `add-blocker` and `remove-blocker` its local issue; and each holds, as the sync base it
     leaves, the two issues of that blocker, so that a sync run moves the sync base of the pair member by member."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J, A, B), issue(D, K)]
@@ -165,7 +165,7 @@ def test_a_step_holds_the_relation_that_it_makes_or_takes_away():
 
 
 def test_a_sync_base_moves_without_a_step_where_both_sides_came_to_the_same_blockers():
-    """Rule 911: a blocker that both sides added, and one that both removed, writes nothing: the sync base takes
+    """Rule 914: a blocker that both sides added, and one that both removed, writes nothing: the sync base takes
     what the two sides hold."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J, B)]
     remotes = [pc.remote(G), pc.remote(H), pc.remote(J)]
@@ -178,7 +178,7 @@ def test_a_sync_base_moves_without_a_step_where_both_sides_came_to_the_same_bloc
 
 
 def test_a_blocker_that_the_sync_config_does_not_pair_is_in_neither_value_and_is_never_removed():
-    """Rule 911: a local blocker that is no local issue of a pair, as one with no twin, and an issue on GitHub that
+    """Rule 914: a local blocker that is no local issue of a pair, as one with no twin, and an issue on GitHub that
     blocks the twin and is the twin of no pair, are in neither value: no step names one, none is removed, and none
     gets a counterpart. A sync base that held them holds them no more: a blocker that names no twin stands in no
     sync base."""
@@ -194,7 +194,7 @@ def test_a_blocker_that_the_sync_config_does_not_pair_is_in_neither_value_and_is
 
 
 def test_a_pair_whose_blockers_the_look_did_not_read_is_not_merged():
-    """Rule 912: a twin that the World holds no blockers of was not asked about or could not be resolved, and what
+    """Rule 915: a twin that the World holds no blockers of was not asked about or could not be resolved, and what
     blocks its pair is not merged in that look."""
     locals_ = [issue(A, G), issue(B, H, A)]
     found = pc.world(CONFIG, locals_, [pc.remote(G), pc.remote(H)], [synced(A, G), synced(B, H)], blockers={G: ()})
@@ -203,7 +203,7 @@ def test_a_pair_whose_blockers_the_look_did_not_read_is_not_merged():
 
 
 def test_a_pair_whose_blockers_the_look_did_not_read_is_no_blocker_of_that_look_either():
-    """Rules 911 and 912: a twin that the look could not resolve, as one that was deleted on GitHub, is no pair of
+    """Rules 914 and 915: a twin that the look could not resolve, as one that was deleted on GitHub, is no pair of
     that look on either side: its local issue is in no local value, though the look holds its twin, so that the
     blocker which GitHub lists no more is not read as removed there, and the sync base keeps it."""
     locals_ = [issue(A, G), issue(B, H, A)]
@@ -216,7 +216,7 @@ def test_a_pair_whose_blockers_the_look_did_not_read_is_no_blocker_of_that_look_
     assert of_blockers(syncplan.plan(read)) == [remove(B, H, A)]
 
 
-# Rule 911: the sync base before the steps, and a blocker that is no pair for a while.
+# Rule 914: the sync base before the steps, and a blocker that is no pair for a while.
 
 BEFORE = [
     ("a blocker that both sides added is in it", (A,), (G,), ((), ()), ((A,), (G,))),
@@ -228,7 +228,7 @@ BEFORE = [
 
 @pytest.mark.parametrize(("local_blockers", "twin_blockers", "was", "before"), [case[1:] for case in BEFORE], ids=[case[0] for case in BEFORE])
 def test_the_sync_base_takes_what_both_sides_agree_on_before_any_step(local_blockers, twin_blockers, was, before):
-    """Rule 911: the sync base that a pair has before its steps holds, of each blocker among the pairs, what the two
+    """Rule 914: the sync base that a pair has before its steps holds, of each blocker among the pairs, what the two
     sides hold now where they agree, and else what it held: so a step that fails, or that is never taken, leaves a
     sync base which knows the blockers that both sides held, and one of them that a side removes later is removed
     on the other."""
@@ -239,7 +239,7 @@ def test_the_sync_base_takes_what_both_sides_agree_on_before_any_step(local_bloc
 
 
 def test_a_blocker_that_is_no_pair_of_a_look_stays_in_the_sync_base_and_nothing_is_merged_for_it():
-    """Rule 911: a blocker that the sync base holds can be no pair of a look, as one whose twin could not be read
+    """Rule 914: a blocker that the sync base holds can be no pair of a look, as one whose twin could not be read
     and one whose twin GitHub could not resolve. Nothing is merged for it in that look, whatever the two sides
     hold of it, and the sync base keeps it. Once it is a pair again, the merge against that sync base carries what
     a side changed meanwhile: a blocker that a colleague removed on GitHub while it was no pair is removed
@@ -257,7 +257,7 @@ def test_a_blocker_that_is_no_pair_of_a_look_stays_in_the_sync_base_and_nothing_
 
 
 def test_a_blocker_whose_local_issue_is_gone_or_names_another_twin_leaves_the_sync_base():
-    """Rule 911: the sync base names a relation between two pairs. A blocker that it holds stands while its local
+    """Rule 914: the sync base names a relation between two pairs. A blocker that it holds stands while its local
     issue is there and names the twin that the sync base holds for it: one whose local issue is gone leaves the
     sync base, and so does one whose twin field names another twin, which is then merged as a blocker that the
     sync base never held, so that the twin of the pair is blocked by the new twin and nothing is removed for the
@@ -270,11 +270,11 @@ def test_a_blocker_whose_local_issue_is_gone_or_names_another_twin_leaves_the_sy
     assert (of_blockers(syncplan.plan(another)), blocked(another)[C].base) == ([block(C, J, K)], Base(frozenset({B}), frozenset({H})))
 
 
-# Rule 914: a failure is that of one blocker.
+# Rule 917: a failure is that of one blocker.
 
 
 def test_a_blocker_whose_failure_stays_is_left_out_of_the_merge_and_the_others_of_its_pair_are_merged():
-    """Rule 914: a failure of `blocked-by` is that of one blocker. It stays while the local issue is blocked by
+    """Rule 917: a failure of `blocked-by` is that of one blocker. It stays while the local issue is blocked by
     that blocker and its twin is not, as they were when the step failed: no step names the blocker then, the sync
     base keeps what it held of it, the plan holds the failure among its open items, and every other blocker of the
     pair is merged, as every other pair is. It stays no more once the blocker left the local issue, once the twin
@@ -299,7 +299,7 @@ def test_a_blocker_whose_failure_stays_is_left_out_of_the_merge_and_the_others_o
 
 
 def test_a_blocker_whose_removal_failed_stays_in_the_sync_base_while_its_failure_stays():
-    """Rule 914: the failure of a step that takes a blocker away is kept with the side that held the blocker, and
+    """Rule 917: the failure of a step that takes a blocker away is kept with the side that held the blocker, and
     stays while that side holds it and the other does not: the blocker is left out of the merge, and the sync base
     keeps it, so that the removal is carried once the failure is gone."""
     locals_ = [issue(A, G), issue(B, H)]
@@ -315,7 +315,7 @@ def test_a_blocker_whose_removal_failed_stays_in_the_sync_base_while_its_failure
 
 
 def test_a_twin_that_moved_is_a_blocker_by_the_address_it_has_now():
-    """Rule 911: the twin of a pair that moved is read under the address its twin field names and holds the address
+    """Rule 914: the twin of a pair that moved is read under the address its twin field names and holds the address
     it moved to, by which it blocks another twin and by which a step names it."""
     moved = f"{pc.ELSEWHERE}#9"
     locals_ = [issue(A, G), issue(B, H, A), issue(C, J)]
@@ -325,11 +325,11 @@ def test_a_twin_that_moved_is_a_blocker_by_the_address_it_has_now():
     assert of_blockers(plan) == [block(B, H, moved), add(C, J, A)]
 
 
-# Rule 913: where the steps stand, the documents of a plan and of a report, and an open step.
+# Rule 916: where the steps stand, the documents of a plan and of a report, and an open step.
 
 
 def test_the_steps_of_what_blocks_a_pair_stand_after_those_of_the_children_and_before_the_comments():
-    """Rule 913: the steps of `blocked-by` stand in a plan with those of the children: after the creates, the
+    """Rule 916: the steps of `blocked-by` stand in a plan with those of the children: after the creates, the
     writes of every pair and the steps of a parent, and before the comments; pair by pair in the order of the local
     keys, for each pair the writes to GitHub before the local ones, an addition before a removal, and the
     blockers of each in the order of their names."""
@@ -347,7 +347,7 @@ def test_the_steps_of_what_blocks_a_pair_stand_after_those_of_the_children_and_b
 
 
 def test_the_document_and_the_lines_of_a_plan_name_each_step_of_what_blocks_a_pair():
-    """Rule 913: the document of a plan gives a step of `blocked-by` as every step, with the sync attribute
+    """Rule 916: the document of a plan gives a step of `blocked-by` as every step, with the sync attribute
     `blocked-by`, the blocker that the step adds in `to` or the one it removes in `from`, and that blocker in
     `where`; its lines say so in words, and that a sync run would write."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J, B), issue(D, K, B)]
@@ -379,11 +379,12 @@ def entry(step_id: int, word: str, local: str, github: str, before: object, afte
 
 
 def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
-    """Rule 913: the report of a sync run holds a `block` and an `unblock` among what was pushed and an
+    """Rule 916: the report of a sync run holds a `block` and an `unblock` among what was pushed and an
     `add-blocker` and a `remove-blocker` among what was pulled, each with the sync attribute `blocked-by`, after
     the steps of a parent, in the order they were taken. A `block` that found the twin blocked by that issue
     already says so in the answer of its last entry and is in no list. A step that failed is a failure, and the
-    file STATUS marks a step of `blocked-by` as a write of its side."""
+    file STATUS marks a step of `blocked-by` as a write of its side, and gives no mark to one that is done and sent
+    nothing, as it is in no list of the report (rule 891)."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J, A)]
     plan = syncplan.plan(world(locals_, [pc.remote(G), pc.remote(H), pc.remote(J)], [synced(A, G), synced(B, H), base(C, J, (A,), (G,))], {J: (G,)}))
     entries = [
@@ -414,13 +415,12 @@ def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
         f"  pulled             {D}  {K}  blocked-by: none to {A}",
         f"  pulled             {D}  {K}  blocked-by: {B} to none",
     ]
-    done = [one for one in entries if one["result"] == "done" and one["answer"] is None and one["attribute"] == "blocked-by"]
-    assert syncplan.status_lines([], done) == [f"> {C} {J} blocked-by", f"< {D} {K} blocked-by"]
+    assert syncplan.status_lines([], entries) == [f"> {C} {J} parent", f"> {C} {J} blocked-by", f"< {D} {K} blocked-by"]
     assert syncplan.status_lines([syncplan.item("failure", A, G, "blocked-by"), syncplan.item("conflict", A, G, "parent")], []) == [f"C {A} {G} parent", f"F {A} {G} blocked-by"]
 
 
 def test_an_open_step_of_what_blocks_a_pair_is_merged_again_by_the_next_sync_run():
-    """Rule 913: a step of `blocked-by` that an earlier sync run left open is neither made again nor taken as made
+    """Rule 916: a step of `blocked-by` that an earlier sync run left open is neither made again nor taken as made
     by what its entries say: both sides are read and the set is merged again, as an open write of a sync attribute
     is."""
     for word in syncplan.BLOCKING:

@@ -114,7 +114,7 @@ PARENT_NEEDS_A_PROJECT = "A parent issue needs a project of CoDuck, whose title,
 # The keys of each table of a sync config in the order setup writes them, which is that of the schema, the plain
 # values of a table before its tables.
 LOCAL_KEYS = ("product", "project", "glob", "create_in", "archive")
-# Rules 900 and 910: what setup asks where the user makes a choice of what is synced, for issues in CoDuck.
+# Rules 900 and 913: what setup asks where the user makes a choice of what is synced, for issues in CoDuck.
 RELATIONS_ASKED = (
     "Which relations between issues are synced? This version syncs children, the children of an issue with the sub-issues of its twin, "
     "and blocked-by, the issues that block an issue with those that block its twin. Separate them with commas; nothing for none."
@@ -866,7 +866,7 @@ class Setup:
     def what_is_synced(self) -> None:
         """What is synced: every sync attribute this version syncs and no relation between issues, or a choice
         of the sync attributes that are synced and of those that are not, and for issues in CoDuck of the relations
-        between issues that are (rules 900 and 910): nothing leaves `relations` out, and none writes it with no
+        between issues that are (rules 900 and 913): nothing leaves `relations` out, and none writes it with no
         relation."""
         if menu("What is synced?", [("everything this version syncs", ""), ("a choice", "")], 0) == 0:
             return
@@ -1460,7 +1460,7 @@ ISSUE = (
 SETTLES = {
     "conflict": "a conflict. coduck gh sync diff ISSUE ATTRIBUTE prints both values and the sync base, and coduck gh sync take ISSUE ATTRIBUTE local, or github, takes one of them; for a text, a file of your own can take their place.",
     "waits": "a merged text that waits. coduck gh sync take ISSUE text merged takes the merge, and local, github or a file of your own takes another text.",
-    "failure": "a failure that stays. Take its cause away, then coduck gh sync retry ISSUE makes the next sync run try again.",
+    "failure": "a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, and for every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
     "gone": "a twin that is gone. Empty the twin field of the local issue to get a new twin, or write another issue into it.",
     "not-issue-file": "a paired file that is no issue file any more, or an issue with a twin that CoDuck cannot read. Mend its header.",
     "named-twice": "a twin that is named twice. Change or empty the twin fields until one local issue names it.",
@@ -1470,7 +1470,7 @@ SETTLES = {
 def attributes(valued: bool, settled: bool = False) -> list[str]:
     """The sync attributes this version syncs, in their order: those in which a pair holds a value on each side, or
     all of them; after them `parent`, which a sync config that syncs the children of an issue merges for each
-    of its pairs (rule 901); and last `blocked-by`, which one that syncs what blocks an issue merges (rule 911),
+    of its pairs (rule 901); and last `blocked-by`, which one that syncs what blocks an issue merges (rule 914),
     but among those that coduck gh sync take settles, `settled`: a set is merged by its members and leaves no
     conflict to settle."""
     built = [attribute for attribute in (syncplan.VALUED if valued else syncconfig.ATTRIBUTES) if attribute in syncconfig.BUILT]
@@ -1595,7 +1595,8 @@ def take_arguments(sub: argparse.ArgumentParser) -> None:
         "A later choice for the same sync attribute takes the place of the first, and a choice that has nothing left to settle by the end of a sync run is dropped. "
         "What blocks an issue is merged blocker by blocker and leaves no conflict, so blocked-by is no ATTRIBUTE here. "
         "It is refused where the last sync run left no conflict and no merged text that waits for ATTRIBUTE of the pair, "
-        f"for the merge of two texts that clash, and for merged or a file where ATTRIBUTE is no text. {RECORDS_ONLY}"
+        "for the merge of two texts that clash, and for merged or a file where ATTRIBUTE is no text. "
+        f"A failure of ATTRIBUTE is an open item that take does not settle: the refusal then says so, and names coduck gh sync retry. {RECORDS_ONLY}"
     )
     sub.add_argument("issue", metavar="ISSUE", help=ISSUE)
     sub.add_argument("attribute", metavar="ATTRIBUTE", choices=attributes(True, True), help=f"the sync attribute of the open item, one of {', '.join(attributes(True, True))}")

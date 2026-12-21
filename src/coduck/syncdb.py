@@ -128,8 +128,8 @@ def kept(value: object) -> object:
 
 def given(attribute: str | None, value: object) -> object:
     """A value as it was given to the database, from the form the database kept it in: the labels and the assignees
-    as a set again. Rule 911: so are the two halves of a sync base of what blocks an issue and the forms of a
-    failure of it, which are kept for a sync config under that word and its name."""
+    as a set again. Rule 911: so are the two halves of a sync base of what blocks an issue, which is kept for a
+    sync config under that word and its name."""
     is_set = attribute in syncvalues.SETS or (attribute is not None and attribute.startswith(f"{syncconfig.BLOCKED_BY} "))
     return frozenset(value) if is_set and isinstance(value, list) else value
 

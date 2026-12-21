@@ -1357,7 +1357,7 @@ def test_what_the_database_keeps_of_the_parents_in_another_form_is_read_as_nothi
     found = report(sync, tmp_path)
     again = sync.run(tmp_path, "gh", "sync", "diff", "3", "parent")
 
-    assert (diff.status, diff.out, diff.err) == (1, "", f"coduck: the GitHub sync holds no parent of both {C} and {c}: no sync config that is not retired syncs it for them\n")
+    assert (diff.status, diff.out, diff.err) == (1, "", f"coduck: the GitHub sync holds no parent of both {C} and {c} yet: the sync config {NAME} syncs it, and no sync run of it has read it from GitHub for the two; a sync run of {NAME} reads it, where the two are a pair that it merges\n")
     assert (found["status"], of_parent(found), found["failures"], sync.github.parent_of(c), base_of(C)) == (0, ([], []), [], p, Base(P, p))
     assert (again.status, again.out.splitlines()[2:4]) == (0, [f"  local   {P}", f"  github  {p}"])
     assert json.loads(str(syncdb.Db().read_of(NAME, syncrun.PARENTS_READ)[0])) == {twins[P]: None, twins[Q]: None, c: p}

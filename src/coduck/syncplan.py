@@ -79,7 +79,10 @@ choices of the user, the failures that stay and what the open steps of other syn
   where they are the two issues of one pair, and a blocker that is no pair is in neither value. It is merged as a
   set is (`syncvalues.merged_set`), with the pairs in the place of an attribute value mapping, against a sync base
   that the pairs cache keeps for the sync config (`blocked_key`); a pair with no such sync base gets the union of
-  the two sides. Nothing of it is a conflict.
+  the two sides. Nothing of it is a conflict. The sync base keeps a blocker that is no pair of a look, for which
+  nothing is merged in that look, and takes what the two sides agree on before any step (`Blocked.base`). A step
+  that failed for good is a failure of its one blocker, which is left out of the merge while it stays
+  (`Refused`), and the other blockers of its pair are merged.
 - The pair of the project (rules 876 to 880). In a project sync with a parent issue, the project itself and the
   parent issue are a pair, merged as every pair is: the World holds the project as a local issue under the key
   `project:NAME` (`project_key`), with the parent issue as its twin and its title, its brief and whether it is open
@@ -306,6 +309,17 @@ class Sets:
 
 
 @dataclass(frozen=True)
+class Refused:
+    """Rule 914: the failure of a step of one blocker of a pair, as it was kept: the address that the twin of the
+    blocker had, whether the local issue was blocked by the blocker, and whether its twin was blocked by that twin.
+    The two differed, and the failure stays while each is so still."""
+
+    twin: str
+    local: bool
+    github: bool
+
+
+@dataclass(frozen=True)
 class World:
     """All that a plan is made from. `config` holds the state of its GitHub filter in the values an issue read on
     GitHub holds, the ids of issue statuses or the words of `syncvalues.PLAIN`, since a plan knows no issue status
@@ -329,8 +343,10 @@ class World:
     they are written. A twin that it lacks was not asked about or could not be resolved, and its parent is not
     merged. `blockers` holds, for a sync config that syncs what blocks an issue, the issues that the look read as
     blocking the twin of each of its pairs, under the address the twin field names: their addresses, in the order
-    GitHub gives them, each in the spelling by which the look holds that issue (rule 912). A twin that it lacks was
-    not asked about or could not be resolved, and what blocks it is not merged."""
+    GitHub gives them, each by the address under which the look holds that issue, which it knows by its node id
+    (rule 912). A twin that it lacks was not asked about or could not be resolved: what blocks it is not merged,
+    and it is no blocker of that look. `refused` holds the failures of `blocked-by` that the sync config keeps, by
+    local issue and by the blocker of each, as they were kept (rule 914)."""
 
     config: Config
     name: str
@@ -352,6 +368,7 @@ class World:
     projects: Mapping[str, str] = field(default_factory=dict)
     parents: Mapping[str, str | None] = field(default_factory=dict)
     blockers: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    refused: Mapping[str, Mapping[str, Refused]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1065,21 +1082,35 @@ def kin_steps(world: World, kin: Mapping[str, Kin]) -> tuple[tuple[Step, ...], l
 
 @dataclass(frozen=True)
 class Blocked:
-    """Rule 911: the sync attribute `blocked-by` of one pair as a plan reads it. `local` holds the issues that block
-    the local issue, by their keys, and `github` those that block its twin, by the address each has now, both among
-    the issues that the sync config pairs. `merged` is the merge of the two, None while a failure of it stays (rule
-    914)."""
+    """Rules 911 and 914: the sync attribute `blocked-by` of one pair as a plan reads it. `local` holds the issues
+    that block the local issue, by their keys, and `github` those that block its twin, by the address each has now,
+    both among the pairs whose twins the look read the blockers of. `refused` holds the blockers, by their keys,
+    whose failure stays: nothing is merged for one of them. `merged` is the merge of the two sets without those.
+    `base` is the sync base that the pair has before any of its steps: the one that the pairs cache holds, without
+    each blocker that is no local issue any more or names another twin; with each blocker that is no pair of this
+    look and each whose failure stays as the sync base held it; and of every other blocker what both sides hold
+    now, where they agree, and else what the sync base held, which the step of that blocker moves."""
 
     local: frozenset[str]
     github: frozenset[str]
-    merged: Merged | None
+    refused: frozenset[str]
+    merged: Merged
+    base: Base
 
 
 def blocked_key(name: str) -> str:
     """Rule 911: the name under which the pairs cache keeps the sync base of `blocked-by` of a pair for the sync
-    config NAME, and the database a failure of it: which issues are pairs differs between the sync configs of a
-    local issue store, as for `parent_key`."""
+    config NAME: which issues are pairs differs between the sync configs of a local issue store, as for
+    `parent_key`."""
     return f"{BLOCKED_BY} {name}"
+
+
+def refused_key(name: str, blocker: str) -> str:
+    """Rule 914: the name under which the database keeps, for the sync config NAME, the failure of a step of one
+    blocker of a pair: that of the sync base and the local issue of the blocker. A failure of `blocked-by` is that
+    of one blocker, so a pair keeps one for each blocker that failed, each with its own answer. Neither the name of
+    a sync config nor that of an issue in CoDuck holds a blank, so the name reads back."""
+    return f"{blocked_key(name)} {blocker}"
 
 
 def syncs_blockers(config: Config) -> bool:
@@ -1099,10 +1130,29 @@ def related_pairs(world: World, reading: Reading, found: Sets) -> list[Pair]:
     return [pair for pair in pairs_of(world, reading, sorted(found.paired, key=order)) if not is_project(pair.local.key)]
 
 
+def held_blockers(world: World, base: Base | None, fields: Mapping[str, str | None]) -> dict[str, str]:
+    """Rule 911: the blockers that a sync base of `blocked-by` holds and that stand, by local issue, each with the
+    address under which the half of GitHub holds its twin; `fields` holds the twin field of each local issue. A
+    sync base names a relation between two pairs, so a blocker stands while its local issue is there and names,
+    in its twin field, the twin that the sync base holds: one whose local issue is gone, and one that names no
+    twin or another, leaves the sync base."""
+    if base is None:
+        return {}
+    there = syncvalues.set_form(base.github)
+    held: dict[str, str] = {}
+    for key in syncvalues.set_form(base.local):
+        twin = fields.get(key)
+        address = None if twin is None else next((one for one in (place(world, twin), twin) if one in there), None)
+        if address is not None:
+            held[key] = address
+    return held
+
+
 def blocking(world: World, reading: Reading, found: Sets) -> dict[str, Blocked]:
     """Rules 910, 911 and 914: the sync attribute `blocked-by` of each pair that a sync run of a sync config which
     syncs it merges, by local issue, in the order of the local keys; none for any other sync config. The pair of a
-    project is none of them, and a pair whose twin the World holds no blockers of is left out (rule 912).
+    project is none of them, and a pair whose twin the World holds no blockers of is left out (rule 912): it is not
+    merged, and it is no blocker of this look either.
 
     The local value is the set of local issues that the field `blocked-by` of the local issue names, and the value
     on GitHub the set of issues that block the twin, each among the issues of these pairs: a blocker that is no
@@ -1111,34 +1161,43 @@ def blocking(world: World, reading: Reading, found: Sets) -> dict[str, Blocked]:
     pair, which the merge is told by an attribute value mapping of one row for each pair. The merge is that of a
     set (`syncvalues.merged_set`), by its members: what a side added since the sync base is added on the other and
     what it removed is removed there, so nothing is a conflict and no choice of the user is read. The sync base is
-    the one that the pairs cache keeps for the sync config (`blocked_key`). A pair with none is merged against a
-    sync base of no blocker, which gives each side what either holds, and where that writes nothing the two sets
-    are its sync base. A pair whose step failed for good is not merged until the local relation changes or the
-    sync run tries it again (rule 914)."""
+    the one that the pairs cache keeps for the sync config (`blocked_key`), of the blockers that stand
+    (`held_blockers`). A pair with none is merged against a sync base of no blocker, which gives each side what
+    either holds.
+
+    A blocker that the sync base holds and that is no pair of this look, as one that left the sync sets or whose
+    twin was not read, is set aside: nothing is merged for it, and the sync base keeps it, so that what a side
+    removed meanwhile is removed on the other once the blocker is a pair again, and does not come back. Rule 914: so
+    is a blocker whose failure stays, which is one that the World holds a failure of (`World.refused`) while its
+    twin is the one it was, the local issue is blocked by it as it was, and the twin of the pair by its twin as it
+    was. The other blockers of the pair are merged.
+
+    The sync base that the pair has before its steps (`Blocked.base`) holds what was set aside and, of every other
+    blocker, what the two sides hold now where they agree: a step that fails, or that is never taken, then leaves
+    a sync base that knows what the two sides agreed on, so that a blocker which one side removes later is removed
+    on the other."""
     if not syncs_blockers(world.config):
         return {}
-    pairs = [pair for pair in pairs_of(world, reading, sorted(found.paired, key=order)) if not is_project(pair.local.key)]
+    pairs = [pair for pair in pairs_of(world, reading, sorted(found.paired, key=order)) if not is_project(pair.local.key) and str(pair.local.twin) in world.blockers]
     twins = {pair.local.key: pair.remote.address for pair in pairs}
-    paired = set(twins.values())
+    by_twin = {address: key for key, address in twins.items()}
     vmap = ValueMap(BLOCKED_BY, tuple(Row((key,), (address,)) for key, address in twins.items()), False)
     slot = blocked_key(world.name)
-    none: frozenset[str] = frozenset()
+    fields = {local.key: local.twin for local in world.locals}
     blocked: dict[str, Blocked] = {}
     for pair in pairs:
-        key, twin = pair.local.key, str(pair.local.twin)
-        if twin not in world.blockers:
-            continue
+        key = pair.local.key
         local = frozenset(name for name in pair.local.blockers if name in twins)
-        github = frozenset(address for address in world.blockers[twin] if address in paired)
-        if (key, BLOCKED_BY) in world.failed:
-            blocked[key] = Blocked(local, github, None)
-            continue
-        base = pair.base.get(slot)
-        was = (none, none) if base is None else (syncvalues.set_form(base.local), syncvalues.set_form(base.github))
-        one = syncvalues.merged_set(local, github, was, vmap, None)
-        if base is None and one.outcome not in (*TO_GITHUB, *TO_LOCAL):
-            one = syncvalues.unwritten(None, (local, github))
-        blocked[key] = Blocked(local, github, one)
+        github = frozenset(address for address in world.blockers[str(pair.local.twin)] if address in by_twin)
+        kept = world.refused.get(key, {})
+        refused = frozenset(name for name, one in kept.items() if twins.get(name) == one.twin and (name in local) == one.local and (one.twin in github) == one.github)
+        held = held_blockers(world, pair.base.get(slot), fields)
+        aside = {name: address for name, address in held.items() if name not in twins or name in refused}
+        was = frozenset(name for name in held if name not in aside)
+        ours, theirs = local - refused, frozenset(address for address in github if by_twin[address] not in refused)
+        one = syncvalues.merged_set(ours, theirs, (was, frozenset(twins[name] for name in was)), vmap, None)
+        agreed = frozenset(name for name in ours | was | {by_twin[address] for address in theirs} if (name in was if (name in ours) != (twins[name] in theirs) else name in ours))
+        blocked[key] = Blocked(local, github, refused, one, Base(agreed | frozenset(aside), frozenset(twins[name] for name in agreed) | frozenset(aside.values())))
     return blocked
 
 
@@ -1150,24 +1209,27 @@ def blocking_steps(world: World, blocked: Mapping[str, Blocked]) -> tuple[Step, 
     order of their names. A step holds its blocker, by the address of an issue on GitHub or the key of a local
     issue, in `where` and as the value after an addition or before a removal, and as the sync base it leaves the
     two issues of that blocker: the member that the sync base of the pair gains or loses once the step is done.
-    They leave no open item: nothing of a set is a conflict."""
+    They leave no open item: nothing of a set is a conflict. Rule 914: no step names a blocker whose failure
+    stays."""
     twins = {local.key: local.twin for local in world.locals}
     by_twin = {place(world, twin): key for key, twin in twins.items() if twin is not None}
     steps: list[Step] = []
     for key, one in blocked.items():
         merged, address = one.merged, place(world, str(twins[key]))
-        if merged is None:
-            continue
-        to_github = merged.github if merged.outcome in TO_GITHUB and isinstance(merged.github, frozenset) else one.github
-        to_local = merged.local if merged.outcome in TO_LOCAL and isinstance(merged.local, frozenset) else one.local
-        for blocker in sorted(to_github - one.github, key=order):
-            steps.append(Step("block", key, address, BLOCKED_BY, None, blocker, blocker, Base(by_twin[blocker], blocker)))
-        for blocker in sorted(one.github - to_github, key=order):
-            steps.append(Step("unblock", key, address, BLOCKED_BY, blocker, None, blocker, Base(by_twin[blocker], blocker)))
-        for blocker in sorted(to_local - one.local, key=order):
-            steps.append(Step("add-blocker", key, address, BLOCKED_BY, None, blocker, blocker, Base(blocker, place(world, str(twins[blocker])))))
-        for blocker in sorted(one.local - to_local, key=order):
-            steps.append(Step("remove-blocker", key, address, BLOCKED_BY, blocker, None, blocker, Base(blocker, place(world, str(twins[blocker])))))
+        to_github = merged.github if merged.outcome in TO_GITHUB and isinstance(merged.github, frozenset) else None
+        to_local = merged.local if merged.outcome in TO_LOCAL and isinstance(merged.local, frozenset) else None
+        ours = one.local - one.refused
+        theirs = frozenset(blocker for blocker in one.github if by_twin[blocker] not in one.refused)
+        if to_github is not None:
+            for blocker in sorted(to_github - theirs, key=order):
+                steps.append(Step("block", key, address, BLOCKED_BY, None, blocker, blocker, Base(by_twin[blocker], blocker)))
+            for blocker in sorted(theirs - to_github, key=order):
+                steps.append(Step("unblock", key, address, BLOCKED_BY, blocker, None, blocker, Base(by_twin[blocker], blocker)))
+        if to_local is not None:
+            for blocker in sorted(to_local - ours, key=order):
+                steps.append(Step("add-blocker", key, address, BLOCKED_BY, None, blocker, blocker, Base(blocker, place(world, str(twins[blocker])))))
+            for blocker in sorted(ours - to_local, key=order):
+                steps.append(Step("remove-blocker", key, address, BLOCKED_BY, blocker, None, blocker, Base(blocker, place(world, str(twins[blocker])))))
     return tuple(steps)
 
 

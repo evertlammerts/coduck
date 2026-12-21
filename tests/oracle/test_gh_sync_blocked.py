@@ -173,6 +173,18 @@ def kept_failures() -> list[tuple]:
     return [(one["local"], one["attribute"], one["local_form"], one["github_form"]) for one in syncdb.Db().failures(STORE) if str(one["attribute"]).startswith("blocked-by")]
 
 
+def refused(name: str, blocker: str, twin: str, slot: str = SLOT) -> tuple:
+    """The failure of a `block` that GitHub refused, as the database keeps it: for the one blocker, under the name of
+    the sync config and that blocker, with the local issue blocked by it and its twin not blocked by the twin of
+    the blocker."""
+    return (name, f"{slot} {blocker}", True, {"blocker": twin, "blocked": False})
+
+
+def named(sync: gs.Sync, *addresses: str) -> tuple[syncgithub.Blocker, ...]:
+    """The issues at the addresses as the side of GitHub gives the blockers of an issue."""
+    return tuple(syncgithub.Blocker(node(sync, one), one) for one in addresses)
+
+
 def going(monkeypatch: pytest.MonkeyPatch, as_json: bool = True) -> tuple[syncrun.Run, io.StringIO]:
     """A sync run of the sync config of the tests in the test's own process, with no pause after a write, and what
     it prints: its report as the document of -j, or as its lines."""
@@ -249,9 +261,10 @@ def test_setup_offers_blocked_by_where_it_asks_which_relations_are_synced(monkey
 
 def test_what_blocks_issues_is_asked_by_their_node_ids_with_their_parents_or_alone(sync):
     """Rule 912: one query of GraphQL names up to a hundred node ids and answers, for each, the issues that block
-    it, by their addresses in the order GitHub gives them: with the parent of each, in the request that asks for
-    the parents, or alone, in one request of that kind. 130 issues take two requests. An id that names no issue any
-    more and one that names a pull request are in no answer, and no issue and no list is read."""
+    it, each with its node id and its address, in the order GitHub gives them: with the parent of each, in the
+    request that asks for the parents, or alone, in one request of that kind. 130 issues take two requests. An id
+    that names no issue any more and one that names a pull request are in no answer, and no issue and no list is
+    read."""
     sync.github.repo(WORK)
     sync.github.repo(NOTES)
     with sync.github.changing() as hub:
@@ -273,8 +286,8 @@ def test_what_blocks_issues_is_asked_by_their_node_ids_with_their_parents_or_alo
 
     requests = sync.github.requests()
     assert above == {one: (made[0] if at == 1 else None) for at, one in enumerate(ids)}
-    assert blockers == {one: ((made[2], away) if at == 1 else (made[0],) if at == 120 else ()) for at, one in enumerate(ids)}
-    assert alone == ({}, {ids[1]: (made[2], away)})
+    assert blockers == {one: (named(sync, made[2], away) if at == 1 else named(sync, made[0]) if at == 120 else ()) for at, one in enumerate(ids)}
+    assert alone == ({}, {ids[1]: named(sync, made[2], away)})
     assert [(one.op, one.method, one.path) for one in requests] == [(WITH_PARENTS, "POST", "graphql")] * 2 + [(LOOK, "POST", "graphql")]
     assert [variables(one) for one in requests] == [{"ids": ids[:100]}, {"ids": ids[100:]}, {"ids": [ids[1], *others]}]
     assert all(asked(one).startswith("query ") and "blockedBy(first: 50)" in asked(one) and "hasNextPage" in asked(one) for one in requests)
@@ -301,7 +314,7 @@ def test_an_issue_that_more_than_fifty_issues_block_is_asked_about_by_itself(syn
 
     requests = sync.github.requests()
     assert (above, [len(blockers[one]) for one in ids]) == ({}, [50, 150, 0])
-    assert blockers[ids[0]] == tuple(made[10:60]) and blockers[ids[1]] == tuple(made[10:])
+    assert [one.address for one in blockers[ids[0]]] == made[10:60] and [one.address for one in blockers[ids[1]]] == made[10:]
     assert [one.op for one in requests] == [LOOK, OF_ONE, OF_ONE]
     assert [variables(one) for one in requests[1:]] == [{"issue": ids[1], "after": None}, {"issue": ids[1], "after": "100"}]
     assert all("blockedBy(first: 100, after: $after)" in asked(one) for one in requests[1:])
@@ -328,9 +341,104 @@ def test_a_blocker_is_added_and_removed_by_the_node_ids_of_the_two_issues(sync):
 
     assert (first, sync.github.blocked_by(p), sync.github.blocked_by(c)) == ([c], [], [])
     assert [(one.value.status, one.value.answer) for one in (twice, cycle)] == [(422, TAKEN), (422, CYCLE)]
-    assert syncgithub.ALREADY_BLOCKED in TAKEN and syncgithub.ALREADY_BLOCKED not in CYCLE
+    assert syncgithub.TAKEN_ALREADY in TAKEN and syncgithub.TAKEN_ALREADY not in CYCLE
     assert [(one.op, variables(one)) for one in sync.github.requests()] == [blocks(sync, p, c), blocks(sync, p, c), blocks(sync, c, p), unblocks(sync, p, c), unblocks(sync, p, c)]
     assert [sync.github.state_of(one)["updated_at"] for one in (p, c)] == times and sync.github.unsent() == []
+
+
+def test_the_stand_in_takes_a_blocker_that_closes_a_cycle_of_three_issues(sync):
+    """Rule 913: GitHub was seen to refuse a blocker of an issue that the blocker is blocked by, and to take one
+    that closes a longer cycle, and the stand-in does the same: of three issues that block each other in a ring,
+    the third blocker is taken, and the one that would make two of them block each other is refused."""
+    sync.github.repo(WORK)
+    a, b, c = (sync.github.issue(WORK, title) for title in ("The list", "The rows", "The height"))
+    github = syncgithub.GitHub()
+
+    for issue, blocker in ((a, b), (b, c), (c, a)):
+        github.add_blocker(node(sync, issue), node(sync, blocker))
+    with pytest.raises(syncgithub.Refusal) as back:
+        github.add_blocker(node(sync, b), node(sync, a))
+
+    assert [sync.github.blocked_by(one) for one in (a, b, c)] == [[b], [c], [a]]
+    assert (back.value.status, back.value.answer) == (422, CYCLE)
+
+
+def answering(changed) -> syncgithub.GitHub:
+    """A side of GitHub that reads each answer to an operation of GraphQL as `changed` gives it, from the body of
+    the request and the body of the answer."""
+
+    def answered(method, path, body=None, headers=None):
+        answer = coduck_gh.api(method, path, body, headers)
+        return coduck_gh.ApiAnswer(answer.status, answer.headers, changed(body, answer.body)) if isinstance(body, dict) and "query" in body else answer
+
+    return syncgithub.GitHub(answered)
+
+
+def test_a_page_of_blockers_that_names_a_cursor_already_sent_is_refused(sync):
+    """Rule 912: the blockers of one issue are read page by page, each after the cursor that the answer before it
+    named. An answer that names a cursor which was sent already would never end the read, so it is refused."""
+    sync.github.repo(WORK)
+    with sync.github.changing() as hub:
+        made = [ghapi.make_issue(hub, WORK, f"Part {number}") for number in range(102)]
+        for blocker in made[1:]:
+            ghapi.block(hub, made[0], blocker)
+
+    def again(asked_, answer):
+        if "SyncBlockedByOf" in asked_["query"]:
+            answer["data"]["node"]["blockedBy"]["pageInfo"] = {"hasNextPage": True, "endCursor": "100"}
+        return answer
+
+    with pytest.raises(syncgithub.Refusal) as refusal:
+        answering(again).blockers_of(node(sync, made[0]))
+
+    assert (refusal.value.status, refusal.value.answer) == (200, "the answer of GitHub cannot be read: it names a page of blockers that was read already")
+    assert [variables(one)["after"] for one in sent(sync, 0, OF_ONE)] == [None, "100"]
+
+
+def test_an_issue_that_is_gone_when_it_is_asked_about_by_itself_has_no_answer(sync):
+    """Rule 912: an issue that more than fifty issues block is asked about by itself. One that was deleted between
+    the request for the twins and that one has no answer, as an id that the first request could not resolve has
+    none: it is in neither answer, the other issues are, and the look goes on."""
+    sync.github.repo(WORK)
+    with sync.github.changing() as hub:
+        made = [ghapi.make_issue(hub, WORK, f"Part {number}") for number in range(53)]
+        for blocker in made[2:]:
+            ghapi.block(hub, made[0], blocker)
+        ghapi.block(hub, made[1], made[2])
+    ids = [node(sync, made[0]), node(sync, made[1])]
+
+    def deleted(asked_, answer):
+        if "SyncParents" in asked_["query"]:
+            sync.github.delete(made[0])
+        return answer
+
+    github = answering(deleted)
+
+    above, blockers = github.related(ids, True)
+
+    assert (above, blockers) == ({ids[1]: None}, {ids[1]: named(sync, made[2])})
+    assert [one.op for one in sync.github.requests()] == [WITH_PARENTS, OF_ONE]
+    assert github.blockers_of(node(sync, sync.github.pull_request(WORK))) is None
+
+
+@pytest.mark.parametrize("write", ["add_blocker", "remove_blocker"])
+def test_a_write_of_a_blocker_that_is_answered_with_other_issues_has_failed(sync, write):
+    """Rule 913: the answer to `addBlockedBy` and to `removeBlockedBy` names the issue and its blocker. One that
+    names other issues than were sent is a write that failed."""
+    sync.github.repo(WORK)
+    p, c, x = (sync.github.issue(WORK, title) for title in ("The list", "The height", "The width"))
+    sync.github.block(p, c)
+
+    def other(asked_, answer):
+        for root in ("addBlockedBy", "removeBlockedBy"):
+            if isinstance(answer.get("data"), dict) and answer["data"].get(root):
+                answer["data"][root]["blockingIssue"]["id"] = node(sync, p)
+        return answer
+
+    with pytest.raises(syncgithub.Refusal) as refusal:
+        getattr(answering(other), write)(node(sync, p), node(sync, x if write == "add_blocker" else c))
+
+    assert (refusal.value.status, refusal.value.answer) == (422, "GitHub answered the write of a blocker with other issues than were sent")
 
 
 # ==== rule 912: what a look asks
@@ -594,6 +702,109 @@ def test_a_sync_config_that_syncs_both_relations_carries_each_in_one_sync_run(sy
     assert (found["status"], found["failures"], found["open_items"]) == (0, [], [])
 
 
+# ==== rule 911: the sync base keeps what the sides agree on, and a blocker that is no pair for a while
+
+
+def test_a_blocker_that_was_removed_on_one_side_while_it_was_no_pair_does_not_come_back(sync, isolated, tmp_path):
+    """Rule 911: a blocker that left the sync sets is no pair of the looks that follow: nothing is merged for it,
+    and the sync base keeps it. A colleague who removes it from the twin meanwhile changed GitHub's side alone, and
+    nothing is written while the blocker is away. Once it is a pair again, the merge against that sync base takes
+    it out of the local issue, as for any blocker that was removed on GitHub: it does not come back from the local
+    side."""
+    sync.github.repo(WORK)
+    twins = {name: sync.github.issue(WORK, TITLES[name], status="Todo", labels=["work"]) for name in (P, C)}
+    p, c = twins[P], twins[C]
+    sync.github.block(p, c)
+    store = gs.seeded(isolated, {P: local(P, p, [C], labels=["work"]), C: local(C, c, labels=["work"])})
+    sync.registered(NAME, gs.coduck_config(more='[sync]\nrelations = ["blocked-by"]\n\n[sync.filters]\nlabels = { any = ["work"] }\n'))
+    first = (report(sync, tmp_path)["status"], base_of(P))
+
+    sf.hand_commit(store, {f"issues/{C}.md": local(C, c)}, when=None)
+    sync.github.edit(c, labels=[])
+    away = report(sync, tmp_path)
+    kept = base_of(P)
+    sync.github.unblock(p, c)
+    unblocked = report(sync, tmp_path)
+    still = (base_of(P), blockers_of(store, P))
+    sf.hand_commit(store, {f"issues/{C}.md": local(C, c, labels=["work"])}, when=None)
+    sync.github.edit(c, labels=["work"])
+    back = report(sync, tmp_path)
+
+    assert (first, kept, still) == ((0, held((C,), (c,))), held((C,), (c,)), (held((C,), (c,)), [C]))
+    assert [(of_blockers(one), one["open_items"], one["failures"], one["status"]) for one in (away, unblocked)] == [(([], []), [], [], 0)] * 2
+    assert of_blockers(back) == ([], [written(P, p, C, None)])
+    assert (blockers_of(store, P), sync.github.blocked_by(p), base_of(P), back["status"]) == ([], [], held(), 0)
+    assert writes_sent(sync, 0) == []
+
+
+@pytest.mark.parametrize("what", ["transferred", "deleted"])
+def test_a_blocker_whose_twin_was_transferred_or_deleted_on_github_is_not_removed_locally(sync, isolated, tmp_path, what):
+    """Rules 911 and 912: GitHub names a blocker by the address it has now, and the look knows it by its node id.
+    A blocker whose twin was moved to another repository, and which the look still holds where it was, is the
+    blocker it was: nothing is written. One whose twin was deleted is an id that the look's request cannot resolve,
+    so it is no pair of that look on either side: the local issue stays blocked by it, the sync base keeps it, and
+    no later sync run writes anything for it."""
+    sync.github.repo(NOTES)
+    store, twins = family(sync, isolated, {P: [C]})
+    p, c = twins[P], twins[C]
+    first = report(sync, tmp_path)
+    now = sync.github.transfer(c, NOTES) if what == "transferred" else None
+    if now is None:
+        sync.github.delete(c)
+    before = len(sync.github.requests())
+
+    found = report(sync, tmp_path, status=(0, 3))
+    again = report(sync, tmp_path, status=(0, 3))
+
+    assert of_blockers(first) == ([written(P, p, None, c)], [])
+    assert [(of_blockers(one), [entry for entry in one["failures"] if entry["attribute"] == "blocked-by"]) for one in (found, again)] == [(([], []), [])] * 2
+    assert (blockers_of(store, P), base_of(P), writes_sent(sync, before)) == ([C], held((C,), (c,)), [])
+    assert sync.github.blocked_by(p) == ([now] if what == "transferred" else [])
+
+
+def test_a_first_merge_whose_step_fails_keeps_what_both_sides_held_as_its_sync_base(sync, isolated, tmp_path):
+    """Rule 911: at the first merge of a pair the sync base takes the blockers that both sides hold already, before
+    any step. So where a step of that merge fails, a blocker which both sides held and which a colleague removes
+    from the twin later is removed locally, and does not come back as a blocker that only the local side holds."""
+    store, twins = family(sync, isolated, {P: [C, Q]})
+    p, q, c = (twins[name] for name in (P, Q, C))
+    sync.github.block(p, c)
+    sync.github.block(q, p)
+
+    first = report(sync, tmp_path, status=(3,))
+    kept = (base_of(P), kept_failures())
+    sync.github.unblock(p, c)
+    before = len(sync.github.requests())
+    second = report(sync, tmp_path, status=(3,))
+
+    assert ([(one["step"], one["local"]) for one in first["failures"]], kept) == ([("block", P)], (held((C,), (c,)), [refused(P, Q, q)]))
+    assert (of_blockers(second), writes_sent(sync, before)) == (([], [written(P, p, C, None)]), [])
+    assert (blockers_of(store, P), sync.github.blocked_by(p), base_of(P), kept_failures()) == ([Q], [], held(), [refused(P, Q, q)])
+
+
+def test_a_sync_base_takes_a_blocker_that_both_sides_added_though_a_step_of_its_pair_fails(sync, isolated, tmp_path):
+    """Rule 911: a blocker that both sides came to hold since the sync base needs no step, and the sync base takes
+    it before the steps of its pair, whatever becomes of them. So beside a blocker that GitHub refuses, one that
+    both sides added and that a colleague removes from the twin later is removed locally, and is not added back
+    to the twin."""
+    store, twins = family(sync, isolated, names=(P, Q, C, X))
+    p, c, x = (twins[name] for name in (P, C, X))
+    report(sync, tmp_path)
+    sync.github.block(c, p)
+    sync.github.block(p, x)
+    edited(store, twins, {P: [C, X]})
+
+    second = report(sync, tmp_path, status=(3,))
+    kept = (base_of(P), kept_failures())
+    sync.github.unblock(p, x)
+    before = len(sync.github.requests())
+    third = report(sync, tmp_path, status=(3,))
+
+    assert ([(one["step"], one["local"]) for one in second["failures"]], kept) == ([("block", P)], (held((X,), (x,)), [refused(P, C, c)]))
+    assert (of_blockers(third), writes_sent(sync, before)) == (([], [written(P, p, X, None)]), [])
+    assert (blockers_of(store, P), sync.github.blocked_by(p), base_of(P)) == ([C], [], held())
+
+
 # ==== rule 911: a sync config that takes the place of another
 
 
@@ -605,7 +816,7 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
     come back from the local side, and a failure that stays is no failure anew. Where OLD synced no relation there
     is nothing to hand over: the first sync run of the new one merges each set for the first time, and gives each
     side what either holds."""
-    store, twins = family(sync, isolated, {P: [C], C: [X], X: [P]}, config=gs.coduck_config(more=BLOCKED if synced else ""), names=(P, C, X))
+    store, twins = family(sync, isolated, {P: [C], C: [X], X: [C]}, config=gs.coduck_config(more=BLOCKED if synced else ""), names=(P, C, X))
     p, c, x = (twins[name] for name in (P, C, X))
     report(sync, tmp_path, status=(3,) if synced else (0,))
     before = (sync.github.blocked_by(p), kept_failures())
@@ -616,18 +827,18 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
     handed = ({name: base_of(name, "blocked-by next") for name in (P, C, X)}, [SLOT in one.base for one in syncdb.Db().pairs(STORE)], kept_failures())
     found = report(sync, tmp_path, name="next", status=(3,))
 
-    refused = {"local": X, "github": x, "attribute": "blocked-by", "step": "block", "answer": f"GitHub answered 422: {CYCLE}"}
+    failed = {"local": X, "github": x, "attribute": "blocked-by", "step": "block", "answer": f"GitHub answered 422: {CYCLE}"}
     if synced:
-        assert before == ([c], [(X, SLOT, frozenset({P}), NONE)])
-        assert handed == ({P: held((C,), (c,)), C: held((X,), (x,)), X: None}, [False] * 3, [(X, "blocked-by next", frozenset({P}), NONE)])
+        assert before == ([c], [refused(X, C, c)])
+        assert handed == ({P: held((C,), (c,)), C: held((X,), (x,)), X: held()}, [False] * 3, [refused(X, C, c, "blocked-by next")])
         assert (of_blockers(found), found["failures"]) == (([], [written(P, p, C, None)]), [])
         assert (blockers_of(store, P), sync.github.blocked_by(p)) == ([], [])
     else:
         assert before == ([], [])
         assert handed == ({P: None, C: None, X: None}, [False] * 3, [])
-        assert (of_blockers(found), found["failures"]) == (([written(P, p, None, c), written(C, c, None, x)], []), [refused])
+        assert (of_blockers(found), found["failures"]) == (([written(P, p, None, c), written(C, c, None, x)], []), [failed])
         assert (blockers_of(store, P), sync.github.blocked_by(p)) == ([C], [c])
-    assert ([(one["kind"], one["local"], one["attribute"]) for one in found["open_items"]], kept_failures()) == ([("failure", X, "blocked-by")], [(X, "blocked-by next", frozenset({P}), NONE)])
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in found["open_items"]], kept_failures()) == ([("failure", X, "blocked-by")], [refused(X, C, c, "blocked-by next")])
     assert sync.github.unsent() == []
 
 
@@ -636,9 +847,10 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
 
 def test_a_cycle_that_github_refuses_is_a_failure_that_stays_until_the_local_relation_changes(sync, isolated, tmp_path):
     """Rule 914: two local issues that block each other are a cycle, which CoDuck lets stand. The first is carried
-    to GitHub and GitHub refuses the blocker that would close the cycle: that is a failure of `blocked-by` of its
-    pair, with GitHub's words, kept with what blocks the local issue. It stays while that is the same, so the next
-    sync run sends no request for it, and it goes once the local relation is removed."""
+    to GitHub and GitHub refuses the blocker of an issue that the blocker is blocked by: that is a failure of
+    `blocked-by` of its pair, with GitHub's words, kept for that one blocker. It stays while the local issue is
+    blocked by that blocker and its twin is not, so the next sync run sends no request for it, and it goes once
+    the local relation is removed."""
     store, twins = family(sync, isolated, {P: [C], C: [P]})
     p, c = twins[P], twins[C]
 
@@ -652,7 +864,7 @@ def test_a_cycle_that_github_refuses_is_a_failure_that_stays_until_the_local_rel
 
     assert of_blockers(first) == ([written(P, p, None, c)], [])
     assert first["failures"] == [{"local": C, "github": c, "attribute": "blocked-by", "step": "block", "answer": f"GitHub answered 422: {CYCLE}"}]
-    assert (kept, kept_failures()) == ([(C, SLOT, frozenset({P}), NONE)], [])
+    assert (kept, kept_failures()) == ([refused(C, P, p)], [])
     assert (sync.github.blocked_by(p), sync.github.blocked_by(c)) == ([c], [])
     assert (again["failures"], [(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], writes_sent(sync, before)) == ([], [("failure", C, "blocked-by")], [])
     assert (status.status, status.out.splitlines()[1].split()[:4]) == (3, ["F", C, c, "blocked-by"])
@@ -660,18 +872,34 @@ def test_a_cycle_that_github_refuses_is_a_failure_that_stays_until_the_local_rel
     assert [one.op for one in sent(sync, 0, *WRITES)] == [BLOCK, BLOCK] and sync.github.unsent() == []
 
 
-def test_a_failure_of_what_blocks_a_pair_is_tried_again_after_a_retry_and_keeps_the_rest_of_the_pair_out(sync, isolated, tmp_path):
-    """Rule 914: while the failure stays, nothing of `blocked-by` is merged for its pair, so a blocker that came on
-    GitHub meanwhile waits too; every other pair is merged. coduck gh sync retry ISSUE blocked-by makes the next
-    sync run merge the pair again: the blocker that GitHub refused is sent once more, and what waited is carried."""
+def test_a_longer_cycle_among_the_local_issues_is_carried_to_github_whole(sync, isolated, tmp_path):
+    """Rule 914: GitHub was seen to refuse a blocker of an issue that the blocker is blocked by, and to take a
+    blocker that closes a longer cycle. So three local issues that block each other in a ring are carried whole:
+    each twin is blocked by the next, nothing fails and nothing is left."""
+    twins = family(sync, isolated, {P: [C], C: [X], X: [P]}, names=(P, C, X))[1]
+    p, c, x = (twins[name] for name in (P, C, X))
+
+    found = report(sync, tmp_path)
+
+    assert of_blockers(found) == ([written(P, p, None, c), written(C, c, None, x), written(X, x, None, p)], [])
+    assert ([sync.github.blocked_by(one) for one in (p, c, x)], found["failures"], found["open_items"], found["status"]) == ([[c], [x], [p]], [], [], 0)
+    assert kept_failures() == []
+
+
+def test_a_failure_of_a_blocker_is_tried_again_after_a_retry_and_the_rest_of_its_pair_is_merged_meanwhile(sync, isolated, tmp_path):
+    """Rule 914: a failure is that of one blocker. While it stays, the other blockers of its pair are merged as
+    ever, so a blocker that came on GitHub meanwhile is added locally; a change on GitHub alone that would let the
+    refused blocker through does not end the failure. coduck gh sync retry ISSUE blocked-by makes the next sync
+    run merge that blocker again: it is sent once more, and GitHub takes it now."""
     store, twins = family(sync, isolated, {P: [C], C: [P]})
     p, q, c = (twins[name] for name in (P, Q, C))
     report(sync, tmp_path, status=(3,))
 
     sync.github.unblock(p, c)
     sync.github.block(c, q)
+    before = len(sync.github.requests())
     waiting = report(sync, tmp_path, status=(3,))
-    meanwhile = (blockers_of(store, P), blockers_of(store, C))
+    meanwhile = (blockers_of(store, P), blockers_of(store, C), kept_failures(), writes_sent(sync, before))
     before = len(sync.github.requests())
     unknown = sync.run(tmp_path, "gh", "sync", "retry", "1", "blocked-by")
     retried = sync.run(tmp_path, "gh", "sync", "retry", "3", "blocked-by")
@@ -679,10 +907,11 @@ def test_a_failure_of_what_blocks_a_pair_is_tried_again_after_a_retry_and_keeps_
     asked_ = len(sync.github.requests()) - before
     mended = report(sync, tmp_path)
 
-    assert (of_blockers(waiting), meanwhile) == (([], [written(P, p, C, None)]), ([], [P]))
+    assert of_blockers(waiting) == ([], [written(P, p, C, None), written(C, c, None, Q)])
+    assert meanwhile == ([], [P, Q], [refused(C, P, p)], [])
     assert (unknown.status, retried.status, retried.out, asked_) == (1, 0, f"the next sync run tries again what failed for {C}: blocked-by\n", 0)
     assert taken.status == 2 and "invalid choice: 'blocked-by'" in taken.err
-    assert of_blockers(mended) == ([written(C, c, None, p)], [written(C, c, None, Q)])
+    assert of_blockers(mended) == ([written(C, c, None, p)], [])
     assert (sync.github.blocked_by(c), blockers_of(store, C), base_of(C), kept_failures(), mended["status"]) == ([q, p], [P, Q], held((P, Q), (p, q)), [], 0)
 
 
@@ -700,8 +929,57 @@ def test_a_blocker_that_github_refuses_does_not_keep_the_other_blockers_of_its_p
 
     assert of_blockers(first) == ([written(P, p, None, c), written(C, c, None, q)], [])
     assert [(one["step"], one["local"]) for one in first["failures"]] == [("block", C)]
-    assert kept == ([q], held((Q,), (q,)), [(C, SLOT, frozenset({P, Q}), NONE)])
+    assert kept == ([q], held((Q,), (q,)), [refused(C, P, p)])
     assert (of_blockers(mended), mended["status"], base_of(C), kept_failures()) == (([], []), 0, held((Q,), (q,)), [])
+
+
+def test_a_refused_blocker_is_sent_once_in_a_sync_run_that_also_pulls_another_blocker_of_its_pair(sync, isolated, tmp_path):
+    """Rule 914: the failure of a blocker stays whatever else of the set changes. In one sync run that goes round
+    until nothing is left, a blocker that GitHub refuses and a blocker of the same pair that a colleague added on
+    GitHub, which the same round adds locally: the refused one is sent once, the report holds one failure, and the
+    round that follows sends nothing. The failure goes, with no request, once GitHub holds the blocker."""
+    store, twins = family(sync, isolated, {P: [Q]})
+    p, q, c = (twins[name] for name in (P, Q, C))
+    sync.github.block(q, p)
+    sync.github.block(p, c)
+    before = len(sync.github.requests())
+
+    found = run(sync, tmp_path, "-y")
+    during = (writes_sent(sync, before), kept_failures(), blockers_of(store, P), base_of(P))
+    sync.github.unblock(q, p)
+    sync.github.block(p, q)
+    before = len(sync.github.requests())
+    mended = report(sync, tmp_path)
+
+    assert (found.status, [line for line in found.out.splitlines() if "failed" in line]) == (3, [f"  failed             block  {P}  {p}  blocked-by: GitHub answered 422: {CYCLE}"])
+    assert during == ([blocks(sync, p, q)], [refused(P, Q, q)], [Q, C], held((C,), (c,)))
+    assert (of_blockers(mended), writes_sent(sync, before), kept_failures(), mended["status"]) == (([], [written(Q, q, P, None)]), [], [], 0)
+    assert (base_of(P), sync.github.blocked_by(p), blockers_of(store, Q)) == (held((C, Q), (c, q)), [c, q], [])
+
+
+def test_two_blockers_of_one_pair_that_github_refuses_are_two_failures_and_one_open_item(sync, isolated, tmp_path):
+    """Rule 914: each blocker that GitHub refuses is a failure of its own, kept with its own answer, and the pair
+    is one open item of `blocked-by`. coduck gh sync retry ISSUE blocked-by tries every one of them again, each
+    once."""
+    twins = family(sync, isolated, {P: [Q, C]})[1]
+    p, q, c = (twins[name] for name in (P, Q, C))
+    sync.github.block(q, p)
+    sync.github.block(c, p)
+
+    first = report(sync, tmp_path, status=(3,))
+    kept = kept_failures()
+    before = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+    quiet = writes_sent(sync, before)
+    retried = sync.run(tmp_path, "gh", "sync", "retry", "1", "blocked-by")
+    before = len(sync.github.requests())
+    anew = report(sync, tmp_path, status=(3,))
+
+    assert [(one["step"], one["local"]) for one in first["failures"]] == [("block", P), ("block", P)]
+    assert kept == [refused(P, Q, q), refused(P, C, c)]
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", P, "blocked-by")], [], [])
+    assert (retried.status, writes_sent(sync, before), len(anew["failures"])) == (0, [blocks(sync, p, q), blocks(sync, p, c)], 2)
+    assert kept_failures() == kept
 
 
 # ==== rule 913: a step whose answer was lost, and one that was cut off
@@ -739,6 +1017,72 @@ def test_a_block_whose_answer_was_lost_is_sent_again_and_its_refusal_is_taken_as
     assert of_blockers(found) == ([written(P, p, None, c)], [])
     assert (last_entry("block"), found["failures"], syncdb.Db().open_steps(NAME)) == (("done", None), [], [])
     assert (sync.github.blocked_by(p), base_of(P)) == ([c], held((C,), (c,)))
+
+
+def losing_blocks(monkeypatch: pytest.MonkeyPatch, sync: gs.Sync, blocker: str, took: bool) -> list[str]:
+    """Has gh get no answer for the first requests that add the blocker, as many as a step tries: requests that
+    GitHub takes, where `took`, and that never reach it otherwise. Answers the list that gains each of them."""
+    api = coduck_gh.api
+    lost: list[str] = []
+    wanted = node(sync, blocker)
+
+    def losing(method, path, body=None, headers=None):
+        if isinstance(body, dict) and "addBlockedBy" in str(body.get("query")) and body["variables"]["blocker"] == wanted and len(lost) < syncrun.TRIES:
+            lost.append(path)
+            if took:
+                api(method, path, body, headers)
+            raise coduck_gh.Unreached("gh api got no answer: the connection was closed")
+        return api(method, path, body, headers)
+
+    monkeypatch.setattr(coduck_gh, "api", losing)
+    monkeypatch.setattr(syncrun, "WRITE_PAUSE", 0)
+    return lost
+
+
+def test_a_block_that_gets_no_answer_on_any_try_leaves_the_rest_of_its_pair_to_the_next_look(sync, isolated, tmp_path, monkeypatch, capsys):
+    """Rules 747 and 913: GitHub took the blocker of a step and no try of the step got an answer, so nobody knows
+    what the twin is blocked by: the step stays open, the other blocker of its pair is not sent in that round, and
+    the sync run ends with 3. The next sync run reads both sides: it finds the twin blocked, ends the open step as
+    made, lists it as pushed once, and sends the blocker that was left."""
+    store, twins = family(sync, isolated)
+    p, q, c = (twins[name] for name in (P, Q, C))
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C, Q]})
+    lost = losing_blocks(monkeypatch, sync, q, True)
+    before = len(sync.github.requests())
+
+    first = cli.main(["gh", "sync", "run", "-j", "-y", NAME])
+    stopped = (json.loads(capsys.readouterr().out), [(step[0]["step"], step[0]["after"], step[-1]["result"]) for step in syncdb.Db().open_steps(NAME)], writes_sent(sync, before), base_of(P))
+    before = len(sync.github.requests())
+    second = cli.main(["gh", "sync", "run", "-j", "-y", NAME])
+
+    found = json.loads(capsys.readouterr().out)
+    assert (first, len(lost), of_blockers(stopped[0])) == (3, syncrun.TRIES, ([], []))
+    assert stopped[1:] == ([("block", q, "begun")], [blocks(sync, p, q)] * syncrun.TRIES, held())
+    assert (second, of_blockers(found), writes_sent(sync, before)) == (0, ([written(P, p, None, q), written(P, p, None, c)], []), [blocks(sync, p, c)])
+    assert (syncdb.Db().open_steps(NAME), sync.github.blocked_by(p), base_of(P), found["failures"]) == ([], [q, c], held((C, Q), (c, q)), [])
+
+
+def test_a_block_that_got_no_answer_is_taken_up_by_the_next_round_of_its_sync_run(sync, isolated, tmp_path, monkeypatch, capsys):
+    """Rules 747 and 913: a step whose request never reached GitHub got no answer on any try and stays open. A
+    later round of the same sync run, which another pair's write brought about, plans the same step: it takes the
+    open step up, with no second step for that blocker, sends its request, and the step is done once and listed as
+    pushed once."""
+    store, twins = family(sync, isolated)
+    p, q, c = (twins[name] for name in (P, Q, C))
+    report(sync, tmp_path)
+    edited(store, twins, {P: [Q], C: [Q]})
+    lost = losing_blocks(monkeypatch, sync, q, False)
+    before = len(sync.github.requests())
+
+    status = cli.main(["gh", "sync", "run", "-j", "-y", NAME])
+
+    found = json.loads(capsys.readouterr().out)
+    steps = [(entry["step_id"], entry["result"]) for entry in syncdb.Db().log(NAME) if entry["step"] == "block" and entry["local"] == P]
+    assert (status, len(lost), writes_sent(sync, before)) == (0, syncrun.TRIES, [blocks(sync, c, q), blocks(sync, p, q)])
+    assert (len({step_id for step_id, _ in steps}), [result for _, result in steps]) == (1, ["begun", "begun", "done"])
+    assert of_blockers(found) == ([written(P, p, None, q), written(C, c, None, q)], [])
+    assert (syncdb.Db().open_steps(NAME), base_of(P), base_of(C), found["failures"]) == ([], held((Q,), (q,)), held((Q,), (q,)), [])
 
 
 def test_a_block_that_finds_the_twin_blocked_by_that_issue_already_is_done_and_in_no_list(sync, isolated, tmp_path, monkeypatch):
@@ -923,20 +1267,30 @@ def test_diff_shows_the_two_sets_and_the_sync_base_of_what_blocks_a_pair(sync, i
 
 def test_diff_holds_no_blocked_by_for_a_sync_config_that_does_not_sync_it(sync, isolated, tmp_path):
     """Rule 912: a sync config that does not sync `blocked-by` keeps nothing of what blocks a twin, so coduck gh
-    sync diff ISSUE blocked-by is refused for its pairs; and so it is where what the database keeps of a look is in
-    another form than this version writes, which is read as nothing kept until a sync run keeps it anew."""
-    twins = family(sync, isolated, {P: [C]}, config=gs.coduck_config(more=CHILDREN))[1]
+    sync diff ISSUE blocked-by is refused for its pairs, in words that say that no sync config syncs it. Where one
+    syncs it and no sync run of it has read what blocks the twin, as before its first sync run, and where what the
+    database keeps of a look is in another form than this version writes, which is read as nothing kept, the
+    refusal says that, and that a sync run of that sync config reads it; so it is for `parent`."""
+    twins = family(sync, isolated, {P: [C]})[1]
     p = twins[P]
-    report(sync, tmp_path)
+    sync.registered("old", gs.coduck_config(), "-r", NAME)
+    report(sync, tmp_path, name="old")
 
-    none = sync.run(tmp_path, "gh", "sync", "diff", "1", "blocked-by")
-    sync.registered("next", gs.coduck_config(more=BLOCKED), "-r", NAME)
+    none = [sync.run(tmp_path, "gh", "sync", "diff", "1", attribute) for attribute in ("blocked-by", "parent")]
+    sync.registered("next", gs.coduck_config(more=BOTH), "-r", "old")
+    fresh = [sync.run(tmp_path, "gh", "sync", "diff", "1", attribute) for attribute in ("blocked-by", "parent")]
     report(sync, tmp_path, name="next")
     syncdb.Db().keep_read("next", syncrun.BLOCKERS_READ, json.dumps({p: "nothing"}), None)
     other = sync.run(tmp_path, "gh", "sync", "diff", "1", "blocked-by")
     report(sync, tmp_path, name="next")
     again = sync.run(tmp_path, "gh", "sync", "diff", "1", "blocked-by")
 
-    refused = f"coduck: the GitHub sync holds no blocked-by of both {P} and {p}: no sync config that is not retired syncs it for them\n"
-    assert [(one.status, one.out, one.err) for one in (none, other)] == [(1, "", refused)] * 2
+    def no_config(attribute: str) -> str:
+        return f"coduck: the GitHub sync holds no {attribute} of both {P} and {p}: no sync config that is not retired syncs it for them\n"
+
+    def not_read(attribute: str) -> str:
+        return f"coduck: the GitHub sync holds no {attribute} of both {P} and {p} yet: the sync config next syncs it, and no sync run of it has read it from GitHub for the two; a sync run of next reads it, where the two are a pair that it merges\n"
+
+    assert [(one.status, one.out, one.err) for one in none] == [(1, "", no_config("blocked-by")), (1, "", no_config("parent"))]
+    assert [(one.status, one.out, one.err) for one in (*fresh, other)] == [(1, "", not_read("blocked-by")), (1, "", not_read("parent")), (1, "", not_read("blocked-by"))]
     assert (again.status, again.out.splitlines()[2:4]) == (0, [f"  local   {C}", f"  github  {twins[C]}"])

@@ -104,25 +104,27 @@ def test_a_sync_config_that_does_not_name_blocked_by_plans_nothing_of_it(relatio
 # Rule 911: the two values, and the first merge.
 
 FIRST = [
-    ("neither side holds a blocker: that is the sync base", (), (), [], Base(NONE, NONE), "equal"),
-    ("both sides hold the same blocker: that is the sync base", (A,), (G,), [], Base(frozenset({A}), frozenset({G})), "equal"),
-    ("the local issue holds a blocker and its twin none: the twin is blocked", (A,), (), [block(C, J, G)], Base(frozenset({A}), frozenset({G})), "push"),
-    ("the twin holds a blocker and the local issue none: the local issue is blocked", (), (G,), [add(C, J, A)], Base(frozenset({A}), frozenset({G})), "pull"),
-    ("each side holds a blocker of its own: each gets that of the other", (A,), (H,), [block(C, J, G), add(C, J, B)], Base(frozenset({A, B}), frozenset({G, H})), "merged"),
+    ("neither side holds a blocker: that is the sync base", (), (), [], Base(NONE, NONE)),
+    ("both sides hold the same blocker: that is the sync base", (A,), (G,), [], Base(frozenset({A}), frozenset({G}))),
+    ("the local issue holds a blocker and its twin none: the twin is blocked", (A,), (), [block(C, J, G)], Base(NONE, NONE)),
+    ("the twin holds a blocker and the local issue none: the local issue is blocked", (), (G,), [add(C, J, A)], Base(NONE, NONE)),
+    ("each side holds a blocker of its own: each gets that of the other", (A,), (H,), [block(C, J, G), add(C, J, B)], Base(NONE, NONE)),
+    ("both hold one blocker and the local issue another: the sync base takes the first before the step of the second", (A, B), (G,), [block(C, J, H)], Base(frozenset({A}), frozenset({G}))),
 ]
 
 
-@pytest.mark.parametrize(("local_blockers", "twin_blockers", "steps", "left", "outcome"), [case[1:] for case in FIRST], ids=[case[0] for case in FIRST])
-def test_a_pair_without_a_sync_base_of_what_blocks_it_gets_the_union_of_the_two_sides(local_blockers, twin_blockers, steps, left, outcome):
+@pytest.mark.parametrize(("local_blockers", "twin_blockers", "steps", "before"), [case[1:] for case in FIRST], ids=[case[0] for case in FIRST])
+def test_a_pair_without_a_sync_base_of_what_blocks_it_gets_the_union_of_the_two_sides(local_blockers, twin_blockers, steps, before):
     """Rule 911: a pair with no sync base of `blocked-by` gets, on each side, what either side holds: a blocker
-    that one side alone holds is added on the other, nothing is removed, and nothing is a conflict."""
+    that one side alone holds is added on the other, nothing is removed, and nothing is a conflict. The sync base
+    that the pair has before its steps holds the blockers that both sides hold already, and each step moves it by
+    its one blocker."""
     found = world([issue(A, G), issue(B, H), issue(C, J, *local_blockers)], [pc.remote(G), pc.remote(H), pc.remote(J)], [synced(A, G), synced(B, H), synced(C, J)], {J: twin_blockers})
     plan = syncplan.plan(found)
 
     one = blocked(found)[C]
-    assert one.merged is not None
-    assert (of_blockers(plan), items(plan), one.merged.outcome, one.merged.base) == (steps, [], outcome, left)
-    assert (one.local, one.github) == (frozenset(local_blockers), frozenset(twin_blockers))
+    assert (of_blockers(plan), items(plan), one.base) == (steps, [], before)
+    assert (one.local, one.github, one.refused) == (frozenset(local_blockers), frozenset(twin_blockers), NONE)
 
 
 CHANGED = [
@@ -148,7 +150,6 @@ def test_what_one_side_changed_since_the_sync_base_reaches_the_other_blocker_by_
     plan = syncplan.plan(found)
 
     one = blocked(found)[C]
-    assert one.merged is not None
     assert (of_blockers(plan), items(plan), one.merged.base) == (steps, [], left)
 
 
@@ -171,15 +172,16 @@ def test_a_sync_base_moves_without_a_step_where_both_sides_came_to_the_same_bloc
     found = world(locals_, remotes, [synced(A, G), synced(B, H), base(C, J, (A,), (G,))], {J: (H,)})
     plan = syncplan.plan(found)
 
-    one = blocked(found)[C].merged
-    assert one is not None
-    assert (of_blockers(plan), items(plan), one.outcome, one.base) == ([], [], "both", Base(frozenset({B}), frozenset({H})))
+    one = blocked(found)[C]
+    assert (of_blockers(plan), items(plan), one.merged.outcome, one.merged.base) == ([], [], "both", Base(frozenset({B}), frozenset({H})))
+    assert one.base == Base(frozenset({B}), frozenset({H}))
 
 
 def test_a_blocker_that_the_sync_config_does_not_pair_is_in_neither_value_and_is_never_removed():
     """Rule 911: a local blocker that is no local issue of a pair, as one with no twin, and an issue on GitHub that
-    blocks the twin and is the twin of no pair, are in neither value: no step names one, none is removed, also
-    where the sync base held it while it was a pair, and none gets a counterpart."""
+    blocks the twin and is the twin of no pair, are in neither value: no step names one, none is removed, and none
+    gets a counterpart. A sync base that held them holds them no more: a blocker that names no twin stands in no
+    sync base."""
     locals_ = [issue(A, G), issue(B, None, state="inbox"), issue(C, J, A, B)]
     remotes = [pc.remote(G), pc.remote(J)]
     first = world(locals_, remotes, [synced(A, G), synced(C, J)], {J: (G, OUTSIDE)})
@@ -188,9 +190,7 @@ def test_a_blocker_that_the_sync_config_does_not_pair_is_in_neither_value_and_is
     plans = [syncplan.plan(first), syncplan.plan(was)]
 
     assert [(of_blockers(plan), items(plan), [one.step for one in plan.steps if one.step.startswith("create")]) for plan in plans] == [([], [], [])] * 2
-    merges = [blocked(first)[C].merged, blocked(was)[C].merged]
-    assert [(one.local, one.github) for one in (blocked(first)[C], blocked(was)[C])] == [(frozenset({A}), frozenset({G}))] * 2
-    assert [None if one is None else one.base for one in merges] == [Base(frozenset({A}), frozenset({G}))] * 2
+    assert [(one.local, one.github, one.base) for one in (blocked(first)[C], blocked(was)[C])] == [(frozenset({A}), frozenset({G}), Base(frozenset({A}), frozenset({G})))] * 2
 
 
 def test_a_pair_whose_blockers_the_look_did_not_read_is_not_merged():
@@ -202,15 +202,116 @@ def test_a_pair_whose_blockers_the_look_did_not_read_is_not_merged():
     assert (list(blocked(found)), of_blockers(syncplan.plan(found))) == ([A], [])
 
 
-def test_a_failure_of_what_blocks_a_pair_that_stays_leaves_the_pair_out_of_the_merge():
-    """Rule 914: while a failure of `blocked-by` of a pair stays, nothing of it is merged for that pair, and the
-    plan holds the failure among its open items; every other pair is merged."""
-    locals_ = [issue(A, G, B), issue(B, H, A)]
-    found = world(locals_, [pc.remote(G), pc.remote(H)], [synced(A, G), synced(B, H)], failed={(B, "blocked-by"): "GitHub answered 422: a cycle"})
+def test_a_pair_whose_blockers_the_look_did_not_read_is_no_blocker_of_that_look_either():
+    """Rules 911 and 912: a twin that the look could not resolve, as one that was deleted on GitHub, is no pair of
+    that look on either side: its local issue is in no local value, though the look holds its twin, so that the
+    blocker which GitHub lists no more is not read as removed there, and the sync base keeps it."""
+    locals_ = [issue(A, G), issue(B, H, A)]
+    remotes = [pc.remote(G), pc.remote(H)]
+    found = pc.world(CONFIG, locals_, remotes, [synced(A, G), base(B, H, (A,), (G,))], blockers={H: ()})
+    read = world(locals_, remotes, [synced(A, G), base(B, H, (A,), (G,))])
+
+    one = blocked(found)[B]
+    assert (of_blockers(syncplan.plan(found)), one.local, one.github, one.base) == ([], NONE, NONE, Base(frozenset({A}), frozenset({G})))
+    assert of_blockers(syncplan.plan(read)) == [remove(B, H, A)]
+
+
+# Rule 911: the sync base before the steps, and a blocker that is no pair for a while.
+
+BEFORE = [
+    ("a blocker that both sides added is in it", (A,), (G,), ((), ()), ((A,), (G,))),
+    ("a blocker that both sides removed is out of it", (), (), ((A,), (G,)), ((), ())),
+    ("a blocker that one side added is not, until its step is done", (A, B), (G,), ((), ()), ((A,), (G,))),
+    ("a blocker that one side removed stays, until its step is done", (B,), (G, H), ((A, B), (G, H)), ((A, B), (G, H))),
+]
+
+
+@pytest.mark.parametrize(("local_blockers", "twin_blockers", "was", "before"), [case[1:] for case in BEFORE], ids=[case[0] for case in BEFORE])
+def test_the_sync_base_takes_what_both_sides_agree_on_before_any_step(local_blockers, twin_blockers, was, before):
+    """Rule 911: the sync base that a pair has before its steps holds, of each blocker among the pairs, what the two
+    sides hold now where they agree, and else what it held: so a step that fails, or that is never taken, leaves a
+    sync base which knows the blockers that both sides held, and one of them that a side removes later is removed
+    on the other."""
+    locals_ = [issue(A, G), issue(B, H), issue(C, J, *local_blockers)]
+    found = world(locals_, [pc.remote(G), pc.remote(H), pc.remote(J)], [synced(A, G), synced(B, H), base(C, J, *was)], {J: twin_blockers})
+
+    assert blocked(found)[C].base == Base(frozenset(before[0]), frozenset(before[1]))
+
+
+def test_a_blocker_that_is_no_pair_of_a_look_stays_in_the_sync_base_and_nothing_is_merged_for_it():
+    """Rule 911: a blocker that the sync base holds can be no pair of a look, as one whose twin could not be read
+    and one whose twin GitHub could not resolve. Nothing is merged for it in that look, whatever the two sides
+    hold of it, and the sync base keeps it. Once it is a pair again, the merge against that sync base carries what
+    a side changed meanwhile: a blocker that a colleague removed on GitHub while it was no pair is removed
+    locally, and does not come back from the local side."""
+    locals_ = [issue(A, G), issue(B, H), issue(C, J, A, B)]
+    pairs = [synced(A, G), synced(B, H), base(C, J, (A, B), (G, H))]
+    not_read = world(locals_, [pc.remote(H), pc.remote(J)], pairs, {J: (H,)}, failed={(A, "twin"): "GitHub answered 403"})
+    unresolved = pc.world(CONFIG, locals_, [pc.remote(G), pc.remote(H), pc.remote(J)], pairs, blockers={H: (), J: (H,)})
+    back = world(locals_, [pc.remote(G), pc.remote(H), pc.remote(J)], pairs, {J: (H,)})
+
+    away = [blocked(found)[C] for found in (not_read, unresolved)]
+    assert [of_blockers(syncplan.plan(found)) for found in (not_read, unresolved)] == [[]] * 2
+    assert [(one.local, one.github, one.base) for one in away] == [(frozenset({B}), frozenset({H}), Base(frozenset({A, B}), frozenset({G, H})))] * 2
+    assert (of_blockers(syncplan.plan(back)), blocked(back)[C].base) == ([remove(C, J, A)], Base(frozenset({A, B}), frozenset({G, H})))
+
+
+def test_a_blocker_whose_local_issue_is_gone_or_names_another_twin_leaves_the_sync_base():
+    """Rule 911: the sync base names a relation between two pairs. A blocker that it holds stands while its local
+    issue is there and names the twin that the sync base holds for it: one whose local issue is gone leaves the
+    sync base, and so does one whose twin field names another twin, which is then merged as a blocker that the
+    sync base never held, so that the twin of the pair is blocked by the new twin and nothing is removed for the
+    one that it names no more."""
+    pairs = [synced(A, G), synced(B, H), base(C, J, (A, B), (G, H))]
+    gone = world([issue(B, H), issue(C, J, B)], [pc.remote(H), pc.remote(J)], pairs, {J: (G, H)})
+    another = world([issue(A, K), issue(B, H), issue(C, J, A, B)], [pc.remote(K), pc.remote(H), pc.remote(J)], pairs, {J: (H,)})
+
+    assert (of_blockers(syncplan.plan(gone)), blocked(gone)[C].base) == ([], Base(frozenset({B}), frozenset({H})))
+    assert (of_blockers(syncplan.plan(another)), blocked(another)[C].base) == ([block(C, J, K)], Base(frozenset({B}), frozenset({H})))
+
+
+# Rule 914: a failure is that of one blocker.
+
+
+def test_a_blocker_whose_failure_stays_is_left_out_of_the_merge_and_the_others_of_its_pair_are_merged():
+    """Rule 914: a failure of `blocked-by` is that of one blocker. It stays while the local issue is blocked by
+    that blocker and its twin is not, as they were when the step failed: no step names the blocker then, the sync
+    base keeps what it held of it, the plan holds the failure among its open items, and every other blocker of the
+    pair is merged, as every other pair is. It stays no more once the blocker left the local issue, once the twin
+    is blocked by the twin of the blocker, and once the twin field of the blocker names another twin."""
+    locals_ = [issue(A, G, B), issue(B, H, A, C), issue(C, J)]
+    remotes = [pc.remote(G), pc.remote(H), pc.remote(J)]
+    pairs = [synced(A, G), synced(B, H), synced(C, J)]
+    kept = {B: {A: syncplan.Refused(G, True, False)}}
+    found = world(locals_, remotes, pairs, failed={(B, "blocked-by"): "GitHub answered 422: a cycle"}, refused=kept)
     plan = syncplan.plan(found)
 
-    assert (of_blockers(plan), items(plan)) == ([block(A, G, H)], [("failure", B, H, "blocked-by")])
-    assert (blocked(found)[B].merged, blocked(found)[B].local) == (None, frozenset({A}))
+    one = blocked(found)[B]
+    assert (of_blockers(plan), items(plan)) == ([block(A, G, H), block(B, H, J)], [("failure", B, H, "blocked-by")])
+    assert (one.refused, one.local, one.github, one.base) == (frozenset({A}), frozenset({A, C}), NONE, Base(NONE, NONE))
+    mended = [
+        world([issue(A, G, B), issue(B, H, C), issue(C, J)], remotes, pairs, refused=kept),
+        world(locals_, remotes, pairs, {H: (G,)}, refused=kept),
+        world([issue(A, K, B), issue(B, H, A, C), issue(C, J)], [pc.remote(K), pc.remote(H), pc.remote(J)], pairs, refused=kept),
+    ]
+    assert [blocked(one)[B].refused for one in mended] == [NONE] * 3
+    assert [[step for step in of_blockers(syncplan.plan(one)) if step[1] == B] for one in mended] == [[block(B, H, J)], [block(B, H, J)], [block(B, H, J), block(B, H, K)]]
+
+
+def test_a_blocker_whose_removal_failed_stays_in_the_sync_base_while_its_failure_stays():
+    """Rule 914: the failure of a step that takes a blocker away is kept with the side that held the blocker, and
+    stays while that side holds it and the other does not: the blocker is left out of the merge, and the sync base
+    keeps it, so that the removal is carried once the failure is gone."""
+    locals_ = [issue(A, G), issue(B, H)]
+    remotes = [pc.remote(G), pc.remote(H)]
+    pairs = [synced(A, G), base(B, H, (A,), (G,))]
+    kept = {B: {A: syncplan.Refused(G, False, True)}}
+    stays = world(locals_, remotes, pairs, {H: (G,)}, refused=kept)
+    again = world(locals_, remotes, pairs, {H: (G,)})
+
+    one = blocked(stays)[B]
+    assert (of_blockers(syncplan.plan(stays)), one.refused, one.base) == ([], frozenset({A}), Base(frozenset({A}), frozenset({G})))
+    assert of_blockers(syncplan.plan(again)) == [unblock(B, H, G)]
 
 
 def test_a_twin_that_moved_is_a_blocker_by_the_address_it_has_now():

@@ -71,11 +71,14 @@ What blocks an issue is as GitHub was seen to have it, rules 912 and 913: an iss
 issues, and adding or removing one moves the update time of neither. GraphQL answers the issues that block each
 issue of several node ids, in the query that asks for its parent or in one of that kind which asks for nothing
 else: as many of them as the query names, in the order in which they were added, each with its id, its number and
-its repository, and whether there are more; and for one issue by its node id, a page of them after a cursor. It
+its repository, and whether there are more; and for one issue by its node id, a page of them after a cursor, or
+an object with no field for a pull request. It
 adds a blocker by the node ids of the two issues, and refuses one that the issue has already and one that the issue
-itself blocks, each with one error of the type VALIDATION in the words GitHub was seen to give it. A cycle of two
-issues was seen refused; the stand-in refuses a longer one in the same words, which was not seen. It removes a
-blocker, with the same success for one that the issue does not have.
+itself blocks, each with one error of the type VALIDATION in the words GitHub was seen to give it. GitHub was seen
+to refuse that cycle of two issues and to take a blocker that closes a longer one, and so does the stand-in. It
+removes a blocker, with the same success for one that the issue does not have. GitHub was seen to answer the list of
+the issues of a repository anew after a blocker changed, since each entry of that list holds a count of what blocks
+its issue; the entries of the stand-in hold no such count, so it answers that list as not modified.
 A read with the tag of what it would answer is answered 304 with no body and
 is not counted against the requests left. The clock moves a second with every request and every change, and never
 runs behind the machine's.
@@ -483,20 +486,6 @@ def blockers(hub: dict, address: str) -> list[str]:
     return [one for one in found if one is not None]
 
 
-def blocked_through(hub: dict, address: str) -> list[str]:
-    """The node ids of the issue and of every issue that blocks it, directly or through another."""
-    found: list[str] = []
-    work = [hub["issues"][address]["node_id"]]
-    while work:
-        node = work.pop()
-        at = node_issue(hub, node)
-        if node in found or at is None:
-            continue
-        found.append(node)
-        work += hub["issues"][at].get("blocked_by", [])
-    return found
-
-
 def ancestry(hub: dict, address: str) -> list[str]:
     """The node ids of the issue and of every issue it is a sub-issue of, from the issue up."""
     found: list[str] = []
@@ -896,6 +885,8 @@ def graphql(hub: dict, op: str, name: str, query: str, given: Mapping[str, objec
         address = node_issue(hub, given.get("issue"))
         if address is None:
             return unresolved(given.get("issue"), "node")
+        if hub["issues"][address]["pull_request"]:
+            return 200, {"data": {"node": {}}}, {}
         return 200, {"data": {"node": {"blockedBy": blocked_by(hub, address, query, int(str(given.get("after") or 0)))}}}, {}
     if op in ("add-blocked-by", "remove-blocked-by"):
         root = OPERATIONS[name][1][1]
@@ -904,7 +895,7 @@ def graphql(hub: dict, op: str, name: str, query: str, given: Mapping[str, objec
             return unresolved(given.get("issue") if address is None else given.get("blocker"), root)
         held, node = hub["issues"][address].setdefault("blocked_by", []), hub["issues"][blocker]["node_id"]
         if op == "add-blocked-by":
-            why = BLOCKED_ALREADY if node in held else BLOCKED_IN_A_CYCLE if hub["issues"][address]["node_id"] in blocked_through(hub, blocker) else None
+            why = BLOCKED_ALREADY if node in held else BLOCKED_IN_A_CYCLE if hub["issues"][address]["node_id"] in hub["issues"][blocker].get("blocked_by", []) else None
             if why is not None:
                 return graphql_error("VALIDATION", why, {root: None})
             block(hub, address, blocker)

@@ -31,11 +31,14 @@ BOARD_FILE = f"projects/{PROJECT}.md"
 TITLE, BRIEF = "The split view", "Two panes, side by side."
 BLOCKED = '[sync]\nrelations = ["blocked-by"]\n'
 BOTH = '[sync]\nrelations = ["children", "blocked-by"]\n'
+CHILDREN = '[sync]\nrelations = ["children"]\n'
 SLOT = f"blocked-by {NAME}"
 # What the stand-in takes the requests of blockers for: those of the twins of a look, asked with their parents or by
 # themselves, those of one issue, and the two writes.
 WITH_PARENTS, LOOK, OF_ONE, BLOCK, UNBLOCK = "parents", "blocked-by", "blocked-by-of", "add-blocked-by", "remove-blocked-by"
 WRITES = (BLOCK, UNBLOCK)
+# The request for the parents of the twins of a look as CoDuck 1.10.0 sent it.
+PARENTS_ALONE = "query SyncParents($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id parent { id number repository { nameWithOwner } } } } }"
 # The local issues of the tests, by their names, with the titles they and their twins have.
 P, C, X = "1-the-list", "2-the-height", "3-the-width"
 TITLES = {P: "The list", C: "The height", X: "The width"}
@@ -213,27 +216,29 @@ def test_with_a_parent_issue_what_blocks_an_issue_is_synced_between_the_issues_o
 # ==== rule 910: a project sync that does not name blocked-by
 
 
-def without_blocked_by(sync: gs.Sync, isolated, mode: str) -> tuple[Path, dict[str, str]]:
-    """A project sync that names no relation, with a GitHub Project or with a parent issue, over a state that holds
-    blockers on both sides: three issues on the board whose twins are in the project, the first blocked by the
-    second locally, and the twin of the third blocked by the twin of the first on GitHub. Answers the state
-    repository and the twins, after a first sync run."""
+def without_blocked_by(sync: gs.Sync, isolated, mode: str, relations: str) -> tuple[Path, dict[str, str]]:
+    """A project sync that does not name `blocked-by`, with a GitHub Project or with a parent issue and the
+    relations given, over a state that holds blockers on both sides: three issues on the board whose twins are in
+    the project, the first blocked by the second locally, and the twin of the third blocked by the twin of the
+    first on GitHub. Answers the state repository and the twins, after a first sync run."""
     if mode == "parent":
-        store, _, twins = with_a_parent(sync, isolated, {P: [C]}, (P, C, X), "")
+        store, _, twins = with_a_parent(sync, isolated, {P: [C]}, (P, C, X), relations)
     else:
-        store, twins = with_a_project(sync, isolated, {P: [C]}, (P, C, X), "")
+        store, twins = with_a_project(sync, isolated, {P: [C]}, (P, C, X), relations)
     sync.github.block(twins[X], twins[P])
     assert sync.run(store, "gh", "sync", "run", "-y", NAME, timeout=120).status == 0
     return store, twins
 
 
+@pytest.mark.parametrize("relations", ["", CHILDREN], ids=["no relation", "the children alone"])
 @pytest.mark.parametrize("mode", ["project", "parent"], ids=["with a GitHub Project", "with a parent issue"])
-def test_a_project_sync_that_does_not_name_blocked_by_asks_nothing_of_it_and_syncs_none(sync, isolated, tmp_path, mode):
+def test_a_project_sync_that_does_not_name_blocked_by_asks_nothing_of_it_and_syncs_none(sync, isolated, tmp_path, mode, relations):
     """Rule 910: on a state that holds blockers on both sides, a project sync that does not name `blocked-by`
-    plans, sends and prints what it did before, in both of its modes: its plan holds no step, no request asks what
-    blocks a twin or writes it, the local blockers and those on GitHub stay as they are, and its report holds the
-    lines it held before."""
-    store, twins = without_blocked_by(sync, isolated, mode)
+    plans, sends and prints what it did before, in both of its modes, with no relation and with the children
+    alone: its plan holds no step, no request asks what blocks a twin or writes it, the request for the parents of
+    one that syncs the children is the one it was, for the twins on the board, the local blockers and those on
+    GitHub stay as they are, and its report holds the lines it held before."""
+    store, twins = without_blocked_by(sync, isolated, mode, relations)
     p, c, x = (twins[name] for name in (P, C, X))
 
     planned = sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME)
@@ -241,13 +246,17 @@ def test_a_project_sync_that_does_not_name_blocked_by_asks_nothing_of_it_and_syn
     again = report(sync, tmp_path)
 
     plan = json.loads(planned.out)
+    looks = sent(sync, 0, WITH_PARENTS)
     assert (plan["steps"], plan["open_items"]) == ([], [])
     assert (first.status, first.out.splitlines()) == (0, [f"sync run 2 of {NAME}", "  nothing to write", f"folder: {syncdb.open_folder(NAME)}", "Nothing is left."])
     assert (again["pushed"], again["pulled"], again["failures"], again["open_items"], again["status"]) == ([], [], [], [], 0)
-    assert sent(sync, 0, WITH_PARENTS, LOOK, OF_ONE, *WRITES) == []
+    assert sent(sync, 0, LOOK, OF_ONE, *WRITES) == []
+    assert ({asked(one) for one in looks}, bool(looks)) == (({PARENTS_ALONE}, True) if relations else (set(), False))
+    assert [variables(one) for one in looks] == [{"ids": [node(sync, twins[name]) for name in (P, C, X)]}] * len(looks)
     assert (blockers_of(store, P), blockers_of(store, X), sync.github.blocked_by(x), sync.github.blocked_by(p)) == ([C], [], [p], [])
     assert [pair.base.get(SLOT) for pair in syncdb.Db().pairs(STORE)] == [None] * len(syncdb.Db().pairs(STORE))
     assert (sync.github.blocked_by(c), blockers_of(store, C)) == ([], [])
+    assert syncdb.Db().failures(STORE) == []
 
 
 def test_the_sync_base_of_what_blocks_an_issue_is_kept_for_each_sync_config_apart(sync, isolated, tmp_path):
@@ -255,8 +264,8 @@ def test_the_sync_base_of_what_blocks_an_issue_is_kept_for_each_sync_config_apar
     of `blocked-by` is kept for each sync config, under its name. A product sync and a project sync of the same
     issues each merge the set for the first time by themselves: the one that runs first adds the blocker to the
     twin, and the other finds both sides equal and takes that as its own sync base, with no request that writes.
-    An issue that then leaves the board is no pair of the project sync any more, and the product sync carries its
-    relation on."""
+    An issue that then leaves the board is no pair of the project sync any more: that one merges nothing for it and
+    keeps it in its sync base, and the product sync carries its relation on."""
     store, twins = with_a_project(sync, isolated, {P: [C]}, (P, C), BLOCKED)
     p, c = twins[P], twins[C]
     sync.registered("product", gs.coduck_config(more=BLOCKED))
@@ -277,4 +286,4 @@ def test_the_sync_base_of_what_blocks_an_issue_is_kept_for_each_sync_config_apar
     assert kept == (held((C,), (c,)), held((C,), (c,)))
     assert (of_blockers(no_pair), no_pair["status"], still) == (([], []), 0, [c])
     assert of_blockers(removed) == ([written(P, p, c, None)], [])
-    assert (base_of(P, "blocked-by product"), base_of(P), sync.github.blocked_by(p)) == (held(), held(), [])
+    assert (base_of(P, "blocked-by product"), base_of(P), sync.github.blocked_by(p)) == (held(), held((C,), (c,)), [])

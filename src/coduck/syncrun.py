@@ -756,7 +756,7 @@ THE_PARENT_ISSUE = "the parent issue"
 # Rule 890: what the failure of a link under the parent issue of a project sync names as the second way out.
 OFF_THE_BOARD = "take the local issue off the board"
 # Rule 905: what the last entry of an unlink says after what it found, where the twin was no sub-issue of the parent
-# that the sync base holds: GitHub changed since the look, and the step failed.
+# that the step names, the one that the look read it under: GitHub changed since the look, and the step failed.
 MERGED_ANEW = "GitHub changed since the look, and the next look merges the parent anew"
 # Rule 904: the sources under which the database keeps, for a sync config that syncs the children of an issue, the
 # parent of each twin of its pairs as its last look that was kept read it, by the address the twin field names, and
@@ -1635,8 +1635,9 @@ def looked(sides: Sides) -> Look:
         elif attribute == PART_OF:
             # Rule 906: the failure of a step of the parent stays while the local issue has the parent it had and
             # its twin the one it had, as the look read it now, and goes with a pair whose parent is merged no more,
-            # as one that left the pairs and one that the board of rule 907 has come to hold.
-            stays = key in kin and failure["local_form"] == kin[key].local and as_it_failed(failure["github_form"], False, [kin[key].above], False)
+            # as one that left the pairs and one that the board of rule 907 has come to hold. That of a link which
+            # another issue stopped stays only while this look finds the link stopped by an issue outside the pairs.
+            stays = key in kin and failure["local_form"] == kin[key].local and as_it_failed(failure["github_form"], False, [kin[key].above], False, kin[key].blocked is not None)
             stays = stays and (kin[key].merged is not None or kin[key].blocked is not None)
         elif local is not None and local.values is not None and local.twin in remotes and attribute in local.values:
             remote = remotes[local.twin]
@@ -1707,14 +1708,18 @@ def parents_read(said: str | None) -> dict[str, str | None] | None:
     return kept_json(said, lambda found: isinstance(found, dict) and all(is_parent(one) for one in found.values()))
 
 
-def under(parent: str | None) -> dict[str, str | None]:
+def under(parent: str | None, stopped: bool = False) -> dict[str, object]:
     """Rule 890: the form of the side of GitHub that the failure of a link under a parent issue is kept with, in
     the place of whether the twin was in the project: the parent that the step found the twin under, by its
-    address, None for a twin that was a sub-issue of none, as where GitHub refused the link itself."""
-    return {"parent": parent}
+    address, None for a twin that was a sub-issue of none, as where GitHub refused the link itself. Rule 906:
+    `stopped` says that the failure is that of a link of the parent of a pair which the issue named here stopped,
+    since the twin is a sub-issue of it and the sync never takes a twin from another parent. The form then holds
+    so, by which a look tells this failure from every other one that names a parent, as that of an unlink which
+    GitHub refused."""
+    return {"parent": parent, "stopped": True} if stopped else {"parent": parent}
 
 
-def as_it_failed(form: object, inside: bool, above: Sequence | None, anew: bool) -> bool:
+def as_it_failed(form: object, inside: bool, above: Sequence | None, anew: bool, stopped: bool = True) -> bool:
     """Rule 890: whether the side of GitHub is still as the failure of a step of the project found it, by the form
     that the failure was kept with. `inside` says whether the twin is in the project now, `above` holds the parent
     that the twin has now, before the tag of the answer that named it, and is None where the look does not know
@@ -1727,10 +1732,16 @@ def as_it_failed(form: object, inside: bool, above: Sequence | None, anew: bool)
     CoDuck 1.9.0 kept, and one whose step got no answer for the parent of the twin (`Run.found_out`). A look
     cannot say whether its twin has the parent it had, so the side counts as changed once the answer for the twin
     is new, whatever changed there, and the step that is then tried again is judged by the parent that the twin
-    has."""
+    has.
+
+    Rule 906: the failure of a link of the parent of a pair that another issue stopped holds so (`under`), and its
+    side is as it was only while the look finds the link stopped by an issue outside the pairs, which `stopped`
+    says. Once the issue that the twin is under is the twin of a pair, the relation of the twin to it is one among
+    the pairs, which the merge carries, so the side has changed though the twin has the parent it had."""
     if isinstance(form, Mapping):
         was, now = form.get("parent"), None if above is None else above[0]
-        return not inside and (above is None or (now is None and was is None) or (now is not None and was is not None and syncgithub.same_place(str(now), str(was))))
+        same = above is None or (now is None and was is None) or (now is not None and was is not None and syncgithub.same_place(str(now), str(was)))
+        return not inside and same and (stopped or form.get("stopped") is not True)
     return form == inside and not (form is False and anew)
 
 
@@ -3358,8 +3369,8 @@ class Run:
         for its parent is over (rule 759). A link that the plan left out since the look read the twin under an
         issue outside the pairs (`Kin.blocked`) is the failure it would be: a step of this sync run that failed,
         in the words that name that issue, and a failure of `parent` kept with the local parent and that issue,
-        with no request sent for it. Then it commits the sync bases of `parent` that move without a write: of a
-        pair whose two sides say the same, as at its first merge."""
+        as the one that stopped the link (`under`), with no request sent for it. Then it commits the sync bases
+        of `parent` that move without a write: of a pair whose two sides say the same, as at its first merge."""
         if not syncplan.syncs_children(self.config):
             return
         world = look.world
@@ -3382,7 +3393,7 @@ class Run:
             if one.blocked is not None and one.local is not None and not self.changed(key):
                 over = syncplan.place(world, str(by_key[one.local].twin))
                 step = Step("link", key, syncplan.place(world, str(by_key[key].twin)), PART_OF, None, over, over, None)
-                self.fail(self.begin(step), step, syncplan.stopped(key, one), one.local, under(one.blocked))
+                self.fail(self.begin(step), step, syncplan.stopped(key, one), one.local, under(one.blocked, True))
         self.rebased(syncplan.parent_key(self.name), {key: one.merged for key, one in kin.items() if one.merged is not None})
 
     def kin(self, world: World, local: Local, held: syncplan.Kin, step: Step) -> bool:
@@ -3390,22 +3401,26 @@ class Run:
         write GitHub, through `set_child`, which asks first for the parent that the twin has now: a link is sent
         only for a twin that has none, sends nothing for one that is under the wanted parent already, and fails for
         one under another issue, which is never taken from it; an unlink is sent only for a twin that is under the
-        parent that the step names, the one the sync base holds, and for any other GitHub changed since the look:
-        the step has failed, with no failure kept, and the next look merges the parent anew, unless a request of
-        the step itself, which got no answer, may have unlinked the twin. `add-child` and
-        `remove-child` write the local issue, through the makers of issue add and issue remove.
+        parent that the step names, which is the one that the look read the twin under: the parent that the sync
+        base holds, unless the user took `local` for a conflict, after which it is the parent that the twin has.
+        For a twin under any other, GitHub changed since the look: the step has failed, with no failure kept, and
+        the next look merges the parent anew, unless a request of the step itself, which got no answer, may have
+        unlinked the twin. `add-child` and `remove-child` write the local issue, through the makers of issue add
+        and issue remove.
 
         The first entry of the step is committed before the write. A failure that goes away leaves the step open,
         for a later round of this sync run, which takes it up where it plans the same step, or for the next sync
         run, which ends it once both sides are read (`close_writes`). One that stays is a failure of `parent` of
         the pair, kept for the sync config with the local parent that was merged and the parent that the step found
         the twin under (`under`), or where the step learnt none, as one whose request for that parent GitHub
-        refused, the parent that the look read, so that it stays only while both are so (rule 906); GitHub's own
-        refusal of a link, as of one that would close a loop, is kept with GitHub's words. A step that is done is
-        committed with the sync base it leaves, in one transaction (`settled`), and the sync run keeps the parent
-        that a write to GitHub left the twin under, for the looks that follow (`Sides.place`). Rule 891 holds here
-        as for the board: a link that found the twin under the wanted parent sent nothing, which its last entry
-        says and no report lists, unless a request of the step may have made it so."""
+        refused, the parent that the look read, so that it stays only while both are so (rule 906); that of a link
+        which found the twin under another issue is kept as one that this issue stopped, as the failure that
+        `relate` makes of a link which the plan left out, and stays only while a look finds the link stopped by
+        that issue; GitHub's own refusal of a link, as of one that would close a loop, is kept with GitHub's words.
+        A step that is done is committed with the sync base it leaves, in one transaction (`settled`), and the sync
+        run keeps the parent that a write to GitHub left the twin under, for the looks that follow (`Sides.place`).
+        Rule 891 holds here as for the board: a link that found the twin under the wanted parent sent nothing,
+        which its last entry says and no report lists, unless a request of the step may have made it so."""
         key, run = local.key, self.numbered()
         remote = world.remotes[str(local.twin)]
         to_github, inside = step.step in syncplan.KIN_ON_GITHUB, step.step in ("link", "add-child")
@@ -3419,7 +3434,8 @@ class Run:
         store = self.store
 
         def forms() -> tuple[object, object]:
-            return held.local, under(self.above[remote.node_id] if to_github and remote.node_id in self.above else held.above)
+            found_under = self.above[remote.node_id] if to_github and remote.node_id in self.above else held.above
+            return held.local, under(found_under, step.step == "link" and found_under is not None and remote.node_id in self.above)
 
         try:
             if to_github:

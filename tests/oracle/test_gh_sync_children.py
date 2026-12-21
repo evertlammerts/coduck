@@ -1,4 +1,4 @@
-"""Rules 900 to 908: the children of an issue, synced with the sub-issues of its twin. A sync config that names
+"""Rules 900 to 909: the children of an issue, synced with the sub-issues of its twin. A sync config that names
 `relations = ["children"]` under `[sync]` keeps, for its pairs, a local issue a child of another exactly where its
 twin is a sub-issue of the twin of the other: the sync attribute `parent` of the pair of the child, merged against a
 sync base that is kept for the sync config. A look asks GitHub for the parent of each twin of its pairs, by node
@@ -589,6 +589,47 @@ def test_a_parent_that_leaves_the_pairs_keeps_the_sync_base_of_its_children(sync
     assert sent(sync, 0, LINK, UNLINK) == []
 
 
+def test_a_child_that_moved_while_its_parent_was_no_pair_is_moved_on_github_once_the_parent_is_a_pair_again(sync, isolated, tmp_path):
+    """Rules 906 and 909: a local issue that moves to another parent while the parent of its sync base is no pair
+    asks for a link, which the parent that the twin still has stops: that parent is outside the pairs of the look,
+    and no step names it. That is a failure which stays while it is so, with no request of a step. Once the parent
+    is a pair again, the issue that stopped the link is outside the pairs no more, so the failure goes: the merge
+    against the sync base, which stayed, finds the move that the local side made, and the twin is unlinked from the
+    twin of the old parent and linked under that of the new one. Nothing is left, and the next sync run does
+    nothing."""
+    sync.github.repo(WORK)
+    twins = {name: sync.github.issue(WORK, TITLES[name], status="Todo", labels=["work"]) for name in (P, Q, C)}
+    p, q, c = (twins[name] for name in (P, Q, C))
+    sync.github.sub_issue(p, c)
+    store = gs.seeded(isolated, {P: local(P, p, [C], labels=["work"]), Q: local(Q, q, labels=["work"]), C: local(C, c, labels=["work"])})
+    sync.registered(NAME, gs.coduck_config(more='[sync]\nrelations = ["children"]\n\n[sync.filters]\nlabels = { any = ["work"] }\n'))
+    first = (report(sync, tmp_path)["status"], base_of(C))
+
+    sf.hand_commit(store, {f"issues/{P}.md": local(P, p), f"issues/{Q}.md": local(Q, q, [C], labels=["work"])}, when=None)
+    sync.github.edit(p, labels=[])
+    away = report(sync, tmp_path, status=(3,))
+    kept = (kept_failures(), base_of(C))
+    before = len(sync.github.requests())
+    still = report(sync, tmp_path, status=(3,))
+    quiet = steps_sent(sync, before)
+    sf.hand_commit(store, {f"issues/{P}.md": local(P, p, labels=["work"])}, when=None)
+    sync.github.edit(p, labels=["work"])
+    before = len(sync.github.requests())
+    back = report(sync, tmp_path)
+    moved = (steps_sent(sync, before), sync.github.parent_of(c), base_of(C), kept_failures())
+    again = report(sync, tmp_path)
+
+    assert first == (0, Base(P, p))
+    assert (of_parent(away), away["failures"]) == (([], []), [{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(p, C, Q)}])
+    assert kept == ([(C, SLOT, Q, stopped_by(p))], Base(P, p))
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in still["open_items"]], still["failures"], quiet) == ([("failure", C, "parent")], [], [])
+    assert of_parent(back) == ([pushed(C, c, p, None), pushed(C, c, None, q)], [])
+    assert moved == ([asks(sync, c), unlinks(sync, p, c), asks(sync, c), links(sync, q, c)], q, Base(Q, q), [])
+    assert (back["status"], back["open_items"], back["failures"]) == (0, [], [])
+    assert (again["status"], of_parent(again), again["open_items"], children_of(store, P), children_of(store, Q)) == (0, ([], []), [], [], [C])
+    assert never_replaces(sync) and sync.github.unsent() == []
+
+
 # ==== rule 902: a sync config that takes the place of another
 
 
@@ -615,8 +656,8 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
 
     words = {"local": X, "github": x, "attribute": "parent", "step": "link", "answer": under_another(away, X)}
     if synced:
-        assert before == (p, [(X, SLOT, P, {"parent": away})])
-        assert handed == ({P: Base(None, None), C: Base(P, p), X: None}, [False] * 3, [(X, "parent next", P, {"parent": away})])
+        assert before == (p, [(X, SLOT, P, stopped_by(away))])
+        assert handed == ({P: Base(None, None), C: Base(P, p), X: None}, [False] * 3, [(X, "parent next", P, stopped_by(away))])
         assert (of_parent(found), found["failures"]) == (([], [pushed(C, c, P, None)]), [])
         assert (children_of(store, P), sync.github.parent_of(c)) == ([X], None)
     else:
@@ -624,7 +665,7 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
         assert handed == ({P: None, C: None, X: None}, [False] * 3, [])
         assert (of_parent(found), found["failures"]) == (([pushed(C, c, None, p)], []), [words])
         assert (children_of(store, P), sync.github.parent_of(c)) == ([C, X], p)
-    assert ([(one["kind"], one["local"], one["attribute"]) for one in found["open_items"]], kept_failures()) == ([("failure", X, "parent")], [(X, "parent next", P, {"parent": away})])
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in found["open_items"]], kept_failures()) == ([("failure", X, "parent")], [(X, "parent next", P, stopped_by(away))])
     assert never_replaces(sync) and sync.github.unsent() == []
 
 
@@ -666,6 +707,12 @@ def kept_failures() -> list[tuple[str, str | None, object, object]]:
     return [(one["local"], one["attribute"], one["local_form"], one["github_form"]) for one in syncdb.Db().failures(STORE)]
 
 
+def stopped_by(other: str) -> dict:
+    """The form of the side of GitHub that the failure of a link is kept with which another issue stopped: that
+    issue, and that it stopped the link."""
+    return {"parent": other, "stopped": True}
+
+
 def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_it_is_freed(sync, isolated, tmp_path):
     """Rules 905 and 906: a twin that is a sub-issue of an issue outside the pairs is never taken from it. The
     look reads that parent with the request it sends anyway, so the plan holds no link that GitHub would refuse:
@@ -703,10 +750,10 @@ def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_
     assert ([one["step"] for one in plan["steps"]], plan["open_items"]) == (["found"] * 3, [{"kind": "failure", "local": C, "github": c, "attribute": "parent", "since": None, "answer": under_another(away)}])
     assert (lines.status, lines.out.splitlines()[-2:]) == (0, ["A sync run would leave 1 open item:", f"  F {C} {c} parent: {under_another(away)}"])
     assert (first["failures"], unasked) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}], [])
-    assert kept == [(C, SLOT, P, {"parent": away})]
+    assert kept == [(C, SLOT, P, stopped_by(away))]
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], ([], [LOOK]))
     assert (status.status, status.out.splitlines()[1].split()[:4]) == (3, ["F", C, c, "parent"])
-    assert (moved["failures"], tried) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(third)}], ([], [(C, SLOT, P, {"parent": third})]))
+    assert (moved["failures"], tried) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(third)}], ([], [(C, SLOT, P, stopped_by(third))]))
     assert (of_parent(mended), steps_sent(sync, before)) == (([pushed(C, c, None, p)], []), [asks(sync, c), links(sync, p, c)])
     assert (sync.github.parent_of(c), base_of(C), kept_failures(), mended["status"], mended["open_items"]) == (p, Base(P, p), [], 0, [])
     assert [one.op for one in sent(sync, 0, LINK, UNLINK)] == [LINK]
@@ -738,6 +785,37 @@ def test_the_failure_of_a_link_goes_when_the_local_relation_is_removed_or_after_
     assert [entry["run"] for entry in syncdb.Db().log(NAME) if entry["step"] == "retry"] == [after_retry["run"]]
     assert (removed["status"], removed["open_items"], removed["failures"], of_parent(removed), kept_failures()) == (0, [], [], ([], []), [])
     assert (steps_sent(sync, before), sync.github.parent_of(c), base_of(C)) == ([], away, Base(None, None))
+
+
+def test_the_failure_of_a_link_goes_once_the_issue_that_stopped_it_is_the_twin_of_a_pair(sync, isolated, tmp_path):
+    """Rule 906: the failure of a link that an issue outside the pairs stopped stays only while the look finds the
+    link stopped by that issue. Once that issue is the twin of a pair, as one that came into the sync sets, the
+    twin is a sub-issue of the twin of a pair, which the merge reads as it reads any: with no sync base, the local
+    parent and that pair are two different parents, the conflict that coduck gh sync take settles. No failure is
+    kept, and no link or unlink is sent."""
+    sync.github.repo(WORK)
+    twins = {name: sync.github.issue(WORK, TITLES[name], status="Todo", labels=[] if name == Q else ["work"]) for name in (P, Q, C)}
+    p, q, c = (twins[name] for name in (P, Q, C))
+    sync.github.sub_issue(q, c)
+    store = gs.seeded(isolated, {P: local(P, p, [C], labels=["work"]), Q: local(Q, q), C: local(C, c, labels=["work"])})
+    sync.registered(NAME, gs.coduck_config(more='[sync]\nrelations = ["children"]\n\n[sync.filters]\nlabels = { any = ["work"] }\n'))
+    first = report(sync, tmp_path, status=(3,))
+    kept = kept_failures()
+
+    sf.hand_commit(store, {f"issues/{Q}.md": local(Q, q, labels=["work"])}, when=None)
+    sync.github.edit(q, labels=["work"])
+    before = len(sync.github.requests())
+    inside = report(sync, tmp_path, status=(3,))
+    after = (steps_sent(sync, before), kept_failures(), base_of(C))
+    taken = sync.run(tmp_path, "gh", "sync", "take", "3", "parent", "github")
+    settled = report(sync, tmp_path)
+
+    assert ([(one["step"], one["answer"]) for one in first["failures"]], kept) == ([("link", under_another(q))], [(C, SLOT, P, stopped_by(q))])
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in inside["open_items"]], inside["failures"], of_parent(inside)) == ([("conflict", C, "parent")], [], ([], []))
+    assert (after, taken.status) == (([], [], None), 0)
+    assert of_parent(settled) == ([], [pushed(C, c, P, None), pushed(C, c, None, Q)])
+    assert (children_of(store, P), children_of(store, Q), sync.github.parent_of(c), base_of(C), settled["status"]) == ([], [C], q, Base(Q, q), 0)
+    assert sent(sync, 0, LINK, UNLINK) == [] and never_replaces(sync)
 
 
 def test_a_failure_whose_step_learnt_no_parent_stays_only_while_the_twin_has_the_parent_that_the_look_read(sync, isolated, tmp_path):
@@ -895,9 +973,42 @@ def test_a_link_whose_twin_came_under_another_issue_since_the_look_is_refused_by
     found = json.loads(out.getvalue())
     assert [(one.step, one.after) for one in plan.steps if one.step in syncplan.KIN] == [("link", p)] and plan.answers == {}
     assert (status, asked, last_entry("link")) == (3, [asks(sync, c)], ("failed", under_another(away)))
-    assert (found["failures"], kept_failures()) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}], [(C, SLOT, P, {"parent": away})])
+    assert (found["failures"], kept_failures()) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}], [(C, SLOT, P, stopped_by(away))])
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], steps_sent(sync, before)) == ([("failure", C, "parent")], [], [])
     assert (sync.github.parent_of(c), never_replaces(sync), sync.github.unsent()) == (away, True, [])
+
+
+def test_a_link_whose_twin_came_under_the_twin_of_another_pair_since_the_look_is_a_conflict_at_the_next_sync_run(sync, isolated, tmp_path, monkeypatch):
+    """Rules 902 and 906: a link whose twin a colleague linked under the twin of another pair since the look is
+    refused by the step as one under any other issue, and its failure is kept as that of a link which that issue
+    stopped. That issue is the twin of a pair, so the next look does not find the link stopped: the failure goes,
+    and the merge reads what both sides changed since the sync base, two different parents, which is the conflict
+    that coduck gh sync take settles. No link and no unlink is sent."""
+    store, twins = family(sync, isolated)
+    q, c = twins[Q], twins[C]
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C]})
+    run_, out = going(monkeypatch)
+    look, plan, _ = syncrun.planned(run_.sides, True)
+    sync.github.sub_issue(q, c)
+
+    run_.keep(look)
+    run_.carry(look, plan)
+    status = run_.report(plan)
+    kept = kept_failures()
+    before = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+    after = (steps_sent(sync, before), kept_failures(), base_of(C))
+    taken = sync.run(tmp_path, "gh", "sync", "take", "3", "parent", "github")
+    settled = report(sync, tmp_path)
+
+    found = json.loads(out.getvalue())
+    assert (status, last_entry("link"), [(one["step"], one["answer"]) for one in found["failures"]]) == (3, ("failed", under_another(q)), [("link", under_another(q))])
+    assert kept == [(C, SLOT, P, stopped_by(q))]
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], after) == ([("conflict", C, "parent")], [], ([], [], Base(None, None)))
+    assert of_parent(settled) == ([], [pushed(C, c, P, None), pushed(C, c, None, Q)])
+    assert (taken.status, children_of(store, P), children_of(store, Q), sync.github.parent_of(c), base_of(C), settled["status"]) == (0, [], [C], q, Base(Q, q), 0)
+    assert sent(sync, 0, LINK, UNLINK) == [] and never_replaces(sync) and sync.github.unsent() == []
 
 
 def test_a_child_and_its_parent_that_one_sync_run_creates_are_linked_in_its_next_round(sync, isolated, tmp_path):

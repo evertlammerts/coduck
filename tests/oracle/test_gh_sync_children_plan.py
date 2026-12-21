@@ -1,4 +1,4 @@
-"""Rules 901 to 908: the plan of the sync of the children of an issue, held with Worlds made by hand, with no
+"""Rules 901 to 909: the plan of the sync of the children of an issue, held with Worlds made by hand, with no
 repository, no database and no GitHub. With `relations = ["children"]` a sync config merges one more sync attribute
 for each of its pairs, `parent`: which issue the pair is a part of. Locally that is the issue whose list of children
 names the local issue, among the local issues that the sync config pairs; on GitHub the parent of the twin, where

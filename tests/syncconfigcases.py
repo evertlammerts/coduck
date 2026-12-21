@@ -38,6 +38,8 @@ NO_DATE = 'must be a date in quotes, as "2026-01-31"'
 NO_FORMAT = "format must be 1, the one format this version reads"
 NO_FIELD = "must be a sync attribute, one of title, text, state, labels, assignees, milestone, projects and comments"
 NOT_YET = "this version of CoDuck does not sync"
+NO_RELATION = "must be a relation between issues that this version syncs, which is children"
+NO_FILES = "a relation between issues is synced for issues in CoDuck, which name their children, and this sync config is for a folder of files"
 ONE_ROW = "and a value stands in one row only on each side"
 SAME_VALUE = "which is the same value without regard to case"
 NO_STATE = "is no state of an issue in CoDuck, whose states are inbox, proposed, todo, paused, in progress, complete and cancelled"
@@ -85,6 +87,8 @@ labels = { any = ["python"] }
 """
 # The smallest project sync for issues in a folder of files.
 PROJECT_FILES = FORMAT + PROJECT_FILES_TABLE + GITHUB_OF_PROJECT_FILES
+# Rule 900: what turns the sync of the children of an issue on.
+CHILDREN = '\n[sync]\nrelations = ["children"]\n'
 
 
 class Case(NamedTuple):
@@ -320,6 +324,11 @@ TAKEN = (
     Case("a parent issue with another repository for a new twin", PARENT + 'create_in = "acme/triage"\n'),
     Case("a parent issue with every other key of the side of GitHub", PARENT + 'username = "ada"\npoll_interval = 3600\n\n[project.github.filters]\nlabels = { any = ["python"] }\n'),
     Case("the sync table before the product, which TOML reads alike", 'format = 1\n\n[sync]\ntext_merge = "confirm"\n' + CODUCK + GITHUB),
+    # Rule 900.
+    Case("the children of an issue synced, in a product sync", PRODUCT + CHILDREN),
+    Case("the children of an issue synced, in a project sync with a GitHub Project", PROJECT + CHILDREN),
+    Case("the children of an issue synced, in a project sync with a parent issue", PARENT + CHILDREN),
+    Case("the children of an issue synced, beside what else is synced", PRODUCT + '\n[sync]\nfields = ["title", "state"]\nrelations = ["children"]\ntext_merge = "confirm"\n'),
 )
 
 # Sync configs that the schema takes and that say no more than a smaller one does: a whole number written with a
@@ -328,6 +337,7 @@ TAKEN_ALL_THE_SAME = (
     Case("the format written as 1.0", "format = 1.0\n" + CODUCK + GITHUB),
     Case("a poll_interval written as 60.0", PRODUCT + "poll_interval = 60.0\n"),
     Case("a sync table that holds nothing", PRODUCT + "\n[sync]\n"),
+    Case("relations that name none", PRODUCT + "\n[sync]\nrelations = []\n"),
     Case("filters and mappings that hold nothing", PRODUCT + "\n[sync.filters]\n\n[sync.value_mappings]\n\n[product.coduck.filters]\n"),
     Case("no sync attribute in fields", PRODUCT + "\n[sync]\nfields = []\n"),
     Case("a mapping without rows", PRODUCT + "\n[sync.value_mappings]\nstate = []\n"),
@@ -423,6 +433,16 @@ WRONG = (
     Case("a since with a time", PRODUCT + '\n[sync]\nsince = "2026-01-01T00:00:00"\n', "sync.since", f'sync.since {NO_DATE}: "2026-01-01T00:00:00"'),
     Case("a since as a date of TOML, without quotes", PRODUCT + "\n[sync]\nsince = 2026-01-01\n", "sync.since", f"sync.since {NO_DATE}: 2026-01-01"),
     Case("a text_merge of another word", PRODUCT + '\n[sync]\ntext_merge = "ask"\n', "sync.text_merge", 'sync.text_merge must be "auto" or "confirm": "ask"'),
+    # Rule 900.
+    Case("a relation that this version does not sync", PRODUCT + '\n[sync]\nrelations = ["blocked-by"]\n', "sync.relations.1", f'sync.relations.1 {NO_RELATION}: "blocked-by"'),
+    Case("a second relation that this version does not sync", PRODUCT + '\n[sync]\nrelations = ["children", "parent"]\n', "sync.relations.2", f'sync.relations.2 {NO_RELATION}: "parent"'),
+    Case("a relation that is a number", PRODUCT + "\n[sync]\nrelations = [1]\n", "sync.relations.1", f"sync.relations.1 {NO_RELATION}: 1"),
+    Case("a relation twice", PRODUCT + '\n[sync]\nrelations = ["children", "children"]\n', "sync.relations", 'sync.relations names "children" twice'),
+    Case("relations that are one word", PRODUCT + '\n[sync]\nrelations = "children"\n', "sync.relations", "sync.relations must be a list of relations"),
+    Case("relations that are true", PRODUCT + "\n[sync]\nrelations = true\n", "sync.relations", "sync.relations must be a list of relations"),
+    Case("relations on the side of GitHub", PRODUCT + 'relations = ["children"]\n', "product.github.relations", f"product.github.relations {NO_KEY}"),
+    Case("children among the sync attributes of fields", PRODUCT + '\n[sync]\nfields = ["title", "children"]\n', "sync.fields.2", f'sync.fields.2 {NO_FIELD}: "children"'),
+    Case("the parent of an issue among the sync attributes of fields", PRODUCT + '\n[sync]\nfields = ["parent"]\n', "sync.fields.1", f'sync.fields.1 {NO_FIELD}: "parent"'),
     Case("a list of values with a value twice", PRODUCT + '\n[sync.filters]\nstate = ["todo", "paused", "todo"]\n', "sync.filters.state", 'sync.filters.state names "todo" twice'),
     Case("a list of values that is empty", PRODUCT + "\n[sync.filters]\nmilestone = []\n", "sync.filters.milestone", "sync.filters.milestone must hold at least one value"),
     Case("a list of values with an empty value", PRODUCT + '\n[sync.filters]\nstate = ["todo", ""]\n', "sync.filters.state.2", f"sync.filters.state.2 {EMPTY}"),
@@ -694,6 +714,13 @@ BEYOND = (
     ),
     Beyond("a parent issue for a folder of files, with a repository for a new twin", FORMAT + PROJECT_FILES_TABLE + PARENT_GITHUB + 'create_in = "acme/launch"\n', "project.github.parent", "project.github.parent: a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under project.coduck, or a GitHub Project under project.github.project"),
     Beyond("a parent issue for a project of CoDuck", PARENT),
+    # Rule 900.
+    Beyond("the children of an issue for a folder of files", PRODUCT_FILES + CHILDREN, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under product.coduck"),
+    Beyond("the children of an issue for the files of a project sync", PROJECT_FILES + CHILDREN, "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under project.coduck"),
+    Beyond("relations that name none, for a folder of files", PRODUCT_FILES + "\n[sync]\nrelations = []\n", "sync.relations", f"sync.relations: {NO_FILES}; leave sync.relations out, or name a product or a project of CoDuck under product.coduck"),
+    Beyond("the children of an issue for a product of CoDuck", PRODUCT + CHILDREN),
+    Beyond("the children of an issue for a project of CoDuck with a parent issue", PARENT + CHILDREN),
+    Beyond("the children of an issue in a version that builds four sync attributes, since it is none of them", PRODUCT + CHILDREN, None, None, FIRST),
     Beyond("comments in fields, for CoDuck", PRODUCT + '\n[sync]\nfields = ["title", "comments"]\n'),
     # Rule 625.
     Beyond("a sync attribute in fields that this version does not build", PRODUCT + MILESTONE_IN_FIELDS, "sync.fields.3", f"sync.fields.3: {NOT_YET} milestone yet", FIRST),
@@ -753,6 +780,7 @@ MEANINGS = (
             "since": None,
             "text_merge": "auto",
             "parent": None,
+            "relations": frozenset(),
         },
     ),
     Meaning(
@@ -817,6 +845,11 @@ MEANINGS = (
         {"root": "project", "store": "coduck", "product": None, "project": "12-launch", "create_product": None, "repo": None, "github_project": None, "parent": "acme/launch#128", "create_repo": "acme/launch", "fields": EVERY},
     ),
     Meaning("a parent issue with another repository for a new twin", PARENT + 'create_in = "acme/triage"\n', {"parent": "acme/launch#128", "github_project": None, "create_repo": "acme/triage"}),
+    # Rule 900.
+    Meaning("the children of an issue synced, which is no sync attribute of fields", PRODUCT + CHILDREN, {"relations": frozenset({"children"}), "fields": EVERY - {"projects"}}),
+    Meaning("the children of an issue synced, in a project sync with a parent issue", PARENT + CHILDREN, {"relations": frozenset({"children"}), "parent": "acme/launch#128", "fields": EVERY}),
+    Meaning("relations that name none", PRODUCT + "\n[sync]\nrelations = []\n", {"relations": frozenset()}),
+    Meaning("a project sync that names no relations", PROJECT, {"relations": frozenset()}),
     Meaning(
         "a project sync for files",
         EXAMPLES[4].text,

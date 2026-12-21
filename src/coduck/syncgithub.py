@@ -5,7 +5,8 @@ issues that changed since a time and that a selection passes, the update times o
 issue by its number, its comments, and a GitHub Project with its items, all of them or those that a query selects
 (rules 860 and 861), and of issues by their node ids the update time and the items of each (rule 862), the direct
 sub-issues of an issue and the parent that an issue has (rule 874), which the read of an issue by its number names
-too (rule 890); and it creates an issue, updates one, sets its issue status, adds and removes labels and assignees,
+too (rule 890), and the parent of each issue of node ids (rule 904); and it creates an issue, updates one, sets its
+issue status, adds and removes labels and assignees,
 posts a comment, puts an item into a GitHub Project, archives it and brings it back, and links an issue under a
 parent issue and unlinks it (rule 875). It sends no request that deletes an issue, a comment or an item, none that
 transfers an issue, and none that takes an issue from the parent it has.
@@ -91,6 +92,9 @@ UNARCHIVE_ITEM = "mutation SyncUnarchiveItem($project: ID!, $item: ID!) { unarch
 # it, each by the node ids of the two and answered with the parent the sub-issue has after. GitHub has a field that
 # takes an issue from the parent it has, and no request here names it.
 PARENT = "query SyncParent($issue: ID!) { node(id: $issue) { ... on Issue { parent { id number repository { nameWithOwner } } } } }"
+# Rule 904: the parent of each issue of node ids, which a look of a sync config that syncs the children of an issue
+# asks for: linking and unlinking move no update time, so no list shows a changed relation.
+PARENTS = "query SyncParents($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id parent { id number repository { nameWithOwner } } } } }"
 ADD_SUB_ISSUE = "mutation SyncAddSubIssue($parent: ID!, $child: ID!) { addSubIssue(input: {issueId: $parent, subIssueId: $child}) { issue { id } subIssue { id parent { id } } } }"
 REMOVE_SUB_ISSUE = "mutation SyncRemoveSubIssue($parent: ID!, $child: ID!) { removeSubIssue(input: {issueId: $parent, subIssueId: $child}) { issue { id } subIssue { id parent { id } } } }"
 
@@ -592,6 +596,19 @@ class GitHub:
             for node_id, node in self.nodes(MEMBERSHIPS, node_ids).items():
                 items = {} if node is None else {str(item["project"]["id"]): Item(str(item["id"]), bool(item["isArchived"]), "issue", None, node_id, None) for item in node["projectItems"]["nodes"]}
                 found[node_id] = None if node is None else Membership(f"{node['repository']['nameWithOwner']}#{node['number']}", str(node["updatedAt"]), items)
+        return found
+
+    def parents(self, node_ids: Sequence[str]) -> dict[str, str | None]:
+        """Rule 904: the parent that each issue of the node ids has now, by the node id of the issue: the address
+        of that parent, None for an issue that is a sub-issue of none, asked for with one query of GraphQL for each
+        `NODES` of them, which reads no issue and no list. An id that names no issue any more, as `update_times`
+        tells one, is in no answer."""
+        found: dict[str, str | None] = {}
+        with reading():
+            for node_id, node in self.nodes(PARENTS, node_ids).items():
+                if node is not None:
+                    above = node.get("parent")
+                    found[node_id] = None if above is None else f"{above['repository']['nameWithOwner']}#{above['number']}"
         return found
 
     def sub_issues(self, address: str, etag: str | None) -> Listing:

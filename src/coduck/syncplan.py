@@ -1,8 +1,9 @@
 """The plan of a sync run of the GitHub sync, rules 655 to 669, as functions of values: the reading of the pairs
 from the twin fields of the local issues and the pairs cache, the sets that follow from the two sync sets of a sync
 config, the steps of a sync run and their order, the cap on creates, what finishing an open step of the sync log
-does, the membership of the project of a project sync, the sets of comments of a mirrored thread, and the JSON of a
-plan, of the report of a sync run and of the open items. It is pure, rule 582: it reads no file, no clock and no
+does, the membership of the project of a project sync, the parent of each pair of a sync config that syncs the
+children of an issue, the sets of comments of a mirrored thread, and the JSON of a plan, of the report of a sync run
+and of the open items. It is pure, rule 582: it reads no file, no clock and no
 database, and of CoDuck's modules it imports common, without its names that run git or read outside, model, tasks,
 syncconfig and syncvalues alone. The sync run that reads both sides builds its inputs, the time among them, and
 acts on its answers.
@@ -44,8 +45,8 @@ choices of the user, the failures that stay and what the open steps of other syn
   creates of local issues, `create-local`, in the order of the addresses; then pair by pair, in the order of the
   local keys, `follow` where the twin moved, the writes to GitHub, `write-github`, and the local ones,
   `write-local`, each sync attribute by sync attribute in the order of `syncconfig.ATTRIBUTES`; then the steps of
-  the project of a project sync, `put-in`, `take-out` and `move`, pair by pair in the order of the local keys; and
-  last those of the comments.
+  the project of a project sync, `put-in`, `take-out` and `move`, pair by pair in the order of the local keys; then
+  those of the parent of a pair, `unlink`, `link`, `remove-child` and `add-child`; and last those of the comments.
 - The membership of the project of a project sync (`membership`, rules 765 to 770). Whether an issue is in the
   project is the sync attribute `projects` of its pair, for the one project of the sync config: a local issue is in
   where it stands on the board of the project in CoDuck, or for files where its path is under the pattern and not
@@ -57,6 +58,18 @@ choices of the user, the failures that stay and what the open steps of other syn
   a twin is in where the name of that side, `Config.github_root`, stands among its `projects`, which for a parent
   issue the look gives each of its direct sub-issues. A pair that was in on both sides is merged so also where it
   is in no sync set, as far as the World holds its twin (rule 881).
+- The parent of a pair (`kinship`, rules 901 to 909). A sync config that syncs the children of an issue,
+  `relations = ["children"]`, merges one more sync attribute for each of its pairs, `parent`: which issue the pair
+  is a part of. Locally that is the issue whose list of children names the local issue, among the local issues
+  that the sync config pairs, and where several do, the one whose twin is the parent on GitHub, or else the one
+  that the sync base holds, or else the first by the order of names; on GitHub it is the parent of the twin where
+  that parent is the twin of a pair, and none for any other, which is outside. It is merged as every sync
+  attribute is, against a sync base that the pairs cache keeps for the sync config (`parent_key`); a pair with no
+  such sync base whose one side holds a parent and the other none gets the relation on the side that lacks it. A
+  relation never brings an issue into a sync set. A pair in no sync set whose local issue the plan takes off the
+  board of a project is merged in that plan too, the last that reads its two issues (`kin_pairs`). A link that the
+  look knows GitHub will not take, since the twin is a sub-issue of an issue outside the pairs, is no step: it is
+  an open item, the failure that a sync run would make, with its words (`Plan.answers`).
 - The pair of the project (rules 876 to 880). In a project sync with a parent issue, the project itself and the
   parent issue are a pair, merged as every pair is: the World holds the project as a local issue under the key
   `project:NAME` (`project_key`), with the parent issue as its twin and its title, its brief and whether it is open
@@ -84,7 +97,11 @@ the writes read back as sent; `put-in` and `take-out` the local issue, its twin,
 whether the side written is in the project in `before` and whether it is to be in `after`, and in `where` the
 project that changes, the GitHub Project as the sync config names it or the project in CoDuck; `move` the same for a
 file, with the path it is moved to in `where`, which for a file that the pairs cache holds no path of is the path of
-the sync config with its `{number}` and `{slug}`, which the sync run fills in as for a new file. A create holds no
+the sync config with its `{number}` and `{slug}`, which the sync run fills in as for a new file; `link` and `unlink`
+the local issue, its twin, the sync attribute `parent`, the parent that the twin has in `before` and the one it is to
+have in `after`, each an issue on GitHub by its address or none, and in `where` the issue it is linked under or
+unlinked from; `add-child` and `remove-child` the same for the local issue, each parent a local issue by its key. A
+create holds no
 values: the sync run takes them from the side it reads just before it creates. The steps of the comments, rules 792
 to 800, hold the local issue, the twin at the address it has now and the sync attribute `comments`, and no text:
 `post` the id of the message to post in `before`, `receive` the address of the comment to bring in in `before`, and
@@ -101,7 +118,7 @@ from pathlib import Path
 from typing import Protocol
 
 from coduck import common, syncconfig, syncvalues
-from coduck.syncconfig import ATTRIBUTES, Choice, Config, Filter
+from coduck.syncconfig import ATTRIBUTES, PART_OF, Choice, Config, Filter, Row
 from coduck.syncvalues import Base, Merged, Merger, Taken, ValueMap
 
 DIGITS = re.compile(r"(\d+)")
@@ -118,6 +135,12 @@ OPEN = ("conflict", "waits")
 TO_GITHUB, TO_LOCAL = ("push", "merged"), ("pull", "merged")
 # The steps that put an issue into the project of a project sync or take it out, on either side.
 MEMBERSHIP = ("put-in", "take-out", "move")
+# Rule 905: the steps that carry the parent of a pair to the other side, in the order a sync run takes those of one
+# pair: on GitHub the twin is unlinked from the parent it has and linked under another, and locally the issue is
+# taken out of one list of children and added to another.
+KIN = ("unlink", "link", "remove-child", "add-child")
+# Rule 905: those of them that write to GitHub.
+KIN_ON_GITHUB = ("unlink", "link")
 # Rule 879: what the key of the pair of a project starts with, before the full name of the project. No name of an
 # issue and no path of a file holds a colon there, so the key is apart from every issue.
 PROJECT = "project:"
@@ -129,7 +152,9 @@ RECORD = "pair-project"
 class Local:
     """A local issue as its store gives it. `key` is its name in CoDuck or the absolute path of its file, `twin`
     its twin field as read, and `values` its sync attributes, None where it is no issue file or one CoDuck cannot
-    read, with what is wrong in `problem`. `changed` is when it was last changed, in seconds since the epoch."""
+    read, with what is wrong in `problem`. `changed` is when it was last changed, in seconds since the epoch.
+    Rule 901: `parents` holds the local issues whose list of children names it, by their keys in the order of names,
+    for a sync config that syncs the children of an issue, and none for any other."""
 
     key: str
     twin: str | None
@@ -139,6 +164,7 @@ class Local:
     product: str | None
     boards: frozenset[str]
     archived: bool
+    parents: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -265,7 +291,12 @@ class World:
     sync for CoDuck is empty, so that a sync run writes into it what the sync config names on GitHub (rule 876).
     `projects` holds each project of the store that is paired with an issue on GitHub and that the sync config does
     not pair itself, by the key of its pair (`project_key`), with that issue (rule 879): such an issue is taken, so
-    the sync config gives it no local issue and counts it in no sync set."""
+    the sync config gives it no local issue and counts it in no sync set. `parents` holds, for a sync config that
+    syncs the children of an issue, the parent that the look read for the twin of each of its pairs, under the
+    address the twin field names: the address of that parent, None for a twin that is a sub-issue of none (rule
+    904), an issue that the look holds in the spelling by which it holds it, since a plan compares two addresses as
+    they are written. A twin that it lacks was not asked about or could not be resolved, and its parent is not
+    merged."""
 
     config: Config
     name: str
@@ -285,6 +316,7 @@ class World:
     comments_since: Mapping[str, str] = field(default_factory=dict)
     record: bool = False
     projects: Mapping[str, str] = field(default_factory=dict)
+    parents: Mapping[str, str | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -307,8 +339,11 @@ class Step:
 @dataclass(frozen=True)
 class Plan:
     """The plan of a sync run: what it was made from, the reading of the pairs, the sets, the steps in their order,
-    the open items, how many creates on GitHub it leaves for a later sync run because the World allows no more, and
-    the files that are no issue files."""
+    the open items, how many creates on GitHub it leaves for a later sync run because the World allows no more, the
+    files that are no issue files, and the local parents that the sync leaves alone (rule 903), each a dict of
+    `local`, the child, `github`, its twin, and `parent`. Rule 905: `answers` holds the words of each failure among
+    the open items that no sync run made yet and that a sync run of this plan would make, by local issue and sync
+    attribute: that of a link which is not planned since the twin is a sub-issue of an issue outside the pairs."""
 
     world: World
     reading: Reading
@@ -317,6 +352,8 @@ class Plan:
     open_items: tuple[dict, ...]
     creates_left: int
     not_issue_files: tuple[dict, ...]
+    local_parents: tuple[dict, ...] = ()
+    answers: Mapping[tuple[str, str], str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -766,6 +803,231 @@ def membership_steps(world: World, reading: Reading, found: Sets) -> tuple[tuple
     return tuple(steps), []
 
 
+@dataclass(frozen=True)
+class Kin:
+    """Rules 901 to 903: the sync attribute `parent` of one pair as a plan reads it. `local` is the local parent
+    that is merged, by its key, and `others` the further local parents among the pairs, which are left alone;
+    `above` is the parent that the twin has on GitHub, by its address, and `github` that parent where it is the twin
+    of a pair, by the address that twin has now, each None for none. `merged` is the merge of the two, None where
+    the parent of the pair is not merged: while a failure of it stays (rule 906), for an issue of the board of a
+    project synced with a parent issue whose merge would link its twin under another issue or leave a conflict
+    (rule 907), and for a link that GitHub will not take, since the twin is a sub-issue of an issue outside the
+    pairs: `blocked` then holds that issue, by its address (rule 905)."""
+
+    local: str | None
+    github: str | None
+    above: str | None
+    others: tuple[str, ...]
+    merged: Merged | None
+    blocked: str | None = None
+
+
+# Rule 905: what the link of a twin that is a sub-issue of another issue is refused with: that issue twice, and the
+# second way out, which for the parent of a pair is `OUT_OF_THE_CHILDREN` with the child and its local parent.
+UNDER_ANOTHER = "its twin is a sub-issue of {other} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {other} there, or {way_out}"
+OUT_OF_THE_CHILDREN = "take {child} out of the children of {parent}"
+
+
+def parent_key(name: str) -> str:
+    """Rule 902: the name under which the pairs cache keeps the sync base of `parent` of a pair for the sync config
+    NAME, and the database a failure of it. Which issues are pairs differs between the sync configs of a local
+    issue store, so whether an issue is a part of another is a value of each sync config: under the one name
+    `parent`, a second sync config of the store would read what the first knows of its own pairs."""
+    return f"{PART_OF} {name}"
+
+
+def syncs_children(config: Config) -> bool:
+    """Rule 900: whether a sync config syncs the children of an issue."""
+    return "children" in config.relations
+
+
+def local_parent(parents: Sequence[str], twins: Mapping[str, str], above: str | None, child: str, held: str | None = None) -> tuple[str | None, tuple[str, ...]]:
+    """Rules 901 and 903: the local parent of a local issue that is merged, and the others, which are left alone.
+    `parents` are the local issues whose list of children names it, `twins` the address that the twin of each local
+    issue of a pair has now, by the key of that local issue, `above` the parent that its own twin has on GitHub,
+    None for none, and `held` the local parent that the sync base holds, None for none. Only a local issue of a
+    pair is a parent here. Where several are, the one whose twin is the parent on GitHub is merged; or else the
+    one that the sync base holds, so that a change which GitHub alone made is read as one, whatever the names of
+    the parents are and whichever pair came since; or else the first by the order of names. Rule 909: while the
+    local issue is still a child of the parent that the sync base holds and that parent is no pair, none of the
+    others is merged in its place."""
+    among = sorted({parent for parent in parents if parent in twins and parent != child}, key=order)
+    there = next((parent for parent in among if twins[parent] == above), None)
+    if there is not None or held in among:
+        chosen = there if there is not None else held
+    else:
+        chosen = None if held is not None and held in parents else among[0] if among else None
+    return chosen, tuple(parent for parent in among if parent != chosen)
+
+
+def standing(world: World, base: Base | None) -> Base | None:
+    """Rule 909: the sync base of `parent` of a pair as a plan merges with it: the one given while the two parents
+    that it names are a pair of the store still, by the twin field of that local issue, and None, as for a pair
+    that has none, once they are not: the local parent is gone or names another twin, as one that was deleted and
+    whose twin got a new local issue. A sync base of no parent names none and holds."""
+    if base is None or base.local is None:
+        return base
+    twin = next((local.twin for local in world.locals if local.key == base.local), None)
+    return base if twin is not None and base.github in (twin, place(world, twin)) else None
+
+
+def kin_pairs(world: World, reading: Reading, found: Sets) -> list[Pair]:
+    """Rule 901: the pairs whose parent a plan merges, in the order of their local issues, without the pair of a
+    project: the pairs that a sync run merges, and each pair in no sync set whose local issue this plan takes off
+    the board, since its twin is no item and no direct sub-issue any more (rule 881), as the pair of an issue in
+    the inbox. Such a pair left the sync sets with its twin, and no later plan reads the two, so the parent that
+    its twin has now is merged in this one: a twin that was moved from the parent issue under the twin of another
+    pair makes its local issue a child of that pair as it leaves the board, as it does for an issue of the local
+    sync set, whose pair a sync run merges while it stands on the board. A look asks for the parent of the twin of
+    each of these pairs."""
+    leaving = [key for key, one in membership(world, reading, found).items() if key not in found.paired and one.outcome in TO_LOCAL and not one.local]
+    return [pair for pair in pairs_of(world, reading, sorted({*found.paired, *leaving}, key=order)) if not is_project(pair.local.key)]
+
+
+def kinship(world: World, reading: Reading, found: Sets) -> dict[str, Kin]:
+    """Rules 901 to 903, 907 and 909: the sync attribute `parent` of each pair that a sync run of a sync config
+    which syncs the children of an issue merges, and of each pair that its plan takes off the board (`kin_pairs`),
+    by local issue, in the order of the local keys; none for any other sync config (rule 900). The pair of a
+    project is none of them, and a pair whose twin the World holds no parent of is left out (rule 904).
+
+    The local value is the local parent among the pairs (`local_parent`), and the value on GitHub the parent of
+    the twin where that is the twin of a pair. A parent that is no such twin is outside: it equals none in the
+    merge, so a relation whose other end is no pair is synced on neither side and brings no issue into a sync set.
+    The two mean the same where the one is the local issue of the pair whose twin is the other. The merge is that
+    of every sync attribute (`syncvalues.merge`), each side against its own half of the sync base that the pairs
+    cache keeps for the sync config (`parent_key`), with the choice of the user for a conflict. A pair with no such
+    sync base whose one side holds a parent and the other none gets the relation on the side that lacks it (rule
+    902). A pair whose step failed for good is not merged until the sync run tries it again (rule 906).
+
+    Rule 909: the sync base names a relation between two pairs, and holds while those two are a pair of the store
+    (`standing`). While the parent that it names is no pair of this look, as one that left the sync sets or whose
+    twin was not read, each side is read by the relation itself: the local side is unchanged while the local issue
+    is a child of that local parent, and GitHub's side while the twin has that parent. While either is so and
+    neither side holds a parent among the pairs, nothing is merged: the sync base stays and no step names that
+    parent, so that what the other side changed meanwhile is carried once the parent is a pair again, and nothing
+    is taken for new that the sync made itself. What the sides hold among the pairs of this look is merged as for
+    a pair with no sync base, also once neither side holds the relation, so that a twin which the user unlinked
+    from that parent by hand, as the failure of its link says, is linked under the twin of its local parent.
+
+    Rule 905: a link that the merge asks for is not planned where the look read the twin under an issue outside
+    the pairs: GitHub gives an issue one parent and the sync takes none from another, so the pair is not merged
+    and `Kin.blocked` names that issue.
+
+    Rule 907: the twin of an issue of the board of a project synced with a parent issue is a direct sub-issue of
+    the parent issue, or is made one by the steps of the project. Such an issue is one that stands on the board
+    of a project of the store which is paired with an issue, one whose twin is a sub-issue of such an issue, and
+    for the project sync itself one whose twin the look gives as a direct sub-issue: so also an issue that this
+    plan puts onto the board, and the pair of any other sync config of the store. Where its merge would link the
+    twin under another issue, or leaves a conflict, nothing is merged: GitHub's side holds, the local relation
+    stays local and is named among the local parents that are left alone (`local_parents`)."""
+    config = world.config
+    if not syncs_children(config):
+        return {}
+    pairs = kin_pairs(world, reading, found)
+    twins = {pair.local.key: pair.remote.address for pair in pairs}
+    by_twin = {address: key for key, address in twins.items()}
+    vmap = ValueMap(PART_OF, tuple(Row((key,), (address,)) for key, address in twins.items()), False)
+    slot = parent_key(world.name)
+    own = config.parent is not None and config.project is not None
+    parent_issues = {place(world, twin) for twin in world.projects.values()} | ({place(world, str(config.parent))} if own else set())
+    boards = {key.removeprefix(PROJECT) for key in world.projects} | ({str(config.project)} if own else set())
+    kin: dict[str, Kin] = {}
+    for pair in pairs:
+        key, twin = pair.local.key, str(pair.local.twin)
+        if twin not in world.parents:
+            continue
+        above = world.parents[twin]
+        base = standing(world, pair.base.get(slot))
+        held = base.local if base is not None and isinstance(base.local, str) else None
+        local, others = local_parent(pair.local.parents, twins, above, key, held)
+        there = None if above is None else by_twin.get(above)
+        github = None if there is None else twins[there]
+        if (key, PART_OF) in world.failed:
+            kin[key] = Kin(local, github, above, others, None)
+            continue
+        # Rule 909: whether the parent that the sync base names is no pair of this look, and a side still holds it.
+        away = base is not None and held is not None and held not in twins
+        still = away and base is not None and (held in pair.local.parents or above == base.github)
+        first = base is None or away
+        if still and local is None and github is None:
+            one = Merged("equal", None, None, None)
+        elif first and local is not None and github is None:
+            one = Merged("push", twins[local], None, Base(local, twins[local]))
+        elif first and local is None and github is not None:
+            one = Merged("pull", None, there, Base(there, github))
+        else:
+            one = syncvalues.merge(PART_OF, local, github, None if first else base, vmap, confirm=False, merger=world.merger, taken=world.taken.get((key, PART_OF)))
+        links = one.outcome in TO_GITHUB and one.github is not None
+        on_board = above in parent_issues or not boards.isdisjoint(pair.local.boards) or (config.parent is not None and member(config, pair.remote))
+        if on_board and (links or one.outcome == "conflict"):
+            kin[key] = Kin(local, github, above, others, None)
+        elif links and above is not None and github is None:
+            kin[key] = Kin(local, github, above, others, None, above)
+        else:
+            kin[key] = Kin(local, github, above, others, one)
+    return kin
+
+
+def local_parents(world: World, kin: Mapping[str, Kin]) -> tuple[dict, ...]:
+    """Rules 903 and 907: the local parents that the sync leaves alone, each with its child and the twin of that
+    child at the address it has now, in the order of the children and then of the parents: every local parent among
+    the pairs beside the one that is merged, since GitHub gives an issue one parent, and the local parent of an
+    issue of the board of a project synced with a parent issue, whose twin stays a direct sub-issue of that issue:
+    one that is not merged while no failure of it stays and no issue outside the pairs stops its link. A report
+    names them at every sync run, so that nobody takes them for synced."""
+    twins = {local.key: local.twin for local in world.locals}
+    left: list[dict] = []
+    for key, one in kin.items():
+        on_board = one.merged is None and one.blocked is None and one.local is not None and (key, PART_OF) not in world.failed
+        alone = (*((one.local,) if on_board else ()), *one.others)
+        left += [{"local": key, "github": place(world, str(twins[key])), "parent": parent} for parent in sorted(alone, key=lambda parent: order(str(parent)))]
+    return tuple(left)
+
+
+def stopped(key: str, one: Kin) -> str:
+    """Rule 905: the words of the failure of a link that is not sent since the look read the twin under an issue
+    outside the pairs (`Kin.blocked`), which are those a step is refused with that finds the twin there."""
+    return UNDER_ANOTHER.format(other=one.blocked, way_out=OUT_OF_THE_CHILDREN.format(child=key, parent=one.local))
+
+
+def kin_steps(world: World, kin: Mapping[str, Kin]) -> tuple[tuple[Step, ...], list[dict], dict[tuple[str, str], str]]:
+    """Rule 905: the steps that carry the parent of a pair to the other side, pair by pair in the order of the
+    local keys, with the open items the merges leave, and the words of those of them that are failures. To GitHub:
+    `unlink` from the parent that the twin has, where it has one among the pairs, and `link` under the twin of the
+    new parent, where there is one. Locally: `remove-child` from the children of the local parent, and `add-child`
+    at the end of the children of the new one. A move is the two steps of its side, in that order. The step that
+    takes a relation away leaves a sync base of no parent, and the one that makes a relation the sync base of that
+    relation, so that a move which stopped between its two steps is carried on by the next merge. No step takes a
+    twin from a parent outside the pairs: such a parent equals none, so no unlink names it. A conflict is an open
+    item, and so is a link that an issue outside the pairs stops (`Kin.blocked`): no step is planned for it, and
+    its open item is the failure that a sync run makes of it, with the words of that failure (`stopped`)."""
+    twins = {local.key: local.twin for local in world.locals}
+    steps: list[Step] = []
+    items: list[dict] = []
+    answers: dict[tuple[str, str], str] = {}
+    none = Base(None, None)
+    for key, one in kin.items():
+        merged, address = one.merged, place(world, str(twins[key]))
+        if one.blocked is not None:
+            items.append(item("failure", key, address, PART_OF))
+            answers[(key, PART_OF)] = stopped(key, one)
+        if merged is None:
+            continue
+        if merged.outcome in OPEN:
+            items.append(item(merged.outcome, key, address, PART_OF))
+        elif merged.outcome in TO_GITHUB:
+            if one.github is not None:
+                steps.append(Step("unlink", key, address, PART_OF, one.github, None, one.github, none))
+            if merged.github is not None:
+                steps.append(Step("link", key, address, PART_OF, None, merged.github, str(merged.github), merged.base))
+        elif merged.outcome in TO_LOCAL:
+            if one.local is not None:
+                steps.append(Step("remove-child", key, address, PART_OF, one.local, None, one.local, none))
+            if merged.local is not None:
+                steps.append(Step("add-child", key, address, PART_OF, None, merged.local, str(merged.local), merged.base))
+    return tuple(steps), items, answers
+
+
 def comment_number(address: object) -> int | None:
     """The number of the comment that an address names, which is what pairs a message with its comment: the digits
     at the end of the address of its page. A transfer of its issue keeps the number of a comment and changes the
@@ -874,18 +1136,23 @@ def plan(world: World) -> Plan:
     every step a sync run would take, in the order it takes them (rule 668), the open items it would leave, in the
     order of their local issues and sync attributes, how many creates on GitHub it leaves for a later sync run, and
     the files that are no issue files. It reads nothing and writes nothing. Rule 876: where the twin field of the
-    project of a project sync is empty, the step that writes it comes before every other."""
+    project of a project sync is empty, the step that writes it comes before every other. Rule 905: the steps of
+    the parent of a pair stand after those of the project and before those of the comments, and the open item of a
+    parent after those of every sync attribute of its pair; the plan holds the words of each such open item that
+    is a failure which a sync run would make (`Plan.answers`)."""
     reading = read_world(world)
     found = sets(world, reading)
     creates, left = create_steps(world, found)
     writes, of_writes = merge_steps(world, reading, found)
     members, of_members = membership_steps(world, reading, found)
+    kin = kinship(world, reading, found)
+    parents, of_parents, answers = kin_steps(world, kin)
     comments, of_comments = comment_steps(world, reading, found)
     files, of_files = no_issue_files(world, reading)
     twice = [item("named-twice", key, twin) for twin, keys in reading.named_twice.items() for key in keys]
-    places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES))}
-    open_items = sorted([*twice, *of_files, *failures(world), *of_writes, *of_members, *of_comments], key=lambda one: (order(one["local"] or ""), places.get(one["attribute"], len(places)), one["kind"]))
-    return Plan(world, reading, found, (*record_steps(world), *cache_steps(world, reading), *creates, *writes, *members, *comments), tuple(open_items), left, files)
+    places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES, PART_OF))}
+    open_items = sorted([*twice, *of_files, *failures(world), *of_writes, *of_members, *of_parents, *of_comments], key=lambda one: (order(one["local"] or ""), places.get(one["attribute"], len(places)), one["kind"]))
+    return Plan(world, reading, found, (*record_steps(world), *cache_steps(world, reading), *creates, *writes, *members, *parents, *comments), tuple(open_items), left, files, local_parents(world, kin), answers)
 
 
 def merges(world: World, local: str) -> dict[str, Merged]:
@@ -909,7 +1176,7 @@ def pair_steps(world: World, local: str) -> tuple[Step, ...]:
 DOCUMENT = 1
 # The steps of a plan that write to GitHub or to the local issue store. The others change the pairs cache alone, and
 # a plan that holds none of these needs no agreement.
-WRITES = frozenset({RECORD, "create-github", "create-local", "follow", "write-github", "write-local", "put-in", "take-out", "move", "post", "receive", "edit-message"})
+WRITES = frozenset({RECORD, "create-github", "create-local", "follow", "write-github", "write-local", "put-in", "take-out", "move", *KIN, "post", "receive", "edit-message"})
 # What the last entry of a step says once the step is over.
 ENDED = ("done", "failed")
 
@@ -931,7 +1198,8 @@ def recovery(entries: Sequence[dict], twin_now: str | None, item_now: bool | Non
     issue on GitHub now, None for none: `commit` where there is one, and else `create`.
 
     A sync attribute to write, `write-github` and `write-local`: `remerge`, since both sides are read and merged
-    again, and the sync base moves where both hold the value.
+    again, and the sync base moves where both hold the value. So is a step of the parent of a pair, one of `KIN`
+    (rule 905).
 
     A step of the project of a project sync, `put-in`, `take-out` and `move` (rule 776), for which `item_now` says
     whether the issue is in the project now on the side the step writes, the twin as an item of the GitHub Project,
@@ -963,7 +1231,7 @@ def recovery(entries: Sequence[dict], twin_now: str | None, item_now: bool | Non
         return "create" if last["after"] is None else "adopt"
     if first["step"] in ("receive", "edit-message"):
         return "redo"
-    return "remerge" if first["step"] in ("write-github", "write-local") else "done"
+    return "remerge" if first["step"] in ("write-github", "write-local", *KIN) else "done"
 
 
 def shown(attribute: str | None, value: object) -> object:
@@ -1009,7 +1277,9 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
     shows that it would not create; the files that are no issue files; and how many creates on GitHub the plan
     leaves for a later sync run. Rule 823: it holds the open items that a sync run would leave as well, each as
     the report of a sync run gives one, with since null, since a plan keeps nothing: a conflict and a text that
-    waits are no steps, and a plan of the steps alone would say of them that a sync run writes nothing."""
+    waits are no steps, and a plan of the steps alone would say of them that a sync run writes nothing. Rule 905:
+    the open item of a failure that no sync run made yet, as that of a link which an issue outside the pairs stops,
+    holds the words of that failure too, in `answer`, since no report and no sync log holds them yet."""
     found = plan.sets
     return {
         "format": DOCUMENT,
@@ -1024,7 +1294,7 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
         "steps": [{"step": step.step, "local": step.local, "github": step.github, "attribute": step.attribute, "from": shown(step.attribute, step.before), "to": shown(step.attribute, step.after), "where": step.where} for step in plan.steps],
         "links": {"local": links.get("local"), "github": links.get("github"), "shown_too_many": links.get("shown_too_many", 0)},
         "not_issue_files": [dict(file) for file in plan.not_issue_files],
-        "open_items": [dict(item) for item in plan.open_items],
+        "open_items": [dict(item) | ({"answer": plan.answers[(item["local"], item["attribute"])]} if item["kind"] == "failure" and (item["local"], item["attribute"]) in plan.answers else {}) for item in plan.open_items],
         "creates_left": plan.creates_left,
     }
 
@@ -1050,7 +1320,9 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
     out is among what was written, with the sync attribute projects: to GitHub where its entry holds the login it
     was made under, as every write to GitHub does, and else locally, a file that was moved by its new path. Rule
     891: such a step that found its side as it was to leave it wrote nothing, which its last entry says in its
-    answer, and is in no list of the report: a step that is done and wrote holds no answer. A
+    answer, and is in no list of the report: a step that is done and wrote holds no answer. Rule 905: so is a step
+    of the parent of a pair, with the sync attribute parent, a link and an unlink to GitHub and the two local steps
+    locally. Rule 903: `local_parents` holds the local parents that the sync leaves alone, as the plan gives them. A
     message posted and a comment brought in are each named with the local issue, its twin, the address of the
     comment and the id of the message. Rule 832: so is an edit of a comment that was taken into its message, in
     `edited`, a list of its own: `edits` holds the pairs found alone. Rule 876: the twin field of a project that the
@@ -1074,13 +1346,15 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
     written = pair | {"attribute": "attribute", "from": "before", "to": "after"}
     members = sorted((entry for word in MEMBERSHIP for entry in done.get(word, ()) if entry["answer"] is None), key=lambda entry: entry["step_id"])
     put = {to_github: [{field: entry[column] for field, column in written.items()} for entry in members if (entry["login"] is not None) == to_github] for to_github in (True, False)}
+    related = sorted((entry for word in KIN for entry in done.get(word, ()) if entry["answer"] is None), key=lambda entry: entry["step_id"])
+    kin = {to_github: [{field: entry[column] for field, column in written.items()} for entry in related if (entry["step"] in KIN_ON_GITHUB) == to_github] for to_github in (True, False)}
     return {
         "format": DOCUMENT,
         "config": name,
         "run": run,
         "status": status,
-        "pushed": [*listed("write-github", **written), *put[True]],
-        "pulled": [*listed(RECORD, **written), *listed("write-local", **written), *put[False]],
+        "pushed": [*listed("write-github", **written), *put[True], *kin[True]],
+        "pulled": [*listed(RECORD, **written), *listed("write-local", **written), *put[False], *kin[False]],
         "created": {"local": listed("create-local", **pair, where="where"), "github": listed("create-github", **pair, where="where")},
         "posted": listed("post", **pair, comment="after", message="before"),
         "received": listed("receive", **pair, comment="before", message="after"),
@@ -1088,6 +1362,7 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
         "conflicts": listed("conflict", **pair, attribute="attribute"),
         "stays_local": listed("stays-local", **pair, attribute="attribute", value="before"),
         "left": listed("left", **pair),
+        "local_parents": [dict(one) for one in plan.local_parents],
         "edits": listed("found", **pair),
         "moved": listed("follow", local="local", **{"from": "before", "to": "after"}),
         "renamed": listed("renamed", **{"from": "before", "to": "after"}, github="github"),
@@ -1151,6 +1426,10 @@ STEP_WORDS = {
     "put-in": "put into",
     "take-out": "take out of",
     "move": "move to",
+    "unlink": "unlink from",
+    "link": "link under",
+    "remove-child": "take out of the children of",
+    "add-child": "add to the children of",
     "post": "post to GitHub",
     "receive": "bring in",
     "edit-message": "take the edit",
@@ -1171,7 +1450,7 @@ def step_words(step: Mapping[str, object], names: Mapping[str, str]) -> str:
         said = [STEP_WORDS[word], f"from {step['from']} to {step['to']}", str(github)]
     elif word == "drop":
         said.append(f"({step['to']})")
-    elif word in MEMBERSHIP:
+    elif word in MEMBERSHIP or word in KIN:
         said = [f"{STEP_WORDS[word]} {step['where']}", *said[1:]]
     elif word == "post":
         said.append(f"message {step['from']}")
@@ -1199,7 +1478,8 @@ def summary_lines(document: Mapping) -> list[str]:
     """Rule 733: the lines the plan of a sync run ends with: how many issues a sync run would create on each side,
     how many messages it would post and how many comments it would bring in, the links to look at the issues it
     would create first, the files that are no issue files, the open items a sync run would leave, each in the line
-    that the report of a sync run prints for it (rule 823), and the creates that are left for a later sync run."""
+    that the report of a sync run prints for it (rule 823), with the words of a failure that a sync run would make
+    after it (rule 905), and the creates that are left for a later sync run."""
     steps, links = document["steps"], document["links"]
     twins = [step for step in steps if step["step"] == "create-github"]
     arriving = [step for step in steps if step["step"] == "create-local"]
@@ -1222,7 +1502,7 @@ def summary_lines(document: Mapping) -> list[str]:
     lines += [f"not an issue file: {file['path']}: {file['problem']}" for file in document["not_issue_files"]]
     if document["open_items"]:
         lines.append(f"A sync run would leave {counted(len(document['open_items']), 'open item')}:")
-        lines += [f"  {status_line(MARKS.get(item['kind'], '?'), item['local'], item['github'], item['attribute'])}" for item in document["open_items"]]
+        lines += [f"  {status_line(MARKS.get(item['kind'], '?'), item['local'], item['github'], item['attribute'])}{': ' + item['answer'] if item.get('answer') else ''}" for item in document["open_items"]]
     if document["creates_left"]:
         lines.append(f"{counted(document['creates_left'], 'create')} on GitHub {'is' if document['creates_left'] == 1 else 'are'} left for a later sync run.")
     return lines
@@ -1241,7 +1521,8 @@ def message_words(named: Mapping) -> str:
 def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     """Rules 751, 756, 799 and 832: the report of a sync run as the lines coduck gh sync run prints: what it wrote
     to each side, what it created, the messages it posted, the comments it brought in and the edits of comments it
-    took into their messages, the conflicts that arose, what stays local, the changes of the pairs cache, what it
+    took into their messages, the conflicts that arose, what stays local, the local parents that the sync leaves
+    alone (rule 903), the changes of the pairs cache, what it
     skipped, what failed, the open items it left under their count, and the folder of open items, which the sync
     run wrote, in a line of its own as status prints it: also where no open item is left, since the folder alone
     holds the mark and the texts of a text that merged by lines and was written."""
@@ -1259,6 +1540,7 @@ def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     lines += [f"  edit taken         {pair(one)}  {one['comment']} into message {one['message']}" for one in report["edited"]]
     lines += [f"  conflict           {pair(one)}  {one['attribute']}" for one in report["conflicts"]]
     lines += [f"  stays local        {pair(one)}  {one['attribute']}: {value_words(one['attribute'], one['value'], names)}" for one in report["stays_local"]]
+    lines += [f"  parent left local  {pair(one)}  {one['parent']}" for one in report["local_parents"]]
     lines += [f"  pair found         {pair(one)}" for one in report["edits"]]
     lines += [f"  twin moved         {one['local']}  from {one['from']} to {one['to']}" for one in report["moved"]]
     lines += [f"  renamed            from {one['from']} to {one['to']}  {one['github']}" for one in report["renamed"]]
@@ -1301,9 +1583,12 @@ def status_line(mark: str, local: str | None, github: str | None, attribute: str
 def did_mark(entry: Mapping) -> str | None:
     """Rules 756 and 765: the mark of what a step of the sync log did, None for a step that has none: that of `DID`,
     and for a step of the project of a project sync that of a write of `projects`, to GitHub where its entry holds
-    the login it was made under and else locally, as the report lists such a step (`report_json`)."""
+    the login it was made under and else locally, as the report lists such a step (`report_json`). Rule 905: a
+    step of the parent of a pair has the mark of a write of its side."""
     if entry["step"] in MEMBERSHIP:
         return ">" if entry["login"] is not None else "<"
+    if entry["step"] in KIN:
+        return ">" if entry["step"] in KIN_ON_GITHUB else "<"
     return DID.get(entry["step"])
 
 
@@ -1320,7 +1605,7 @@ def status_lines(items: Sequence[Mapping], entries: Sequence[Mapping]) -> list[s
     merged = {(local, attribute) for mark, local, _, attribute in did if mark == "M"}
     found = {(MARKS[item["kind"]], item["local"], item["github"], item["attribute"]) for item in items}
     found |= {one for one in did if one[0] == "M" or (one[1], one[3]) not in merged}
-    places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES))}
+    places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES, PART_OF))}
     return [status_line(*one) for one in sorted(found, key=lambda one: (order(one[1] or ""), places.get(one[3], len(places)), MARK_ORDER.index(one[0]), one[2] or ""))]
 
 

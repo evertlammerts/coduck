@@ -18,7 +18,8 @@ Some words this page uses:
 - **Pair.** A local issue and its twin, taken together. A project and the parent issue it is synced with are a
   pair as well.
 - **Sync attribute.** A value of an issue that the sync keeps equal within a pair: `title`, `text`, `state`,
-  `labels`, `assignees`, `milestone`, `projects` and `comments`.
+  `labels`, `assignees`, `milestone`, `projects` and `comments`; and, in a sync config that syncs the children of
+  an issue, `parent`, the issue that the pair is a part of.
 - **Local issue store.** Where the local issues are kept: a state repository of CoDuck, or the files that a
   pattern of paths matches.
 
@@ -64,7 +65,9 @@ reason. A value that the repository does not have is refused when the sync confi
 **What is synced, and how.** `[sync]` can hold `fields`, the sync attributes that are synced, and
 `excluded_fields`, those that are not; `value_mappings`, rows that say which local values and which values on
 GitHub mean the same, for `state`, `labels`, `assignees` and `milestone`; `filters`; `since`, a date as
-`"2026-01-01"`; and `text_merge`, which is `"auto"` or `"confirm"`.
+`"2026-01-01"`; `text_merge`, which is `"auto"` or `"confirm"`; and `relations`, the relations between issues that
+are synced, of which this version takes `"children"`
+([The children of an issue](#the-children-of-an-issue)).
 
 The smallest sync config, a product sync for issues in CoDuck:
 
@@ -216,8 +219,10 @@ Neither the command nor the sync creates a product, a project, a repository or a
 
 With `-r OLD`, NAME takes the place of the sync config OLD: OLD is retired, and NAME goes on from the time up to
 which OLD had read GitHub, where its filters ask GitHub for the same issues as those of OLD; where they ask for
-others, its first look reads all that they can pass. It is refused while OLD has an open step, as `coduck gh sync
-retire OLD` is, and for the same reason.
+others, its first look reads all that they can pass. Where both sync the children of an issue, NAME also goes on
+from what OLD kept of the parent of each pair, its sync base and its failures
+([The children of an issue](#the-children-of-an-issue)). It is refused while OLD has an open step, as `coduck gh
+sync retire OLD` is, and for the same reason.
 
 A sync config for CoDuck belongs to the state repository that is current when it is registered (`coduck state
 list` shows which). A sync config for files reads and writes no state repository, whichever one is current, and can
@@ -377,7 +382,9 @@ each side changed, writes that to the other side, and prints a report. `coduck g
 sync run would do and writes nothing. `coduck gh sync log [-j] [-s TIME] NAME` prints what the sync runs of NAME
 did. This version syncs the title, the text, the state, the labels, the assignees and the milestone of an issue,
 for a project sync whether an issue is in the project, for a project sync with a parent issue the title, the brief
-and the state of the project itself, and for issues in CoDuck its comments, which "Comments" below explains.
+and the state of the project itself, for issues in CoDuck its comments, which "Comments" below explains, and,
+where the sync config says so, the children of an issue
+([The children of an issue](#the-children-of-an-issue)).
 
 **What a sync run does**, in this order:
 
@@ -403,7 +410,8 @@ and the state of the project itself, and for issues in CoDuck its comments, whic
    sync whose project names no twin yet, it writes the `twin` field of the project; then the pairs cache
    is brought in line with the `twin` fields, then the twins are created, then the local issues, then pair by pair
    the writes to GitHub and the local ones, then, for a project sync, what puts an issue into the project or takes
-   it out, and last the comments.
+   it out, then, where the children of an issue are synced, what links a twin under another or unlinks it and
+   what makes a local issue a child of another or takes it out, and last the comments.
 7. It prints its report, and ends with 0 where nothing is left and with 3 where something is.
 
 **What a look of a product sync costs.** The cost of a look follows the sync set, not the size of the repository
@@ -506,8 +514,11 @@ After the steps, `plan` lists the open items that a sync run would leave, each i
 sync run prints for it: a mark, the local issue, the twin and the sync attribute. The mark is `C` for a conflict,
 `W` for a merged text that waits for you, `F` for a write that failed for good, `G` for a twin that is gone, `H` for
 a paired file that is no issue file, and `T` for a twin that two local issues name. A conflict is no step, so a pair
-with a conflict and nothing to write shows here, under `A sync run would write nothing to either side.` `plan` ends
-with 0 also where it lists open items: only `run` ends with 3 for them.
+with a conflict and nothing to write shows here, under `A sync run would write nothing to either side.` One open
+item with `F` is a failure that no sync run made yet and that a sync run would make: a twin that is to be linked
+under the twin of its parent and that the look found as a sub-issue of an issue outside the pairs
+([The children of an issue](#the-children-of-an-issue)). The plan holds no link for it, and prints the words of
+that failure after its line. `plan` ends with 0 also where it lists open items: only `run` ends with 3 for them.
 
 Where a sync run would create issues, `plan` prints a link for each side that they would be created from, to look
 at those issues first. For issues in CoDuck that is the Issues list of CoDuck's page, at `http://localhost:8090`,
@@ -520,13 +531,15 @@ the author and the milestone of the filters. For files there is no link: the pla
 With `-j`, `plan` prints one JSON document: `format`, 1; `config`; `sets`, with `gh`, `local`, `paired`,
 `missing_remote` and `missing_local`, each a list of issues, a local issue as `local` and an issue on GitHub as
 `github`; `steps`, a list with for each step its `step` (`pair-project`, `found`, `renamed`, `drop`, `follow`,
-`create-github`, `create-local`, `write-github`, `write-local`, `put-in`, `take-out`, `move`, `post`, `receive` or
-`edit-message`),
-`local`, `github`, `attribute`, `from`, `to`, and `where`, for a create and for a step of a project; `links`, with
+`create-github`, `create-local`, `write-github`, `write-local`, `put-in`, `take-out`, `move`, `unlink`, `link`,
+`remove-child`, `add-child`, `post`, `receive` or `edit-message`),
+`local`, `github`, `attribute`, `from`, `to`, and `where`, for a create, for a step of a project and for a step of
+a parent; `links`, with
 `local` and `github`, each an address or null, and `shown_too_many`; `not_issue_files`, the files under the pattern
 that are no issue files, each with `path`, `problem` and `github`; `open_items`, the open items a sync run would
 leave, each with `kind`, `local`, `github`, `attribute` and `since`, as in the report, with `since` null, since a
-plan keeps nothing; and `creates_left`. A text in `from` and `to` is the number of its lines and its digest,
+plan keeps nothing, and for a failure that a sync run would make and none made yet also `answer`, the words of
+that failure; and `creates_left`. A text in `from` and `to` is the number of its lines and its digest,
 `{"lines": 2, "digest": "..."}`, never the text, and a set of labels is a sorted list. An issue status is its name,
 as `Todo`, in every document that `plan`, `run`, `log`, `watch` and `diff` print, as in their lines: the id by
 which the sync knows an issue status stays inside the sync.
@@ -573,7 +586,9 @@ which the sync knows an issue status stays inside the sync.
 **The report.** A sync run prints what it did: what it created on each side and where, what it wrote to GitHub
 (`pushed`) and locally (`pulled`), the messages it posted, the comments it brought in and the edits of comments
 that it took into their messages, the conflicts it found, the assignees and the milestones that stay local because
-GitHub cannot take them, the pairs it found in a `twin` field and had not seen, the twins it followed to another
+GitHub cannot take them, the local parents that it leaves on the local side alone
+([The children of an issue](#the-children-of-an-issue)), the pairs it found in a `twin` field and had not seen, the
+twins it followed to another
 repository, the files it found under a new path, the pairs it dropped from the pairs cache, the pairs that are in
 no sync set any more, the issues it skipped, the steps that failed or stayed open, the files that are no issue
 files, the open items it left, the folder of open items, and how many creates are left. The report is made from
@@ -582,7 +597,8 @@ earlier sync run began and this one finished is in the report of this one, as a 
 that GitHub had taken or a message that was posted. One that this sync run found had never happened is no failure:
 its plan takes up anew what is left of it. And a step that had nothing to write is in none of these lists: for a
 project synced with a parent issue, one that found the twin linked already, or no sub-issue any more (see [A
-project synced with a parent issue](#a-project-synced-with-a-parent-issue)).
+project synced with a parent issue](#a-project-synced-with-a-parent-issue)), and for the children of an issue a
+link that found the twin under the wanted parent already, or an unlink that found it with no parent.
 
 With `-j`, `run` prints one JSON document. Where it printed its plan and wrote nothing, that is the document of
 `plan -j`. Else it is the report: `format`, `config`, `run`, the number of the sync run, `status`, the exit status,
@@ -591,8 +607,10 @@ With `-j`, `run` prints one JSON document. Where it printed its plan and wrote n
 taken into their messages, each a list with `local`,
 `github`, `comment` and `message`; `conflicts`, with `local`, `github` and `attribute`, the conflicts that arose in
 this sync run; `stays_local`, with `local`, `github`, `attribute` and `value`, what this sync run found that GitHub
-cannot take, a list of names for `assignees` and the title for `milestone`; `left` and `edits`, with `local` and
-`github`; `moved`, with `local`, `from` and `to`; `renamed`, with `from`, `to` and `github`; `dropped`, with
+cannot take, a list of names for `assignees` and the title for `milestone`; `left`, with `local` and `github`;
+`local_parents`, with `local`, `github` and `parent`, the local parents that the sync leaves alone, which every
+report of a sync config that syncs the children names; `edits`, with `local` and `github`; `moved`, with `local`,
+`from` and `to`; `renamed`, with `from`, `to` and `github`; `dropped`, with
 `local`, `github` and `why`, which is `unpaired` or `gone`; `skipped`, with `local` and `why`; `not_issue_files`;
 `open_items`, every open item that waits, each with `kind`, `local`, `github`, `attribute` and `since`; `failures`,
 with `local`, `github`, `attribute`, `step` and `answer`, and for a post that failed `message`, the id of its
@@ -644,8 +662,9 @@ $ coduck gh sync log client
 A step is one entry or several that share its number. Before a write to GitHub or to a local issue, the sync run
 commits the first entry, `begun`, which says what it is about to do. For a create, `answered` follows once GitHub
 made the twin, with its number, and for a post once GitHub made the comment, with its address. The last entry says
-`done`, or `failed` with what GitHub answered; the `done` of a step that had nothing to write for a project synced
-with a parent issue says what it found. A step that changes neither side is one entry, which says `done`: a
+`done`, or `failed` with what GitHub answered; the `done` of a step that had nothing to write, for a project synced
+with a parent issue or for the children of an issue, says what it found. A step that changes neither side is one
+entry, which says `done`: a
 pair found (`found`) or dropped (`drop`), a file under a new path (`renamed`), a conflict (`conflict`), a twin that
 is gone (`gone`), an issue skipped (`skip`), a text that both sides changed and that was merged by lines and
 written, to each side that held another text (`merged`), an assignee or a milestone that GitHub cannot take and
@@ -709,12 +728,14 @@ mark that the sync prints for it:
 - `C`, **a conflict**: a sync attribute that both sides changed to different values, or that differs in a pair
   that has no sync base yet, as one you paired by writing its `twin` field. Nothing is written for it. You settle it
   by taking one side: `coduck gh sync take ISSUE ATTRIBUTE local`, or `github`, and for a text also a file of your
-  own.
+  own. A local issue that is a child of one pair while its twin is a sub-issue of the twin of another is a conflict
+  of `parent`.
 - `W`, **a merged text that waits**: a text that both sides changed and that merged by lines, in a sync config
   with `text_merge = "confirm"` under `[sync]`. You settle it with `coduck gh sync take ISSUE text merged`, with
   `local` or `github`, or with a file of your own.
 - `F`, **a failure that stays**: a write that GitHub or the local issue store refused, a twin that GitHub refused
-  to create, a message of a mirrored thread that GitHub refused to take, or a twin that the login of gh may not
+  to create, a message of a mirrored thread that GitHub refused to take, a twin that could not be linked under the
+  twin of its parent, as one that is a sub-issue of another issue, or a twin that the login of gh may not
   read. A write that was refused is not sent again until one of the two sides changes, and a message that was
   refused not before you ask. Take the cause away, then `coduck gh sync retry ISSUE`. A failure goes with its
   pair: the sync run that drops a pair from the pairs cache, as after you emptied the `twin` field, takes the
@@ -745,7 +766,8 @@ that only printed its plan and wrote nothing leaves it as it was. It holds:
   `>` a sync attribute written to GitHub, `<` one written locally, and `+` an issue created. A text of a file of
   your own that the sync run wrote for a choice is no merge by lines: it shows as its writes, `>` and `<`. An issue
   that a project sync put into its project or took out is a write of `projects`: `>` for the GitHub Project, and
-  `<` for the board or the move of a file;
+  `<` for the board or the move of a file. A twin that was linked under another or unlinked is a write of
+  `parent`, `>`, and a local issue that became a child of another or ceased to be one is `<`;
 - for each pair with a `C`, a `W` or an `M` on its text, a folder with four files: `local.md`, the local text,
   `github.md`, the text on GitHub, `base.md`, the text of the sync base, and `merged.md`, the merge by lines of the
   two, with the marks of git where they clash. A pair that has no sync base has an empty `base.md`. The folder of an
@@ -765,7 +787,9 @@ post that GitHub refused also names its message, as `message 5be07d21`, which `-
 **`coduck gh sync diff [-j] ISSUE [ATTRIBUTE]`** prints, for one pair, the local value, the value on GitHub and the
 sync base of each sync attribute in which the two differ, or of the one you name. For a text it prints the merge by
 lines. It reads the local issue as it is now and its twin as the sync last read it, so it asks GitHub nothing.
-With `-j` it prints the values in full, an issue status by its name, as the text does.
+With `-j` it prints the values in full, an issue status by its name, as the text does. For `parent` it prints
+the local issue that the local issue is a child of and the issue that its twin was a sub-issue of when the sync
+last read it, by its address.
 
 **`coduck gh sync take ISSUE ATTRIBUTE SIDE`** settles a conflict or a merged text that waits. SIDE is `local` or
 `github` for the value of that side, `merged` for the merge of a text that waits, or the path of a file that holds
@@ -1152,27 +1176,177 @@ the next sync run writes the title of acme/work#128 to project:4-the-split-view
 ```
 
 **What is not synced.** Sub-issues below the first level, the order of the sub-issues, and what blocks an issue.
-The sync creates no parent issue: the sync config names one that exists.
+The sync creates no parent issue: the sync config names one that exists. With `relations = ["children"]` an issue
+on the board stays a direct sub-issue of the parent issue all the same, whatever it is a child of locally
+([The children of an issue](#the-children-of-an-issue)).
 
-**What a look costs.** While nothing changes on GitHub, a look sends two reads, after the request for the login
-that every command of the sync starts with: the parent issue by its number, and the list of its sub-issues, a
-hundred at a request. Each carries the tag of its last answer, and GitHub answers each as not modified, which
-costs nothing against the limit of requests. On GitHub the tag of that list was seen to move with every change of
-the list and of an issue in it: a sub-issue added or taken out, a title, a label, a comment. The list holds each
-sub-issue as a whole issue, so a look that finds the tag moved reads the list anew and no issue by its number. The
-list takes no filter, so nothing of the filters is sent, and the sync applies them to what the list holds. A twin
-that the list lacks is read by its number: that of a local issue of the sync set, and that of an issue which was
-on the board with its twin linked and which the filters leave out, so that an unlink on GitHub is seen for it too.
-GitHub takes a hundred sub-issues of one issue at most, and the sync keeps no tag of a list whose first page is
-full: a parent issue with a hundred sub-issues has its list read anew at every look, which is one request that
-counts. A list of GitHub shows a write only some seconds later, so a sync run takes what it linked or unlinked
-itself as done, whatever the list of its next look says, and so does a sync run that starts within 15 seconds of
-that write, but not for a write that the database holds with a time ahead of the clock. What the database holds
-for a parent issue, the sub-issues as last listed, those writes and the parents of the twins beside the list, is
-read as nothing where it is in another form than this version writes, as a later version may leave it: the list is
-then read anew, and the next sync run keeps it in the form of this version. Each of these requests was tried on
-GitHub by itself; a whole sync run with a parent issue was made
-against the stand-in for GitHub alone, so try it first on an issue you can afford to mend by hand.
+**What a look costs.** While nothing changes on GitHub, a look sends two reads, after the request for the login that
+every command of the sync starts with: the parent issue by its number, and the list of its sub-issues, a hundred at a
+request. Each carries the tag of its last answer, and GitHub answers each as not modified, which costs nothing
+against the limit of requests. A sync config that syncs the children of an issue also asks, at every look, for the
+parent of each twin of its pairs, a request that counts ([The children of an issue](#the-children-of-an-issue)). On
+GitHub the tag of that list was seen to move with every change of the list and of an issue in it: a sub-issue added
+or taken out, a title, a label, a comment. The list holds each sub-issue as a whole issue, so a look that finds the
+tag moved reads the list anew and no issue by its number. The list takes no filter, so nothing of the filters is
+sent, and the sync applies them to what the list holds. A twin that the list lacks is read by its number: that of a
+local issue of the sync set, and that of an issue which was on the board with its twin linked and which the filters
+leave out, so that an unlink on GitHub is seen for it too. GitHub takes a hundred sub-issues of one issue at most,
+and the sync keeps no tag of a list whose first page is full: a parent issue with a hundred sub-issues has its list
+read anew at every look, which is one request that counts. A list of GitHub shows a write only some seconds later, so
+a sync run takes what it linked or unlinked itself as done, whatever the list of its next look says, and so does a
+sync run that starts within 15 seconds of that write, but not for a write that the database holds with a time ahead
+of the clock. What the database holds for a parent issue, the sub-issues as last listed, those writes and the parents
+of the twins beside the list, is read as nothing where it is in another form than this version writes, as a later
+version may leave it: the list is then read anew, and the next sync run keeps it in the form of this version. Each of
+these requests was tried on GitHub by itself; a whole sync run with a parent issue was made against the stand-in for
+GitHub alone, so try it first on an issue you can afford to mend by hand.
+
+## The children of an issue
+
+An issue in CoDuck that falls into parts has children, and an issue on GitHub has sub-issues. A sync config can
+keep the two equal for its pairs: where a local issue is a child of another and both have a twin, the twin of the
+child is a sub-issue of the twin of the parent, and the other way round. It is off unless the sync config turns it
+on, with `relations` under `[sync]`:
+
+```toml
+[sync]
+relations = ["children"]
+```
+
+A sync config that does not name it syncs no relation, so one that exists does not start linking issues on GitHub
+because CoDuck was upgraded. To turn it on for a sync config that exists, register its file with `relations` under a
+new name in its place, `coduck gh sync new -r OLD NAME FILE`. OLD kept nothing of the children, so the first sync run
+of NAME merges each relation for the first time, as below: a relation that only one side holds is then made on the
+other. Where OLD synced the children too, NAME goes on from the sync base and the failures of `parent` that OLD kept
+for each pair, so that a relation which one side removed while OLD synced it is removed on the other and does not
+come back. `children` is the one relation this version takes, the format of a sync config stays 1, and the local side
+is a product or a project in CoDuck: with a folder of files `relations` is refused, since nothing says which file is
+a part of which. `relations` is no sync attribute, so `fields` and `excluded_fields` do not name it.
+
+**What is synced.** For each pair, which issue it is a part of: the sync attribute `parent` of the pair of the
+child.
+
+- Locally the parent is the issue whose `children` name the local issue, among the local issues that the sync
+  config pairs. On GitHub it is the issue that the twin is a sub-issue of, where that issue is the twin of a pair
+  of the sync config. The two are equal where the one is the local issue of the pair whose twin is the other, or
+  where neither side holds such a parent.
+- A child that is added to an issue on one side is added on the other: the twin is linked under the twin of the
+  parent, or the local issue is added at the end of the children of the local parent. A child that is removed on
+  one side is removed on the other, and one that is moved from one parent to another, both of them pairs, is
+  moved: on GitHub by an unlink and a link, locally out of the one list of children and into the other.
+- The first sync run with `relations` finds pairs with no sync base of it. Where both sides say the same, that is
+  the sync base. Where one side holds a parent and the other none, the relation is made on the side that lacks
+  it. Where the two hold different parents, it is a conflict.
+- A relation that both sides changed, to two different parents, is a conflict too. It waits as an open item of
+  `parent`: `coduck gh sync diff ISSUE parent` prints the local parent, the parent on GitHub and the sync base, and
+  `coduck gh sync take ISSUE parent local`, or `github`, settles it.
+- A parent can leave the pairs while its child stays one: it left the sync sets, as one that lost the label of a
+  filter, or its twin could not be read. That is no change of the relation. While the local issue is still a child
+  of that parent, or the twin still a sub-issue of its twin, the sync base of the child stays, and nothing is
+  written that names that parent: what the other side changed meanwhile is carried once the parent is a pair
+  again, so a sub-issue that a colleague unlinked then leaves the children of the local parent, and is not linked
+  again. What a side came to hold among the pairs meanwhile is merged as at a first sync run: a twin that was moved
+  under the twin of a pair makes the local issue a child of that pair as well. A local issue that you move to
+  another parent meanwhile is not moved on GitHub while the old parent is away, since nothing is written that names
+  it: the link under the new parent is a failure, as for any twin under an issue outside the pairs (below). Once
+  the old parent is a pair again that failure goes, and the next sync run moves the twin, with an unlink and a
+  link. A parent that was deleted locally, or that names another twin by now, is that parent no more: its children
+  are merged as with no sync base, so the new local issue that its twin gets has the sub-issues of that twin as its
+  children.
+
+```
+$ coduck gh sync diff 14 parent
+14-add-y and acme/work#43
+parent
+  local   12-fix-x
+  github  acme/work#40
+  base    none: the pair has no sync base for it
+$ coduck gh sync take 14 parent github
+the next sync run writes the parent of acme/work#43 to 14-add-y
+```
+
+**What is not synced.**
+
+- **A relation whose other end is no pair of the sync config.** A relation never brings an issue into a sync
+  set. A child of a local issue that the sync config does not pair stays a child locally, and that issue gets no
+  twin for it; a twin that is a sub-issue of an issue which is no twin of a pair stays where it is, and that issue
+  gets no local issue for it. In a project sync the pairs are the issues on the board, so a child of a board issue
+  that does not stand on the board itself is not reached.
+- **The board of a project synced with a parent issue.** An issue on the board is a direct sub-issue of the
+  parent issue, and stays one: where it is locally also a child of another board issue, its twin is not linked
+  under the twin of that issue, and the local relation stays local. That holds for an issue that the sync run
+  itself puts onto the board, since its twin became a sub-issue of the parent issue, and for every sync config of
+  the state repository: a product sync that syncs the children leaves the twin of a board issue under the parent
+  issue too, and names the local relation as left alone. For such an issue two different parents are no conflict
+  to settle, since GitHub's side holds: no open item is left, and the local relation is left alone and named. An
+  issue that you take off the board has its twin unlinked from the parent issue, and that twin is not linked under
+  the twin of its local parent by the project sync, whose pair it is no more.
+  A twin that a colleague moved on GitHub from the parent issue under the twin of another board issue leaves the
+  board, as every twin that is no direct sub-issue any more does, and its local issue becomes a child of that
+  issue, unless it is a child of another board issue locally, which is left alone and named. The issue is then on
+  no board, so it is outside the sync sets of that project sync, and its pair is synced no more by it until it
+  stands on the board again.
+- **The order of the children**, on either side. A child that arrives is added at the end.
+
+**One parent on GitHub, several in CoDuck.** GitHub gives an issue one parent, and an issue in CoDuck can be a child
+of several. The sync then merges the relation with one of the local parents: the one whose twin is the parent on
+GitHub, or else the one that the sync base holds, or else the first of them by the order of names. So a change that
+GitHub alone made is read as one, whatever the names of the parents are and whichever issue became a pair since. The
+other local relations stay as they are, on the local side alone, while the twin has a parent: once a colleague
+unlinks the twin on GitHub, the local issue leaves the children of the parent that was merged, and the next round
+links the twin under the twin of a local parent that is left. The twin is free once it was unlinked on GitHub for
+each local parent, or once you took the local issue out of their children. Every report names them, in lines `parent
+left local CHILD TWIN PARENT` and with `-j` in `local_parents`, each with `local`, `github` and `parent`, so that
+nobody takes them for synced; so is the local relation of an issue on the board of a project synced with a parent
+issue. They are no open item and no failure, and change no exit status.
+
+**An issue is never taken from another parent.** Before it links or unlinks a twin, the sync run asks GitHub
+which parent the twin has now.
+
+- A link is sent only for a twin that has no parent. Where the twin is under the wanted parent already, nothing is
+  sent, and the step is in no list of the report. Where it is a sub-issue of another issue, as one outside the
+  pairs, it stays there: the link is a failure of `parent` of that pair, in words that name that issue, `its
+  twin is a sub-issue of OTHER on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue
+  from another parent: unlink it from OTHER there, or take CHILD out of the children of PARENT`. The look reads
+  that parent already, so `plan` shows no link for such a pair: it names it among the open items that a sync run
+  would leave, with those words, and a sync run records the failure and sends no request for the link. Only a twin
+  that came under another issue between the look and the step is found there by the step itself. The failure stays
+  only while the twin has that parent and the local issue that local parent: once the twin is freed, the next sync
+  run links it, with no `retry`, and once the local relation is removed nothing is left to link. It also goes once
+  the issue that the twin is under is the twin of a pair, as one that came into the sync sets: the relation of the
+  twin to it is then one that the sync merges. Where the sync base of the pair holds that parent, as one that left
+  the pairs for a while, the next sync run moves the twin to the parent that you gave the local issue; else the two
+  sides hold different parents, a conflict that `coduck gh sync take ISSUE parent local`, or `github`, settles.
+- An unlink is sent only for a twin that is under the parent which the look read it under: the one that the sync
+  base holds, which the sync linked it under or last saw it under, unless you took `local` for a conflict, after
+  which it is the parent that the twin has on GitHub. Where the twin has no parent by the time of the step, as one
+  that a colleague unlinked since the look, it is as the step was to leave it: nothing is sent, the step is done,
+  and it is in no list of the report; a move then goes on with its link under the new parent. Where the twin has
+  another parent by then, GitHub changed since the look: nothing is sent, the step fails with no failure kept, and
+  the next sync run merges the relation anew.
+- No request ever asks GitHub to replace a parent.
+- What GitHub itself refuses is a failure with GitHub's words, which stays until the local relation changes or
+  you say `coduck gh sync retry ISSUE parent`: a link that would close a loop, and what its documentation names as
+  limits, a hundred sub-issues of one issue and eight levels. A loop among the local issues is carried to GitHub
+  link by link until GitHub refuses the link that would close it; the Problems page of CoDuck lists the loops among
+  your issues, and `coduck issue show` marks one with `(loop)`.
+
+**When the steps are taken.** In a plan they are `unlink` and `link`, for the twin, and `remove-child` and
+`add-child`, for the local issue, each with the sync attribute `parent` and the parent it unlinks from or links
+under. They stand after the creates, after the writes of every pair and after the steps of a project, so that both
+twins exist and stand where the board puts them. A move is two steps, and a sync run that stopped between them, or
+at the first, is carried on by the next one: it finds the relation taken away on the side that was written, and
+makes it on the other parent. A local issue and its child that both get their twin in one sync
+run are linked in its next round, which `run -y` and `watch` make; `run` at a terminal makes one round, and the
+next sync run links them.
+
+**What a look costs.** Linking and unlinking move no update time on GitHub, so no list of a look shows a changed
+relation. A look of a sync config that syncs the children therefore asks GitHub for the parent of each twin of its
+pairs, by their ids, a hundred twins in one request, at every look. The sync takes its own link or unlink as made,
+whatever GitHub answers: in the sync run that made it, and for 15 seconds in every later look. The request was
+tried on GitHub by itself, where it counted one point for a hundred issues, and sync runs that sync the children
+were tried against a repository on GitHub, for a product sync and for a project synced with a parent issue. A
+project sync with a GitHub Project that syncs the children ran against the stand-in for GitHub alone.
 
 ## Assignees and milestone
 
@@ -1539,7 +1713,8 @@ again.
    those of the repository, for which it asks GitHub for the issues that your filters can pass, as a look does. The
    state of the GitHub filter holds issue statuses, which it names, and it takes no other name there.
 6. What is synced: everything this version syncs by default, or a choice of the sync attributes that are synced
-   and of those that are left out.
+   and of those that are left out, after which, for issues in CoDuck, it asks which relations between issues are
+   synced: `children` for the children of an issue, and the return key for none.
 7. Which values mean the same. It asks nothing where the built-in table of states fits. For an issue status that the
    owner of a repository made, it offers the local states. The return key leaves the issue status without a
    counterpart; a state you choose gets a row by which the issue status arrives as that state and nothing else

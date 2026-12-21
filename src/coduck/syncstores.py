@@ -1,7 +1,9 @@
 """The two local issue stores of the GitHub sync, rules 705 to 712, each of which gives a sync run its issues as
 sync attributes with their twin fields, creates an issue, writes one sync attribute or the twin field of one
 issue, and puts an issue into the project of a project sync or takes it out, rules 765 and 766: for CoDuck onto the
-board of the project and off it, and for files out of the folder archive and into it. The store of CoDuck is the
+board of the project and off it, and for files out of the folder archive and into it. For a sync config that syncs
+the children of an issue, the store of CoDuck also gives each issue with the issues it is a child of, and makes an
+issue a child of another or takes it out of its children, rules 901 and 905. The store of CoDuck is the
 current state repository: it reads the catalog, and writes through the makers of issues.py and the actions of
 comments.py under the name `WRITER`, on the agent's side, each change made over the value it read. The store of
 files is the files that the pattern of a sync config matches: it reads each header with tasks.parse_header, writes a
@@ -207,8 +209,11 @@ class CoduckStore:
     def read(self) -> list[Local]:
         """Rule 712: every issue of the state repository, in the order of names: its sync attributes, its twin, its
         product, the projects whose issues name it, and the time of the last commit that changed its file. An issue
-        CoDuck cannot read has no sync attributes and says the first thing wrong with it."""
+        CoDuck cannot read has no sync attributes and says the first thing wrong with it. Rule 901: for a sync config
+        that syncs the children of an issue, an issue comes with the usable issues whose list of children names it,
+        in the order of names, and for any other with none."""
         cat = self.catalog(stamps=True)
+        above = cat.parents_of if syncplan.syncs_children(self.config) else {}
         found = []
         for name in sorted(cat.things["issue"], key=issues.order):
             thing = cat.things["issue"][name]
@@ -217,7 +222,7 @@ class CoduckStore:
             twin = twin_in(thing.header)
             if thing.usable:
                 values = {attribute: held_by(thing, attribute) for attribute in VALUES}
-                found.append(Local(name, twin, values, None, changed, thing.value("product"), frozenset(cat.projects_of.get(name, ())), False))
+                found.append(Local(name, twin, values, None, changed, thing.value("product"), frozenset(cat.projects_of.get(name, ())), False, tuple(above.get(name, ()))))
             else:
                 found.append(Local(name, twin, None, said(thing.problems[0].line, thing.problems[0].words), changed, None, frozenset(), False))
         project = self.project_local(cat)
@@ -341,17 +346,30 @@ class CoduckStore:
         self.here()
         if not self.board():
             raise ValueError("a product sync puts no issue into a project")
-        project = self.board()[0]
+        return self.listed("project", self.board()[0], "issues", local, inside)
+
+    def nest(self, parent: str, child: str, inside: bool) -> bool:
+        """Rules 905 and 711: makes an issue a child of another, at the end of its children, or takes it out of
+        them, by the makers of issue add and issue remove, over the children as main holds them when the change is
+        made. A list that is as asked already is not written, and the order of the other children stays. Answers
+        whether the issue is among the children after, read back."""
+        self.here()
+        return self.listed("issue", parent, "children", child, inside)
+
+    def listed(self, kind: str, name: str, field: str, item: str, inside: bool) -> bool:
+        """One item put at the end of an ordered list of a thing or taken out of it, by the makers that add and
+        remove items, over the list as main holds it when the change is made; nothing is written where the list is
+        as asked already. Answers whether the list holds the item after, read back."""
 
         def change(snapshot: state.Snapshot) -> state.Made | None:
-            held = issues.changeable(issues.change_catalog(snapshot), "project", project).items("issues")
-            if (local in held) == inside:
+            held = issues.changeable(issues.change_catalog(snapshot), kind, name).items(field)
+            if (item in held) == inside:
                 return None
             make = issues.add_items_change if inside else issues.remove_items_change
-            return make("project", project, "issues", [local], over=held)(snapshot)
+            return make(kind, name, field, [item], over=held)(snapshot)
 
         self.written([change])
-        return local in issues.changeable(self.catalog(), "project", project).items("issues")
+        return item in issues.changeable(self.catalog(), kind, name).items(field)
 
     def threads(self, locals: Collection[str]) -> dict[str, Thread]:
         """Rule 792: the mirrored thread of each of the issues named that has one, by its issue, as the view of its

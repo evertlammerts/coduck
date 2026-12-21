@@ -6,7 +6,9 @@ checks that need neither side (`checked`), of which the first is the schema
 `stored/syncconfig/1/syncconfig.schema.json` written by hand (`shaped`), the config as a sync run reads it
 (`Config`), its digest, the built-in table of states (`STATE_ROWS`), the check that two configs of one store map no
 value differently (`clash`), the key of a local issue store, and the paths of a config for files. `BUILT` is the set
-of sync attributes this version syncs, and a config that names another is refused. `folded` is what a value is
+of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
+between issues that a sync config can turn on under `sync.relations` (rule 900), of which `children` gives each pair
+one more sync attribute, `PART_OF`, that no `fields` names. `folded` is what a value is
 compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in the modules
 after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as product.github.repo, with a
 row of a mapping and a value of a list by its number from 1. The module is pure, rule 582: it runs no git and reads
@@ -35,6 +37,10 @@ MAPPED = ("state", "labels", "assignees", "milestone")
 # which the assignees of an issue and the author that a filter names are.
 CASELESS = ("labels", "assignees", "author")
 BUILT: frozenset[str] = frozenset({"title", "text", "state", "labels", "assignees", "milestone", "projects", "comments"})
+# Rule 900: the relations between issues that `sync.relations` can name, and the sync attribute that `children` adds
+# to each pair, which issue the pair is a part of. It is no sync attribute of `fields`, a filter or a mapping.
+RELATIONS = ("children",)
+PART_OF = "parent"
 POLL_INTERVAL = 300
 LEAST_POLL_INTERVAL = 60
 TEXT_MERGES = ("auto", "confirm")
@@ -88,7 +94,8 @@ class Config:
     board (rule 873), and in `create_repo` the repository a new twin is made in, which is `repo`, or the repository
     of the parent issue, where the config names no other. `fields` holds the sync attributes that are synced, `rows`
     the rows of each attribute value mapping by its sync attribute, and `both`, `local` and `github` the three
-    filters. `text_merge` is auto or confirm."""
+    filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rule
+    900), none where the sync config names none."""
 
     data: dict
     root: str
@@ -112,6 +119,7 @@ class Config:
     since: datetime.date | None
     text_merge: str
     parent: str | None = None
+    relations: frozenset[str] = frozenset()
 
     @property
     def github_root(self) -> str | None:
@@ -244,6 +252,17 @@ def attributes(key: str, value: object) -> None:
     none_twice(key, value)
 
 
+def relations(key: str, value: object) -> None:
+    """Rule 900: the relations between issues that a sync config syncs: a list of those of `RELATIONS`, none of
+    them twice."""
+    if not isinstance(value, list):
+        raise Invalid(f"{key} must be a list of relations", key)
+    for number, item in enumerate(value, start=1):
+        if not isinstance(item, str) or item not in RELATIONS:
+            raise Invalid(f"{under(key, number)} must be a relation between issues that this version syncs, which is {' or '.join(RELATIONS)}: {shown(item)}", under(key, number))
+    none_twice(key, value)
+
+
 def values(key: str, value: object) -> None:
     if not isinstance(value, list):
         raise Invalid(f"{key} must be a list of values", key)
@@ -341,6 +360,7 @@ SHAPE = table(
             {
                 "fields": attributes,
                 "excluded_fields": attributes,
+                "relations": relations,
                 "value_mappings": table((), dict.fromkeys(MAPPED, rows)),
                 "filters": table((), FILTERS_BOTH),
                 "since": since,
@@ -445,6 +465,15 @@ def a_parent_is_of_coduck(root: str, store: str, github: Mapping[str, object]) -
         raise Invalid(f"{key}: a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under {root}.coduck, or a GitHub Project under {root}.github.project", key)
 
 
+def relations_are_of_coduck(root: str, store: str, sync: Mapping[str, object]) -> None:
+    """Rule 900: a sync config that names `relations` has issues of CoDuck as its local side: an issue of CoDuck
+    names its children in its file, and nothing says which file of a folder is a part of which. The key is refused
+    for a folder of files whatever it holds, a list of no relation among it."""
+    if store == "files" and "relations" in sync:
+        key = "sync.relations"
+        raise Invalid(f"{key}: a relation between issues is synced for issues in CoDuck, which name their children, and this sync config is for a folder of files; leave {key} out, or name a product or a project of CoDuck under {root}.coduck", key)
+
+
 def names_what_is_synced(store: str, fields: list[str], filters: Mapping[str, dict], mappings: dict) -> None:
     """Rules 624 and 625: a sync config for files names no comments in fields, since a file has no threads; and
     fields, the filters, each by the key of its table, and the attribute value mappings name no sync attribute that
@@ -472,9 +501,10 @@ def checked(data: dict, home: Path) -> Config:
     in two rows of one side of an attribute value mapping (621); for CoDuck, where a local value of a state row is
     none of the seven states (622); for files, where a path does not start at the root folder once its `~` is
     expanded, where create_in holds no {number} or a path that it makes does not match glob or lies in archive
-    (623), or where fields names comments (624); where a parent issue is named for a folder of files (873); and
-    where fields, a filter or an attribute value mapping names a sync attribute that this version does not build
-    (625), in that order. What is synced is fields without
+    (623), or where fields names comments (624); where a parent issue is named for a folder of files (873); where
+    a relation between issues is named for a folder of files (900); and where fields, a filter or an attribute value
+    mapping names a sync attribute that this version does not build (625), in that order. What is synced is fields
+    without
     excluded_fields; fields left out are what this version builds, without comments for files, and a product sync
     never syncs projects."""
     shaped(data)
@@ -492,6 +522,7 @@ def checked(data: dict, home: Path) -> Config:
             rooted(f"{root}.files.{name}", local[name], path)
         new_files_are_selected(f"{root}.files", paths)
     a_parent_is_of_coduck(root, store, github)
+    relations_are_of_coduck(root, store, sync)
     filters = {"sync.filters": sync.get("filters", {}), f"{root}.{store}.filters": local.get("filters", {}), f"{root}.github.filters": github.get("filters", {})}
     names_what_is_synced(store, sync.get("fields", []), filters, mappings)
     named = sync.get("fields", BUILT - ({"comments"} if store == "files" else set()))
@@ -518,6 +549,7 @@ def checked(data: dict, home: Path) -> Config:
         since=datetime.date.fromisoformat(sync["since"]) if "since" in sync else None,
         text_merge=sync.get("text_merge", TEXT_MERGES[0]),
         parent=github.get("parent"),
+        relations=frozenset(sync.get("relations", ())),
     )
 
 

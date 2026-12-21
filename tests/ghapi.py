@@ -67,6 +67,15 @@ While a lag of links is set, the next lists of a parent lack an issue that a req
 GitHub shows a write only some seconds after it was made, and the next answers about the parents of issues by their
 node ids name no parent for it. Whether GitHub answers that query late after a link was not seen: the stand-in does
 so that the tests hold the sync to the seconds for which it takes its own write as made (rule 904).
+What blocks an issue is as GitHub was seen to have it, rules 912 and 913: an issue is blocked by any number of
+issues, and adding or removing one moves the update time of neither. GraphQL answers the issues that block each
+issue of several node ids, in the query that asks for its parent or in one of that kind which asks for nothing
+else: as many of them as the query names, in the order in which they were added, each with its id, its number and
+its repository, and whether there are more; and for one issue by its node id, a page of them after a cursor. It
+adds a blocker by the node ids of the two issues, and refuses one that the issue has already and one that the issue
+itself blocks, each with one error of the type VALIDATION in the words GitHub was seen to give it. A cycle of two
+issues was seen refused; the stand-in refuses a longer one in the same words, which was not seen. It removes a
+blocker, with the same success for one that the issue does not have.
 A read with the tag of what it would answer is answered 304 with no body and
 is not counted against the requests left. The clock moves a second with every request and every change, and never
 runs behind the machine's.
@@ -149,6 +158,10 @@ OPERATIONS = {
     "SyncParents": ("parents", ("query", "nodes", "parent")),
     "SyncAddSubIssue": ("add-sub-issue", ("mutation", "addSubIssue", "issueId", "subIssueId")),
     "SyncRemoveSubIssue": ("remove-sub-issue", ("mutation", "removeSubIssue", "issueId", "subIssueId")),
+    "SyncBlockedBy": ("blocked-by", ("query", "nodes", "blockedBy", "hasNextPage")),
+    "SyncBlockedByOf": ("blocked-by-of", ("query", "node", "blockedBy", "after", "endCursor")),
+    "SyncAddBlockedBy": ("add-blocked-by", ("mutation", "addBlockedBy", "issueId", "blockingIssueId")),
+    "SyncRemoveBlockedBy": ("remove-blocked-by", ("mutation", "removeBlockedBy", "issueId", "blockingIssueId")),
 }
 OPERATIONS_NOTED = frozenset(noted_as for noted_as, _ in OPERATIONS.values())
 OPERATION = re.compile(r"\s*(query|mutation)\s+(\w+)")
@@ -161,6 +174,12 @@ NOT_LINKED = "Failed to add sub-issue #{child} to parent #{parent}. "
 DUPLICATE = "Issue may not contain duplicate sub-issues and Sub issue may only have one parent"
 ONE_PARENT = "Sub issue may only have one parent"
 CIRCULAR = "Sub issue may not create a circular dependency"
+# Rule 913: what GitHub answers a blocker that it refuses: one that the issue has already, and one that the issue
+# itself blocks.
+BLOCKED_ALREADY = "An error occurred while adding the blocking issue to the issue. Validation failed: Target issue has already been taken"
+BLOCKED_IN_A_CYCLE = "Validation failed: this dependency would create a cycle where the target is already blocked by the source"
+# Rule 912: how many of the issues that block an issue a query asks for.
+FIRST = re.compile(r"blockedBy\(first: ([0-9]+)")
 ITEM_KINDS = ("ISSUE", "PULL_REQUEST", "DRAFT_ISSUE", "REDACTED")
 # Rule 860: a query of the items of a GitHub Project as words with blanks between them, in which quotes keep a
 # blank, and the names of a `label:`, each in quotes, with commas between them.
@@ -354,6 +373,7 @@ def make_issue(hub: dict, repo: str, title: str, body: str = "", status: str | N
         "deleted": False,
         "parent": None,
         "linked": 0,
+        "blocked_by": [],
     }
     if held["statuses"] and not pull_request and status != "":
         put_status(issue, status_for(held, "Backlog", "backlog") if status is None else status_named(held, status))
@@ -444,6 +464,37 @@ def link(hub: dict, parent: str, child: str) -> None:
 def unlink(hub: dict, child: str) -> None:
     """Takes the issue out of the sub-issues of its parent, as a colleague does on GitHub."""
     hub["issues"][child]["parent"] = None
+
+
+def block(hub: dict, address: str, blocker: str) -> None:
+    """Has the issue at the address blocked by the other, after those that block it already, as a colleague does
+    on GitHub. It moves the update time of neither."""
+    hub["issues"][address].setdefault("blocked_by", []).append(hub["issues"][blocker]["node_id"])
+
+
+def unblock(hub: dict, address: str, blocker: str) -> None:
+    """Takes the other issue out of those that block the issue at the address, as a colleague does on GitHub."""
+    hub["issues"][address]["blocked_by"].remove(hub["issues"][blocker]["node_id"])
+
+
+def blockers(hub: dict, address: str) -> list[str]:
+    """The addresses of the issues that block the issue, where each is now, in the order in which they were added."""
+    found = [node_issue(hub, node) for node in hub["issues"][address].get("blocked_by", [])]
+    return [one for one in found if one is not None]
+
+
+def blocked_through(hub: dict, address: str) -> list[str]:
+    """The node ids of the issue and of every issue that blocks it, directly or through another."""
+    found: list[str] = []
+    work = [hub["issues"][address]["node_id"]]
+    while work:
+        node = work.pop()
+        at = node_issue(hub, node)
+        if node in found or at is None:
+            continue
+        found.append(node)
+        work += hub["issues"][at].get("blocked_by", [])
+    return found
 
 
 def ancestry(hub: dict, address: str) -> list[str]:
@@ -734,12 +785,31 @@ def update_times(hub: dict, ids: Sequence[object], items: bool = False) -> tuple
     return 200, {"data": {"nodes": nodes}} | ({"errors": errors} if errors else {}), {}
 
 
-def parents(hub: dict, ids: Sequence[object]) -> tuple[int, object, dict]:
+def named(hub: dict, address: str) -> dict:
+    """An issue as GraphQL names one beside another: its id, its number and its repository."""
+    issue = hub["issues"][address]
+    return {"id": issue["node_id"], "number": issue["number"], "repository": {"nameWithOwner": issue["repo"]}}
+
+
+def blocked_by(hub: dict, address: str, query: str, start: int = 0) -> dict:
+    """Rule 912: the issues that block an issue as GraphQL lists them: as many as the query names, from the one at
+    `start`, each as `named` gives it, whether there are more, and the cursor of the page after, the place of its
+    first issue."""
+    asked = FIRST.search(query)
+    assert asked is not None
+    held = blockers(hub, address)
+    end = start + int(asked[1])
+    more = end < len(held)
+    return {"nodes": [named(hub, one) for one in held[start:end]], "pageInfo": {"hasNextPage": more, "endCursor": str(end) if more else None}}
+
+
+def parents(hub: dict, ids: Sequence[object], query: str = "parent {") -> tuple[int, object, dict]:
     """Rule 904: the node of each id, in the order asked: of an issue its id and its parent, with the id, the
     number and the repository of that parent, or null for an issue that is a sub-issue of none; of a pull request
     an object with no field; and null for an id that names nothing, with an error of the type NOT_FOUND beside the
     data. An issue that a request linked while a lag of links is set is answered with no parent, the times that
-    the lag names."""
+    the lag names. Rule 912: the node holds what the query asks for: the parent, the issues that block the issue,
+    or both."""
     nodes: list[dict | None] = []
     errors = []
     late = hub.get("late", {})
@@ -753,9 +823,9 @@ def parents(hub: dict, ids: Sequence[object]) -> tuple[int, object, dict]:
             nodes.append({})
         else:
             above = None if address in late else node_issue(hub, issue.get("parent"))
-            held = None if above is None else {"id": hub["issues"][above]["node_id"], "number": hub["issues"][above]["number"], "repository": {"nameWithOwner": hub["issues"][above]["repo"]}}
-            nodes.append({"id": issue["node_id"], "parent": held})
-    for address in [node_issue(hub, node) for node in ids]:
+            held = None if above is None else named(hub, above)
+            nodes.append({"id": issue["node_id"]} | ({"parent": held} if "parent {" in query else {}) | ({"blockedBy": blocked_by(hub, str(address), query)} if "blockedBy" in query else {}))
+    for address in [node_issue(hub, node) for node in ids] if "parent {" in query else []:
         if address in late:
             late[address] -= 1
             if not late[address]:
@@ -817,11 +887,30 @@ def graphql(hub: dict, op: str, name: str, query: str, given: Mapping[str, objec
     needed = {"project"} | ({"read:project"} if op in PROJECT_READS else set())
     if hub["scopes"] is not None and op in (*PROJECT_READS, "add-item", "archive-item", "unarchive-item") and not needed & set(scopes):
         return graphql_error("INSUFFICIENT_SCOPES", f"Your token has not been granted the required scopes to execute this query. The 'projectV2' field requires one of the following scopes: ['read:project'], but your token has only been granted the: {scopes} scopes.", None)
-    if op in ("update-times", "memberships", "parents"):
+    if op in ("update-times", "memberships", "parents", "blocked-by"):
         ids = given.get("ids")
         if not isinstance(ids, list):
             return graphql_error("UNPROCESSABLE", "Variable $ids of type [ID!]! was provided invalid value", None)
-        return parents(hub, ids) if op == "parents" else update_times(hub, ids, op == "memberships")
+        return parents(hub, ids, query) if op in ("parents", "blocked-by") else update_times(hub, ids, op == "memberships")
+    if op == "blocked-by-of":
+        address = node_issue(hub, given.get("issue"))
+        if address is None:
+            return unresolved(given.get("issue"), "node")
+        return 200, {"data": {"node": {"blockedBy": blocked_by(hub, address, query, int(str(given.get("after") or 0)))}}}, {}
+    if op in ("add-blocked-by", "remove-blocked-by"):
+        root = OPERATIONS[name][1][1]
+        address, blocker = node_issue(hub, given.get("issue")), node_issue(hub, given.get("blocker"))
+        if address is None or blocker is None:
+            return unresolved(given.get("issue") if address is None else given.get("blocker"), root)
+        held, node = hub["issues"][address].setdefault("blocked_by", []), hub["issues"][blocker]["node_id"]
+        if op == "add-blocked-by":
+            why = BLOCKED_ALREADY if node in held else BLOCKED_IN_A_CYCLE if hub["issues"][address]["node_id"] in blocked_through(hub, blocker) else None
+            if why is not None:
+                return graphql_error("VALIDATION", why, {root: None})
+            block(hub, address, blocker)
+        elif node in held:
+            unblock(hub, address, blocker)
+        return 200, {"data": {root: {"issue": {"id": hub["issues"][address]["node_id"]}, "blockingIssue": {"id": node}}}}, {}
     if op == "statuses":
         if NUMBER in query:
             return 200, {"errors": [NO_NUMBER]}, {}
@@ -984,7 +1073,7 @@ def routed(hub: dict, request: Mapping) -> tuple[str, str | None, list[str]]:
 
     op = op_of()
     address = None
-    if op in ("set-status", "items-of", "parent"):
+    if op in ("set-status", "items-of", "parent", "blocked-by-of", "add-blocked-by", "remove-blocked-by"):
         address = node_issue(hub, body["variables"].get("issue"))
     elif op in ("add-sub-issue", "remove-sub-issue"):
         address = node_issue(hub, body["variables"].get("child"))

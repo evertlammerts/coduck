@@ -844,6 +844,35 @@ def test_a_failure_whose_step_learnt_no_parent_stays_only_while_the_twin_has_the
     assert sent(sync, 0, LINK, UNLINK) == []
 
 
+def test_a_move_whose_unlink_github_refused_is_a_failure_that_stays_and_is_not_sent_again(sync, isolated, tmp_path):
+    """Rule 906: a failure that names a parent and is none of a link which that parent stopped stays while both
+    sides are as they were, though that parent is the twin of a pair and the one that the sync base holds. The
+    unlink of a move that GitHub refused is kept with the new local parent and the parent that the twin has, as no
+    stopped link: the next sync run sends no request of a step for it, and after coduck gh sync retry ISSUE parent
+    the move is made."""
+    store, twins = family(sync, isolated, {P: [C]})
+    p, q, c = (twins[name] for name in (P, Q, C))
+    sync.github.sub_issue(p, c)
+    report(sync, tmp_path)
+    edited(store, twins, {P: [], Q: [C]})
+    sync.github.refuse(UNLINK, 200, {"data": {"removeSubIssue": None}, "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]})
+
+    first = report(sync, tmp_path, status=(3,))
+    kept = (kept_failures(), base_of(C), sync.github.parent_of(c))
+    before = len(sync.github.requests())
+    again = report(sync, tmp_path, status=(3,))
+    quiet = steps_sent(sync, before)
+    retried = sync.run(tmp_path, "gh", "sync", "retry", "3", "parent")
+    before = len(sync.github.requests())
+    mended = report(sync, tmp_path)
+
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("unlink", "GitHub answered 403: Resource not accessible by integration")]
+    assert kept == ([(C, SLOT, Q, {"parent": p})], Base(P, p), p)
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], [])
+    assert (retried.status, steps_sent(sync, before)) == (0, [asks(sync, c), unlinks(sync, p, c), asks(sync, c), links(sync, q, c)])
+    assert (of_parent(mended), sync.github.parent_of(c), base_of(C), kept_failures(), mended["status"]) == (([pushed(C, c, p, None), pushed(C, c, None, q)], []), q, Base(Q, q), [], 0)
+
+
 def test_a_loop_is_carried_to_github_link_by_link_until_github_refuses_the_link_that_closes_it(sync, isolated, tmp_path):
     """Rule 906: a loop among the local issues, each a child of the next, is carried to GitHub link by link, and
     GitHub refuses the link that would close it: that one is a failure of `parent` with GitHub's words, kept with

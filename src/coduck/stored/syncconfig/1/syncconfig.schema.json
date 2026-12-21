@@ -155,6 +155,12 @@
           "description": "Sync attributes that are not synced. What is synced is fields without these.",
           "$ref": "#/$defs/fields"
         },
+        "relations": {
+          "description": "The relations between issues that are synced, for issues in CoDuck's state repository. Left out, none is. With children, a local issue is a child of another exactly when its twin is a sub-issue of the twin of the other, for the pairs of this sync config.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/relation" },
+          "uniqueItems": true
+        },
         "value_mappings": {
           "description": "The attribute value mappings, one list of rows per sync attribute.",
           "type": "object",
@@ -266,6 +272,12 @@
         "milestone",
         "projects",
         "comments"
+      ]
+    },
+    "relation": {
+      "description": "A relation between issues that a sync config can sync.",
+      "enum": [
+        "children"
       ]
     },
     "fields": {

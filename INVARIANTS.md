@@ -918,7 +918,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`gh.entries_of`), and an entry of another kind fails it, since passing the entry over would drop what it says. So
   does an entry that says nothing of how it stands (rule 912): a review that holds no text as its `state`, which
   would be left out, and a check that holds none as its `status`, its `conclusion` or its `state`
-  (`gh.CHECK_STANDS`), which would count as running at every look; a field that is null counts as missing. A review
+  (`gh.CHECK_STANDS`), which would count as running at every look; a field that is null counts as missing, in the
+  entry and in what the check came to (`gh.outcome`, `gh.completed`), so that a check whose status and conclusion
+  are null is read by its state. A review
   whose state is none of `gh.REVIEWED`, as one that is pending, says how it stands and is left out as before
   (`tests/oracle/test_gh.py`, `tests/test_gh_built_more.py`).
 - `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of

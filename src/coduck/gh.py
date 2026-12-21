@@ -356,17 +356,24 @@ def latest(rollup: list[dict]) -> list[dict]:
     return list(kept.values())
 
 
+def completed(check: dict) -> bool:
+    """Whether the status of a check says that it completed, as one that names no status did. Rule 912: a status that
+    is null is none."""
+    return check.get("status") in (None, "COMPLETED")
+
+
 def started(check: dict) -> tuple[bool, str]:
     at = check.get("startedAt") or ""
-    return (not at and check.get("status", "COMPLETED") != "COMPLETED", at)
+    return (not at and not completed(check), at)
 
 
 def outcome(check: dict) -> object:
     """What a check came to: a check run's conclusion once its status says it completed, nothing while it runs, and a
-    status context's state, since it has nothing else."""
-    if "status" in check or "conclusion" in check:
-        return check.get("conclusion") if check.get("status", "COMPLETED") == "COMPLETED" else None
-    return check.get("state")
+    status context's state, since it has nothing else. Rule 912: a field that is null counts as missing, so a check
+    whose status and conclusion are null is read by its state."""
+    if check.get("status") is None and check.get("conclusion") is None:
+        return check.get("state")
+    return check.get("conclusion") if completed(check) else None
 
 
 def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:

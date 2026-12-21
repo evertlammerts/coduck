@@ -617,9 +617,9 @@ def test_a_look_asks_what_github_can_take_of_an_assignee_and_a_milestone_once_in
     asked, beside the two conditional reads, whether that login can be assigned in the repository of its twin and
     which milestones that repository has, since the sync sends GitHub neither where it cannot take it. Each of the
     two requests counts against the hourly limit, so the database keeps what GitHub answered: the registration
-    asked both, once, and every look within the hour of that answer, of a sync run and of a plan, sends the two
-    reads and nothing else. The look after the hour asks both again, by the paths of the repository of the twin,
-    and the hour then counts from that answer."""
+    asked both, once, the sync run after it asks neither, and a plan within the hour of that answer sends the two
+    reads and nothing else. The plan after the hour asks both again, of the repository of the twin, and the hour
+    then counts from that answer."""
     sync.github.repo(WORK, assignable=(gh.LOGIN, "ada"), milestones=("1.8.0",))
     sync.github.repo(NOTES)
     sync.github.issue(WORK, TITLE, BRIEF)

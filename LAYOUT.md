@@ -562,12 +562,11 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   project sync with a parent issue: the first holds the requests of sub-issues, the plan of the board, the look,
   with what it sends beside its two conditional reads, and the board end to end, the failure of a link and when it
   is tried again, a step that sent nothing, a pair in no sync set and what `coduck gh sync list` reads, with the
-  helpers the two
-  share, a state repository whose project names the parent issue of the stand-in; the second the twin field of a
-  project as the record of the pairing, in both modes, the pair of the project and the parent issue, that pair
-  beside the other sync configs of its state repository, and `setup` with a parent issue, for which it starts the
-  `Setup` of `tests/oracle/test_gh_sync_setup.py`. A pair in no sync set of a project sync with a GitHub Project
-  is in `tests/oracle/test_gh_sync_project.py` and `tests/oracle/test_gh_sync_project_looks.py`.
+  helpers the two share, a state repository whose project names the parent issue of the stand-in; the second the
+  twin field of a project as the record of the pairing, in both modes, the pair of the project and the parent
+  issue, that pair beside the other sync configs of its state repository, and `setup` with a parent issue, for
+  which it starts the `Setup` of `tests/oracle/test_gh_sync_setup.py`. A pair in no sync set of a project sync with
+  a GitHub Project is in `tests/oracle/test_gh_sync_project.py` and `tests/oracle/test_gh_sync_project_looks.py`.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

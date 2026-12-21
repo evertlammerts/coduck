@@ -4181,7 +4181,10 @@ read by the relation itself: the local side is unchanged while the local issue i
 and GitHub's side while the twin has that parent. While either is so, the sync base stays and no step names that
 parent, where neither side holds a parent among the pairs. What the sides hold among the pairs of the look is
 merged as with no sync base, also once neither side holds the relation, so that a twin which you unlinked from
-that parent by hand, as the failure of its link says, is linked under the twin of its local parent.
+that parent by hand, as the failure of its link says, is linked under the twin of its local parent. A local issue
+that moved to a pair while the parent of its sync base is no pair has its link stopped by that parent, which the
+twin still has: a failure, which goes once that parent is a pair again. The sync base stayed, so the next sync run
+unlinks the twin from it and links it under the twin of the new parent.
 
 **The look.** A look of such a sync config asks GitHub's GraphQL API for the parent of each twin of the pairs
 that the sync run merges, by their node ids in the order of the local issues, a hundred in a request, at every
@@ -4238,8 +4241,15 @@ none, as a step whose request for that parent GitHub refused, the parent that th
 local issue has that local parent and the twin that parent, which each look reads with the request it sends anyway,
 and goes for a pair that the board of a project synced with a parent issue has come to hold: a twin that was freed is
 linked by the next sync run, with no `retry`, one that was moved under a third issue fails anew, in words that name
-that issue, and once the local relation is removed the failure goes with nothing left to link. What GitHub itself
-refuses, as a link that would close a loop, is a failure with GitHub's words, kept with no parent, which stays while
+that issue, and once the local relation is removed the failure goes with nothing left to link. The failure of a
+link that another issue stopped, one that the plan left out and one whose step found the twin there, is kept as
+such, and stays only while a look finds the link stopped by an issue outside the pairs. Once the issue that the
+twin is under is the twin of a pair, the failure goes though the twin has the parent it had, and the merge carries
+the relation: as an unlink and a link where the sync base holds that parent, as for one that left the pairs and is
+a pair again, and else as a conflict of two different parents. Every other failure that names a parent, as that of
+an unlink which GitHub refused, stays while both sides are as they were, whichever issues are pairs. What GitHub
+itself refuses, as a link that would close a loop, is a failure with GitHub's words, kept with no parent, which
+stays while
 the twin has none and the local parent is the same, until `coduck gh sync retry ISSUE parent`. A link or an unlink
 that got no answer leaves its step open; the next sync run reads both sides, ends the step as made or as never made
 by what it finds, and merges the relation again. An `unlink` or a `remove-child` that it ends as made is the first

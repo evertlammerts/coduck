@@ -1245,9 +1245,13 @@ child.
   written that names that parent: what the other side changed meanwhile is carried once the parent is a pair
   again, so a sub-issue that a colleague unlinked then leaves the children of the local parent, and is not linked
   again. What a side came to hold among the pairs meanwhile is merged as at a first sync run: a twin that was moved
-  under the twin of a pair makes the local issue a child of that pair as well. A parent that was deleted locally,
-  or that names another twin by now, is that parent no more: its children are merged as with no sync base, so the
-  new local issue that its twin gets has the sub-issues of that twin as its children.
+  under the twin of a pair makes the local issue a child of that pair as well. A local issue that you move to
+  another parent meanwhile is not moved on GitHub while the old parent is away, since nothing is written that names
+  it: the link under the new parent is a failure, as for any twin under an issue outside the pairs (below). Once
+  the old parent is a pair again that failure goes, and the next sync run moves the twin, with an unlink and a
+  link. A parent that was deleted locally, or that names another twin by now, is that parent no more: its children
+  are merged as with no sync base, so the new local issue that its twin gets has the sub-issues of that twin as its
+  children.
 
 ```
 $ coduck gh sync diff 14 parent
@@ -1307,7 +1311,11 @@ which parent the twin has now.
   would leave, with those words, and a sync run records the failure and sends no request for the link. Only a twin
   that came under another issue between the look and the step is found there by the step itself. The failure stays
   only while the twin has that parent and the local issue that local parent: once the twin is freed, the next sync
-  run links it, with no `retry`, and once the local relation is removed nothing is left to link.
+  run links it, with no `retry`, and once the local relation is removed nothing is left to link. It also goes once
+  the issue that the twin is under is the twin of a pair, as one that came into the sync sets: the relation of the
+  twin to it is then one that the sync merges. Where the sync base of the pair holds that parent, as one that left
+  the pairs for a while, the next sync run moves the twin to the parent that you gave the local issue; else the two
+  sides hold different parents, a conflict that `coduck gh sync take ISSUE parent local`, or `github`, settles.
 - An unlink is sent only for a twin that is under the parent which the look read it under: the one that the sync
   base holds, which the sync linked it under or last saw it under, unless you took `local` for a conflict, after
   which it is the parent that the twin has on GitHub. Where the twin has another parent or none by the time of

@@ -2308,7 +2308,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   While either is so, the sync base stays, no step names that parent, and no other local parent is merged in the
   place of one that the local issue is still a child of (`local_parent`); what a side came to hold among the pairs of
   the look is merged as for a pair with no sync base. So the change that the other side made meanwhile is carried
-  once the parent is a pair again, and a relation that one side removed does not come back from the other. Once
+  once the parent is a pair again, and a relation that one side removed does not come back from the other. A local
+  issue that moved to a pair meanwhile asks for a link, which the parent that the twin still has stops while it is no
+  pair: a failure of rule 906, which goes once that parent is a pair again, so that the merge against the sync base,
+  which stayed, unlinks the twin from it and links it under the twin of the new parent. Once
   neither side holds the relation, the two are merged as with no sync base too, so that a twin which the user
   unlinked from that parent by hand, as the failure of its link says, is linked.
 - GitHub gives an issue one parent, and an issue in CoDuck can be a child of several (rule 903). A local issue
@@ -2392,7 +2395,17 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   further request is sent: a twin that was freed is linked by the next sync run with no `retry`, one that was moved
   under a third issue fails anew, and a failure whose local relation was removed goes with nothing left to link. A
   failure of a pair whose parent is merged no more, as one that left the pairs and one that the board of rule 907 has
-  come to hold, is dropped. What GitHub itself refuses, as a link that would close a loop, is a failure with GitHub's
+  come to hold, is dropped. The failure of a link that another issue stopped holds so, as the key `stopped` of that
+  form: the one that `Run.relate` makes of a link which the plan left out (`Kin.blocked`), and the one of a step that
+  found the twin under another issue. It stays only while the look finds the link stopped by an issue outside the
+  pairs, which `as_it_failed` is told from `Kin.blocked` of the kinship that the look makes with no failure: a parent
+  outside the pairs stops a link, and one that is the twin of a pair is a value of the merge. So once the issue that
+  the twin is under is the twin of a pair, the failure goes though the twin has the parent it had, and the merge
+  carries the relation: where the sync base holds that parent, as one that left the pairs and is a pair again (rule
+  909), as the move that the local side made, an unlink from it and a link; and else as the conflict of two different
+  parents (rule 902), which a failure would keep from `take`. Every other failure that names a parent, as that of an
+  unlink which GitHub refused, stays while both sides are as they were, whichever issues are pairs, so that a request
+  which GitHub refused is not sent again at every sync run. What GitHub itself refuses, as a link that would close a loop, is a failure with GitHub's
   words, kept with no parent, which stays while the twin has none; a loop among the local issues is so carried to
   GitHub link by link until GitHub refuses the link that would close it, and CoDuck reports the loop among its issues
   itself. While a failure of `parent` stays, `kinship` merges nothing for the pair and still names the local parents

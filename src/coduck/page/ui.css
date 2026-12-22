@@ -236,7 +236,7 @@ h2 > .ck-num {
 
 /* A row of one line gives the chip of a name the column after its title, which takes its whole width first, so
    the chip is cut before the title is, down to about the room an id of before 1.5.0 took, or its own width. */
-.ck-line > .ck-num,
+.ck-line-tl > .ck-num,
 .r-top > .ck-num {
   min-width: 2em;
   min-width: calc-size(max-content, min(size, 2em));
@@ -245,8 +245,8 @@ h2 > .ck-num {
   text-overflow: ellipsis;
 }
 
-.ck-line > .ck-num {
-  justify-self: end;
+.ck-line-tl > .ck-num {
+  justify-self: start;
 }
 
 .ck-tl {
@@ -580,6 +580,14 @@ button.ck-pstate:hover {
   padding-right: 3px;
 }
 
+/* A label that a row cuts at sixteen letters, with an ellipsis; its tooltip starts with the label. */
+.ck-label.cut {
+  display: block;
+  max-width: calc(16ch + 18px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ck-label button {
   display: grid;
   place-items: center;
@@ -618,6 +626,18 @@ button.ck-pstate:hover {
   color: #8a94a3;
   font-size: 11.5px;
   font-weight: 600;
+}
+
+/* The number of all the labels of a row, which a narrow list shows in the place of their chips. */
+.ck-more.all {
+  display: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.ck-more.all .ic {
+  width: 12px;
+  height: 12px;
 }
 
 .ck-product {
@@ -784,16 +804,17 @@ a.ck-ref:hover {
   min-width: 0;
 }
 
+/* A title is one line, cut with an ellipsis: its tooltip says it whole. */
 :where(.ck-main) a.ck-row-t,
 .ck-row-t {
-  display: -webkit-box;
+  display: block;
   overflow: hidden;
   color: #1f2328;
   font-weight: 600;
   line-height: 1.4;
   text-decoration: none;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :where(.ck-main) a.ck-row-t:hover {

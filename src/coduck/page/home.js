@@ -9,7 +9,7 @@
 // board's numbers from projects.js and the origin of the way back from way.js. Offers mount, refresh, keys and key.
 import { esc, plural, I, reviewUrl, fmtDate } from "./state.js";
 import { rows, pins, stars, summary, viewHref, href, newest } from "./things.js";
-import { IC, pill, chip, num, help, keepPlace, issueLine, star, starClicked, time, failedRead, readWorked, on } from "./ui.js";
+import { IC, pill, chip, num, help, keepPlace, issueLine, lineMain, star, starClicked, time, failedRead, readWorked, on } from "./ui.js";
 import { step, pinnedViews, viewsOff, viewUnpin, viewPencil, viewRenameClicked } from "./listbar.js";
 import { keptBy as issuesKeptBy } from "./issues.js";
 import { keptBy as reviewsKeptBy, shortAge } from "./list.js";
@@ -180,11 +180,13 @@ function issueRow(list, r, card) {
 const REASONS = { unreviewed: "Not reviewed yet", messages: "New messages", commits: "New commits", updated: "New description or base", ready: "Said ready", drafts: "Your drafts" };
 
 // Rule 224: what a review's row says of it: what is new for you with its age, else that it waits on the author, or
-// for a finished review its state and when.
+// for a finished review its state and when. The words of what is new stand in a span of their own, which a narrow
+// list leaves out, and first in the tooltip.
 function waits(r) {
   if (r.state !== "open") return `<span class="home-quiet" data-cd="waits">${esc(r.state)} ${time(r.finished)}</span>`;
-  if (r.new.length) return `<span class="wait" data-cd="new-mark" data-reason="${esc(r.new[0])}" title="New for you since ${esc(fmtDate(r.newSince))}">${I.clock}<span class="wait-t">${esc(REASONS[r.new[0]] || r.new[0])}, ${esc(shortAge(r.newSince))}</span></span>`;
-  return '<span class="home-quiet" data-cd="waits" title="Nothing is new for you in it: the last word is yours">waits on the author</span>';
+  if (!r.new.length) return '<span class="home-quiet" data-cd="waits" title="Nothing is new for you in it: the last word is yours">waits on the author</span>';
+  const words = REASONS[r.new[0]] || r.new[0];
+  return `<span class="wait" data-cd="new-mark" data-reason="${esc(r.new[0])}" title="${esc(words)}: new for you since ${esc(fmtDate(r.newSince))}">${I.clock}<span class="wait-t"><span class="ck-mark-w">${esc(words)}, </span>${esc(shortAge(r.newSince))}</span></span>`;
 }
 
 // A row in a project's card leaves out what the card says: its product and its projects.
@@ -192,12 +194,15 @@ function reviewRow(list, r, card) {
   const to = reviewUrl(r.name);
   const where = [];
   const first = r.projects[0];
-  if (!card) where.push(chip.product(r.product));
-  if (!card && first) where.push(chip.project({ name: first, title: d.titles.get(first) || first }));
-  where.push(waits(r));
+  if (!card) where.push(chip.product(r.product, { cut: true }));
+  if (!card && first) where.push(chip.project({ name: first, title: d.titles.get(first) || first }, { cut: true, max: 40 }));
+  // What is new for you is a mark, which no short line cuts; the words that nothing is new give way as a part does.
+  const news = r.state === "open" && r.new.length > 0;
+  if (!news) where.push(waits(r));
   const keep = keyOf(list, "review", r.name);
   const cls = ["ck-line", "home-line", r.state === "open" ? "" : "closed", marked("review", r.name).trim()].filter(Boolean).join(" ");
-  return `<div class="${cls}" data-cd="review-line" data-name="${esc(r.name)}" data-state="${esc(r.state)}" data-keep="${esc(keep)}" data-href="${esc(to)}"${cursor === keep ? ' aria-current="true"' : ""}>${star("review", r.name, { on: isStarred("review", r.name), problem: d.problem })}${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}<a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}<span class="ck-line-where">${where.join("")}</span><span class="ck-line-when" data-cd="when" title="Latest activity ${esc(fmtDate(r.activity))}">${time(r.activity)}</span></div>`;
+  const when = `<span class="ck-line-when" data-cd="when" title="Latest activity ${esc(fmtDate(r.activity))}">${time(r.activity)}</span>`;
+  return `<div class="${cls}" data-cd="review-line" data-name="${esc(r.name)}" data-state="${esc(r.state)}" data-keep="${esc(keep)}" data-href="${esc(to)}"${cursor === keep ? ' aria-current="true"' : ""}>${star("review", r.name, { on: isStarred("review", r.name), problem: d.problem })}${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}${lineMain(to, r.title, r.name, where, news ? [waits(r)] : [], when)}</div>`;
 }
 
 // ==== the lists

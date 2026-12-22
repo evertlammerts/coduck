@@ -42,16 +42,18 @@ let fetchAll = null;
 // ==== what the page of one project shares
 
 // The bar of a project's issues by state, from the counts of its row, each issue of its board counted once; o.lead
-// gives the words before the counts from the number of issues, o.wide lays the bar and its counts in one line.
+// gives the words before the counts from the number of issues, o.wide lays the bar and its counts in one line. The
+// bar's tooltip says the counts too, since a row of a narrow list shows the bar alone.
 function progressHtml(c, o) {
   const opts = o || {};
   const by = c || {};
   const total = ISSUE_STATES.reduce((a, s) => a + (by[s] || 0), 0);
   const shown = BAR_ORDER.filter((s) => by[s]);
   const segs = shown.map((s) => `<i class="projects-seg ${look(s)}" data-cd="progress-seg" data-state="${esc(s)}" data-n="${by[s]}" style="flex-grow:${by[s]}" title="${by[s]} ${esc(s)}: ${esc(MEANS[s].toLowerCase())}"></i>`).join("");
-  const summary = total ? shown.map((s) => `${by[s]} ${s}`).join(", ") : "No issues yet";
   const open = OPEN_STATES.reduce((a, s) => a + (by[s] || 0), 0);
   const ip = by["in progress"] || 0;
+  const counted = `${plural(total, "issue")}: ${open} open${ip ? ` (${ip} in progress)` : ""}, ${by.complete || 0} complete${by.cancelled ? `, ${by.cancelled} cancelled` : ""}`;
+  const summary = total ? `${counted}; by state: ${shown.map((s) => `${by[s]} ${s}`).join(", ")}` : "No issues yet";
   const dot = ' <span class="projects-dot" aria-hidden="true">·</span> ';
   const one = (html) => `<span class="projects-c">${html}</span>`;
   const words = total
@@ -206,6 +208,8 @@ function row(p) {
   const labels = p.labels.length ? `<span class="ck-labels">${chip.labels(p.labels, { max: 4 })}</span>` : "";
   const act = p.activity || p.active || p.changed;
   const when = act ? `<span>active ${time(act.at)}</span><span class="projects-by">by ${person(act.by, { role: act.role })}</span>` : "";
+  // A narrow list leaves out who it was, which the tooltip of the time says.
+  const by = act && act.by ? `, by ${act.by}` : "";
   return `<div class="projects-row${closed ? " closed" : ""}" data-cd="project-row" data-do="project-open" data-name="${esc(p.name)}" data-state="${esc(p.state)}" data-keep="project:${esc(p.name)}"${current(p.name)}>
     <div class="projects-main">
       <div class="projects-top ck-tl"><a class="projects-t" data-cd="row-title" href="${esc(href("project", p.name))}" title="${esc(p.title)}">${esc(p.title)}</a>${num(p.name)}${closed ? pill.project("closed", { name: p.name }) : ""}${pinButton(p.name, p.title, pinned.includes(p.name))}</div>
@@ -213,16 +217,18 @@ function row(p) {
     </div>
     ${progressHtml(p.counts, { lead: (n) => `${plural(n, "issue")}:` })}
     <div class="projects-marks">${blockedHtml(p)}</div>
-    <div class="projects-when" data-cd="when" title="The latest change of its file or of an issue on its board">${when}</div>
+    <div class="projects-when" data-cd="when" title="The latest change of its file or of an issue on its board${esc(by)}">${when}</div>
   </div>`;
 }
 
+// The row of a file CoDuck cannot read. Its path gives way to its title and says itself whole in its tooltip, and
+// the tooltip of its problem says the problem whole and what a narrow list leaves out of the row.
 function badRow(p) {
   const what = said.get(p.path) || "CoDuck cannot read this file.";
   return `<div class="projects-row problem" data-cd="project-row" data-do="project-open" data-name="${esc(p.name)}" data-state="" data-keep="project:${esc(p.name)}"${current(p.name)}>
     <div class="projects-main">
-      <div class="projects-top ck-tl"><a class="projects-t" data-cd="row-title" href="${esc(href("project", p.name))}" title="${esc(p.title)}">${esc(p.title)}</a>${num(p.name)}${pill.project(null, { name: p.name })}<code class="ck-id">${esc(p.path)}</code></div>
-      <div class="projects-meta"><span class="ck-mark bad">${IC.alert}${esc(what)}</span></div>
+      <div class="projects-top ck-tl"><a class="projects-t" data-cd="row-title" href="${esc(href("project", p.name))}" title="${esc(p.title)}">${esc(p.title)}</a>${num(p.name)}${pill.project(null, { name: p.name })}<code class="ck-id" title="${esc(p.path)}">${esc(p.path)}</code></div>
+      <div class="projects-meta"><span class="ck-mark bad" title="${esc(`${what} ${UNREADABLE}`)}">${IC.alert}${esc(what)}</span></div>
     </div>
     <div class="projects-span">${UNREADABLE}</div>
   </div>`;

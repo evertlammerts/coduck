@@ -442,6 +442,24 @@
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
+/* Who reported it stands first on the line, then the threads that wait on the reader and the other marks; what
+   only describes follows and fades at the line's end, and the chip of a project gives way before that. */
+.inbox-m > * {
+  flex: none;
+}
+
+.inbox-m > .inbox-by {
+  order: -3;
+}
+
+.inbox-m > .ck-mark {
+  order: -1;
+}
+
+.inbox-m > .ck-mark.comments-rwait {
+  order: -2;
+}
+
 .inbox-m .ck-labels {
   flex-wrap: nowrap;
 }
@@ -451,14 +469,26 @@
   line-height: 17px;
 }
 
+.inbox-m > .pchip.cut {
+  flex: 0 1 auto;
+  min-width: calc(13.5ch + 37px);
+  overflow: hidden;
+}
+
 .inbox-by .ck-person {
   gap: 5px;
   color: #46525f;
 }
 
+/* The name is cut at sixteen letters, with an ellipsis, so that the marks after it keep their room; the tooltip
+   says it whole. */
 .inbox-by .ck-person b {
+  max-width: 16ch;
+  overflow: hidden;
   color: inherit;
   font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inbox-by .av.xs {

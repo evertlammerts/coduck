@@ -537,12 +537,12 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
     creates no twin there (rule 939). It writes nothing to either side. Only then the database changes, in one
     transaction: the issue statuses of the repository are kept, the sync config is registered with the ids of the
     issue statuses it knows by name, and the one it replaces is retired and hands over the time up to which it
-    read the repository. After the line of the registration it prints the plan of a first sync run. Where that plan cannot be made, as where gh does not reach GitHub at that
-    moment, it says so in a line and ends with 0 all the same, since the sync config is registered. Rule 895: the
-    look of that plan asks GitHub afresh what it can take. Rule 893: the checks and that plan share one call, so
-    that the look sends none of the requests of the checks again, as the one for the login; its lists it reads
-    anew, and it sends its conditional read of a parent issue of which the database holds a tag, as where the sync
-    config that is replaced ran."""
+    read the repository. After the line of the registration it prints the plan of a first sync run. Where that
+    plan cannot be made, as where gh does not reach GitHub at that moment, it says so in a line and ends with 0 all
+    the same, since the sync config is registered. Rule 895: the look of that plan asks GitHub afresh what it can
+    take. Rule 893: the checks and that plan share one call, so that the look sends none of the requests of the
+    checks again, as the one for the login; its lists it reads anew, and it sends its conditional read of a parent
+    issue of which the database holds a tag, as where the sync config that is replaced ran."""
     try:
         raw = file.read_bytes()
     except OSError as error:

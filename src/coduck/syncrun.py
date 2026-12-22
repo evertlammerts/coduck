@@ -3245,7 +3245,8 @@ class Run:
         GitHub refuses and that carried an assignee or a milestone drops what the database kept of them for the
         repository. Rule 942: the parent issue of a sync config that creates one is created so too, for the pair
         of its project: with the title of the project and its brief as the text where the sync config syncs it,
-        which are all that a project holds of what a create sends, and as no sub-issue of anything."""
+        which are all that a project holds of what a create sends, with the labels of create_with of the side of
+        GitHub as every new twin (rule 938), and as no sub-issue of anything."""
         project = syncplan.is_project(local.key)
         maps = world.maps.get(repo, {})
         given = sending(self.config, local.values or {}, self.sides.checks.creating(repo, maps))

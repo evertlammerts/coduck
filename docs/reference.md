@@ -4651,13 +4651,18 @@ twin. The create is one of the creates of an hour: with none allowed, neither it
 board is planned, and `creates_left` counts them all. The project gets no create while an open step names it, as
 that of another sync config which creates the parent issue of the same project, and while a failure of its create
 stays; the board then gets no twin either. The local link of the plan lists the issues of the board, and a plan
-that creates the parent issue alone has none.
+that creates the parent issue alone has none. A plan that creates it, also alone, has the line of `create_with`
+where `[project.github]` names labels there. The create and the link are planned whatever `select` says, since
+the pair of the project is in no sync set: with `select = "github"` the plan holds no create of the board and
+counts each issue of the board that has no twin, and with `select = "local"` a sub-issue that has no local issue
+gets none and is counted.
 
 **The create.** A sync run takes the create as every create: its first entry `begun` holds the title, the next,
 `answered`, the address of the new issue; then the `twin` field of the project is written, by the maker of
 `coduck project set`; and then, in one transaction, the step is `done` and the pair `project:NAME` is kept with
 its sync base. The issue is created with the title of the project, its brief as the text where the sync config
-syncs `text`, and else an empty text, with no label, no assignee and no milestone, since a project holds none,
+syncs `text`, and else an empty text, with the labels of `create_with` under `[project.github]` alone, as every
+new twin, in the one request of its create, and with no assignee and no milestone, since a project holds none,
 and open: the issue of a closed project is closed as completed by a step `write-github` of `state` in that sync
 run, where the sync config syncs `state`, and a sync run that stopped between the two, or before the pair was
 kept, leaves that write to the next plan; the pair is merged by no attribute value mapping. The report lists the

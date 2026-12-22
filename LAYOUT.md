@@ -676,8 +676,10 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   hour, a watch before the agreement and a create that GitHub refuses; the link, made once, refused, under an
   issue that is gone or moved by then, and tried again; a create and a link that were cut off; the sync config
   once the twin field names the issue, a field set by hand, one that names a GitHub Project, one that changes
-  while a command goes, and a parent issue that is gone or moved; what `new` checks and what `list` shows; and
-  the sync config beside others and in the place of another. Its state repository holds a project that
+  while a command goes, and a parent issue that is gone or moved; what `new` checks and what `list` shows; the
+  sync config beside others and in the place of another; and where a parent issue to create meets the two other
+  keys of rules 938 and 939: the labels of `create_with` that the parent issue gets, and its create under every
+  value of `select`. Its state repository holds a project that
   names no twin. The format of the keys is in the tables of `tests/syncconfigcases.py`.
 - `tests/oracle/test_gh_sync_children.py`, `tests/oracle/test_gh_sync_children_plan.py` and
   `tests/oracle/test_gh_sync_children_projects.py` are the oracle tests of the children of an issue, synced with

@@ -685,7 +685,8 @@ program, where that is installed, and the rest of CoDuck works without it.
   stands for it yet: `create_parent_under = "OWNER/NAME#N"` under `[project.github]` names the issue under which
   the new one is created, and `create_parent_in = "OWNER/NAME"` the repository for one that is created under no
   issue, in the place of `parent`. Its parent issue is the issue that the `twin` of its project names. While that
-  field is empty, the first sync run creates the issue from the project, with its title and its brief, writes the
+  field is empty, the first sync run creates the issue from the project, with its title, its brief and the labels
+  of `create_with` under `[project.github]`, whatever `select` says, writes the
   `twin` of the project, links the new issue once under the issue that the sync config names, and creates the
   twins of the board under it; the plan shows it as `create on GitHub  project:NAME  in OWNER/NAME` and `link
   under OWNER/NAME#N  project:NAME`. Leave that `twin` to the sync: one that you set names the parent issue, and

@@ -2220,10 +2220,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (rule 669), as that of another sync config which creates the parent issue of the same project, and while a failure of
   its create stays. A plan that creates the parent issue alone has no local link (`syncrun.links_of`), and what a
   refusal of such a look names is the repository in which the sync config creates twins (`syncrun.read_side`). The plan
-  holds no `pair-project`.
+  holds no `pair-project`. `select` says nothing of these steps: the pair of a project is in no sync set (rule 878),
+  and `select` governs the issues of the board that have no counterpart alone (rule 939), so under `github` the plan
+  holds the create and the link with no create of the board and counts the issues of the board without a twin, and
+  under `local` a sub-issue that a person adds under the new issue gets no local issue and is counted.
   Rule 942: the create goes as every create does (rules 739 and 740), through `Run.create_twin` and `Run.commit`:
   `sending` gives the title of the project and its brief where `text` is synced, which are all that a project holds of
-  what a create sends, so that no attribute value mapping says anything of it and no code keeps one from it; the
+  what a create sends, so that no attribute value mapping says anything of it and no code keeps one from it, and the
+  labels of `create_with` of the side of GitHub (rule 938), as to every issue that the sync creates there, in the one
+  request of the create; the pair of the project keeps no labels, so they are out of its merge as well; the
   first entry of the step holds no `projects`; then `answered` with the address; then the field, written by the maker of
   `project set` (`CoduckStore.pair_project`); then, in one transaction, `done` and the pair with its sync base. The new
   issue is merged as the twin of a project (`Run.as_twin`), by no attribute value mapping, which `Run.commit` is the one

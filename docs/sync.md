@@ -1575,7 +1575,8 @@ there. The plan holds no step that pairs the project: the create writes the fiel
 all of it, in that order:
 
 - the parent issue is created as every twin is: with the title of the project, its brief as the text where the
-  sync config syncs `text`, no label and no assignee, and open, as GitHub makes every issue. The `twin` field of
+  sync config syncs `text`, the labels of `create_with` under `[project.github]` and no other label, no assignee,
+  and open, as GitHub makes every issue. The `twin` field of
   the project is then written, by a commit `set twin of project NAME to ADDRESS`, and the pair of the project is
   kept with its sync base. The create is one of the creates of an hour, and a watch makes neither it nor its link
   before a sync run was agreed to;
@@ -1604,6 +1605,14 @@ Nothing is left.
 Where the plan holds edits of the pairs cache, as a pair it takes or drops, they stand before the creates, as in
 every plan. Where no create is allowed in that hour, the parent issue and the twins of the board are all left for
 a later sync run: the board gets no twin before the parent issue is there.
+
+The labels of `create_with` under `[project.github]` go to the parent issue as to every twin. For
+`create_with = { labels = ["Epic"] }`, a plan that creates the parent issue alone says so in its line
+`Each issue created on GitHub gets the label Epic.`, and the labels are out of the merge: one that you take off
+the parent issue stays off. The parent issue is created whatever `select` says, since `select` is about the
+issues of the board that have no counterpart: with `select = "github"` an issue that you put onto the board stays
+without a twin, and the plan counts it, and with `select = "local"` a sub-issue that someone adds under the new
+parent issue on GitHub stays without a local issue, and the plan counts it.
 
 **The link is made once.** Before it links, the sync reads the issue to link under by its number and asks GitHub
 for the parent that the new issue has: with none it links, and where the issue is under the named issue already

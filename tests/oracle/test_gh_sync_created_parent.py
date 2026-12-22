@@ -1130,3 +1130,67 @@ def test_a_sync_config_that_takes_the_place_of_one_which_synced_the_children_is_
 
     assert before == {KEY: {SLOT: Base(ABOVE, ABOVE)}, "1-fold-accents": {SLOT: Base(None, None)}}
     assert parents_kept() == {KEY: {"parent next": Base(ABOVE, ABOVE)}, "1-fold-accents": {SLOT: Base(None, None)}}
+
+
+# ==== beside create_with and select
+
+
+# The labels of create_with of the side of GitHub, as a line under [project.github], and what a plan says of them.
+EPIC = 'create_with = { labels = ["Epic"] }\n'
+GETS = "Each issue created on GitHub gets the label Epic."
+
+
+def test_the_new_parent_issue_gets_the_labels_of_create_with(sync, isolated, tmp_path):
+    """Rules 938 and 942: the parent issue is an issue that the sync config creates on GitHub, so it gets the
+    labels of `[project.github] create_with`, in the one request of its create. A plan that creates the parent
+    issue alone says so in the line after the count of the creates, and its document holds `create_with`. The
+    labels are out of the merge: the pair of the project keeps no labels in its sync base, and where a person
+    takes the label off the parent issue, no sync run puts it back."""
+    store = started(sync, isolated, {}, (), config=creating() + EPIC)
+
+    plan = planned(sync, tmp_path)
+    lines = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+    found = report(sync, tmp_path)
+    made = sync.github.state_of(MADE)["labels"]
+    sync.github.edit(MADE, labels=[])
+    taken_off = [report(sync, tmp_path), report(sync, tmp_path)]
+
+    assert lines[1:] == [f"  create on GitHub  {KEY}  in {WORK}", f"  link under {ABOVE}  {KEY}", "A sync run would create 1 issue on GitHub and 0 issues locally.", GETS, "It would change 1 relation on GitHub and 0 relations locally."]
+    assert (plan["create_with"], [one.body for one in sent(sync, 0, "create")], made) == ({"github": ["Epic"], "local": []}, [{"title": TITLE, "body": BRIEF, "labels": ["Epic"], "assignees": []}], ["Epic"])
+    assert (found["created"]["github"], twin_field(store), sync.github.sub_issues(ABOVE)) == ([{"local": KEY, "github": MADE, "where": WORK}], MADE, [MADE])
+    held = tp.pair_of(KEY)
+    assert held is not None and sorted(held.base) == sorted(["title", "text", "state", SLOT])
+    assert ([(one["pushed"], one["status"]) for one in taken_off], sync.github.state_of(MADE)["labels"], planned(sync, tmp_path)["steps"]) == ([([], 0), ([], 0)], [], [])
+
+
+@pytest.mark.parametrize("select", ["github", "local"])
+def test_the_parent_issue_is_created_whatever_select_says(sync, isolated, tmp_path, select):
+    """Rules 939 and 941: `select` says which issues of the board without a counterpart get one, and the pair of
+    the project is in no sync set, so under every value the first sync run creates the parent issue and links it.
+    With `github` the issue of the board, which has no twin, gets none: it stays on the board, unpaired, and the
+    plan counts it. With `local` it gets its twin under the new issue, and a sub-issue that a person adds under the
+    new issue on GitHub gets no local issue: it stays as it is, and the plan counts it."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), config=creating(more=f'[sync]\nselect = "{select}"\n'))
+
+    first = planned(sync, tmp_path)
+    found = report(sync, tmp_path)
+    orphan: str | None = None
+    if select == "local":
+        orphan = sync.github.issue(WORK, "From work", status="Todo")
+        sync.github.sub_issue(MADE, orphan)
+    later = planned(sync, tmp_path)
+    lines = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+    again = report(sync, tmp_path)
+
+    creates = [("create-github", KEY, None, WORK), ("link", KEY, None, ABOVE)]
+    assert (of_project(found), twin_field(store), sync.github.sub_issues(ABOVE), found["status"], found["open_items"]) == ([("parent", None, ABOVE)], MADE, [MADE], 0, [])
+    if select == "github":
+        assert (steps_of(first), first["not_selected"], later["not_selected"]) == (creates, [{"local": "1-fold-accents"}], [{"local": "1-fold-accents"}])
+        assert (found["created"]["github"], sync.github.sub_issues(MADE), sf.file_at(store, "issues/1-fold-accents.md")) == ([{"local": KEY, "github": MADE, "where": WORK}], [], issue("Fold accents"))
+        assert "1 local issue stays without a twin: this sync config selects issues on GitHub alone." in lines
+    else:
+        twin = f"{WORK}#3"
+        assert (steps_of(first), first["not_selected"], later["not_selected"]) == ([*creates, ("create-github", "1-fold-accents", None, WORK)], [], [{"github": orphan}])
+        assert (found["created"]["github"], sync.github.sub_issues(MADE)) == ([{"local": KEY, "github": MADE, "where": WORK}, {"local": "1-fold-accents", "github": twin, "where": WORK}], [twin, orphan])
+        assert "1 issue on GitHub stays without a local issue: this sync config selects local issues alone." in lines
+    assert (later["steps"], again["created"], again["status"], again["open_items"]) == ([], {"local": [], "github": []}, 0, [])

@@ -677,11 +677,13 @@
 }
 
 /* A narrow list says its rows shorter: the labels as their number, a mark as its icon and its number, the product
-   beside a project as its icon, and nothing of what only says that nothing is there. */
+   beside a project as its icon, and nothing of what only says that nothing is there. The words "no product" are of
+   that kind: no short line can cut them, and the page of the thing says what its product field names. */
 @container rows (width < 858px) {
   .ck-line .ck-labels > :not(.all),
   .ck-line .ck-mark-w,
   .ck-line .home-quiet,
+  .ck-line-where > .nochip,
   .ck-line-where:has(> .pchip) > .ck-product > .ck-product-t {
     display: none;
   }
@@ -699,7 +701,9 @@
     min-width: calc(3ch + 37px);
   }
 
+  .ck-line-where > .ck-product,
   .ck-line-where > .ck-product.cut {
+    flex: 0 1000000 auto;
     min-width: calc(3ch + 28px);
   }
 

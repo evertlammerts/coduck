@@ -194,10 +194,12 @@ const chip = {
     return list.slice(0, max).map((l) => chip.label(l, opts.hrefOf ? { ...opts, href: opts.hrefOf(l) } : opts)).join("") + more + all;
   },
   // p is a product as rows give it, {name, title}, or null where the thing names none; a title of null is a name
-  // that leads to no product, which a row shows as no product and only the page of the thing itself, with o.full,
-  // by its name. Inside another link, o.link false makes it a span the dispatcher opens. o.cut gives the title a span
-  // of its own, for the stylesheet of a row to cut with an ellipsis or to leave out, and marks the chip cut where the
-  // title is longer than the eight letters that a wide list keeps of a cut chip, before its ellipsis.
+  // that leads to no product, which a row shows as no product, words that a narrow list leaves out of a row of one
+  // line, and only the page of the thing itself, with o.full, by its name. Inside another link, o.link false makes
+  // it a span the dispatcher opens. o.cut gives the title a span of its own, for the stylesheet of a row to cut with
+  // an ellipsis or to leave out, and marks the chip cut where the title is longer than the eight letters that a wide
+  // list keeps of a cut chip, before its ellipsis: a narrow list cuts that span in every chip that stands alone in
+  // a row, marked or not.
   product(p, o) {
     const opts = o || {};
     if (!p || (p.title == null && !opts.full)) return `<span class="nochip" title="${p ? `product names ${esc(p.name)}, which is the name of no product` : "It names no product CoDuck can read"}">no product</span>`;

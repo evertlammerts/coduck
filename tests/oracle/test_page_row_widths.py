@@ -7,7 +7,7 @@ what its rows say under 860 px. A width is set on the box of the list by a style
 window that stays wide. Driven through the page's data-cd hooks."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
@@ -432,16 +432,16 @@ TIGHT = ((FULL, "the row with every part"), (IN_TWELVE, "the row in a project of
 LATER = "(() => { const real = Date.now; Date.now = () => real() + 23 * 60000; })();"
 
 
-def tight_page(coduck, note, server, isolated, tab, tmp_path) -> list[Locator]:
+def tight_page(coduck, note, server, isolated, tab, tmp_path, files: Mapping[str, str] = TIGHT_FILES, named: Sequence[tuple[str, str]] = TIGHT) -> list[Locator]:
     """Issues on a page whose clock is 23 minutes ahead, with the three rows that leave their parts the least room,
-    each with two threads that wait."""
+    or with the files and the rows given, each row with two threads that wait."""
     tab.add_init_script(LATER)
-    sf.seed(isolated, TIGHT_FILES)
-    for name, _ in TIGHT:
+    sf.seed(isolated, files)
+    for name, _ in named:
         waiting(coduck, note, tmp_path, name, 2)
     tab.set_viewport_size(WINDOW)
     tab.goto(server.url("/issues"))
-    rows = [tab.locator(cd("issue-row", name=name)) for name, _ in TIGHT]
+    rows = [tab.locator(cd("issue-row", name=name)) for name, _ in named]
     for row in rows:
         expect(row.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
         expect(row.locator(cd("when"))).to_have_text(re.compile(r"^\d\d minutes ago$"))
@@ -486,6 +486,74 @@ def test_at_its_least_a_chip_of_a_narrow_row_keeps_its_icon_a_letter_and_the_ell
     assert 20 <= pill["width"] <= 24, f"the icon of the product is squeezed where the line is too short for the parts: {pill}"
     for row in (full, alone):
         assert [hidden(row, mark) for mark in MARKS] == [[0], [0]], "a mark is cut where the line is too short for the parts"
+
+
+# Two rows whose product a narrow line has no room for, beside the widest words of a time. One has a product alone
+# whose title is eight wide letters, which the builder does not mark as cut, before ten labels, two threads that wait
+# and twelve problems. The other names a product that no file holds, in a project and with ten labels: a wide list
+# says "no product" there, which nothing cuts.
+EIGHT = "2-momentum"
+EIGHT_TITLE = "Momentum"
+EIGHT_ALONE = "287-a-product-of-eight-letters-alone"
+NO_FILE = "9-never-made"
+UNHELD = "288-a-product-that-no-file-holds"
+PRODUCT_FILES = TIGHT_FILES | {
+    f"products/{EIGHT}.md": sf.product(EIGHT_TITLE),
+    f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE, issues=[WORST, FULL, UNHELD]),
+    f"issues/{EIGHT_ALONE}.md": sf.issue("A product of eight letters stands alone before ten labels, two threads that wait and twelve problems", product=EIGHT, state="in progress", labels=LONG_LABELS, children=NEVER),
+    f"issues/{UNHELD}.md": sf.issue("An issue whose product no file holds stands in a project and has ten labels", product=NO_FILE, state="in progress", labels=LONG_LABELS),
+}
+# The words of a row that its product is none, and the icon of the chip of a product.
+NO_PRODUCT = ".ck-line-where > .nochip"
+PRODUCT_ICON = f"{cd('product-pill')} .ic"
+ICON_WIDTH = "(row) => (row.isConnected ? row.querySelector('[data-cd=product-pill] .ic').getBoundingClientRect().width : null)"
+
+
+@pytest.mark.parametrize("width", NARROW)
+def test_beside_the_widest_time_a_short_product_that_stands_alone_gives_way_in_a_narrow_row(coduck, note, server, isolated, tab, tmp_path, width):
+    what = "the row with a product of eight letters alone"
+    (row,) = tight_page(coduck, note, server, isolated, tab, tmp_path, PRODUCT_FILES, [(EIGHT_ALONE, what)])
+
+    sized(tab, ".ck-sec-card", width)
+
+    keeps_its_title(issue_line(row), width, 64, what)
+    pill, count = one(row, cd("product-pill")), one(row, cd("label-count"))
+    assert count["text"] == "10" and hidden(row, cd("label-count")) == [0], f"the number of the labels of {what} is clipped at {width}"
+    assert read(row, ICON_WIDTH) == 12 and hidden(row, PRODUCT_ICON) == [0], f"the icon of the product of {what} is squeezed or clipped at {width}"
+    assert hidden(row, cd("product-pill")) == [0] and EIGHT_TITLE in pill["tip"], f"the product of {what} is clipped at {width}, or its name is not in its tooltip: {pill}"
+    assert [one(row, mark)["text"] for mark in MARKS] == ["2", "12"] and [hidden(row, mark) for mark in MARKS] == [[0], [0]]
+    if width == 480:
+        assert one(row, ".ck-product-t")["cut"], "a product of eight letters alone is whole at 480, so the row does not test that it gives way"
+        letter = first_letters(row, ".ck-product-t", 1)
+        assert letter["room"] >= letter["letters"], f"the product of {what} keeps no letter at 480: {letter}"
+
+
+def leaves_out_no_product(row: Locator, width: int, what: str) -> None:
+    """A narrow row whose product no file holds says nothing of a product, and its project shows whole in its box,
+    with room for its first letter and the ellipsis and its title in its tooltip."""
+    assert boxes(row, NO_PRODUCT, cd("product-pill")) == [[], []], f"{what} says something of a product at {width}"
+    assert "product" not in one(row, ".ck-line-where")["text"], f"{what} says something of a product at {width}"
+    words = first_letters(row, PROJECT_WORDS, 1)
+    assert hidden(row, cd("project-ref")) == [0] and words["room"] >= words["letters"], f"the project of {what} is clipped at {width}, or keeps no letter: {words}"
+    assert PROJECT_TITLE in one(row, cd("project-ref"))["tip"]
+
+
+@pytest.mark.parametrize("width", NARROW)
+def test_a_narrow_row_of_issues_says_nothing_of_a_product_that_no_file_holds(coduck, note, server, isolated, tab, tmp_path, width):
+    what = "the row whose product no file holds"
+    (row,) = tight_page(coduck, note, server, isolated, tab, tmp_path, PRODUCT_FILES, [(UNHELD, what)])
+
+    sized(tab, ".ck-sec-card", STEP)
+
+    words = one(row, NO_PRODUCT)
+    assert words["text"] == "no product" and NO_FILE in words["tip"] and hidden(row, NO_PRODUCT) == [0], f"a wide list does not say that {what} has no product: {words}"
+
+    sized(tab, ".ck-sec-card", width)
+
+    keeps_its_title(issue_line(row), width, 64, what)
+    leaves_out_no_product(row, width, what)
+    assert one(row, cd("label-count"))["text"] == "10" and hidden(row, cd("label-count")) == [0], f"the number of the labels of {what} is clipped at {width}"
+    assert [one(row, mark)["text"] for mark in MARKS] == ["2", "1"] and [hidden(row, mark) for mark in MARKS] == [[0], [0]]
 
 
 # ==== Home
@@ -552,6 +620,34 @@ def test_a_row_of_homes_lists_keeps_its_title_and_stays_inside_its_list(repo, co
         expect(worst.locator(cd("label-count"))).to_have_attribute("data-n", "5")
         assert one(worst, cd("product-pill"))["width"] <= 24
         assert one(line, cd("product-pill"))["width"] <= 24
+
+
+@pytest.mark.parametrize("width", NARROW)
+def test_a_narrow_row_of_home_says_nothing_of_a_product_that_no_file_holds(repo, coduck, note, server, isolated, tab, tmp_path, width):
+    review = home_page(repo, coduck, note, server, isolated, tab, tmp_path)
+    full = others(tab, "issue").locator(cd("issue-row", name=FULL))
+    line = others(tab, "review").locator(cd("review-line", name=review))
+    expect(full.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
+    expect(line.locator(cd("new-mark"))).to_be_visible()
+    # The file of the product goes, so that every row here names a product that no file holds.
+    sf.hand_commit(sf.state_path(isolated), {f"products/{PRODUCT}.md": None})
+    g.move_signal(sf.state_path(isolated))
+    rows = ((full, "the issue with every part"), (line, "the review"))
+    for row, _ in rows:
+        expect(row.locator(NO_PRODUCT)).to_have_text("no product")
+
+    sized(tab, ".home-segs", STEP)
+
+    for row, what in rows:
+        assert hidden(row, NO_PRODUCT) == [0], f"a wide list does not say that {what} has no product"
+
+    sized(tab, ".home-segs", width)
+
+    for row, what in rows:
+        keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), HOME_PARTS), width, 64, what)
+        leaves_out_no_product(row, width, what)
+    assert one(full, cd("label-count"))["text"] == "10" and hidden(full, cd("label-count")) == [0], f"the number of the labels of the issue with every part is clipped at {width}"
+    assert hidden(full, cd("waiting-mark")) == [0] and hidden(line, cd("new-mark")) == [0]
 
 
 HOME_ISSUE_HOOKS = ISSUE_HOOKS[1:]

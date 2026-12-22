@@ -2983,7 +2983,10 @@ The format of a sync config, which stays 1, holds three more keys:
 This version reads and checks these keys, and nothing acts on them yet: `create_with` of a side gives no label to
 an issue that the sync creates; `select` selects issues on both sides, whatever it says; and a project sync that
 names a parent issue to create creates none and has nothing on GitHub to sync with, so that `new` prints `None` as
-its side of GitHub and its sync run writes nothing.
+its side of GitHub and no issue on GitHub is in its sync set, while its plan creates a twin for each local issue in
+its sync set, in `create_in` or else in the repository in which the parent issue would be created, with nothing on
+GitHub to put it into: a sync run creates the first of those twins, writes its twin field and stops with an error,
+as each sync run after it does, so register no such sync config with this version.
 
 What the sync keeps is in `gh-sync/` of CoDuck's [state folder](#where-the-state-folder-is), by default
 `~/.local/state/coduck/gh-sync/`, in no state repository, backup or migration: the database `sync.db`, each sync
@@ -3207,13 +3210,14 @@ that ask GitHub nothing first:
 - FILE is a sync config: TOML that fits the schema; within one attribute value mapping a value stands in one row
   only, on each side; for CoDuck every local value of a row of `state` is one of the seven states; a label of
   `create_with` stands in its list once in every case, is one line without control characters and without a blank
-  at its ends, and is named by no row of `sync.value_mappings.labels` on its side and by no label of
-  `sync.filters`; a path that `create_in` makes matches `glob`; a sync config for files does not name `comments`
-  in `fields`, and neither a parent issue nor one to create; and it names no sync attribute that this version
-  does not sync. The refusal names the key, as `product.github.repo`, or the line of an error in the TOML. The
-  schema refuses `[project.github]` with the key `project.github` where it names none of `project`, `parent`,
-  `create_parent_under` and `create_parent_in`, and where it names `project` or `parent` beside another of them:
-  `project.github names one thing on GitHub, project, parent, or a parent issue to create with
+  at its ends, and is named by no row of `sync.value_mappings.labels` on its side, and no label of `sync.filters`
+  stands for one on its side, where a label of `sync.filters` stands for itself locally and on GitHub for the
+  label that the rows write for it; a path that `create_in` makes matches `glob`; a sync config for files does not
+  name `comments` in `fields`, and neither a parent issue nor one to create; and it names no sync attribute that
+  this version does not sync. The refusal names the key, as `product.github.repo`, or the line of an error in the
+  TOML. The schema refuses `[project.github]` with the key `project.github` where it names none of `project`,
+  `parent`, `create_parent_under` and `create_parent_in`, and where it names `project` or `parent` beside another
+  of them: `project.github names one thing on GitHub, project, parent, or a parent issue to create with
   create_parent_under or create_parent_in, and this one names none`, or `... names project and parent`. It
   refuses a `sync.select` of another word as `sync.select must be "both", "local" or "remote": VALUE`. The checks
   beyond it refuse a label of `create_with` with the key of that label, as
@@ -3221,9 +3225,15 @@ that ask GitHub nothing first:
   value without regard to case`; `KEY must be one line without control characters and without a blank at its
   ends: VALUE`; and `KEY: "Python" stands in row 1 of sync.value_mappings.labels as well, and a label of
   create_with is out of the merge of labels, so no row gives it a counterpart`. A label of the filter of both
-  sides that `create_with` names is refused with the key of that value of the filter, as
-  `sync.filters.labels.any.1`: `KEY: "Python" is a label of product.github.create_with, which no merge carries,
-  so the filter of both sides passes no issue by it; name it under product.github.filters`;
+  sides is refused with the key of that value of the filter, as `sync.filters.labels.any.1`, where it stands for a
+  label of `create_with` on that side: `KEY: "Python" is a label of product.github.create_with, which no merge
+  carries, so the filter of both sides passes no issue by it; name it under product.github.filters`. For the
+  local side it stands for the label itself, and for GitHub for the label that the sync writes there for it,
+  which is the label itself unless a row of `sync.value_mappings.labels` carries it to another: with such a row
+  the filter of both sides can hold a label spelled as one of `create_with` of `[product.github]`, and is taken.
+  Where a sync config is at fault in more than one of these, the labels of `create_with` are judged after the
+  rows of the mappings and before the paths of a sync config for files, those of GitHub before the local ones,
+  and every label before the filter of both sides;
 - no sync config has the name NAME, retired or not;
 - with `-r OLD`, OLD is a sync config that is not retired, and it has no open step that a sync run can finish, as
   for `coduck gh sync retire`, in the same words;

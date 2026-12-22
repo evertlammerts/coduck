@@ -76,14 +76,19 @@ key `labels`: the labels that every issue the sync creates on that side gets, as
 ["Python"] }` under `[product.github]` for every new twin. It names at least one label, and each stands in the
 list once, whatever the case of its letters, and is one line without a blank at its ends, as an issue holds a
 label. Such a label has no counterpart on the other side, so no row of `sync.value_mappings.labels` names it on
-that side, and `[sync.filters]`, the filter of both sides, does not name it either: the filter of its own side
-can, as `[product.github.filters]`.
+that side, and no label of `[sync.filters]`, the filter of both sides, stands for it on that side: the filter of
+its own side can name it, as `[product.github.filters]`. A label of the filter of both sides is a local value: it
+stands for itself on the local side, and on GitHub for the label that means the same there, which is the label
+itself unless a row of `sync.value_mappings.labels` carries it to another. So with such a row the filter of both
+sides can hold a label that is spelled as one of `create_with` under `[product.github]`.
 
 This version reads and checks three keys that nothing acts on yet: `create_with` of a side gives no label to an
 issue that the sync creates; `select` selects issues on both sides, whatever it says; and a project sync whose
 `[project.github]` names a parent issue to create, with `create_parent_under` or `create_parent_in`
-([A project sync](#a-project-sync)), creates none and has nothing on GitHub to sync with, so that its sync run
-writes nothing.
+([A project sync](#a-project-sync)), creates none and has nothing on GitHub to sync with, while its plan still
+creates a twin for each local issue in its sync set, with nothing on GitHub to put it into: a sync run creates the
+first of those twins, writes its twin field and stops with an error, as each sync run after it does, so register no
+such sync config with this version.
 
 The smallest sync config, a product sync for issues in CoDuck:
 
@@ -203,10 +208,11 @@ file and nothing on GitHub. It is refused, with exit 1 and nothing registered, w
 - the file is a sync config: TOML that fits the schema. In it a value stands in one row of a mapping only, on each
   side; for CoDuck every local value of a `state` row is one of the seven states; a label of `create_with` stands
   in its list once in every case, is one line without a blank at its ends, and is named by no row of
-  `sync.value_mappings.labels` on its side and by no label of the filter of both sides; a path that `create_in`
-  makes matches `glob`; a sync config for files does not name `comments` in `fields`, and neither a parent issue
-  nor one to create; and it names no sync attribute that this version does not sync. The refusal names the key at
-  fault, as `product.github.repo`;
+  `sync.value_mappings.labels` on its side, and no label of the filter of both sides stands for one on its side,
+  where such a label stands for itself locally and on GitHub for the label that means the same there; a path that
+  `create_in` makes matches `glob`; a sync config for files does not name `comments` in `fields`, and neither a
+  parent issue nor one to create; and it names no sync attribute that this version does not sync. The refusal
+  names the key at fault, as `product.github.repo`;
 - no sync config has the name, retired or not. A name is used once;
 - the product it names, and the one a new local issue gets, are products of the current state repository, or the
   project it names is a project there. For files, the folder that the pattern starts from exists: the path of

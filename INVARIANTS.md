@@ -1081,10 +1081,16 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   labels there and a row would give it a counterpart. A row may name it on the other side. A label of the filter
   of both sides is refused with the key of that value, as `sync.filters.labels.any.1`, where `create_with` leaves
   it without a counterpart: the label itself among those of the local side, or what `syncconfig.counterpart`
-  gives for it among those of GitHub. The filter of one side may name such a label, which is how a sync config
-  selects what the sync created. `Config.create_with` holds the labels by `github` and `local`, none for a side
-  that names no `create_with`. They are no sync attribute: `syncconfig.BUILT` does not judge them, and a sync
-  config whose `fields` leave `labels` out names them all the same.
+  gives for it among those of GitHub. So the filter of both sides is not refused for every value that is spelled
+  as a label of `create_with`: one that a row carries to another label on GitHub stands for none of GitHub's side,
+  and is taken. The filter of one side may name such a label, which is how a sync config selects what the sync
+  created. Where a sync config is at fault twice, the side of GitHub is judged before the local side, a label in
+  all three ways before the next, every label of both sides before the filter of both sides, and the values of
+  that filter in the order of the file, each for the side of GitHub first; a case of `BEYOND` holds each of
+  these, and one each that the check comes after rule 622 and before the paths. `Config.create_with` holds the
+  labels by `github` and `local`, none for a side that names no `create_with`. They are no sync attribute:
+  `syncconfig.BUILT` does not judge them, and a sync config whose `fields` leave `labels` out names them all the
+  same.
   Rule 928: `[sync]` can hold `select`, one of `syncconfig.SELECTS`: `both`, `local`, or `remote`, the side of
   GitHub. Another value is refused with the key `sync.select`, in the form of `text_merge`. `Config.select` holds
   it, `both` where the key is left out. `remote` is the one word by which the GitHub sync names the side of GitHub
@@ -1104,8 +1110,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   its keys (`syncconfig.a_parent_is_of_coduck`). `Config.pairs_with_issue` is the one property that says whether a
   sync config pairs its project with an issue, true for `parent` and for a parent issue to create: what must know
   that before a store is read is to ask it there. Nothing asks it yet, and `Config.github_root` of a sync config
-  that names a parent issue to create is None: it is registered with nothing on GitHub, the line of its
-  registration and `coduck gh sync list` print `None` for that side, and its sync run writes nothing.
+  that names a parent issue to create is None: it is registered with nothing on GitHub, and the line of its
+  registration and `coduck gh sync list` print `None` for that side. Such a sync config is not one that does
+  nothing: no issue on GitHub is in its sync set, since none is in a project named None
+  (`syncplan.selected_on_github`), while the board of its project is in the local one as for every project sync,
+  so its plan holds a create on GitHub for each of those issues, in `Config.create_repo`. A sync run makes the
+  first of them, writes its twin field and then fails in `Run.joined`, which puts a new twin into `github_root`:
+  `syncgithub.project` raises a `ValueError` for the name None, which no command catches, and each sync run after
+  it fails there too. No such sync config is to be registered while no module acts on the keys.
 - One sync attribute of one pair is merged by `syncvalues.merge`, a function of its own values alone (rules 643 to
   653): the local value, the value on GitHub and the sync base. The base keeps both halves (`Base`), the value each
   side held when the two were last equal, and each side is compared with its own half, so nothing is ever translated

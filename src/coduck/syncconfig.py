@@ -116,9 +116,12 @@ class Config:
     `github` and `local`, the labels that every issue the sync creates on that side gets, in the order of the file:
     a new twin those of `github`, a new local issue or a new file those of `local`, and none for a side that names
     no `create_with`. `checked` has made sure that each is one line that an issue holds as written, that it stands
-    in its list once in every case, that no row of `rows["labels"]` names it on that side and that the filter of
-    both sides names none of them, so that a reader can take such a label as one with no counterpart on the other
-    side. `select` (rule 928) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
+    in its list once in every case, that no row of `rows["labels"]` names it on that side, and that no value of the
+    filter of both sides stands for it on that side: the value itself locally, and on GitHub what `counterpart`
+    gives for the value. So a reader can take such a label as one with no counterpart on the other side. The
+    filter of both sides can still hold a value that is spelled as a label of `create_with` of the side of GitHub,
+    where a row carries that value to another label there, and the filter of a side can name any of them.
+    `select` (rule 928) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
     sync config that names none has, `local`, or `remote`, the side of GitHub. For a project sync that creates its
     parent issue (rule 929), `create_parent_in` is the repository in which that issue is created, the one the sync
     config names or else the repository of `create_parent_under`, and `create_parent_under` is the issue under
@@ -490,12 +493,14 @@ def labels_of_create_with(root: str, store: str, create_with: Mapping[str, tuple
     the list once in every case (rules 810 and 811); it is one line without control characters and without a blank
     at its ends, which is how an issue holds a label (`issues.line_value`), so that an issue gets the label as the
     sync config writes it; and no row of the attribute value mapping of labels names it on that side, in any case,
-    since a row would give it a counterpart. Then each label of the filter of both sides, in the order of the
-    file: it is none that `create_with` leaves without a counterpart, on the local side the label itself and on
-    GitHub the one it is written as there (`counterpart`), since the filter would pass no issue of the other side
-    by it; the refusal names the filter of that side alone, which compares a label as it is written. `create_with`
-    holds the labels by `github` and `local`, `mapping` the rows of the labels and `both` the filter of both
-    sides as the file has it."""
+    since a row would give it a counterpart. Then each value of the filter of both sides, in the order of the
+    file, for GitHub first and then for the local side: it stands for no label of `create_with` of that side,
+    where on GitHub it stands for the label that a sync run writes there for it (`counterpart`) and on the local
+    side for itself, since the filter would pass no issue of the other side by such a label; the refusal names the
+    filter of that side alone, which compares a label as it is written. A value that a row carries to another
+    label on GitHub than the one of `create_with` stands for none there, and is taken. `create_with` holds the
+    labels by `github` and `local`, `mapping` the rows of the labels and `both` the filter of both sides as the
+    file has it."""
     tables = {"github": f"{root}.github", "local": f"{root}.{store}"}
     for where, labels in create_with.items():
         seen: dict[str, str] = {}
@@ -611,11 +616,11 @@ def checked(data: dict, home: Path) -> Config:
     for files as the home folder given. It is refused where it does not fit the schema (620); where a value stands
     in two rows of one side of an attribute value mapping (621); for CoDuck, where a local value of a state row is
     none of the seven states (622); where a label of `create_with` stands in its list in two cases, is none that
-    an issue holds as written, or is named by a row of the labels on its side or by the filter of both sides
-    (927); for files, where a path does not start at the root folder once its `~` is
-    expanded, where create_in holds no {number} or a path that it makes does not match glob or lies in archive
-    (623), or where fields names comments (624); where a parent issue, or one to create, is named for a folder of
-    files (873 and 929); where
+    an issue holds as written, is named by a row of the labels on its side, or is what a value of the filter of
+    both sides stands for on its side (927, `labels_of_create_with`); for files, where a path does not start at
+    the root folder once its `~` is expanded, where create_in holds no {number} or a path that it makes does not
+    match glob or lies in archive (623), or where fields names comments (624); where a parent issue, or one to
+    create, is named for a folder of files (873 and 929); where
     a relation between issues is named for a folder of files (900); and where fields, a filter or an attribute value
     mapping names a sync attribute that this version does not build (625), in that order. What is synced is fields
     without

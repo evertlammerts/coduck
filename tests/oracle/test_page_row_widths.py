@@ -414,3 +414,59 @@ def test_a_review_behind_its_recorded_head_keeps_its_title_in_a_narrow_list(repo
     words = one(row, cd("relation-mark"))
     assert words["cut"] and words["tip"] == "Behind the recorded head", f"the words of the relation do not give way to the title: {words}"
     assert one(row, title)["cut"], "the title of the review is too short to be cut"
+
+
+# ==== the list of projects
+
+
+PROJECT_PARTS = [cd(hook) for hook in ("row-title", "num", "pin", "blocked-link", "when")]
+PROJECT_FILES = PRODUCTS | {
+    f"projects/{BOARD}.md": sf.project(BOARD_TITLE, labels=LABELS, issues=[BLOCKED, BLOCKER, THIRD]),
+    f"projects/{QUIET}.md": sf.project("The guide", issues=[SHORT]),
+    f"issues/{BLOCKED}.md": sf.issue("Sign the build", state="todo", blocked_by=[BLOCKER]),
+    f"issues/{BLOCKER}.md": sf.issue("Make the key", state="in progress"),
+    f"issues/{THIRD}.md": sf.issue("Upload the build", state="paused"),
+    f"issues/{SHORT}.md": sf.issue("Update the guide", state="in progress"),
+}
+
+
+def projects_page(server, isolated, tab) -> tuple[Locator, Locator]:
+    sf.seed(isolated, PROJECT_FILES, author=pf.AGENT)
+    tab.set_viewport_size(WINDOW)
+    tab.goto(server.url("/projects"))
+    worst, plain = (tab.locator(cd("project-row", name=name)) for name in (BOARD, QUIET))
+    expect(worst.locator(cd("blocked-link"))).to_have_attribute("data-n", "1")
+    expect(plain).to_be_visible()
+    return worst, plain
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_a_row_of_the_list_of_projects_keeps_its_title_and_stays_inside_its_list(server, isolated, tab, width):
+    worst, plain = projects_page(server, isolated, tab)
+
+    sized(tab, ".projects-list", width)
+
+    for row, what in ((worst, "the worst row"), (plain, "the plain row")):
+        keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), PROJECT_PARTS), width, 74, what)
+        bar = one(row, cd("progress"))
+        assert bar["right"] <= one(row, cd("when"))["right"] + 1
+    bar = one(worst, cd("progress"))
+    if width >= STEP:
+        assert 120 <= bar["width"] <= 320, f"the bar is {bar['width']} px wide at {width}"
+        assert one(worst, cd("progress-counts"))["text"].startswith("3 issues:")
+        assert one(plain, cd("none-blocked"))["text"] == "none blocked"
+        assert pf.AGENT in one(worst, cd("when"))["text"]
+    if width == 900:
+        assert one(worst, cd("row-title"))["width"] >= 250
+    if width < STEP:
+        assert 48 <= bar["width"] <= 96, f"the bar is {bar['width']} px wide at {width}"
+        assert boxes(worst, cd("progress-counts"), cd("none-blocked")) == [[], []]
+        assert boxes(plain, cd("progress-counts"), cd("none-blocked")) == [[], []]
+        assert "3 open" in bar["tip"] and "0 complete" in bar["tip"], f"the bar does not say its counts: {bar['tip']}"
+        for row in (worst, plain):
+            assert on_one_line(row, cd("row-title"), cd("num"), cd("pin"), cd("when")), "the time is not on the title's line"
+            assert under(row, cd("progress"), cd("row-title"))
+            when = one(row, cd("when"))
+            assert pf.AGENT not in when["text"] and f"by {pf.AGENT}" in when["tip"], f"who was active last is not in the tooltip of the time: {when}"
+        assert under(worst, cd("blocked-link"), cd("row-title"))
+        assert on_one_line(worst, cd("product-pill"), cd("progress"), cd("blocked-link"))

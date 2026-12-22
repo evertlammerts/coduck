@@ -200,7 +200,7 @@ a.projects-tile-t:hover {
 
 .projects-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px 110px 150px;
+  grid-template-columns: minmax(330px, 1fr) minmax(120px, 320px) 110px 150px;
   gap: 4px 18px;
   align-items: center;
   padding: 10px 14px;
@@ -263,13 +263,25 @@ a.projects-t:hover {
   text-decoration: underline;
 }
 
+/* One line that fades at its end, so that a row is two lines however many labels it has. */
 .projects-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 8px;
   margin-top: 5px;
+  overflow: hidden;
   font-size: 12.5px;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.projects-meta > * {
+  flex: none;
+}
+
+.projects-meta .ck-labels {
+  flex-wrap: nowrap;
 }
 
 .projects-marks {
@@ -333,6 +345,49 @@ a.projects-t:hover {
 
 .projects-bad .projects-row:last-child {
   border-radius: 0 0 10px 10px;
+}
+
+/* In a narrow list a row is two lines: the title with its id, its pin and the time, then its product and labels,
+   the bar and the blocked count. What only describes leaves the row: the counts under the bar, who was active last
+   and the words that none is blocked. */
+@container rows (width < 860px) {
+  .projects-row:not(.problem) {
+    grid-template-columns: minmax(0, 1fr) minmax(48px, 96px) auto;
+    grid-template-areas:
+      "top top when"
+      "meta prog marks";
+  }
+
+  .projects-row:not(.problem) > .projects-main {
+    display: contents;
+  }
+
+  .projects-row:not(.problem) .projects-top {
+    grid-area: top;
+  }
+
+  .projects-row:not(.problem) .projects-meta {
+    grid-area: meta;
+    margin-top: 0;
+  }
+
+  .projects-row:not(.problem) > .projects-prog {
+    grid-area: prog;
+  }
+
+  .projects-row:not(.problem) > .projects-marks {
+    grid-area: marks;
+  }
+
+  .projects-row:not(.problem) > .projects-when {
+    grid-area: when;
+  }
+
+  .projects-row .projects-counts,
+  .projects-row .projects-by,
+  .projects-row .projects-none {
+    display: none;
+  }
 }
 
 .projects-brief {

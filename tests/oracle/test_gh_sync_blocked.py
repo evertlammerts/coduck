@@ -1295,6 +1295,47 @@ def test_diff_shows_the_two_sets_and_the_sync_base_of_what_blocks_a_pair(sync, i
     assert json.loads(str(syncdb.Db().read_of(NAME, syncrun.BLOCKERS_READ)[0])) == {p: [away, c], q: [], c: []}
 
 
+def test_diff_without_a_sync_attribute_names_the_relations_that_no_sync_run_has_read_yet(sync, isolated, tmp_path):
+    """Rule 921: coduck gh sync diff ISSUE with no sync attribute compares the relations of a pair only where a
+    sync run has read them from GitHub. Where a sync config syncs a relation and none has, as before its first
+    sync run, it ends as ever and then says so in one line, in the words that diff ISSUE blocked-by and diff ISSUE
+    parent are refused with there: one line for the relations that the same sync configs sync, which names each.
+    So it never says that no sync attribute differs alone for a pair whose relations it could not compare. With
+    -j the document names those relations in `not_read`, which it holds only then. It sends no request, and says
+    nothing more once a sync run has read them."""
+    store, twins = family(sync, isolated, {P: [C]}, config=gs.coduck_config())
+    p = twins[P]
+    report(sync, tmp_path)
+    sync.registered("next", gs.coduck_config(more=BOTH), "-r", NAME)
+    before = len(sync.github.requests())
+
+    def not_read(relations: str, what: str, names: str = "the sync config next syncs", those: str = "it", name: str = "next") -> str:
+        return f"the GitHub sync holds no {relations} of both {P} and {p} yet: {names} {what}, and no sync run of {those} has read {what} from GitHub for the two; a sync run of {name} reads {what}, where the two are a pair that it merges"
+
+    both = sync.run(tmp_path, "gh", "sync", "diff", "1")
+    document = sync.run(tmp_path, "gh", "sync", "diff", "-j", "1")
+    sf.hand_commit(store, {f"issues/{P}.md": local(P, p, [C]).replace(TITLES[P], "The lists")}, when=None)
+    differs = sync.run(tmp_path, "gh", "sync", "diff", "1")
+    sf.hand_commit(store, {f"issues/{P}.md": local(P, p, [C])}, when=None)
+    asked_ = len(sync.github.requests()) - before
+    sync.registered("alone", gs.coduck_config(more=BLOCKED), "-r", "next")
+    one = sync.run(tmp_path, "gh", "sync", "diff", "1")
+    sync.registered("beside", gs.coduck_config(more=CHILDREN))
+    two = sync.run(tmp_path, "gh", "sync", "diff", "1")
+    report(sync, tmp_path, name="alone")
+    report(sync, tmp_path, name="beside")
+    read = sync.run(tmp_path, "gh", "sync", "diff", "1")
+    whole = sync.run(tmp_path, "gh", "sync", "diff", "-j", "1")
+
+    assert (both.status, both.err, both.out.splitlines()) == (0, "", [f"{P} and {p}: no sync attribute differs", not_read("parent and no blocked-by", "them")])
+    assert (document.status, json.loads(document.out)) == (0, {"format": 1, "local": P, "github": p, "attributes": [], "not_read": ["parent", "blocked-by"]})
+    assert (differs.status, differs.out.splitlines()[:2], differs.out.splitlines()[-1]) == (0, [f"{P} and {p}", "title"], not_read("parent and no blocked-by", "them"))
+    assert (one.status, one.out.splitlines()) == (0, [f"{P} and {p}: no sync attribute differs", not_read("blocked-by", "it", "the sync config alone syncs", name="alone")])
+    assert (two.status, two.out.splitlines()) == (0, [f"{P} and {p}: no sync attribute differs", not_read("parent", "it", "the sync config beside syncs", name="beside"), not_read("blocked-by", "it", "the sync config alone syncs", name="alone")])
+    assert (read.status, read.out, json.loads(whole.out)) == (0, f"{P} and {p}: no sync attribute differs\n", {"format": 1, "local": P, "github": p, "attributes": []})
+    assert asked_ == 0
+
+
 def test_diff_holds_no_blocked_by_for_a_sync_config_that_does_not_sync_it(sync, isolated, tmp_path):
     """Rule 915: a sync config that does not sync `blocked-by` keeps nothing of what blocks a twin, so coduck gh
     sync diff ISSUE blocked-by is refused for its pairs, in words that say that no sync config syncs it. Where one

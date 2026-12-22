@@ -795,7 +795,7 @@ FOUND_BLOCKED = "the twin was blocked by {blocker} already, so nothing was sent"
 KEYED = ("projects", PART_OF, BLOCKED_BY)
 # Rules 904 and 915: what coduck gh sync diff is refused with for a relation between issues that a sync config
 # syncs and that no sync run of it has read from GitHub for the pair, as before its first sync run.
-NOT_READ_YET = "the GitHub sync holds no {attribute} of both {local} and {twin} yet: {syncing}, and no sync run of {those} has read it from GitHub for the two; a sync run of {name} reads it, where the two are a pair that it merges"
+NOT_READ_YET = "the GitHub sync holds no {attribute} of both {local} and {twin} yet: {syncing} {what}, and no sync run of {those} has read {what} from GitHub for the two; a sync run of {name} reads {what}, where the two are a pair that it merges"
 # What the last entry of a post says where GitHub answered it with another text than the message has.
 OTHER_TEXT = "GitHub keeps another text of this comment than was sent; the message takes it as an edit once the comments of the twin are read"
 
@@ -4630,7 +4630,15 @@ def found(issue: str) -> tuple[str, str, str]:
     return store_key, local, twin
 
 
-def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Difference]]:
+def not_read_yet(relations: Sequence[str], local: str, twin: str, names: Sequence[str]) -> str:
+    """Rules 915 and 921: the words of `NOT_READ_YET` for the relations between issues that the sync configs named
+    sync and that no sync run of them has read from GitHub for the pair: one relation or several, each by its
+    sync attribute, and a sync run of the first of those sync configs as the one that reads them."""
+    syncing, those = (f"the sync config {names[0]} syncs", "it") if len(names) == 1 else (f"the sync configs {', '.join(names)} sync", "them")
+    return NOT_READ_YET.format(attribute=" and no ".join(relations), local=local, twin=twin, syncing=syncing, what="it" if len(relations) == 1 else "them", those=those, name=names[0])
+
+
+def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Difference], list[tuple[list[str], str]]]:
     """Rule 758: the local issue and the twin of the pair that ISSUE names, with each sync attribute in which the
     two differ, or the one named, in the order of the sync attributes. The local side is read as it is and GitHub as
     the database holds it since the GitHub sync last read it, so no request is sent and no lock taken. Two values
@@ -4640,7 +4648,9 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
     as the twin of a project, and by no attribute value mapping. A sync attribute that is named and that the sync
     holds nothing of for the pair is refused: in the words of `NOT_READ_YET` for a relation between issues that a
     sync config of the store syncs and whose last look that was kept holds nothing of the twin, as before its
-    first sync run, and else as one that no sync config syncs."""
+    first sync run, and else as one that no sync config syncs. Rule 921: where no sync attribute is named, such a
+    relation is not compared, and the last of what is answered says so: the relations that were not read, with
+    those words, the relations that the same sync configs sync together, in the order of the sync attributes."""
     store_key, local, twin = found(issue)
     db = syncdb.Db()
     names = syncing(db, store_key)
@@ -4676,17 +4686,21 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
             differing.append(Difference(one, ours, theirs, base.get(one), texts["merged"], clashes))
         else:
             differing.append(Difference(one, ours, theirs, base.get(one)))
-    if attribute in (None, PART_OF) and not paired:
-        differing += kin_differences(db, configs, local, twin, base, attribute is None)
-    if attribute in (None, BLOCKED_BY) and not paired:
-        differing += blocker_differences(db, configs, local, twin, base, attribute is None)
+    unread: dict[tuple[str, ...], list[str]] = {}
+    for relation, syncs, read in ((PART_OF, syncplan.syncs_children, kin_differences), (BLOCKED_BY, syncplan.syncs_blockers, blocker_differences)):
+        if attribute not in (None, relation) or paired:
+            continue
+        shown = read(db, configs, local, twin, base, attribute is None)
+        differing += shown
+        of_it = tuple(row["name"] for row, held in configs if syncs(held))
+        if of_it and not shown and (attribute is not None or not read(db, configs, local, twin, base, False)):
+            unread.setdefault(of_it, []).append(relation)
+    not_read = [(relations, not_read_yet(relations, local, twin, names)) for names, relations in unread.items()]
     if attribute is not None and not differing:
-        of_it = [] if paired else [row["name"] for row, held in configs if (attribute == PART_OF and syncplan.syncs_children(held)) or (attribute == BLOCKED_BY and syncplan.syncs_blockers(held))]
-        if of_it:
-            said, those = (f"the sync config {of_it[0]} syncs it", "it") if len(of_it) == 1 else (f"the sync configs {', '.join(of_it)} sync it", "them")
-            raise common.Refused(NOT_READ_YET.format(attribute=attribute, local=local, twin=twin, syncing=said, those=those, name=of_it[0]))
+        if not_read:
+            raise common.Refused(not_read[0][1])
         raise common.Refused(f"the GitHub sync holds no {attribute} of both {local} and {twin}: no sync config that is not retired syncs it for them")
-    return local, twin, differing
+    return local, twin, differing, not_read
 
 
 def kin_differences(db: syncdb.Db, configs: Sequence[tuple[dict, Config]], local: str, twin: str, base: Mapping[str, Base], differing: bool) -> list[Difference]:

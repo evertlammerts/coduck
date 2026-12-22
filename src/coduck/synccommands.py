@@ -1573,8 +1573,10 @@ def words(attribute: str, value: object, names: Mapping[str, str]) -> str:
 
 def diff_command(args: argparse.Namespace) -> int:
     """Rule 758: prints the two values and the sync base of the pair that ISSUE names, for each sync attribute that
-    differs or for the one named."""
-    local, twin, found = syncrun.differences(args.issue, args.attribute)
+    differs or for the one named. Rule 921: with no sync attribute named, it ends with a line for the relations
+    between issues that a sync config syncs and that no sync run has read from GitHub for the pair, which it
+    could not compare, and with -j it names them in `not_read`, which the document holds only then."""
+    local, twin, found, not_read = syncrun.differences(args.issue, args.attribute)
     names = syncrun.status_names()
     if args.json:
         document = []
@@ -1583,12 +1585,9 @@ def diff_command(args: argparse.Namespace) -> int:
             there = (twin, by_repository) if one.attribute == "state" else ()
             base = None if one.base is None else {"local": full(one.base.local), "github": full(one.base.github, *there)}
             document.append({"attribute": one.attribute, "local": full(one.local), "github": full(one.github, *there), "base": base} | ({} if one.merged is None else {"merged": one.merged, "clashes": one.clashes}))
-        printed({"format": FORMAT, "local": local, "github": twin, "attributes": document})
+        printed({"format": FORMAT, "local": local, "github": twin, "attributes": document} | ({"not_read": [relation for relations, _ in not_read for relation in relations]} if not_read else {}))
         return 0
-    if not found:
-        print(f"{local} and {twin}: no sync attribute differs")
-        return 0
-    print(f"{local} and {twin}")
+    print(f"{local} and {twin}" if found else f"{local} and {twin}: no sync attribute differs")
     for one in found:
         halves = None if one.base is None else (words(one.attribute, one.base.local, names), words(one.attribute, one.base.github, names))
         print(one.attribute)
@@ -1599,6 +1598,8 @@ def diff_command(args: argparse.Namespace) -> int:
             print(f"  merged  by lines, {'with the marks of git where the two sides clash' if one.clashes else 'and the two sides do not clash'}:")
             for line in one.merged.split("\n") if one.merged else []:
                 print(f"    {line}" if line else "")
+    for _, said in not_read:
+        print(said)
     return 0
 
 

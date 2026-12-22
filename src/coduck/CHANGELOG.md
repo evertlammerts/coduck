@@ -3,6 +3,95 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.11.1, 2026-12-22
+
+1.11.1 is a release of fixes alone: of what `coduck gh sync setup` says, of what a plan, the report of a sync run and
+`coduck gh sync status` say about a link that failed, and of the link to GitHub that a plan prints. `setup` says that
+an issue above a new parent issue is closed, which sync config syncs a project already, and that a new issue on
+GitHub stays synced without a label by which issues are picked there; it breaks a row of a list that would pass 80
+columns, and offers a default for the repository of a new parent issue under no issue. The open item of a link that
+failed names the parent that the pair was to get. Nothing is to be done after the upgrade: 1.11.0 and 1.11.1 read and
+write the same state, the same database of the sync and the same sync configs. No format changed: the state
+repository and its reviews are as they were, the database of the sync stays at its format 1 with the same tables and
+columns, a sync config stays at format 1 with the same keys, and the JSON documents of `-j` keep their format 1, with
+the key `other` added to the open item of a failure of `parent`.
+
+**`coduck gh sync setup`:**
+
+- An issue above a new parent issue that is closed is taken as in 1.11.0, now with a warning right below the line of
+  its read, `warning: OWNER/NAME#N is closed: the new issue is created under it all the same.`, also for the issue of
+  `-u`, and line 1 says so after it: `a new issue "TITLE", which the first sync run creates in OWNER/NAME under #N,
+  which is closed, with the brief as text`. The return key at line 1 keeps those words and warns of nothing anew.
+- From this machine, in `What on this machine?`, the row of a project that a sync config syncs, one that is not
+  retired, ends with `, synced by NAME`, as `3 issues on its board, synced by parser-rewrite`: for one that pairs the
+  project with an issue or a GitHub Project, and for one that is to create its issue. Where a sync config is to
+  create the issue of the project, `warning: Setup goes on as the replacement of NAME, which creates a new issue for
+  PROJECT already: ...` comes once the row `to a new issue, which the sync creates from the project` is picked,
+  before the question for the issue above, where 1.11.0 printed it after the questions of the new issue.
+- Where issues are created on both sides and a new issue on GitHub does not get a label that the filter on GitHub
+  asks for, so that a search by that label does not show it, line 4 ends with one clause more: `; a new issue stays
+  synced without it`, or `without them`, as after `with the labels it has in CoDuck; NAME is not added` or after
+  `without the label NAME`, and where a new issue gets other labels by `create_with`, `; a new issue stays synced
+  without the label NAME, by which issues are picked there`. A pattern that took the end of line 4 after those words
+  now finds the clause there. Below the summary, a line under the address on GitHub says `(the first does not show
+  the issues that the sync creates there without the label NAME)`, or `(it does not show` where it is the only
+  address.
+- A row of a list that would pass 80 columns is broken at a blank, in both forms, and in the drawn form also one that
+  would pass a narrower terminal. What stands beside the row goes on in its column where the row then stays within
+  the width and takes no more lines than without the column; else it follows the words of the row after four blanks,
+  and the row goes on under its words. In the drawn form the mark stands at the first line of such a row, and the
+  arrow keys move it over the row in place. 1.11.0 printed each row on one line, which the terminal broke where it
+  would.
+- Where the new parent issue goes under no issue, `In which repository is it created? Paste its address.` shows a
+  default in brackets, as `[acme/work]`: the repository in which the other sync configs of the product that the
+  project is about create twins, its product syncs and the project syncs of its projects, but for one that selects
+  issues on GitHub alone; none where they name none or several. The return key takes it and writes it as
+  `create_parent_in`, where 1.11.0 did not take the return key there. A default that the return key took is no
+  repository that was typed: where line 1 then names an issue above, the question shows the repository of that
+  issue, and the sync config holds `create_parent_under` alone.
+- In the drawn form, where the first sync run left something to settle, each line of its report that is wider than
+  the terminal is broken at a blank, with what follows set in four columns further, so that the terminal cuts no
+  word; a word that is wider than the terminal by itself, as the path of the folder of open items, stays whole. The
+  plain form prints the report as `coduck gh sync run` prints it, as before.
+
+**`coduck gh sync`, a link that failed:**
+
+- The open item of a failure of `parent` names the parent that the pair was to get, after the sync attribute, by its
+  local issue and its twin, as the open item of `blocked-by` names its blocker: in a plan and in the report of a sync
+  run as `F LOCAL TWIN parent PARENT PARENTTWIN`, in a plan with `: WORDS` after it where the line has them, in
+  `coduck gh sync status` as `F  LOCAL  TWIN  parent  PARENT  PARENTTWIN  since TIME`, and in the file `STATUS` as
+  `F LOCAL TWIN parent PARENT PARENTTWIN`. 1.11.0 printed no parent there, so a pattern that takes the end of the
+  line, `since` or the colon right after `parent` now finds the two names between.
+- With `-j` such an open item holds `other`, with `local` and `github`, in the documents of `coduck gh sync plan`,
+  `run` and `status`: the key by which a failure of a report names the other issue of its relation, since a report
+  holds `parent` already, in `local_parents`, as the name of a local issue. For the link of a parent issue that the
+  sync created, the parent is the issue that `create_parent_under` names: the lines give it by its address alone, as
+  `F project:NAME OWNER/NAME#M parent OWNER/NAME#N`, and `other` holds it as `github`, with `local` null. The open
+  item of a failure that was kept with no local parent, as that of an unlink that GitHub refused after the local
+  issue left its parent, names none and holds no `other`.
+- `status` and the report of a sync run name the parent that the database kept with the failure, which 1.11.0 kept
+  too, so they name it also for a failure from before the upgrade. The file `STATUS` has the new line from the first
+  sync run after the upgrade, which writes the folder of open items anew.
+
+**`coduck gh sync plan`, its link to GitHub:**
+
+- The link to GitHub of a plan, in its line `on GitHub` and as `links.github` of `-j`, names a label and a milestone
+  of the filter of both sides as GitHub has them, as the address of `setup` does: where a row of
+  `sync.value_mappings.labels` or `sync.value_mappings.milestone` gives one other names on GitHub, a label by every
+  name it has there, with commas, of which GitHub's search takes any one, and a milestone by its one name there. A
+  label of that filter that has no name on GitHub, and a milestone that has none or several, are left out of the
+  search. 1.11.0 named them by their names in CoDuck, so that its search could list other issues than the plan
+  counted. The labels and the milestone of the filter on GitHub are named as before.
+
+**The help and the guide:**
+
+- The help of `coduck gh sync plan` says that its steps are the exact ones but for the state of a twin that a sync
+  run creates, which the sync run writes right after the create, since GitHub creates every issue open, and in a
+  repository with issue statuses in Backlog: the plan shows the create alone. The steps of a plan are as in 1.11.0.
+  `coduck docs sync` says the same, why the first line of a plan can count more pairs than local issues, and what
+  GitHub was seen to do with a label that a repository lacks, with the case of a label, and with the tags of a
+  parent issue that was unlinked from the issue above it.
+
 ## 1.11.0, 2026-12-22
 
 `coduck gh sync setup` is built anew: it starts from one address on GitHub, shows everything else on one summary of

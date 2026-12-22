@@ -3077,8 +3077,14 @@ blanks or more: the rows of a list, each with its number, a result, which starts
 with `warning:`, an answer that is not taken, which starts with `not taken:`, a step of progress, which ends with
 ` ...`, and the summary. The answer is a line at the prompt `> `. A list names in its question the row that the
 return key takes, as `(a number, or Enter for 2)`. A text is broken between words so that no line
-of it is wider than 78 columns; a title is cut after 40 characters, and an address, a row of a list and a line of
-the sync config never. Input that is no terminal is read line by line, and each answer is
+of it is wider than 78 columns, and a row of a list that would pass 80 columns is broken at a blank: what stands
+beside a row goes on under where it starts, and a row with nothing beside it under its words. Where a row would
+pass the 80 columns in that column, or take more lines than without it, as beside a long name, the row has no
+column: what stands beside it follows its words after four blanks, and the row goes on under its words. A title
+is cut after
+40 characters, and an address and a line of the sync config never. Where the first sync run left something to
+settle, its report is printed as `coduck gh sync run` prints it, each line as it is. Input that is no terminal is
+read line by line, and each answer is
 printed after its prompt, so that what a pipe holds reads as a terminal shows it.
 
 **The drawn form** opens with a banner of three lines: a duck, beside it `CoDuck VERSION   sync setup` with the
@@ -3114,8 +3120,15 @@ version that runs, and `Ctrl-C leaves at any moment, and nothing is written befo
   sync run` and `└`, behind a gutter `│` and with no border on the right, so that a long address breaks none. A
   changed line has a star after its number, and the first line below the second rule starts with `would create`.
 - Nothing is drawn wider than 80 columns: a rule is 78 wide, and a text is broken between words within 78. On a
-  narrower terminal both are two columns narrower than the terminal. A title is cut after 40 characters with `…`;
-  an address, a row of a list and a line of the sync config never.
+  narrower terminal both are two columns narrower than the terminal. A row of a list that would pass 80 columns,
+  or the columns of a narrower terminal, is broken at a blank as the plain form breaks it, within the columns of
+  that terminal, where what stands beside a row leaves its column sooner; the mark stands at its
+  first line, every line of the marked row has its colour, and the arrow keys move the mark over such a row in
+  place. A title is cut after 40 characters with `…`; an address and a line of the sync config never.
+- The report of a first sync run that left something to settle is printed as `coduck gh sync run` prints it, but
+  that each line of it that is wider than the terminal is broken at a blank, with what follows set in four columns
+  further than the line, so that the terminal cuts no word. A word that is wider than the terminal by itself, as
+  the path of the folder of open items, stays whole.
 - Where the locale is not UTF-8, `>`, `+` and `x` stand for `›`, `✓` and `✗`, the cut is `...`, the spinner has
   the frames `|`, `/`, `-` and `\`, a list names its keys as `(up, down and Enter, or a number)`, and the rules
   are of `+`, `=` and `|`.
@@ -3196,10 +3209,14 @@ With the return key at the first question `setup` starts from this machine: `Wha
 products, the open projects and `a folder of Markdown files`, and the next question asks for the address on
 GitHub that it goes to: a repository for a product, a repository or a
 GitHub Project for files. A project whose twin field names an issue or a GitHub Project goes there, which `setup`
-says and does not ask. Where a sync config, not retired, syncs the project with that thing already, `setup` goes on as
+says and does not ask. The row of a project that a sync config, not retired, syncs names that sync config, as the
+row of a product says what it is synced with: `the project NAME    3 issues on its board, synced by NAME`, for one
+that pairs the project with an issue or a GitHub Project and for one that is to create its issue. Where a sync
+config, not retired, syncs the project with that thing already, `setup` goes on as
 its replacement, in a warning, from this machine too, and so it does for a new issue where a sync config creates the
 issue of that project and has not created it yet: `warning: Setup goes on as the replacement of NAME, which creates a
-new issue for PROJECT already`. Line 1 judges that anew. Both ways in give the same sync config for the same answers,
+new issue for PROJECT already`. That warning comes once the row of a new issue is picked, before the question for
+the issue above it. Line 1 judges that anew. Both ways in give the same sync config for the same answers,
 byte for byte.
 
 For a project whose twin field is empty, the next question is the list `Where on GitHub does it go?`, which takes
@@ -3209,7 +3226,14 @@ an address beside a row, as its question says:
   after the number of the row, at `Which one? Paste the address of an issue (its epic) or of a GitHub Project.`
 - `to a new issue, which the sync creates from the project`. `setup` asks `Under which issue is the new one
   created? Paste its address; Enter for none.`, reads that issue as any issue and prints its line, and after the
-  return key asks `In which repository is it created? Paste its address.` The sync config then holds
+  return key asks `In which repository is it created? Paste its address.` An issue above that is closed is taken,
+  with `warning: OWNER/NAME#N is closed: the new issue is created under it all the same.` below its line. The
+  question for the repository shows the same default wherever it is asked, in brackets: the repository of the
+  issue above, where one is named; else the one in which the other sync configs of the product that the project is
+  about create twins, where they name one, which are its product syncs and the project syncs of its projects, but
+  for one that selects issues on GitHub alone; and else none. At line 1 it shows what the line holds, which is
+  the repository that was typed there where one was. A default that the return key took was not typed: where
+  line 1 then names an issue above, the question shows the repository of that issue. The sync config then holds
   `create_parent_under`, the issue, or `create_parent_in`, the repository, in the place of `parent`
   ([A parent issue that the sync creates](#a-parent-issue-that-the-sync-creates)), and no address
   names what it is synced with, so it is set up from this machine alone.
@@ -3228,6 +3252,7 @@ of the pattern would not match the pattern. And above 1000 issues of a repositor
 1. `On GitHub`, the issue, the repository or the GitHub Project, or, for a project whose issue the sync creates, `a new
    issue "TITLE", which the first sync run creates in OWNER/NAME under #N, with the brief as text`: with `, under no
    issue,` where it is created under none, with the address of the issue above it where that is of another repository,
+   with `, which is closed` after an issue above that was closed when it was read,
    with `without a text` where the sync config does not sync `text`, and with the labels of `create_with` of the side of
    GitHub, which that issue gets;
 2. `In CoDuck`, or `In files`, where it lands, for a product that is synced already with `also synced with
@@ -3250,7 +3275,13 @@ of the pattern would not match the pattern. And above 1000 issues of a repositor
    both ways`. Where issues are created on both sides, a new issue on GitHub gets no label and the filter on GitHub
    names labels, the line says `with the labels it has in CoDuck; NAME is not added`, since a new issue on GitHub then
    carries the labels of its issue in CoDuck and no other, or `without the label NAME` where the labels are
-   not kept equal;
+   not kept equal. Where issues are created on both sides and a new issue on GitHub does not get a label that the
+   filter on GitHub asks for, of
+   labels of which an issue must carry all those that it does not get, and of labels of which it carries any one
+   all of them where it gets none, such an issue stays synced as a pair and is not among the issues that the sync
+   picks there. The line says so in one clause after what a new issue gets: `; a new issue stays synced without
+   it`, or `without them`, where the line named the labels, and where a new issue gets other labels, `; a new issue
+   stays synced without the label NAME, by which issues are picked there`;
 5. `Kept equal`, the values, the relations between issues, the values that are left out, the labels that are out of
    the merge of labels, for a project with an
    issue the title, the text and open or closed of the two, each other name of a value on GitHub, and each status
@@ -3281,6 +3312,9 @@ a state)`: a state that is not the open ones, a GitHub Project, a date, one of s
 authors, a milestone or an assignee of both sides that has several names on GitHub, and on the page of an issue
 or of a GitHub Project every rule. With both addresses that line starts
 with `(the first also shows`, as the line below the address of CoDuck's page starts with `(the second also shows`.
+Where the search names a label that a new issue on GitHub does not get, as line 4 says, a line below the address
+says `(the first does not show the issues that the sync creates there without the label NAME)`, or `(it does
+not show` with that address alone.
 For a project that is not made yet, whose board no look can read, the number is that of the sub-issues that were
 read and that the rules pass. Where the plan cannot be made just then, a line says so and names
 `coduck gh sync plan NAME`. The name is made by `setup`: for a project the words of its title, cut at the last
@@ -3322,6 +3356,8 @@ into the sync config also where it says what holds without it, and `none` takes 
   issue it then asks for the issue above it, `Enter keeps OWNER/NAME#N, and none creates it under no issue`, and `In
   which repository is it created? Paste its address. [OWNER/NAME]`: a repository that is typed there is written as
   `create_parent_in` beside the issue, also where it is the repository of that issue, and `none` takes it out again.
+  An issue above that is kept with the return key keeps `which is closed` in line 1 where it was closed, with no
+  warning anew.
 - Line 3 first asks `3 Where are issues picked for the sync?`, with the rows `on both sides`, `on GitHub alone:
   its issues come in, and none of PRODUCT goes out` and `in CoDuck alone: its issues go out, and none of
   OWNER/NAME comes in`, and what holds as the row that the return key takes. The return key keeps what holds and
@@ -3413,7 +3449,8 @@ as that command records it, so that `coduck gh sync watch NAME` creates issues a
 0, `setup` prints one line, as `ok: created 12 issues in CoDuck, on the board of NAME`, with `each with the label NAME`
 after a side whose new issues got labels, and for a project whose issue the run created `ok: created OWNER/NAME#N
 "TITLE" under #M, and 2 sub-issues of it`; where it ended otherwise,
-`setup` prints its report as `coduck gh sync run` prints it and ends with its exit status. The last lines, under
+`setup` prints its report as `coduck gh sync run` prints it, in the drawn form with each line that is wider than
+the terminal broken at a blank, and ends with its exit status. The last lines, under
 `From here:`, name `coduck gh sync watch NAME` and `coduck gh sync run NAME`, the one that is needed first on top,
 each with what it does beside it; for files the second alone. Where such a line would pass 80 columns, as with a
 long name, the words of every command stand on the line below it, indented.
@@ -3748,7 +3785,10 @@ issues, a request for each hundred at every look.
 
 `plan` prints:
 
-- a first line, `sync config NAME: N issues on GitHub and M local issues in its sync sets, P pairs`;
+- a first line, `sync config NAME: N issues on GitHub and M local issues in its sync sets, P pairs`: the issues of
+  the two sync sets and the pairs. A pair is counted where one of its issues is in a sync set, so P can be more
+  than M, as for pairs whose local issue stands in `inbox`, which a local filter that names no state does not
+  take on. An issue that the sync config does not select (`select`) is in no sync set, and in neither number;
 - every step a sync run would take, a line each, in the order it would take them: `take the pair` for a pair that
   a `twin` field makes and the sync has not seen, `take the new path` for a file that was renamed, `drop the pair`
   for a pair whose local issue is gone or names its twin no more, `create on GitHub LOCAL in REPOSITORY`, which
@@ -3760,7 +3800,10 @@ issues, a request for each hundred at every look.
   attribute with its value before and after, a text as the number of its lines, for a project sync `put into` and
   `take out of` with the project, the local issue and its twin, and `move to` with the path a file is moved to,
   and for the comments `post to GitHub` with the id of the message, `bring in` with the address of the comment,
-  and `take the edit` with both;
+  and `take the edit` with both. One write of a sync run is no step of a plan: GitHub creates every issue open,
+  and in a repository with issue statuses in Backlog, so the sync run writes the state of a twin right after it
+  created it, as it moves the twin of an issue in `todo` from Backlog to Todo and closes the parent issue that it
+  creates for a closed project, and the plan shows the create alone;
 - `A sync run would create N issues on GitHub and M issues locally.`, or `A sync run would write nothing to either
   side.`; where it would create an issue on a side for which the sync config names labels under `create_with`,
   `Each issue created on GitHub gets the label Python.`, or `Each issue created locally gets the labels
@@ -3779,8 +3822,11 @@ issues, a request for each hundred at every look.
   `project=`, a `label=` for each label that the filters ask all of, and `state=all`; the list leaves out the inbox
   and knows nothing of a twin, so the next line says how many issues it shows that a sync run would not create. For
   issues on GitHub it is the list of the repository's issues with a search text: `is:issue`, the labels of the
-  filter of both sides and of the GitHub filter, and its author and its milestone where it names one; for a project
-  sync it is the page of the GitHub Project. Files have no link;
+  filter of both sides and of the GitHub filter, and its author and its milestone where it names one. The filter
+  of both sides holds names of CoDuck, so the search names a label of it by every name that the attribute value
+  mapping gives it on GitHub, with commas, of which GitHub's search takes any one, and its milestone by the one
+  name it has there; a label of it that has no name there, and a milestone that has none or several, are left out
+  of the search. For a project sync it is the page of the GitHub Project. Files have no link;
 - a line `not an issue file: PATH: PROBLEM` for each file under the pattern that is no issue file;
 - `A sync run would leave N open items:` and the open items that a sync run would leave, a line each as the report
   of a sync run prints one, `MARK LOCAL GITHUB ATTRIBUTE`, with `-` where it has no sync attribute: `C` for a
@@ -3789,7 +3835,11 @@ issues, a request for each hundred at every look.
   no steps, so without these lines a plan would say of them only that a sync run writes nothing. An open item `F`
   that is a failure which no sync run made yet, that of a link which the plan does not hold since the twin is a
   sub-issue of an issue outside the pairs, has the words of that failure after it, `MARK LOCAL GITHUB ATTRIBUTE:
-  WORDS`. A failure of `blocked-by` is one open item of its pair, which N holds once, and has a line for each
+  WORDS`. The open item of a failure of `parent` names the parent that the pair was to get after the sync
+  attribute, by its local issue and its twin, `F LOCAL GITHUB parent PARENT PARENTTWIN`, before those words where
+  it has them; for the link of a parent issue that the sync created it is the issue that the sync config names to
+  create it under, `F project:NAME GITHUB parent OWNER/NAME#N`. A failure of `blocked-by` is one open item of its
+  pair, which N holds once, and has a line for each
   blocker whose failure stays, with that blocker after the sync attribute, `F LOCAL GITHUB blocked-by BLOCKER
   BLOCKERTWIN`;
 - how many creates on GitHub are left for a later sync run, where the limit of an hour leaves any.
@@ -3802,8 +3852,10 @@ a list with for each step its `step` (`found`, `renamed`, `drop`, `follow`, `cre
 `github`, `attribute`, `from`, `to` and `where`; `links`, with `local` and `github`, each an address or null, and
 `shown_too_many`; `not_issue_files`, each with `path`, `problem` and `github`; `open_items`, each with `kind`,
 `local`, `github`, `attribute` and `since`, as in the report of a sync run, with `since` null, for a failure
-that a sync run would make and none made yet also `answer`, its words, and for a failure of `blocked-by` also
-`blockers`, a list with `local` and `github` for each blocker whose failure stays; `creates_left`; only where the
+that a sync run would make and none made yet also `answer`, its words, for a failure of `blocked-by` also
+`blockers`, a list with `local` and `github` for each blocker whose failure stays, and for a failure of `parent`
+also `other`, with `local` and `github`, the parent that the pair was to get, its local issue and its twin, with
+`local` null for the issue above a parent issue that the sync created; `creates_left`; only where the
 sync config names labels under `create_with`, `create_with`, with `github` and `local`, each the list of the
 labels of that side in the order of the file, as `{"github": ["Python"], "local": []}`; and, for a sync config
 whose `select` is not `both` and for no other, `not_selected`, a list of the issues that it does not select, each
@@ -3869,7 +3921,9 @@ as any label. The sync base of labels holds a label of `create_with` in the half
 holds it, for a new pair from the transaction of its create, also where a sync run finishes a create that an
 earlier one began and whose twin a colleague gave another label since: the other labels of that pair are merged
 as they are without the key. `coduck gh sync diff` lists no difference for such a label. The sync asks no
-repository whether it has the label.
+repository whether it has the label: GitHub was seen to take a create with a label that the repository lacks and
+to make that label, and to match a label without regard to case, in the filter of a list and at a create, so that
+a twin carries the label as the repository spells it, while a plan names the spelling of the sync config.
 Labels and assignees go as additions and removals, and a
 milestone by its number; a login that GitHub cannot assign and a milestone that the repository lacks are never sent
 (see "Assignees and milestone"). Before a write to a twin it reads the twin again by its number, with the tag of its
@@ -3980,7 +4034,11 @@ pair or of the parent of a pair `other`, the other issue of that relation, the b
 and `github`, its local issue and its twin, null for one that the sync config holds no pair of; `creates_left`; and
 `folder`. The key is not `parent`, which `local_parents` holds as the name of a local issue. An open item of
 `blocked-by` also holds `blockers`, a list with `local` and `github` for each blocker whose failure the sync run
-left.
+left, and an open item of a failure of `parent` holds `other`, with `local` and `github`, as a failure does: the
+parent that the pair was to get, which is the local parent that the failure was kept with and the twin that the
+pairs cache holds for it, and for the link of a parent issue that the sync created the issue to link it under, as
+`github`, with `local` null. The lines of the open items name it after the sync attribute, as `F LOCAL GITHUB
+parent PARENT PARENTTWIN`.
 At a terminal the plan and the question go to standard error then. An issue status in `from` and `to` of `pushed`
 is its name.
 
@@ -4091,7 +4149,11 @@ twin, as `F LOCAL TWIN blocked-by BLOCKER BLOCKERTWIN since TIME`, with the time
 order of the names of the blockers. The blocker stands in the column of the sync attribute, so the times stand in one
 column and the blockers in none of their own. The report of a sync run, a plan and `coduck gh sync list` count the
 pair once: a pair with two blockers that GitHub refused is `2 open items` here and `1 open item` there, and a plan and
-a report print a line for each of the two under that count. Then
+a report print a line for each of the two under that count. The line of a failure of `parent` names the parent that
+the pair was to get in the same place, as `F LOCAL TWIN parent PARENT PARENTTWIN since TIME`: the local parent that
+the failure was kept with, with the twin that the pairs cache holds for it, and for the link of a parent issue that
+the sync created the issue that it is to be linked under, by its address alone. A failure that was kept with no
+local parent names none. Then
 `folder: PATH`, the folder of open items, or `folder: none: no sync run of NAME has written one` where there is none,
 as for a sync config that never ran; and for each kind among them a line that says how it is settled. The line of a
 failure says to take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by
@@ -4108,14 +4170,17 @@ With `-j`: `format`, `config`, `folder`, the path of the folder of open items, o
 one, and `open_items`, a list with for each one its `kind`, `local`, `github`, `attribute` and `since`, in the order
 the sync run left them; the open item of a post that GitHub refused also holds `message`, the id of its message,
 and each failure of `blocked-by`, one for each blocker that failed, `blocker`, with `local` and `github`, the
-local issue of the blocker and the twin it failed with, and `answer`, the words it failed with.
+local issue of the blocker and the twin it failed with, and `answer`, the words it failed with. A failure of
+`parent` that names its parent holds `other`, with `local` and `github`, the local issue of that parent and its
+twin, `local` null for the issue above a parent issue that the sync created.
 
 The folder of open items is `open/NAME/` among the files of the sync. Every sync run of NAME writes it anew, whole, at
 its end, but for one that printed its plan and wrote nothing: it is built beside its place and renamed into it, so it
 never holds a part of one. It holds the file `STATUS`, a line for each open item and for each thing the sync run did,
 as the mark, a blank, the local issue, a blank, the twin, a blank, and the sync attribute, with a hyphen where there
-is none, and for a failure of `blocked-by` a line for each blocker that failed, as `status` lists them, with the local
-issue of the blocker and its twin after the sync attribute: the six marks above, and `M` for a text that merged by
+is none, for a failure of `blocked-by` a line for each blocker that failed, as `status` lists them, with the local
+issue of the blocker and its twin after the sync attribute, and for a failure of `parent` the parent that it names
+in that place: the six marks above, and `M` for a text that merged by
 lines and was written, to both sides or to the one that held another text, which has no line of its writes, `>` for a
 sync attribute written to GitHub, `<` for one written locally, and `+` for an issue created. An issue that a project
 sync put into its project or took out is a write of `projects`, with `>` for the GitHub Project and `<` for the board
@@ -4623,7 +4688,9 @@ as not modified, the sub-issues are those that the list last named, each with th
 anew, each issue of the list is taken as the list holds it, whole, with no read by its number, and the database keeps
 what the list said, with its tag, once the sync run may write. On GitHub the tag of the parent issue was seen to
 move some seconds after a sub-issue was linked under it, while the update time of the issue stays; whether it moves
-after an unlink was not seen. Where it moved, the next sync run reads the parent issue anew, by a request that
+after a sub-issue is unlinked from it was not seen. After a parent issue was itself unlinked from the issue above
+it, its tag and the tag of the list of its sub-issues were both seen to move, and the sync run after the next got
+both as not modified. Where it moved, the next sync run reads the parent issue anew, by a request that
 counts, and keeps the new tag, after which the read is answered as not modified again. A plan keeps no tag, so each
 plan before that sync run reads the parent issue anew as well. The tag of the list is sent only while the database
 holds every

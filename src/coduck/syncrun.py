@@ -2497,19 +2497,54 @@ def links_of(config: Config, plan: Plan) -> dict[str, object]:
     return found
 
 
+def there_of(config: Config, attribute: str, name: str, me: tuple[str, str] | None = None) -> tuple[str, ...]:
+    """Rule 850: the values on GitHub that mean the same as a value that the filter of both sides names, as the
+    attribute value mapping of the sync config counts them for an issue on GitHub
+    (`syncplan.selected_on_github`): the value itself where the sync config does not sync the attribute, and none
+    where the value has no counterpart there. `me` is the reviewer's name with the login that it stands for, for
+    an assignee."""
+    if attribute not in config.fields:
+        return (name,)
+    return syncvalues.value_map(attribute, config.rows.get(attribute, ()), me=me).githubs_of(name)
+
+
+def label_words(config: Config, choice: syncconfig.Choice, ours: bool) -> list[str] | None:
+    """Rule 733: the words of GitHub's search for the labels of one filter of a sync config: a word for each label
+    of which an issue must carry all, and one word with commas for those of which it carries any one. `ours`
+    says that the filter is that of both sides, which holds names of CoDuck: each label is then named by every
+    name it has on GitHub (`there_of`), with commas, of which GitHub's search takes any one. None where such a
+    label has no name there, which the search cannot say."""
+    names = [there_of(config, "labels", label) if ours else (label,) for label in choice.values]
+    found = names if choice.every else [tuple(dict.fromkeys(name for held in names for name in held))]
+    return ["label:" + ",".join(f'"{name}"' for name in group) for group in found] if all(found) else None
+
+
+def milestone_words(config: Config, titles: Sequence[str], ours: bool) -> list[str] | None:
+    """Rule 733: the word of GitHub's search for the milestone of one filter of a sync config, which takes one:
+    that of the filter of both sides, `ours`, by the name it has on GitHub (`there_of`). None where the filter
+    passes several milestones there, or none."""
+    names = list(dict.fromkeys(name for title in titles for name in (there_of(config, "milestone", title) if ours else (title,))))
+    return [f'milestone:"{names[0]}"'] if len(names) == 1 else None
+
+
 def page_of(config: Config) -> str:
     """Rule 733: the page on GitHub that shows the issues a sync config brings in: the list of the repository's
     issues with a search text of the labels, the author and the milestone of the filters, the GitHub Project, or
-    the page of the parent issue, which lists its sub-issues."""
+    the page of the parent issue, which lists its sub-issues. A label and a milestone of the filter of both
+    sides are named as GitHub has them, where an attribute value mapping gives them another name there
+    (`label_words`, `milestone_words`), so that the search lists the issues that the plan counts; what the
+    search cannot say that way is left out of it."""
     forge = links.default_forge()
     if config.repo is not None:
         owner, _, repo = config.repo.partition("/")
         words = ["is:issue"]
-        for choice in (config.both.labels, config.github.labels):
+        for choice, ours in ((config.both.labels, True), (config.github.labels, False)):
             if choice is not None:
-                words += [f'label:"{label}"' for label in choice.values] if choice.every else ["label:" + ",".join(f'"{label}"' for label in choice.values)]
+                words += label_words(config, choice, ours) or []
         words += [f"author:{name}" for names in (config.github.author,) if names is not None and len(names) == 1 for name in names]
-        words += [f'milestone:"{title}"' for titles in (config.both.milestone, config.github.milestone) if titles is not None and len(titles) == 1 for title in titles]
+        for titles, ours in ((config.both.milestone, True), (config.github.milestone, False)):
+            if titles is not None:
+                words += milestone_words(config, titles, ours) or []
         return f"{forge.issue.rpartition('/')[0].format(owner=owner, repo=repo)}?{urllib.parse.urlencode({'q': ' '.join(words)})}"
     if config.parent is not None:
         owner, _, rest = config.parent.partition("/")
@@ -4423,9 +4458,11 @@ class Run:
         run = self.numbered()
         entries = [entry for entry in self.db.log(self.name, self.began) if entry["run"] == run]
         refused = refused_blockers(self.db, self.name, self.store.key)
-        folder = folder_written(self, plan, syncplan.by_blocker(items, refused), entries)
-        # Rule 922: the report names, in each open item of blocked-by, the blockers whose failure this sync run left.
-        left = replace(plan, open_items=tuple(self.db.open_items(self.name)), refused={local: tuple(one["blocker"] for one in syncplan.by_name(found)) for local, found in refused.items()})
+        parents = failed_parents(self.db, self.name, self.store.key)
+        folder = folder_written(self, plan, syncplan.by_parent(syncplan.by_blocker(items, refused), parents), entries)
+        # Rule 922: the report names, in each open item of blocked-by, the blockers whose failure this sync run left,
+        # and rule 950: in each open item of a failure of parent, the parent that the failure was kept with.
+        left = replace(plan, open_items=tuple(self.db.open_items(self.name)), refused={local: tuple(one["blocker"] for one in syncplan.by_name(found)) for local, found in refused.items()}, parents=parents)
         # Rule 824: a step that could not be finished for the cause its last entry names got no entry of this sync run.
         noted = {entry["step_id"] for entry in entries}
         still = {int(step[0]["step_id"]) for step in self.db.open_steps(self.name)}.intersection(self.stuck)
@@ -5324,6 +5361,24 @@ def refused_blockers(db: syncdb.Db, name: str, store_key: str) -> dict[str, list
     return found
 
 
+def failed_parents(db: syncdb.Db, name: str, store_key: str) -> dict[str, dict[str, str | None]]:
+    """Rule 950: the parent that each failure of `parent` names which the database keeps for the sync config NAME
+    (`syncplan.parent_key`), by the local issue of its pair, with `local` and `github`: the local parent that the
+    failure was kept with, and the twin that the pairs cache holds for that parent, None where it holds none. The
+    failure of the link of a parent issue that the sync created was kept with the issue to link it under, the
+    twin of no local issue, which is `github` there, with `local` None. A failure that was kept with no local
+    parent names none. coduck gh sync status, the file STATUS and the report of a sync run name that parent in
+    the open item of the pair (`syncplan.by_parent`)."""
+    twins = {pair.local: pair.twin for pair in db.pairs(store_key)}
+    found: dict[str, dict[str, str | None]] = {}
+    for failure in db.failures(store_key):
+        parent = failure["local_form"]
+        if failure["attribute"] != syncplan.parent_key(name) or not isinstance(parent, str):
+            continue
+        found[failure["local"]] = {"local": None, "github": parent} if syncplan.is_project(failure["local"]) else {"local": parent, "github": twins.get(parent)}
+    return found
+
+
 def retry(issue: str, attribute: str | None) -> None:
     """Rule 760: records that the next sync run tries again what failed for good for the pair that ISSUE names, or
     for one sync attribute of it. It writes neither side, sends no request and takes no lock, and the failure stays
@@ -5406,7 +5461,8 @@ def folder_written(run: Run, plan: Plan, items: Sequence[Mapping], entries: Sequ
     made from the open items the sync run left and the entries of the sync log it wrote, and the four texts of each
     pair whose text has a conflict, waits, or merged by lines and was written. Rule 922: STATUS lists the open item
     of `blocked-by` of a pair once for each blocker whose failure the database keeps, as status does, and the
-    items are given so (`syncplan.by_blocker`)."""
+    items are given so (`syncplan.by_blocker`). Rule 950: it names the parent of a failure of `parent`, and the
+    items are given with it (`syncplan.by_parent`)."""
     locals_ = {local.key: local for local in plan.world.locals}
     bases = {pair.local: pair.base for pair in run.db.pairs(run.store.key)}
     texts: dict[str, dict[str, str]] = {}

@@ -458,6 +458,101 @@ def test_a_list_that_takes_an_address_says_so_in_its_question(capsys, look):
 
 
 @BOTH
+def test_a_row_that_would_pass_the_width_of_the_form_is_broken_at_a_blank(capsys, look):
+    """Rule 934: a row of a list that would pass 80 columns is broken at a blank. A row with nothing beside it
+    goes on under its words, and of a row with something beside it that part goes on under where it starts. The
+    mark stands at the first line of the marked row, and a row that fits stays one line. On a narrower terminal
+    a row is broken within the columns of that terminal. The plain form breaks a row as the drawn form does on
+    a terminal of 80 columns."""
+    picks = [("on both sides", ""), ("on GitHub alone: its issues come in, and none of 1-work goes out", ""), (f"in CoDuck alone: its issues go out, and none of {su.LONG_REPO} comes in", "")]
+    beside = [("the product 1-work", "4 issues"), ("the project 4-parser-rewrite", "3 issues on its board, synced by parser-rewrite")]
+
+    drawn(look).listing("3 Where are issues picked for the sync?", picks, 2)
+    wide = capsys.readouterr().out
+    drawn(look).listing("What on this machine?", beside, None)
+    two_columns = capsys.readouterr().out
+    drawn(look, columns=60).listing("3 Where are issues picked for the sync?", picks, 1)
+    narrow = capsys.readouterr().out
+    syncsetup.Plain().listing("3 Where are issues picked for the sync?", picks, 2)
+    plain = capsys.readouterr().out
+
+    broken = ["    3  in CoDuck alone: its issues go out, and none of", f"       {su.LONG_REPO} comes in"]
+    assert wide.splitlines()[1:] == ["    1  on both sides", "    2  on GitHub alone: its issues come in, and none of 1-work goes out", look.of("  › 3  in CoDuck alone: its issues go out, and none of"), broken[1]]
+    assert two_columns.splitlines()[1:] == ["    1  the product 1-work              4 issues", "    2  the project 4-parser-rewrite    3 issues on its board, synced by", "                                       parser-rewrite"]
+    assert narrow.splitlines()[-6:] == [
+        "    1  on both sides",
+        look.of("  › 2  on GitHub alone: its issues come in, and none of"),
+        "       1-work goes out",
+        "    3  in CoDuck alone: its issues go out, and none of",
+        f"       {su.LONG_REPO}",
+        "       comes in",
+    ]
+    assert plain.splitlines()[1:] == ["    1  on both sides", "    2  on GitHub alone: its issues come in, and none of 1-work goes out", *broken]
+    assert max(len(line) for line in (wide + two_columns + plain).splitlines()) <= 80 and max(len(line) for line in narrow.splitlines()) <= 60
+
+
+@BOTH
+def test_what_stands_beside_a_row_leaves_its_column_where_the_column_has_no_room_for_it(capsys, look):
+    """Rule 934: what stands beside a row goes on in its column only where the row then stays within the width
+    and takes no more lines than it takes without the column. Where it does not, as on a narrow terminal and
+    beside a long name, the row has no column: what stands beside it follows its words after four blanks, and the
+    row goes on under its words, so that no word passes the width and no row is one word to a line. A row of the
+    same list that fits its column keeps it, and a list whose widest name passes the width by itself has no
+    column in any row. Where a row takes as many lines either way, the width alone decides: a row whose second
+    line would pass the width in its column by one leaves the column, and keeps it on a terminal that is one
+    column wider. The plain form breaks such a list as the drawn form does on a terminal of 80 columns."""
+    synced = [
+        ("the product 1-work", "4 issues"),
+        ("the project 4-parser-rewrite", "3 issues on its board, synced by parser-rewrite"),
+        ("the project 6-docs-site", "1 issue on its board, synced by the-site-of-the-documents"),
+        (syncsetup.FILES, ""),
+    ]
+    long_name = "9-rewrite-the-parser-so-that-it-reads-every-dialect-there-is"
+    named = [("the product 1-work", "4 issues"), (f"the project {long_name}", "3 issues on its board, synced by parser-rewrite"), (syncsetup.FILES, "")]
+    tied = [("the product 12-a-product-with-a-long-name", "12 issues"), ("the project 4-parser-rewrite", "3 issues on its board, synced by parser-rewrite"), (syncsetup.FILES, "")]
+
+    drawn(look, columns=60).listing("What on this machine?", synced, 1)
+    at_60 = capsys.readouterr().out
+    drawn(look, columns=57).listing("What on this machine?", tied, None)
+    at_57 = capsys.readouterr().out
+    drawn(look, columns=58).listing("What on this machine?", tied, None)
+    at_58 = capsys.readouterr().out
+    drawn(look, columns=44).listing("What on this machine?", synced, None)
+    at_44 = capsys.readouterr().out
+    drawn(look).listing("What on this machine?", named, 0)
+    at_80 = capsys.readouterr().out
+    syncsetup.Plain().listing("What on this machine?", named, None)
+    plain = capsys.readouterr().out
+
+    assert at_60.splitlines()[-6:] == [
+        "    1  the product 1-work              4 issues",
+        look.of("  › 2  the project 4-parser-rewrite    3 issues on its"),
+        "       board, synced by parser-rewrite",
+        "    3  the project 6-docs-site    1 issue on its board,",
+        "       synced by the-site-of-the-documents",
+        "    4  a folder of Markdown files",
+    ]
+    assert at_44.splitlines()[-8:] == [
+        "    1  the product 1-work    4 issues",
+        "    2  the project 4-parser-rewrite    3",
+        "       issues on its board, synced by",
+        "       parser-rewrite",
+        "    3  the project 6-docs-site    1 issue on",
+        "       its board, synced by",
+        "       the-site-of-the-documents",
+        "    4  a folder of Markdown files",
+    ]
+    below = [f"    2  the project {long_name}", "       3 issues on its board, synced by parser-rewrite", "    3  a folder of Markdown files"]
+    assert at_80.splitlines()[1:] == [look.of("  › 1  the product 1-work    4 issues"), *below]
+    assert plain.splitlines()[1:] == ["    1  the product 1-work    4 issues", *below]
+    rest = ["    2  the project 4-parser-rewrite    3 issues on its", "       board, synced by parser-rewrite", "    3  a folder of Markdown files"]
+    assert at_57.splitlines()[-5:] == ["    1  the product 12-a-product-with-a-long-name    12", "       issues", *rest]
+    assert at_58.splitlines()[-5:] == ["    1  the product 12-a-product-with-a-long-name    12", f"{' ' * 52}issues", *rest]
+    sizes = ((at_60, 60), (at_57, 57), (at_58, 58), (at_44, 44), (at_80, 80), (plain, 80))
+    assert [max(len(line) for line in out.splitlines()) <= width for out, width in sizes] == [True] * 6
+
+
+@BOTH
 def test_of_what_is_typed_at_a_list_the_end_is_shown_where_it_is_wider_than_the_line(look):
     """What is typed at a list is shown whole while it fits the line. Of a wider text the end is shown, where the
     user types and erases, with the cut of the set before it, in no more columns than the line has: so the number
@@ -559,6 +654,48 @@ def test_a_result_a_warning_and_a_refusal_start_with_their_markers(capsys, look)
         "  From here:\n"
         "    coduck gh sync run the-split-view     one sync run, when you want one\n"
     )
+
+
+@BOTH
+def test_a_line_of_the_report_of_the_first_sync_run_that_is_wider_than_the_terminal_is_broken_at_a_blank(capsys, look):
+    """Rule 927: where the first sync run left something to settle, setup prints its report as coduck gh sync run
+    prints it. The drawn form breaks each line of it that is wider than the terminal at a blank and sets what
+    follows in under it, four columns further than the line, so that the terminal cuts no word; the blanks
+    between the columns of a line stay. A line that fits stays as it is, and so does a word that is wider than
+    the terminal, as the path of a folder. The plain form prints every line as it is."""
+    folder = "/home/ada/.local/state/coduck/gh-sync/open/a-sync-config-with-a-name-that-is-rather-long"
+    lines = [
+        "sync run 4 of parser-rewrite",
+        "  pushed             1-fold-accents  acme/work#141  state: Backlog to Todo",
+        "  pushed             2-sort-by-date  acme/work#142  state: Backlog to In progress",
+        "  pulled             project:4-parser-rewrite  acme/work#128  twin: none to acme/work#128",
+        "2 open items:",
+        f"folder: {folder}",
+        "Something is left: this sync run ends with 3.",
+    ]
+
+    drawn(look).report(lines)
+    at_80 = capsys.readouterr().out
+    drawn(look, columns=60).report(lines[:2])
+    at_60 = capsys.readouterr().out
+    drawn(look, columns=200).report(lines)
+    at_200 = capsys.readouterr().out
+    syncsetup.Plain().report(lines)
+    plain = capsys.readouterr().out
+
+    assert at_80.splitlines() == [
+        *lines[:2],
+        "  pushed             2-sort-by-date  acme/work#142  state: Backlog to In",
+        "      progress",
+        "  pulled             project:4-parser-rewrite  acme/work#128  twin: none to",
+        "      acme/work#128",
+        "2 open items:",
+        "folder:",
+        f"    {folder}",
+        "Something is left: this sync run ends with 3.",
+    ]
+    assert at_60.splitlines() == [lines[0], "  pushed             1-fold-accents  acme/work#141  state:", "      Backlog to Todo"]
+    assert (at_200.splitlines(), plain.splitlines()) == (lines, lines)
 
 
 WIDE = "acme/a-repository-whose-name-is-wider-than-the-text-of-a-line-of-the-summary"
@@ -955,6 +1092,45 @@ def test_the_return_key_keeps_the_row_of_a_line_that_holds_and_a_row_that_is_nam
     assert ran.status == 1 and ran.screen.count("› 1\n? Which issues? Now: every issue.") == 3
 
 
+def test_the_mark_moves_over_a_row_of_several_lines_and_stands_at_its_first_line(sync, isolated, terminal):
+    """Rules 934 and 936: a row that the form broke takes several lines of the terminal, and the mark stands at
+    its first line. The arrow keys move the mark onto such a row and away from it in place: each row is drawn
+    where it stands, with every line of the marked row in its colour, and the cursor comes back to where the
+    user types. The return key takes the row."""
+    gs.seeded(isolated)
+    sync.github.repo(su.LONG_REPO)
+    setup = terminal(su.LONG_REPO, "-p", PRODUCT)
+    rows = [
+        "    1  on both sides",
+        f"    2  on GitHub alone: its issues come in, and none of {PRODUCT} goes out",
+        "    3  in CoDuck alone: its issues go out, and none of",
+        f"       {su.LONG_REPO} comes in",
+    ]
+
+    def listed(mark: int) -> str:
+        return "? 3 Where are issues picked for the sync?  (↑ ↓ and Enter, or a number)\n" + "".join(f"{f'  › {row[4:]}' if at == mark else row}\n" for at, row in enumerate(rows)) + "›"
+
+    setup.asked("? Set it up? [Y/n] ")
+    setup.type("3\n")
+    setup.asked("› ", "Where are issues picked for the sync?")
+    at_the_first = shown(setup.written())
+    setup.type(DOWN + DOWN)
+    setup.shows("  › 3  in CoDuck alone: its issues go out, and none of")
+    at_the_third = shown(setup.written())
+    setup.type(DOWN + UP)
+    setup.shows(f"  › 2  on GitHub alone: its issues come in, and none of {PRODUCT} goes out")
+    at_the_second = shown(setup.written())
+    setup.type(DOWN + "\n")
+    setup.asked("› ", "Which issues? Now:")
+    setup.type(INTERRUPT)
+    ran = setup.ended()
+
+    assert [at_the_first.endswith(listed(0)), at_the_third.endswith(listed(2)), at_the_second.endswith(listed(1))] == [True, True, True]
+    assert ran.status == 1 and listed(2) + " 3\n? Which issues? Now:" in ran.screen
+    assert f"{CYAN}  › {rows[2][4:]}{OFF}" in ran.written and f"{CYAN}{rows[3]}{OFF}" in ran.written
+    assert CODES.sub("", ran.written).count("Where are issues picked for the sync?") == 1
+
+
 def test_an_address_that_is_wider_than_the_line_is_taken_whole_at_a_list(sync, isolated, terminal):
     """The list of where a project goes on GitHub takes an address, which a person pastes. What is typed at a list
     is drawn anew at each key, which a line that the terminal breaks cannot be: of an address that is wider than
@@ -1008,6 +1184,35 @@ def test_a_list_that_is_answered_by_a_line_shows_the_number_of_the_row_that_the_
     rows = f"  › 1  the product {PRODUCT}    4 issues\n    2  a new product\n    3  a folder of Markdown files, outside CoDuck\n"
     assert (ran.status, at_the_list) == (1, setup.before)
     assert f"? Where do its issues go in CoDuck?  (a number, or Enter for 1)\n{rows}›{typed}\n{then}" in ran.screen
+
+
+def test_the_report_of_a_first_sync_run_that_leaves_something_is_broken_at_blanks_at_a_terminal(sync, isolated, terminal):
+    """Rule 927: at a terminal, where the first sync run left open items and setup prints its report, each line of
+    the report that is wider than the terminal is broken at a blank and set in, so that the terminal cuts no
+    word: but for a word that is wider than the terminal by itself, as the path of the folder of open items, the
+    terminal shows what a much wider one would. Setup ends with the exit status of the run."""
+    su.design(isolated, sync)
+    setup = terminal()
+
+    setup.asked("› ", "What do you want to sync?")
+    setup.type("\n")
+    setup.asked("› ", "What on this machine?")
+    setup.type("4\n")
+    setup.asked("› ", "Where on GitHub does it go?")
+    setup.type(f"{EPIC}\n")
+    setup.asked("? Set it up? [Y/n] ")
+    setup.type("\n")
+    setup.asked("? Run it now? [y/N] ")
+    setup.type("y\n")
+    ran = setup.ended()
+
+    report = ran.screen.partition("sync run ")[2]
+    wider = [line for line in shown(ran.written, 1000).partition("sync run ")[2].splitlines() if len(line) > 80]
+    assert ran.status == 3 and report.rstrip().endswith("Something is left: this sync run ends with 3.")
+    assert "  pushed             2-sort-by-date  acme/work#142  state: Backlog to In\n      progress\n" in report
+    assert "  pulled             project:4-parser-rewrite  acme/work#128  twin: none to\n      acme/work#128\n" in report
+    assert "  pushed             1-fold-accents  acme/work#141  state: Backlog to Todo\n  pushed " in report
+    assert [line.strip().count(" ") for line in wider] == [0] * len(wider)
 
 
 def test_the_line_of_progress_becomes_the_line_of_what_was_read_and_leaves_no_frame(sync, isolated, terminal):

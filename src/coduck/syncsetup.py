@@ -157,6 +157,8 @@ PLAINLY = {syncvalues.OPEN: "open", syncvalues.COMPLETED: "closed as completed",
 PICKED = "Where are issues picked for the sync?"
 PICKS = ("both", "github", "local")
 STAY_EQUAL = "those on both sides stay equal both ways"
+# Rule 929: what line 4 says of a new issue on GitHub that does not get a label by which issues are picked there.
+STAYS_SYNCED = "; a new issue stays synced without {}"
 # Rule 929: what line 4 asks for each side on which the sync config creates issues, which is written as `create_with`.
 EACH_GETS = "What does each new {what} get? A label, or several with commas; none for nothing."
 # Rule 929: where a project of CoDuck goes on GitHub: the two rows of its list, and the questions of a new issue.
@@ -167,6 +169,8 @@ EPIC = "Paste the address of an issue (its epic) or of a GitHub Project."
 UNDER = "Under which issue is the new one created? Paste its address"
 CREATED_IN = "In which repository is it created? Paste its address."
 AN_ISSUE_ABOVE = "Paste the address of an issue, as OWNER/NAME#N."
+# Rule 808: what setup says where it goes on as the replacement of a sync config, with what that one does.
+REPLACES = "Setup goes on as the replacement of {other}, which {does}: after your yes {other} is retired, and the new sync config goes on from where it read GitHub."
 # Rule 929: the line of the summary that holds what a check of a registration is about (`syncrun.about`).
 LINE_OF = {"github": 1, "local": 2, "filter": 3, "new": 4, "values": 5, "name": 6, "login": 7}
 # Rule 932: the arguments that say where it lands, each with its option and with what it names.
@@ -201,6 +205,11 @@ def counted(found: int, one: str, many: str | None = None, none: str = "") -> st
 
 def joined(names: Sequence[str], word: str = "and") -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {word} {names[-1]}"
+
+
+def labelled(labels: Sequence[str]) -> str:
+    """Labels as a part of a sentence, as the label Python and the labels bug and ui."""
+    return f"the label{'s' if len(labels) > 1 else ''} {joined(list(labels))}"
 
 
 def cut(title: str, sign: str = "...") -> str:
@@ -347,8 +356,8 @@ class Thing:
     repository carry the labels, its issues by repository, and the sub-issues of an issue as they were read.
     Rule 929: the kind `new` is an issue that no address names, since the sync creates it from a project of CoDuck:
     its address is the repository in which it is created, its title that of the project, `under` the issue under
-    which it is created, nothing for none, and `stated` whether the user named that repository, which is then
-    written beside the issue."""
+    which it is created, nothing for none, `under_closed` whether that issue was closed when it was read, and
+    `stated` whether the user named that repository, which is then written beside the issue."""
 
     kind: str
     address: str
@@ -364,6 +373,7 @@ class Thing:
     children: tuple[syncplan.Remote, ...] = ()
     under: str = ""
     stated: bool = False
+    under_closed: bool = False
 
     @property
     def repo(self) -> str:
@@ -499,12 +509,27 @@ def named(answer: str) -> Thing:
 # ==== the one part that prints the lines of setup and reads the answers, in its two forms
 
 
-def numbered(rows: Sequence[tuple[str, str]]) -> list[str]:
-    """The rows of a list as both forms print them: each numbered from 1, with what stands beside it in one
-    column, after the widest row that has something beside it."""
-    width = max((len(label) for label, beside in rows if beside), default=0)
+def numbered(rows: Sequence[tuple[str, str]], width: int = WIDE) -> list[list[str]]:
+    """Rules 927 and 934: the rows of a list as both forms print them, each as its lines: numbered from 1, with
+    what stands beside it in one column, after the widest row that has something beside it. A row that would pass
+    the width, `WIDE` columns or those of a narrower terminal, is broken at a blank: what stands beside it goes
+    on under where that starts, and a row with nothing beside it under its words. Where a row would pass the
+    width in that column, or take more lines than without it, as on a narrow terminal and beside a long name, the
+    row has no column: what stands beside it follows its words after four blanks, and the row goes on under its
+    words."""
+    across = max((len(label) for label, beside in rows if beside), default=0)
     digits = len(str(len(rows)))
-    return [f"    {at:>{digits}}  {label.ljust(width)}    {beside}" if beside else f"    {at:>{digits}}  {label}" for at, (label, beside) in enumerate(rows, start=1)]
+    found = []
+    for at, (label, beside) in enumerate(rows, start=1):
+        first = f"    {at:>{digits}}  "
+        lines = wrapped(f"{label}    {beside}" if beside else label, width, first, " " * len(first))
+        if beside:
+            column = f"{first}{label.ljust(across)}    "
+            beside_it = wrapped(beside, width, column, " " * len(column))
+            if len(beside_it) <= len(lines) and all(len(line) <= width for line in beside_it):
+                lines = beside_it
+        found.append(lines)
+    return found
 
 
 def hinted(marked: int | None, also: str = "") -> str:
@@ -605,6 +630,10 @@ class Plain:
     def refusal(self, text: str) -> None:
         self.lines(f"not taken: {text}")
 
+    def report(self, lines: Sequence[str]) -> None:
+        """Rule 927: the report of the first sync run, as coduck gh sync run prints it."""
+        self.shown(lines)
+
     def progress(self, text: str) -> None:
         self.lines(f"{text} ...")
         sys.stdout.flush()
@@ -615,11 +644,12 @@ class Plain:
 
     def listing(self, text: str, rows: Sequence[tuple[str, str]], marked: int | None, also: str = "") -> None:
         """A question with its rows, each numbered from 1 with what stands beside it in one column, after the widest
-        row that has something beside it. The plain form draws no mark, so the question names the marked row.
-        `also` is what the list takes beside a row, as an address."""
+        row that has something beside it, and broken at a blank where it would pass `WIDE` columns (`numbered`).
+        The plain form draws no mark, so the question names the marked row. `also` is what the list takes beside
+        a row, as an address."""
         hint = hinted(marked, also)
         self.lines(f"{text}  {hint}" if len(text) + len(hint) + 2 <= WIDTH else f"{text} {hint}", "", "  ")
-        self.shown(numbered(rows))
+        self.shown([line for row in numbered(rows) for line in row])
 
     def summary(self, lines: Sequence[tuple[int, str, str, bool]], run: Sequence[str], below: str) -> None:
         """Rule 929: the summary: its numbered lines, each with a star after its number where it was changed, then
@@ -660,15 +690,15 @@ class Drawn(Plain):
     can show them: a banner, a marker in column 1 and all else indented, the summary between rules, one line of
     progress that a thread turns, and a list whose mark the arrow keys move in place. It asks and writes nothing
     that the plain form does not. `half` says that the cursor stands behind a question or a prompt, not at the
-    start of a line; `listed` holds the rows of the list that is asked, `mark` the place of its marked row,
-    `start` the place that the mark had when the list was drawn, and `below` how many lines of the terminal
-    were printed under it; `turns` says that the line of progress is on the terminal, and `turning` is the
-    thread that draws its frames. The size of the terminal is asked at each use, unless one was given."""
+    start of a line; `listed` holds the rows of the list that is asked, each as its lines, `mark` the place of
+    its marked row, `start` the place that the mark had when the list was drawn, and `below` how many lines of
+    the terminal were printed under it; `turns` says that the line of progress is on the terminal, and `turning`
+    is the thread that draws its frames. The size of the terminal is asked at each use, unless one was given."""
 
     def __init__(self, signs: Signs = UTF8, colour: bool = True, size: tuple[int, int] | None = None) -> None:
         self.signs, self.colour, self.fixed = signs, colour, size
         self.half = False
-        self.listed: list[str] = []
+        self.listed: list[list[str]] = []
         self.mark: int | None = None
         self.start: int | None = None
         self.below = 0
@@ -693,6 +723,10 @@ class Drawn(Plain):
         one."""
         columns = self.size()[0]
         return sum(max(1, -(-cells(STYLE.sub("", line)) // columns)) for line in lines)
+
+    def rows_tall(self, rows: Sequence[Sequence[str]]) -> int:
+        """How many lines of the terminal the rows of a list take, each with every line of it."""
+        return self.tall([line for row in rows for line in row])
 
     def styled(self, text: str, *codes: str) -> str:
         """Rule 937: a text in a colour or a weight, where the form has colour."""
@@ -749,6 +783,21 @@ class Drawn(Plain):
     def shown(self, lines: Sequence[str]) -> None:
         self.printed(lines)
 
+    def report(self, lines: Sequence[str]) -> None:
+        """Rule 927: the report of the first sync run, as coduck gh sync run prints it, but that a line which is
+        wider than the terminal is broken at a blank, with what follows set in four columns further than the
+        line, so that the terminal cuts no word. The blanks between the columns of a line stay, and a word that
+        is wider than the terminal by itself, as a path, stays whole."""
+        columns = self.size()[0]
+        broken: list[str] = []
+        for line in lines:
+            indent = line[: len(line) - len(line.lstrip(" "))]
+            if cells(line) <= columns:
+                broken.append(line)
+            else:
+                broken += textwrap.wrap(line.strip(" "), columns, initial_indent=indent, subsequent_indent=f"{indent}    ", break_long_words=False, break_on_hyphens=False)
+        self.printed(broken)
+
     def result(self, text: str) -> None:
         self.marked(self.signs.done, GREEN, text)
 
@@ -797,23 +846,27 @@ class Drawn(Plain):
         self.put(f"{lines[0]} ")
         self.half = True
 
-    def row(self, at: int) -> str:
-        """Rule 934: a row of the list that is asked, with the mark in the place of a blank where it is the
-        marked row."""
-        return self.styled(f"  {self.signs.prompt} {self.listed[at][4:]}", CYAN) if at == self.mark else self.listed[at]
+    def row(self, at: int) -> list[str]:
+        """Rule 934: the lines of a row of the list that is asked: where it is the marked row, with the mark in
+        the place of a blank of its first line, and every line of it in the colour of the mark."""
+        lines = self.listed[at]
+        if at != self.mark:
+            return lines
+        return [self.styled(f"  {self.signs.prompt} {lines[0][4:]}", CYAN), *(self.styled(line, CYAN) for line in lines[1:])]
 
     def listing(self, text: str, rows: Sequence[tuple[str, str]], marked: int | None, also: str = "") -> None:
-        """Rules 934 and 936: a question with its rows, the marked row with the mark. The question names the
-        keys of a list, and what the list takes beside a row, as an address, unless the terminal has too few lines
-        to show the list whole above the line where the user types: the mark cannot move then, and the question
-        says what the plain form says."""
-        self.listed, self.mark, self.start = numbered(rows), marked, marked
-        hint = f"({self.signs.keys} and Enter, {f'a number, or {also}' if also else 'or a number'})" if self.tall(self.listed) < self.size()[1] else hinted(marked, also)
+        """Rules 934 and 936: a question with its rows, the marked row with the mark, and a row that would pass
+        `WIDE` columns, or those of a narrower terminal, broken at a blank (`numbered`). The question names the
+        keys of a list, and what the list takes beside a row, as an address, unless the terminal has too few
+        lines to show the list whole above the line where the user types: the mark cannot move then, and the
+        question says what the plain form says."""
+        self.listed, self.mark, self.start = numbered(rows, self.width() + 2), marked, marked
+        hint = f"({self.signs.keys} and Enter, {f'a number, or {also}' if also else 'or a number'})" if self.rows_tall(self.listed) < self.size()[1] else hinted(marked, also)
         width = self.width() - 2
         asked = wrapped(f"{text}{'  ' if len(text) + len(hint) + 2 <= width else ' '}{hint.replace(' ', NO_BREAK)}", width)
         words = asked[-1][: len(asked[-1]) - len(hint)]
         asked = [*(self.styled(line, BOLD) for line in asked[:-1]), f"{self.styled(words.rstrip(), BOLD)}{words[len(words.rstrip()) :]}{self.styled(hint, DIM)}"]
-        self.printed([f"{self.styled('?', CYAN)} {asked[0]}", *(f"  {line}" for line in asked[1:]), *(self.row(at) for at in range(len(self.listed)))])
+        self.printed([f"{self.styled('?', CYAN)} {asked[0]}", *(f"  {line}" for line in asked[1:]), *(line for at in range(len(self.listed)) for line in self.row(at))])
         self.below = 0
 
     def ruled(self, at: int, heading: str) -> str:
@@ -849,7 +902,7 @@ class Drawn(Plain):
         written where the user types, as `keyed` shows it, so that no prompt stays alone under the list, and
         which is handed over as `keyed` hands it over."""
         self.still()
-        if self.listed and self.below + self.tall(self.listed) < self.size()[1]:
+        if self.listed and self.below + self.rows_tall(self.listed) < self.size()[1]:
             return self.keyed()
         prompt = f"{self.styled(self.signs.prompt, CYAN)} "
         if not self.half:
@@ -960,7 +1013,7 @@ class Drawn(Plain):
     def marks(self, key: str) -> None:
         """Rule 936: moves the mark of the list one row up or down, from no row to the last or to the first, and
         leaves it where it is at either end. The row it left and the row it came to are drawn again where they
-        stand, and the cursor comes back to where it was."""
+        stand, each line of a row that takes several, and the cursor comes back to where it was."""
         last = len(self.listed) - 1
         if key == UP:
             to = last if self.mark is None else max(0, self.mark - 1)
@@ -969,7 +1022,15 @@ class Drawn(Plain):
         if to == self.mark:
             return
         was, self.mark = self.mark, to
-        self.put("".join(f"\x1b7\r\x1b[{self.below + self.tall(self.listed[at:])}A{self.row(at)}\x1b8" for at in (was, to) if at is not None))
+        drawn = ""
+        for at in (was, to):
+            if at is None:
+                continue
+            up = self.below + self.rows_tall(self.listed[at:])
+            for line in self.row(at):
+                drawn += f"\x1b7\r\x1b[{up}A{line}\x1b8"
+                up -= self.tall([line])
+        self.put(drawn)
 
 
 def chosen() -> Plain:
@@ -1032,6 +1093,8 @@ class Setup:
         self.typed_name = False
         self.copy: Path | None = None
         self.replaces: str | None = None
+        # The sync config that setup said it goes on as the replacement of when the row of a new issue was picked.
+        self.said_replacing: str | None = None
         self.changed: set[int] = set()
         self.refused: tuple[int | None, str] | None = None
         self.notice: tuple[int | None, str] | None = None
@@ -1725,13 +1788,18 @@ class Setup:
         on GitHub it goes: a question for the address of a repository for a product, and of a repository or a
         GitHub Project for files; for a project a list, which takes the address of an issue or of a GitHub Project
         and has a row for a new issue that the sync creates from the project (`goes_to`). A project whose twin
-        field names an issue or a GitHub Project goes there, which setup says and does not ask."""
+        field names an issue or a GitHub Project goes there, which setup says and does not ask. The row of a
+        project that a sync config syncs names that sync config: one that pairs it with an issue or a GitHub
+        Project, and one that is to create its issue."""
         why = self.readable()
         rows: list[tuple[tuple[str, str], tuple[str, str]]] = []
         if why is None:
             counts = self.issue_counts()
             rows += [(("product", product), (f"the product {product}", counted(counts[product], "issue"))) for product in sorted(self.coduck().things["product"], key=issues.order)]
-            rows += [(("project", project), (f"the project {project}", counted(len(self.on_board(project)), "issue") + " on its board")) for project in self.open_projects()]
+            others = self.others()
+            for project in self.open_projects():
+                synced = [name for name, other in others if other.root == "project" and other.project == project]
+                rows.append((("project", project), (f"the project {project}", counted(len(self.on_board(project)), "issue") + " on its board" + (f", synced by {joined(synced)}" if synced else ""))))
         rows.append((("files", ""), (FILES, "")))
         keys = [key for key, _ in rows]
         if len(rows) == 1:
@@ -1780,29 +1848,42 @@ class Setup:
         if kind == "project":
             self.takes_the_place(name)
 
-    def takes_the_place(self, project: str) -> None:
-        """Rule 808: from this machine, the sync config that syncs the project with the same thing already, which
-        setup goes on as the replacement of: one that pairs it with the issue or the GitHub Project of the address,
-        and for a new issue one that creates the issue of the project, which has none yet."""
+    def replaced(self, project: str, new: bool) -> tuple[str, str] | None:
+        """Rule 808: from this machine, the sync config that syncs the project with the same thing already, with
+        what it does: for a new issue one that creates the issue of the project, which has none yet, and else one
+        that pairs it with the issue or the GitHub Project of the address. None where there is none."""
         thing = self.thing
-        assert thing is not None
         for other, config in self.others():
             if config.project != project:
                 continue
-            if thing.kind == "new":
+            if new:
                 same, does = syncplan.awaits_parent(config), f"creates a new issue for {project} already"
             else:
-                same, does = config.github_root is not None and syncgithub.same_place(str(config.github_root), thing.address), "syncs the two already"
+                same, does = thing is not None and config.github_root is not None and syncgithub.same_place(str(config.github_root), thing.address), "syncs the two already"
             if same:
-                self.replaces = other
-                self.form.warning(f"Setup goes on as the replacement of {other}, which {does}: after your yes {other} is retired, and the new sync config goes on from where it read GitHub.")
-                return
+                return other, does
+        return None
+
+    def takes_the_place(self, project: str) -> None:
+        """Rule 808: from this machine, once the side of GitHub is known, setup goes on as the replacement of the
+        sync config that syncs the project with the same thing already (`replaced`), which a warning says, unless
+        it said so when the row of a new issue was picked (`goes_to`)."""
+        thing = self.thing
+        assert thing is not None
+        found = self.replaced(project, thing.kind == "new")
+        said, self.said_replacing = self.said_replacing, None
+        if found is not None:
+            self.replaces = found[0]
+            if found[0] != said:
+                self.form.warning(REPLACES.format(other=found[0], does=found[1]))
 
     def goes_to(self, project: str, again: bool = False) -> bool:
         """Rule 929: where on GitHub a project of CoDuck goes whose twin field is empty, one list: to an issue that
         is there or to a GitHub Project, whose address the list takes, or to a new issue, which the sync creates
         from the project. Line 1 asks it again, with what the line holds as the marked row, which the return key
-        keeps. Whether the side of GitHub changed."""
+        keeps. Where a sync config creates the issue of the project and has none yet, a new issue is the same
+        thing, so the warning that setup goes on as its replacement comes once that row is picked, before the
+        questions of the new issue. Whether the side of GitHub changed."""
         was = self.thing
         kinds = ("issue", "project")
         pasted: list[str] = []
@@ -1815,7 +1896,11 @@ class Setup:
         marked = None if was is None else int(was.kind == "new")
         at = self.picked(f"{'1 ' if again else ''}{GOES_TO}", [(THERE, ""), (NEW_ISSUE, "")], marked, address, given="2" if "under" in self.given else None, also="an address")
         if at == 1:
-            return self.new_issue(project)
+            found = self.replaced(project, True)
+            if found is not None and found[0] != self.replaces:
+                self.said_replacing = found[0]
+                self.form.warning(REPLACES.format(other=found[0], does=found[1]))
+            return self.new_issue(project) or self.said_replacing is not None
         if pasted:
             return True
         if was is not None and was.kind != "new":
@@ -1827,10 +1912,14 @@ class Setup:
         """Rule 929: a new issue that the sync creates from the project: the issue under which it is created, the
         return key for none, and after none the repository in which it is created, which is else that of the issue
         above it. Line 1 asks both with what they hold: the return key keeps it, none takes the issue above it
-        away, and a repository that is typed is written beside the issue. -u answers the first of the two. Whether
-        the side of GitHub changed."""
+        away, and a repository that is typed is written beside the issue. -u answers the first of the two. An
+        issue above that is closed is taken, with a warning that says so. Where the repository is asked for
+        under no issue, its default is the one in which the other sync configs of the product create twins
+        (`creates_in`); the return key takes it without naming it, so that an issue above which line 1 names
+        later gives its own repository. Whether the side of GitHub changed."""
         was = self.thing if self.thing is not None and self.thing.kind == "new" else None
         title = self.coduck().things["project"][project].title
+        closed: dict[str, bool] = {}
 
         def above(answer: str) -> str | None:
             if not answer:
@@ -1841,6 +1930,9 @@ class Setup:
             if thing.kind not in ("issue", "pull"):
                 raise Again(AN_ISSUE_ABOVE)
             self.taken(thing, AN_ISSUE_ABOVE)
+            closed[thing.address] = thing.closed
+            if thing.closed:
+                self.form.warning(f"{thing.address} is closed: the new issue is created under it all the same.")
             if not self.seen[thing.repo].private:
                 self.form.warning(f"{thing.repo} is public: anyone can read what a sync writes there.")
             return thing.address
@@ -1848,9 +1940,13 @@ class Setup:
         ask = f"{UNDER}; Enter for none." if was is None else f"{UNDER}; Enter keeps {was.under or 'none'}, and none creates it under no issue."
         found = self.question(ask, above, given=self.given.pop("under", None))
         under = (was.under if was is not None else "") if found is None else found
+        shut = (was is not None and was.under_closed) if found is None else closed.get(found, False)
         home = syncplan.repository(under) if under else ""
-        if was is None:
-            repo, stated = (home, False) if under else (self.question(CREATED_IN, self.another_repository), True)
+        if was is None and under:
+            repo, stated = home, False
+        elif was is None:
+            default = self.creates_in(project)
+            repo, stated = self.question(f"{CREATED_IN}{f' [{default}]' if default else ''}", lambda answer: (self.another_repository(answer or default), bool(answer)))
         else:
             held, keeps = (was.address, True) if was.stated or not under else (home, False)
 
@@ -1864,12 +1960,30 @@ class Setup:
                 return self.another_repository(answer), True
 
             repo, stated = self.question(f"{CREATED_IN} [{held}]", created_in)
-        thing = Thing("new", repo, title=title, under=under, stated=stated)
+        thing = Thing("new", repo, title=title, under=under, stated=stated, under_closed=shut)
         if was is not None and thing.names == was.names:
+            was.under_closed = shut
             return False
         self.thing = thing
         self.starts(thing)
         return True
+
+    def creates_in(self, project: str) -> str:
+        """Rule 929: the repository in which the other sync configs of the product that a project is about create
+        twins, where they name one: the product syncs of that product and the project syncs of its projects, but
+        for one that selects issues on GitHub alone, which creates no twin. Nothing where there is none, and
+        where they name several."""
+        held = self.coduck().things["project"]
+        product = held[project].value("product")
+
+        def about(other: Config) -> object:
+            if other.root == "product":
+                return other.product
+            found = held.get(str(other.project))
+            return None if found is None or not found.usable else found.value("product")
+
+        repos = {other.create_repo.casefold(): other.create_repo for _, other in self.others() if other.select != "github" and about(other) == product}
+        return next(iter(repos.values())) if len(repos) == 1 else ""
 
     def settled(self) -> None:
         """Both sides are known: the side of GitHub enters the sync config with the labels of the address as its
@@ -2240,7 +2354,8 @@ class Setup:
             labels = config.create_with["github"]
             words = f"the label{'s' if len(labels) > 1 else ''} {joined(list(labels))}" if labels else ""
             gets = f"with the brief as text{f' and {words}' if words else ''}" if "text" in config.fields else f"without a text{f', with {words}' if words else ''}"
-            return f'a new issue "{self.form.cut(thing.title)}", which the first sync run creates in {thing.address}{thing.above or ", under no issue"}, {gets}'
+            closed = ", which is closed" if thing.under and thing.under_closed else ""
+            return f'a new issue "{self.form.cut(thing.title)}", which the first sync run creates in {thing.address}{thing.above or ", under no issue"}{closed}, {gets}'
         return f"the repository {thing.address}, {'private' if self.seen[thing.address].private else 'public'}, {counted(thing.total, 'issue', none=' yet')}"
 
     def in_coduck(self, config: Config) -> str:
@@ -2376,13 +2491,14 @@ class Setup:
         issues are created on both sides and a new issue on GitHub gets no label, the line says of the labels that
         the GitHub filter names what is true of a new issue there: it carries the labels that its issue has on this
         side, and those of the filter are not added to it; where the labels are not kept equal, it comes without
-        any."""
+        any. Where issues are created on both sides and a new issue there does not get a label that the GitHub
+        filter asks for (`unpicked`), with no label or with others, one clause says that it stays synced without
+        that label, and names the label where the line did not yet; where issues are picked in CoDuck alone the
+        line has no such clause, since no issue is picked by a label there."""
         thing = self.thing
         assert thing is not None
         files, picked = self.store == "files", config.select
-
-        def each(labels: Sequence[str]) -> str:
-            return f"the label{'s' if len(labels) > 1 else ''} {joined(list(labels))}"
+        each = labelled
 
         there, here = (f", each with {each(config.create_with[side])}" if config.create_with[side] else "" for side in ("github", "local"))
         moves = f"; a file whose issue leaves the GitHub Project moves to {self.local['archive']}" if "archive" in self.local else ""
@@ -2394,12 +2510,12 @@ class Setup:
             return f"only {ours}{since}{here}: issues come in from GitHub and none is created there{but}; {STAY_EQUAL}{moves}"
         if picked == "local":
             return f"only on GitHub, in {config.create_repo}{under}{there}: issues go out from {'the files' if files else 'CoDuck'} and none is created here; {STAY_EQUAL}{moves}"
-        named_labels = self.remote.get("filters", {}).get("labels")
-        names = list(named_labels.get("all") or named_labels.get("any") or ()) if named_labels and not there else []
-        if names and "labels" in config.fields:
-            there = f", with the labels it has in {'its file' if files else 'CoDuck'}; {joined(names)} {'is' if len(names) == 1 else 'are'} not added"
-        elif names:
-            there = f", without {each(names)}"
+        lacking = self.unpicked(config)
+        if lacking and there:
+            there += STAYS_SYNCED.format(f"{each(lacking)}, by which issues are picked there")
+        elif lacking:
+            without = f", with the labels it has in {'its file' if files else 'CoDuck'}; {joined(lacking)} {'is' if len(lacking) == 1 else 'are'} not added" if "labels" in config.fields else f", without {each(lacking)}"
+            there = without + STAYS_SYNCED.format("it" if len(lacking) == 1 else "them")
         given = bool(config.create_with["github"] or config.create_with["local"])
         if files:
             return f"created on both sides: a file as {self.local['create_in']} for a new issue on GitHub{here}{';' if given else ', and'} on GitHub in {config.create_repo} for a new file{there}{moves}"
@@ -2408,6 +2524,19 @@ class Setup:
         once = "" if "state" in self.local.get("filters", {}) else ", once it is in todo or further"
         comes = f"; one that comes in from GitHub gets {each(config.create_with['local'])}" if here else ""
         return f"created on both sides; one you put on the board goes to {config.create_repo}{under}{once}{there}{comes}"
+
+    def unpicked(self, config: Config) -> list[str]:
+        """Rule 929: the labels that the GitHub filter asks for and that a new issue on GitHub does not get from
+        the sync config (`create_with`): of labels of which an issue must carry all, those that it does not get,
+        and of labels of which it must carry any one, all of them where it gets none. An issue that the sync
+        creates there without them stays synced as a pair, and a search for those labels does not show it. None
+        where the sync config creates no issue on GitHub."""
+        choice = config.github.labels
+        if choice is None or not self.creating_on()[0]:
+            return []
+        given = {syncconfig.folded("labels", label) for label in config.create_with["github"]}
+        missing = [label for label in choice.values if syncconfig.folded("labels", label) not in given]
+        return missing if choice.every or len(missing) == len(choice.values) else []
 
     def possible(self) -> list[str]:
         """The values that a sync of these two sides can keep equal: every sync attribute this version syncs, without
@@ -2506,8 +2635,10 @@ class Setup:
 
     def first_run_lines(self) -> list[str]:
         """Rule 929: below the lines of the summary, what the first sync run would create and leave to settle, with
-        the links of a plan: the page on GitHub first, then the list of CoDuck's page. A line that starts with a
-        blank is printed as it is."""
+        the links of a plan: the page on GitHub first, then the list of CoDuck's page. Where that page is a
+        search for a label that a new issue on GitHub does not get (`unpicked`), a line below it says that it
+        does not show the issues that the sync creates there without the label. A line that starts with a blank
+        is printed as it is."""
         thing = self.thing
         assert thing is not None
         if self.refused is not None:
@@ -2536,9 +2667,14 @@ class Setup:
             lines.append("See them first:")
         if found["github"]:
             address, unsaid = self.page(str(found["github"]))
+            config = self.config()
             lines.append(f"  {address}")
+            first = "the first" if found["local"] else "it"
             if unsaid:
-                lines += wrapped(f"({'the first' if found['local'] else 'it'} also shows issues left out by the rule{'s' if len(unsaid) > 1 else ''} for {joined(unsaid)})", WIDTH - 2, "  ", "   ")
+                lines += wrapped(f"({first} also shows issues left out by the rule{'s' if len(unsaid) > 1 else ''} for {joined(unsaid)})", WIDTH - 2, "  ", "   ")
+            lacking = self.unpicked(config) if config.repo is not None else []
+            if lacking:
+                lines += wrapped(f"({first} does not show the issues that the sync creates there without {labelled(lacking)})", WIDTH - 2, "  ", "   ")
         if found["local"]:
             lines.append(f"  {found['local']}")
             if found["shown_too_many"]:
@@ -2574,14 +2710,12 @@ class Setup:
 
         for choice, ours in ((both.labels, True), (there.labels, False)):
             if choice is not None:
-                found = groups("labels", choice.values, choice.every, ours)
-                said("a label", ["label:" + ",".join(f'"{name}"' for name in group) for group in found] if all(found) else None)
+                said("a label", syncrun.label_words(config, choice, ours))
         if there.author is not None:
             said("an author", [f"author:{there.author[0]}"] if len(there.author) == 1 else None)
         for titles, ours in ((both.milestone, True), (there.milestone, False)):
             if titles is not None:
-                (names,) = groups("milestone", titles, False, ours)
-                said("a milestone", [f'milestone:"{names[0]}"'] if len(names) == 1 else None)
+                said("a milestone", syncrun.milestone_words(config, titles, ours))
         if there.state is not None:
             said("a state", ["is:open"] if self.there_words(dict(self.remote.get("filters", {})))[1] else None)
         if both.state is not None:
@@ -2609,7 +2743,7 @@ class Setup:
             me = syncrun.stands_for(config, syncrun.reviewer_of(config), self.login()) if attribute == "assignees" else None
         except Again:
             return ()
-        return syncvalues.value_map(attribute, config.rows.get(attribute, ()), me=me).githubs_of(name)
+        return syncrun.there_of(config, attribute, name, me)
 
     def last_question(self) -> tuple[str, list[int]]:
         """Rule 929: the last question, whose capital is a no where the repository in which the sync creates issues
@@ -3291,7 +3425,8 @@ class Setup:
         a no where it does, so that the return key never creates an issue there; with -y it is not offered. The
         run is the sync run of coduck gh sync run NAME -y, with the agreement recorded as that command records it.
         Where it left nothing to settle, setup says in one line what it created; where it failed or left open
-        items, it prints the report of the run and ends with its exit status."""
+        items, it prints the report of the run, which the form breaks where a terminal would cut a line
+        (`Plain.report`), and ends with its exit status."""
         if self.unasked:
             self.from_here(False)
             return 0
@@ -3310,7 +3445,7 @@ class Setup:
         status = syncrun.run(self.name, syncrun.Asked("yes"), True, out)
         report = json.loads(out.getvalue())
         if status != 0:
-            self.form.shown(syncplan.report_lines(report, syncrun.status_names()))
+            self.form.report(syncplan.report_lines(report, syncrun.status_names()))
             return status
         self.form.result(self.created(report))
         self.from_here(True)

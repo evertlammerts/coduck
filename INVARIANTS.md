@@ -2960,11 +2960,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   860 px of the card, which a query writes as 858 px, the width inside the card's two borders, a row of one line says
   its labels as their number (`label-count`), its marks as an icon and a number, and its product beside a project as its
   icon, and leaves out the words "no product" of a product that no file holds, which no short line can cut and which the
-  page of the thing says; on a line that is too short it cuts the words of a chip alone, of the project and of a product
-  that stands alone, down to one letter and the ellipsis and whether the builder marked the chip `cut` or not: a line of
-  480 px with two marks and the widest words of a time, as "23 minutes ago", has room for no more, the icon of a product
-  and the number of the labels have no shorter form, and what a line cannot hold even so is clipped at the end
-  of the box of the parts; a row of the Reviews list puts what is new and when on a line of its own under the title
+  page of the thing says; a box of the parts in which nothing shows then, as one that holds those words alone or with
+  the words that nothing is new in a review, leaves the row too, so that no gap stands before the marks and the time,
+  and a new part that a narrow row leaves out is named in that rule; on a line that is too short it cuts the words of a
+  chip alone, of the project and of a product that stands alone, down to one letter and the ellipsis and whether the
+  builder marked the chip `cut` or not: a line of 480 px with two marks and the widest words of a time, as "23 minutes
+  ago", has room for no more, the icon of a product and the number of the labels have no shorter form, and what a line
+  cannot hold even so is clipped at the end of the box of the parts; a row of the Reviews list puts what is new and
+  when on a line of its own under the title
   and keeps every line under it one line, its counts first and its end fading; both cut the words beside a review's
   state of how the code here stands to 12 letters; a row of the list of projects is two lines, the title with the time
   and then its product and labels, the bar and the blocked count, and the row of a file CoDuck cannot read is its

@@ -649,7 +649,7 @@ def test_a_report_lists_a_step_of_a_parent_among_what_was_written_and_names_the_
 
 
 def test_the_report_names_the_parent_of_a_step_of_a_parent_that_failed():
-    """Rule 919: a failure of a step of the parent of a pair names the parent that the step was to link the twin
+    """Rule 921: a failure of a step of the parent of a pair names the parent that the step was to link the twin
     under or to unlink it from, or the local issue whose children it was to change: in `other` of the failure,
     with the local issue and its twin, and in the line of the failure after the sync attribute. The entry of the
     step holds one of the two, and the plan gives the other. The key is not `parent`, which the report holds in

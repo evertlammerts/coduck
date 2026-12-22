@@ -375,7 +375,7 @@ def test_the_document_and_the_lines_of_a_plan_name_each_step_of_what_blocks_a_pa
 
 
 def test_the_last_lines_of_a_plan_count_the_relations_that_a_sync_run_would_change():
-    """Rule 923: a plan whose steps hold steps of a relation between issues, of the parent of a pair or of what
+    """Rule 925: a plan whose steps hold steps of a relation between issues, of the parent of a pair or of what
     blocks one, says in one line how many relations a sync run would change on GitHub and how many locally, each
     such step being one: after the line that counts the issues it would create, which stays as it is, and before
     the one of the comments. A plan with no such step holds no such line."""
@@ -443,7 +443,7 @@ def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
 
 
 def test_the_report_names_the_blocker_of_a_step_of_what_blocks_a_pair_that_failed():
-    """Rule 919: a failure of a step of what blocks a pair is that of one blocker, so the report names it: in
+    """Rule 921: a failure of a step of what blocks a pair is that of one blocker, so the report names it: in
     `other` of the failure, with the local issue of the blocker and its twin, and in the line of the failure
     after the sync attribute. The entry of the step holds one of the two, the twin for a step that writes GitHub
     and the local issue for one that writes locally, and the plan gives the other; a blocker that the plan holds
@@ -485,7 +485,7 @@ def test_the_report_names_the_blocker_of_a_step_of_what_blocks_a_pair_that_faile
 
 
 def test_the_open_item_of_blocked_by_is_listed_once_for_each_blocker_whose_failure_is_kept():
-    """Rule 920: the pair is one open item of `blocked-by`, however many of its blockers failed, and status and
+    """Rule 922: the pair is one open item of `blocked-by`, however many of its blockers failed, and status and
     the file STATUS list it once for each blocker whose failure is kept: `by_blocker` gives the open item with
     that blocker, the words it failed with and the time it failed at, in the order of the names of the blockers.
     An open item of another kind or of another sync attribute, and one of `blocked-by` of which no failure is
@@ -525,7 +525,7 @@ def test_the_open_item_of_blocked_by_is_listed_once_for_each_blocker_whose_failu
 
 
 def test_a_plan_and_a_report_name_the_blockers_of_an_open_item_of_blocked_by():
-    """Rule 920: the pair is one open item of `blocked-by`, however many of its blockers failed, and the document
+    """Rule 922: the pair is one open item of `blocked-by`, however many of its blockers failed, and the document
     of a plan and the report of a sync run name them in it: `blockers`, a list with `local` and `github` for each
     blocker whose failure stays, in the order of their names, which no other open item holds. Their lines hold a
     line for each such blocker, as the file STATUS and status do, under a count that holds the pair once. A

@@ -227,7 +227,7 @@ WHOLE = Selection()
 
 class Refusal(Exception):
     """A request that GitHub refused, with the HTTP status and the words of its answer: a failure that stays until
-    something changes. Rule 922: `stated` says whether its words name that status. GitHub answers a request of
+    something changes. Rule 924: `stated` says whether its words name that status. GitHub answers a request of
     its GraphQL API that it refuses with 200 and an error, and the status of such a refusal is the one its type
     stands for (`REFUSED`), by which the sync judges it as it judges any other: GitHub never gave it, so the
     words of that one refusal name no status, and `GitHub.asked` alone makes it. Every other names its status:
@@ -245,7 +245,7 @@ class Refusal(Exception):
         super().__init__(self.said())
 
     def said(self, who: str = "GitHub", then: str = ":") -> str:
-        """Rule 922: the refusal in words, after who refused: `answered`, the status and what was answered, with
+        """Rule 924: the refusal in words, after who refused: `answered`, the status and what was answered, with
         `then` between the two, and for the refusal of a request that GitHub answered with 200 and an error
         `refused:` and what GitHub said."""
         return f"{who} answered {self.status}{then} {self.answer}" if self.stated else f"{who} refused: {self.answer}"
@@ -475,7 +475,7 @@ class GitHub:
 
     def asked(self, query: str, variables: Mapping[str, object], taken: Sequence[str] = ()) -> dict:
         """One operation of GitHub's GraphQL API: its data, or the failure its errors stand for, but for an error
-        of a type that the caller takes, beside which GitHub gives the data of the rest. Rule 922: such a refusal
+        of a type that the caller takes, beside which GitHub gives the data of the rest. Rule 924: such a refusal
         came with 200, so it holds the status that its type stands for as one that GitHub did not give."""
         answer = self.sent("POST", "graphql", {"query": query, "variables": dict(variables)})
         body = held(answer)

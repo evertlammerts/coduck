@@ -1620,7 +1620,7 @@ def test_a_sync_run_is_refused_where_a_project_it_names_is_gone_or_cannot_be_rea
 
 
 def test_a_sync_run_is_refused_where_github_refuses_the_list_of_the_items(sync, isolated, tmp_path):
-    """Rules 731 and 922, for a project sync: where GitHub refuses the request for the items of the GitHub
+    """Rules 731 and 924, for a project sync: where GitHub refuses the request for the items of the GitHub
     Project, a request of its GraphQL API that it answers with 200 and an error, a plan and a sync run are refused
     with what GitHub said and no status, since GitHub gave none, and nothing is written."""
     store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))

@@ -364,7 +364,7 @@ def test_run_is_refused_while_another_sync_run_goes(sync, isolated, tmp_path):
 
 
 def test_a_look_that_github_refuses_is_refused_in_the_words_of_that_refusal(sync, isolated, tmp_path):
-    """Rules 731 and 922: where GitHub refuses a request of a look after gh reached the repository, a plan and a
+    """Rules 731 and 924: where GitHub refuses a request of a look after gh reached the repository, a plan and a
     sync run are refused with what GitHub said, in the form of that refusal: with the status where GitHub gave
     one, as for the list of the issues, and nothing is written to either side."""
     store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})

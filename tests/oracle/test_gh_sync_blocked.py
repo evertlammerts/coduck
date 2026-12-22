@@ -847,7 +847,7 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
     sync new -r OLD hands those of OLD to the sync config that takes its place, where both sync `blocked-by`: so a
     blocker that a colleague removed on GitHub while OLD synced it is removed locally by the new one, and does not
     come back from the local side, and a failure that stays is no failure anew: it keeps the time at which it
-    failed, which coduck gh sync status gives for its blocker (rule 920), and OLD, which keeps it no more, lists
+    failed, which coduck gh sync status gives for its blocker (rule 922), and OLD, which keeps it no more, lists
     its pair once, with no blocker. Where OLD synced no relation there
     is nothing to hand over: the first sync run of the new one merges each set for the first time, and gives each
     side what either holds."""
@@ -872,7 +872,7 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
         assert handed == ({P: held((C,), (c,)), C: held((X,), (x,)), X: held()}, [False] * 3, [refused(X, C, c, "blocked-by next")])
         assert (of_blockers(found), found["failures"]) == (([], [written(P, p, C, None)]), [])
         assert (blockers_of(store, P), sync.github.blocked_by(p)) == ([], [])
-        # Rule 920: the failure keeps the time at which it failed, and the retired sync config lists its pair once.
+        # Rule 922: the failure keeps the time at which it failed, and the retired sync config lists its pair once.
         of_blocker = {"kind": "failure", "local": X, "github": x, "attribute": "blocked-by", "since": LONG_AGO, "blocker": {"local": C, "github": c}, "answer": f"GitHub refused: {CYCLE}"}
         assert (json.loads(listed.out)["open_items"], anew, [one["at"] for one in syncdb.Db().failures(STORE)]) == ([of_blocker], [of_blocker], [LONG_AGO])
         assert [{key: value for key, value in one.items() if key != "since"} for one in retired] == [{"kind": "failure", "local": X, "github": x, "attribute": "blocked-by"}]
@@ -1026,7 +1026,7 @@ def test_two_blockers_of_one_pair_that_github_refuses_are_two_failures_and_one_o
 
 
 def test_status_and_the_file_of_open_items_name_each_blocker_that_github_refused(sync, isolated, tmp_path):
-    """Rule 920: of three blockers that a local issue got, GitHub refuses two and takes the third. coduck gh sync
+    """Rule 922: of three blockers that a local issue got, GitHub refuses two and takes the third. coduck gh sync
     status lists the failure of each of the two in a line of its own, which names the blocker after the sync
     attribute, by its local issue and its twin, and counts each; with -j each holds `blocker`, with `local` and
     `github`, and `answer`, the words GitHub refused it with, and `since` the time at which that blocker failed.
@@ -1353,7 +1353,7 @@ def test_diff_shows_the_two_sets_and_the_sync_base_of_what_blocks_a_pair(sync, i
 
 
 def test_diff_without_a_sync_attribute_names_the_relations_that_no_sync_run_has_read_yet(sync, isolated, tmp_path):
-    """Rule 921: coduck gh sync diff ISSUE with no sync attribute compares the relations of a pair only where a
+    """Rule 923: coduck gh sync diff ISSUE with no sync attribute compares the relations of a pair only where a
     sync run has read them from GitHub. Where a sync config syncs a relation and none has, as before its first
     sync run, it ends as ever and then says so in one line, in the words that diff ISSUE blocked-by and diff ISSUE
     parent are refused with there: one line for the relations that the same sync configs sync, which names each.
@@ -1403,7 +1403,7 @@ def test_diff_without_a_sync_attribute_names_the_relations_that_no_sync_run_has_
 
 
 def test_a_look_whose_request_for_the_blockers_github_refuses_is_refused_with_no_status(sync, isolated, tmp_path):
-    """Rules 915 and 922: GitHub answers the request of a look for what blocks its twins, a request of its GraphQL
+    """Rules 915 and 924: GitHub answers the request of a look for what blocks its twins, a request of its GraphQL
     API, with 200 and an error where it refuses it. A plan is then refused with what GitHub said and no status,
     since GitHub gave none, and nothing is written."""
     family(sync, isolated, {P: [C]})

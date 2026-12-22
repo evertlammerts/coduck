@@ -1342,7 +1342,7 @@ def test_a_sync_config_that_leaves_the_comments_out_posts_and_reads_nothing(sync
 
 
 def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_its_last_read_of_the_comments(sync, isolated, tmp_path):
-    """Rule 924: what says when the comments of a twin are read is kept for a sync config, by its sync runs alone:
+    """Rule 926: what says when the comments of a twin are read is kept for a sync config, by its sync runs alone:
     a plan keeps nothing, so each plan of a sync config that never made a sync run would read the comments of
     every twin. coduck gh sync new -r OLD hands the sync config that takes the place of OLD the update time at
     which OLD last read the comments of each twin, where it syncs the comments of the same local issue store: the

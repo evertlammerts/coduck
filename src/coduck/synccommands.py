@@ -1512,7 +1512,7 @@ def status_arguments(sub: argparse.ArgumentParser) -> None:
 def status_command(args: argparse.Namespace) -> int:
     """Rules 755, 757 and 833: prints the open items that the last sync run of the sync config NAME left, that of
     a post which GitHub refused with the id of its message, and ends with 3 while one remains. It names the folder of open items only where one is there: a sync run writes it once it
-    carried a plan out, so a sync config that never ran has none. Rule 920: the open item of `blocked-by` of a pair
+    carried a plan out, so a sync config that never ran has none. Rule 922: the open item of `blocked-by` of a pair
     is listed and counted once for each blocker whose failure the database keeps, with that blocker, and with -j
     also with the words it failed with (`syncrun.refused_blockers`, `syncplan.by_blocker`)."""
     db = syncdb.Db()
@@ -1579,7 +1579,7 @@ def words(attribute: str, value: object, names: Mapping[str, str]) -> str:
 
 def diff_command(args: argparse.Namespace) -> int:
     """Rule 758: prints the two values and the sync base of the pair that ISSUE names, for each sync attribute that
-    differs or for the one named. Rule 921: with no sync attribute named, it ends with a line for the relations
+    differs or for the one named. Rule 923: with no sync attribute named, it ends with a line for the relations
     between issues that a sync config syncs and that no sync run has read from GitHub for the pair, which it
     could not compare, and with -j it names them in `not_read`, which the document holds only then."""
     local, twin, found, not_read = syncrun.differences(args.issue, args.attribute)

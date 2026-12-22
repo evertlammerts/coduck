@@ -121,8 +121,39 @@ stands for itself on the local side, and on GitHub for the label that means the 
 itself unless a row of `sync.value_mappings.labels` carries it to another. So with such a row the filter of both
 sides can hold a label that is spelled as one of `create_with` under `[product.github]`.
 
-This version reads and checks two things that nothing acts on yet: `create_with` of a side gives no label to an
-issue that the sync creates; and a project sync whose
+The labels are given at a create and nowhere else. A new twin is created with them, in the one request that makes
+it, beside the labels that its local issue carries to GitHub; a new local issue, in CoDuck or as a file, is made
+with those of its side beside the labels that arrive. They are given also where `labels` is left out of what is
+synced, since they are no sync attribute. An issue that the sync did not create gets none, as the two issues of
+a pair that it found in a `twin` field. And a create that an earlier sync run began and did not complete is
+finished with what its request held: the sync run that takes it up sends no label.
+
+Such a label is out of the merge of labels. It is never carried to the other side, and neither is a label of that
+name, in any case, that a person gives to the other issue of a pair; where a person takes it off, it stays off,
+and no sync run puts it back; and it is no conflict and nothing that waits for you, also in a pair that the sync
+finds with the label on it. That holds for every sync config of the same local issue store, since they share the
+pairs: a label that one of them names under `create_with` is carried by none of them, whichever makes its sync run
+first. Only a sync config that is retired, or whose file cannot be read as it was registered, names no label any
+more: no sync run is made for it, and the others carry its labels as any label. `coduck gh sync diff` lists no
+difference for a label of `create_with`.
+
+The filter of a side compares a label as it is written, so one by the label selects what the sync created:
+
+```toml
+[product.github]
+repo = "acme/work"
+create_with = { labels = ["Python"] }
+filters = { labels = { any = ["Python"] } }
+```
+
+Every twin that this sync config creates in `acme/work` carries the label Python, and its GitHub filter selects
+the issues there that carry it, the twins among them, with no labelling by hand. A twin that a person takes the
+label off leaves that selection; its pair is synced on while its local issue is selected, and else it leaves, as
+any pair does. A plan says what a new issue gets, in a line after the count of the creates:
+`Each issue created on GitHub gets the label Python.` The sync does not ask whether the repository has the label,
+as it asks of no label that it sends.
+
+This version reads and checks one thing that nothing acts on yet: a project sync whose
 `[project.github]` names a parent issue to create, with `create_parent_under` or `create_parent_in`
 ([A project sync](#a-project-sync)), creates none and has nothing on GitHub to sync with, while its plan still
 creates a twin for each local issue in its sync set, with nothing on GitHub to put it into: a sync run creates the
@@ -263,6 +294,12 @@ file and nothing on GitHub. It is refused, with exit 1 and nothing registered, w
   the mapping of every sync config in that check. So a sync config with no row for `paused`, which the built-in
   table maps to Todo, is refused beside one whose row maps `paused` to In review, and one that leaves the label
   `bug` as it is beside one whose row maps it to `defect`;
+- of two sync configs of the same local issue store, not retired, neither gives a counterpart to a label that the
+  other names under `create_with`: no row of its `sync.value_mappings.labels` names that label on that side, in
+  any case, and no label of its filter of both sides stands for it there. Such a label is out of the merge for
+  both, and the refusal names it with its side, as `labels: "Python" on GitHub is a label of create_with in one
+  of the two, which no merge carries, and a row of sync.value_mappings.labels of the other names it`. Two that
+  name the same label under `create_with` are taken, and so is one whose filter of one side names it;
 - for CoDuck, where the sync config syncs assignees: in no other sync config of the same state repository that
   syncs them, not retired, your own name stands for another login, by its `username` or by the login gh runs as
   where it names none;
@@ -297,10 +334,12 @@ others, its first look reads all that they can pass. Where both sync the childre
 from what OLD kept of the parent of each pair, its sync base and its failures
 ([The children of an issue](#the-children-of-an-issue)), and where both sync `blocked-by`, from what OLD kept of
 the issues that block each pair ([What blocks an issue](#what-blocks-an-issue)). Where NAME syncs the comments, it
-goes on from OLD's last read of the comments of each twin too ([Comments](#comments)). It is refused while OLD
-has an open step, as `coduck gh sync retire OLD` is, and for the same reason. Nothing is handed over for
-`select`: the pairs are those of the local issue store and stay, and what OLD would have created and NAME does
-not select is counted in the plan of NAME.
+goes on from OLD's last read of the comments of each twin too ([Comments](#comments)). Nothing is handed over for
+`create_with`: a label that OLD carried to both sides stays on both and is synced no more once NAME names it,
+and one that NAME names no more is merged as any label from its next change on. It is refused while OLD has an
+open step, as `coduck gh sync retire OLD` is, and for the same reason. Nothing is handed over for `select`
+either: the pairs are those of the local issue store and stay, and what OLD would have created and NAME does not
+select is counted in the plan of NAME.
 
 A sync config for CoDuck belongs to the state repository that is current when it is registered (`coduck state
 list` shows which). A sync config for files reads and writes no state repository, whichever one is current, and can
@@ -620,14 +659,17 @@ ends with 3 for them.
 
 Between the steps and the open items the plan counts what a sync run would do. Its first line says how many issues
 it would create on each side, `A sync run would create 0 issues on GitHub and 2 issues locally.`, or `A sync run
-would write nothing to either side.` Where the plan holds a step of a relation between issues, of the parent of a
-pair or of what blocks one, a second line says how many relations it would change on GitHub and how many locally,
-each such step being one: `It would change 2 relations on GitHub and 1 relation locally.` So a plan whose only
-steps are links or blockers does not read as one that changes nothing. A third line counts the messages it would
-post and the comments it would bring in, where there are any.
+would write nothing to either side.` Where it would create an issue on a side for which the sync config names
+labels under `create_with`, the next line says which labels each new issue gets there, for GitHub and then for the
+local side: `Each issue created on GitHub gets the label Python.`, or `Each issue created locally gets the labels
+from-github and triage.` Where the plan holds a step of a relation between issues, of the parent of a
+pair or of what blocks one, a line after these says how many relations it would change on GitHub and how many
+locally, each such step being one: `It would change 2 relations on GitHub and 1 relation locally.` So a plan whose
+only steps are links or blockers does not read as one that changes nothing. The last of these lines counts the
+messages it would post and the comments it would bring in, where there are any.
 
-A sync config that selects issues on one side alone has a line after the first that counts the issues it does
-not select, where there are any: those of the other side that pass the filters, have no counterpart and were
+A sync config that selects issues on one side alone has a line after the count of the creates and the lines of
+`create_with`, and before that of the relations, that counts the issues it does not select, where there are any: those of the other side that pass the filters, have no counterpart and were
 last changed on or after `since`. With `select = "github"` they are local issues, and with `select = "local"`
 issues on GitHub:
 
@@ -666,9 +708,11 @@ that are no issue files, each with `path`, `problem` and `github`; `open_items`,
 leave, each with `kind`, `local`, `github`, `attribute` and `since`, as in the report, with `since` null, since a
 plan keeps nothing, for a failure that a sync run would make and none made yet also `answer`, the words of
 that failure, and for a failure of `blocked-by` also `blockers`, a list with `local` and `github` for each blocker
-whose failure stays; `creates_left`; and, for a sync config whose `select` is not `both`, `not_selected`, the
-issues that it does not select, a list with `local` for each local issue or `github` for each issue on GitHub,
-empty where there is none. A text in `from` and `to` is the number of its lines and its digest,
+whose failure stays; `creates_left`; only where the sync config names labels under `create_with`, `create_with`,
+the labels of each side as `{"github": ["Python"], "local": []}`; and, for a sync config whose `select` is not
+`both`, `not_selected`, the issues that it does not select, a list with `local` for each local issue or `github`
+for each issue on GitHub, empty where there is none. A text in `from` and `to` is the number of its lines and its
+digest,
 `{"lines": 2, "digest": "..."}`, never the text, and a set of labels is a sorted list. An issue status is its name,
 as `Todo`, in every document that `plan`, `run`, `log`, `watch` and `diff` print, as in their lines: the id by
 which the sync knows an issue status stays inside the sync.
@@ -677,8 +721,10 @@ which the sync knows an issue status stays inside the sync.
 
 - A twin is created in the repository that the sync config creates in, and a twin that exists is written where it
   is, by its number, also in a repository that the sync config does not name.
-- A twin is created open, with its title, its text, its labels, and the assignees and the milestone that GitHub
-  can take there (see "Assignees and milestone"). Where the repository has issue statuses, the state of the local
+- A twin is created open, with its title, its text, its labels, the labels that the sync config names under
+  `create_with` for GitHub, and the assignees and the milestone that GitHub
+  can take there (see "Assignees and milestone"). A new local issue is made with the labels of `create_with` of
+  its side in the same way. Where the repository has issue statuses, the state of the local
   issue is then written as an issue status, by a request of its own: so the twin of an issue that is `complete` is
   created and then closed.
 - Just before it writes to a twin, the sync run reads that twin again by its number. Where it changed since the
@@ -990,7 +1036,9 @@ more, lists such a pair in one line that names no blocker.
 **`coduck gh sync diff [-j] ISSUE [ATTRIBUTE]`** prints, for one pair, the local value, the value on GitHub and the
 sync base of each sync attribute in which the two differ, or of the one you name. For a text it prints the merge by
 lines. It reads the local issue as it is now and its twin as the sync last read it, so it asks GitHub nothing.
-With `-j` it prints the values in full, an issue status by its name, as the text does. For `parent` it prints
+With `-j` it prints the values in full, an issue status by its name, as the text does. A label that a sync config
+of the store names under `create_with` is no difference: `labels` is listed only where the two issues differ in
+another label, and named as ATTRIBUTE it prints both sets as they are. For `parent` it prints
 the local issue that the local issue is a child of and the issue that its twin was a sub-issue of when the sync
 last read it, by its address. For `blocked-by` it prints the issues that block the local issue and those that
 blocked its twin when the sync last read it, each among the issues that the sync config pairs. Where a sync config

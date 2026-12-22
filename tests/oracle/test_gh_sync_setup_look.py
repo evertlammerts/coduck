@@ -498,7 +498,9 @@ def test_what_stands_beside_a_row_leaves_its_column_where_the_column_has_no_room
     beside a long name, the row has no column: what stands beside it follows its words after four blanks, and the
     row goes on under its words, so that no word passes the width and no row is one word to a line. A row of the
     same list that fits its column keeps it, and a list whose widest name passes the width by itself has no
-    column in any row. The plain form breaks such a list as the drawn form does on a terminal of 80 columns."""
+    column in any row. Where a row takes as many lines either way, the width alone decides: a row whose second
+    line would pass the width in its column by one leaves the column, and keeps it on a terminal that is one
+    column wider. The plain form breaks such a list as the drawn form does on a terminal of 80 columns."""
     synced = [
         ("the product 1-work", "4 issues"),
         ("the project 4-parser-rewrite", "3 issues on its board, synced by parser-rewrite"),
@@ -507,9 +509,14 @@ def test_what_stands_beside_a_row_leaves_its_column_where_the_column_has_no_room
     ]
     long_name = "9-rewrite-the-parser-so-that-it-reads-every-dialect-there-is"
     named = [("the product 1-work", "4 issues"), (f"the project {long_name}", "3 issues on its board, synced by parser-rewrite"), (syncsetup.FILES, "")]
+    tied = [("the product 12-a-product-with-a-long-name", "12 issues"), ("the project 4-parser-rewrite", "3 issues on its board, synced by parser-rewrite"), (syncsetup.FILES, "")]
 
     drawn(look, columns=60).listing("What on this machine?", synced, 1)
     at_60 = capsys.readouterr().out
+    drawn(look, columns=57).listing("What on this machine?", tied, None)
+    at_57 = capsys.readouterr().out
+    drawn(look, columns=58).listing("What on this machine?", tied, None)
+    at_58 = capsys.readouterr().out
     drawn(look, columns=44).listing("What on this machine?", synced, None)
     at_44 = capsys.readouterr().out
     drawn(look).listing("What on this machine?", named, 0)
@@ -538,7 +545,11 @@ def test_what_stands_beside_a_row_leaves_its_column_where_the_column_has_no_room
     below = [f"    2  the project {long_name}", "       3 issues on its board, synced by parser-rewrite", "    3  a folder of Markdown files"]
     assert at_80.splitlines()[1:] == [look.of("  › 1  the product 1-work    4 issues"), *below]
     assert plain.splitlines()[1:] == ["    1  the product 1-work    4 issues", *below]
-    assert [max(len(line) for line in out.splitlines()) <= width for out, width in ((at_60, 60), (at_44, 44), (at_80, 80), (plain, 80))] == [True] * 4
+    rest = ["    2  the project 4-parser-rewrite    3 issues on its", "       board, synced by parser-rewrite", "    3  a folder of Markdown files"]
+    assert at_57.splitlines()[-5:] == ["    1  the product 12-a-product-with-a-long-name    12", "       issues", *rest]
+    assert at_58.splitlines()[-5:] == ["    1  the product 12-a-product-with-a-long-name    12", f"{' ' * 52}issues", *rest]
+    sizes = ((at_60, 60), (at_57, 57), (at_58, 58), (at_44, 44), (at_80, 80), (plain, 80))
+    assert [max(len(line) for line in out.splitlines()) <= width for out, width in sizes] == [True] * 6
 
 
 @BOTH

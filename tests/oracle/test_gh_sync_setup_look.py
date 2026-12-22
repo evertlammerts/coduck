@@ -847,6 +847,34 @@ def test_a_list_takes_the_marked_row_or_the_number_or_the_name_that_is_typed(syn
     assert f"✓ {REPO}, private, no issues yet\n? Where do its issues go in CoDuck?  (↑ ↓ and Enter, or a number)\n{listed}›{typed}\n{then}" in ran.screen
 
 
+@pytest.mark.parametrize(
+    ("keys", "typed", "then"),
+    [("\n", " 1", f"✓ the product {PRODUCT}\n"), ("2\n", " 2", "? What is that software called? [work]"), (f" {END}{END}", " 1", f"✓ the product {PRODUCT}\n")],
+    ids=["the return key", "a number", "a blank and the end of the line"],
+)
+def test_a_list_that_is_answered_by_a_line_shows_the_number_of_the_row_that_the_return_key_takes(sync, isolated, terminal, keys, typed, then):
+    """A list that the terminal cannot show whole, here on a terminal of three lines, is answered by a line that
+    the terminal itself reads and shows, in the settings it has. The return key alone takes the marked row there
+    too, and its number then stands where the user types, on the line of the prompt, as a number that was typed
+    stands there: no prompt stays alone under the list. A line that holds blanks alone and that the key for the
+    end of the input hands over is the same answer; the cursor then still stands in the line of the prompt, and
+    the number is written there."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+    setup = terminal(REPO, lines=3)
+
+    setup.asked("› ", "Where do its issues go in CoDuck?")
+    at_the_list = setup.settings()
+    setup.type(keys)
+    setup.asked("] ", then)
+    setup.type(INTERRUPT)
+    ran = setup.ended()
+
+    rows = f"  › 1  the product {PRODUCT}    4 issues\n    2  a new product\n    3  a folder of Markdown files, outside CoDuck\n"
+    assert (ran.status, at_the_list) == (1, setup.before)
+    assert f"? Where do its issues go in CoDuck?  (a number, or Enter for 1)\n{rows}›{typed}\n{then}" in ran.screen
+
+
 def test_the_line_of_progress_becomes_the_line_of_what_was_read_and_leaves_no_frame(sync, isolated, terminal):
     """While GitHub is read the terminal shows one line of progress, whose frames follow each other in the order
     of the spinner, each drawn from the start of the same line. Once the address is read, that line is erased

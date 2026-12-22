@@ -3023,6 +3023,78 @@ def test_the_address_names_an_assignee_of_both_sides_by_the_login_on_github(sync
     assert links_of(issue.out)[:2] == [EPIC_PAGE, "(the first also shows issues left out by the rule for a label)"]
 
 
+@pytest.mark.parametrize(
+    ("rule", "words", "unsaid"),
+    [
+        (["5", "all: ada, mallard", "2"], "+assignee%3Aada+assignee%3Amallard", None),
+        (["8", "1", BOARD], "", "a GitHub Project"),
+        (["4", "1.8.0, 1.9.0", "2"], "", "a milestone"),
+        (["7", "mallard, teal"], "", "an author"),
+        (["6", "1", "todo"], "", "a state"),
+    ],
+    ids=["every one of two assignees", "a GitHub Project", "one of two milestones", "one of two authors", "a state on both sides"],
+)
+def test_the_address_says_every_one_of_several_assignees_and_names_each_rule_that_it_cannot_say(sync, isolated, tmp_path, rule, words, unsaid):
+    """Rule 929: beside one assignee the address under See them first says every one of several, a word for each,
+    as GitHub's search asks for all of them. A GitHub Project, one of several milestones, one of several authors
+    and a state that is asked for on both sides have no word there: the address leaves the rule out, and the line
+    below it names the rule."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO, assignable=(LOGIN, "ada", "mallard"), milestones=("1.8.0", "1.9.0"))
+    sync.github.project(BOARD, "Parser rewrite")
+    sync.github.item(BOARD, sync.github.issue(REPO, "Search is slow", assignees=("ada", "mallard"), milestone="1.8.0", author="mallard", status="Todo"))
+
+    ran = piped(sync, tmp_path, ["3", *rule, ""], REPO, "-p", PRODUCT)
+
+    below = [] if unsaid is None else [f"(the first also shows issues left out by the rule for {unsaid})"]
+    assert links_of(ran.out)[: 1 + len(below)] == [f"https://github.com/{REPO}/issues?q=is%3Aissue{words}", *below]
+
+
+ANOTHER_NAME = ("Has a label, assignee, milestone or state another name on GitHub?", "y")
+
+
+@pytest.mark.parametrize(
+    ("kind", "local", "github", "rule", "words", "unsaid"),
+    [
+        ("labels", "search", "find", ["3", "search", "1"], "+label%3A%22find%22", None),
+        ("labels", "search", "find", ["3", "search, bug", "1"], "+label%3A%22find%22%2C%22bug%22", None),
+        ("labels", "search", "find, lookup", ["3", "all: search, bug", "1"], "+label%3A%22find%22%2C%22lookup%22+label%3A%22bug%22", None),
+        ("milestone", "1.8.0", "v1.8", ["4", "1.8.0", "1"], "+milestone%3A%22v1.8%22", None),
+        ("milestone", "1.8.0", "v1.8, v1.8.0", ["4", "1.8.0", "1"], "", "(it also shows issues left out by the rule for a milestone)"),
+        ("assignees", "ada", "ada-l, countess", ["5", "ada", "1"], "", "(it also shows issues left out by the rule for an assignee)"),
+    ],
+    ids=["a label", "any one of two labels", "every one of two labels", "a milestone", "a milestone with two names", "an assignee with two logins"],
+)
+def test_the_address_names_a_value_of_both_sides_by_its_name_on_github(sync, started, isolated, tmp_path, kind, local, github, rule, words, unsaid):
+    """Rule 929: a label, a milestone and an assignee that a rule asks for on both sides are names in CoDuck, and
+    an issue on GitHub passes the rule with a value that line 5 counts as the same. So the address under See
+    them first names each by its name on GitHub: a label that has another name there by that name, and one that
+    stands for several by all of them with commas, of which GitHub's search takes any one. A milestone and an
+    assignee that stand for several names have no word there, and the line below the address names the rule.
+    The address then lists the issue that line 3 counts, and not the one that carries the name of CoDuck."""
+    gs.seeded(isolated)
+    first = github.partition(",")[0]
+    sync.github.repo(REPO, assignable=(LOGIN, "ada", "ada-l", "countess"), milestones=("1.8.0", "v1.8", "v1.8.0"))
+    sync.github.issue(REPO, "Search is slow", labels=("find", "bug"), milestone="v1.8", assignees=("ada-l",))
+    sync.github.issue(REPO, "Export to PDF", labels=("search",), milestone="1.8.0", assignees=("ada",))
+    setup = started(REPO, "-p", PRODUCT)
+
+    at_the_summary(setup, [])
+    setup.type("5")
+    setup.answers(("5 Which values are kept equal?", ""), ("Leave any of them out?", ""), ("Keep relations between issues equal as well?", ""), ANOTHER_NAME, ("Which kind of value?", kind), ("Its name in CoDuck?", local), ("Its name on GitHub?", github), ("Another name?", ""))
+    setup.asked()
+    setup.type("3")
+    at, value, side = rule
+    which = {"labels": "Which label?", "milestone": "Which milestone?", "assignees": "Assigned to whom?"}[kind]
+    setup.answers(("3 Which issues?", at), (which, value), ("Where must an issue carry it?", side), ("Another rule for which issues?", ""))
+    narrowed = setup.asked() or ""
+    setup.stopped(True)
+
+    below = [] if unsaid is None else [unsaid]
+    assert line_of(narrowed, 3).endswith("1 on GitHub") and first in line_of(narrowed, 5)
+    assert links_of(narrowed)[: 1 + len(below)] == [f"https://github.com/{REPO}/issues?q=is%3Aissue{words}", *below]
+
+
 # Rule 931: what is read from GitHub, and when: nothing is read twice before the yes.
 
 
@@ -3076,20 +3148,36 @@ def test_setup_reads_each_thing_of_a_project_sync_with_a_github_project_once(syn
     assert (sent_twice(before), sent_twice(after), sorted(registered())) == ([], [], ["parser-rewrite"])
 
 
-def test_the_plan_of_the_summary_reads_no_comments_of_the_issues_that_are_on_both_sides(sync, started, isolated, tmp_path):
+@pytest.mark.parametrize("root", ["product", "project"])
+def test_the_plan_of_the_summary_reads_no_comments_of_the_issues_that_are_on_both_sides(sync, started, isolated, tmp_path, root):
     """Rule 931: for a product that another sync config pairs already, the plan of the summary reads each issue on
-    GitHub that is on both sides by its number, and no comments: no request for comments goes out before the yes.
-    The second part of the summary says in one line that the first sync run also brings the comments of the
-    issues that are on both sides, and that run then reads them, of the two that were paired and of the one that
-    it creates; where the sync config leaves the comments out, the line is not there."""
-    twins = {name: text.replace(f"{RULE}\n# ", f"twin: {PUBLIC}#{at}\n{RULE}\n# ") for at, (name, text) in enumerate(list(CLIENT_ISSUES.items())[:2], start=1)}
-    design(isolated, sync, issues=CLIENT_ISSUES | OTHER_ISSUES | twins)
-    public_repository(sync)
-    sync.github.comment(f"{PUBLIC}#1", "Seen in the web client too.")
-    gs.kept("client-confirmed", CONFIRMED, "default")
-    sync.github.repo(TEAM)
-    sync.github.issue(TEAM, "Search is slow")
-    setup = started(TEAM, "-p", CLIENT)
+    GitHub that is on both sides by its number, and for a project whose board holds issues that are paired with
+    sub-issues of its issue it reads those with the list of the sub-issues. It reads no comments: no request for
+    comments goes out before the yes, also not where the summary is made again after a line was changed. The
+    second part of the summary says in one line that the first sync run also brings the comments of the issues
+    that are on both sides; where the sync config leaves the comments out, the line is not there. That run then
+    reads them, of the two that were paired and of each issue that it creates, and the comment that stands on
+    GitHub is in the thread of its issue in CoDuck."""
+    repo, at = (PUBLIC, 1) if root == "product" else (REPO, 129)
+    commented = f"{repo}#{at}"
+    twins = {name: text.replace(f"{RULE}\n# ", f"twin: {repo}#{number}\n{RULE}\n# ") for number, (name, text) in enumerate(list(CLIENT_ISSUES.items())[:2], start=at)}
+    projects = {THE_VIEW: sf.project(TITLE, product=CLIENT, text=BRIEF, issues=["1-fold-accents", "2-sort-by-date"])}
+    store = design(isolated, sync, projects=None if root == "product" else projects, issues=CLIENT_ISSUES | OTHER_ISSUES | twins)
+    if root == "product":
+        public_repository(sync)
+        gs.kept("client-confirmed", CONFIRMED, "default")
+        sync.github.repo(TEAM)
+        sync.github.issue(TEAM, "Search is slow")
+        setup = started(TEAM, "-p", CLIENT)
+        read = [("user", None), ("repository", None), ("statuses", None), ("count", None), ("issues", None), ("issue", f"{PUBLIC}#1"), ("statuses", None), ("issue", f"{PUBLIC}#2")]
+        created = [f"{TEAM}#1"]
+    else:
+        sync.github.edit(f"{REPO}#129", title="Fold accents", labels=("search",), status="Todo")
+        sync.github.edit(f"{REPO}#130", title="Sort by date", labels=("search",), status="In progress")
+        setup = started(EPIC, "-i", THE_VIEW)
+        read = [("user", None), ("issue", EPIC), ("statuses", None), ("repository", None), ("sub-issues", EPIC)]
+        created = [f"{REPO}#{number}" for number in range(131, 141)]
+    sync.github.comment(commented, "Seen in the web client too.")
 
     first = at_the_summary(setup, [])
     before = sync.github.requests()
@@ -3099,15 +3187,18 @@ def test_the_plan_of_the_summary_reads_no_comments_of_the_issues_that_are_on_bot
     setup.type("5")
     setup.answers(("5 Which values are kept equal?", ""), ("Leave any of them out?", "none"), ("Keep relations between issues equal as well?", ""), NO_OTHER_NAME)
     setup.asked()
+    changed = sync.github.requests()
     setup.type("yes")
     setup.answers(("Run it now? [Y/n]", ""))
     ran = setup.closed()
 
-    brings = "  The first sync run would create 1 issue in CoDuck and none on GitHub.\n" + ALSO_COMMENTS + "  See them first:\n"
+    brings = f"  The first sync run would create {len(created)} issue{'s' if len(created) > 1 else ''} in CoDuck and none on GitHub.\n" + ALSO_COMMENTS + "  See them first:\n"
     assert brings in first and "comments of the" not in left_out and "It would post" not in ran.out
-    assert [(one.op, one.address) for one in before] == [("user", None), ("repository", None), ("statuses", None), ("count", None), ("issues", None), ("issue", f"{PUBLIC}#1"), ("statuses", None), ("issue", f"{PUBLIC}#2")]
-    assert sorted(one.address for one in sync.github.requests()[len(before) :] if one.op == "comments") == [f"{PUBLIC}#1", f"{PUBLIC}#2", f"{TEAM}#1"]
-    assert (ran.status, ran.err, sent_twice(before)) == (0, "", [])
+    assert [(one.op, one.address) for one in before] == read
+    assert [one.op for one in changed if one.op == "comments"] == []
+    assert sorted(one.address for one in sync.github.requests()[len(changed) :] if one.op == "comments") == sorted([commented, f"{repo}#{at + 1}", *created])
+    assert (ran.status, ran.err, sent_twice(changed)) == (0, "", [])
+    assert sf.thread_with(sf.comment_threads(store, "issues", "1-fold-accents"), "Seen in the web client too.")
 
 
 def test_setup_reads_a_thing_anew_that_it_did_not_take_before(sync, started, isolated):

@@ -792,12 +792,14 @@ class Drawn(Plain):
         """Rules 934 and 936: the answer to the question that was printed last. That of a list is read key by
         key while the terminal shows the list whole above the cursor. Any other is a line that the terminal
         itself reads and shows, with its own editing, behind the question where the cursor waits there and
-        else where the user types; of a list the return key alone then takes the marked row."""
+        else where the user types; of a list the return key alone then takes the marked row, whose number is
+        written where the user types, as `keyed` shows it, so that no prompt stays alone under the list."""
         self.still()
         if self.listed and self.below + self.tall(self.listed) < self.size()[1]:
             return self.keyed()
+        prompt = f"{self.styled(self.signs.prompt, CYAN)} "
         if not self.half:
-            self.put(f"{self.styled(self.signs.prompt, CYAN)} ")
+            self.put(prompt)
             self.half = True
         line = watching.answer(sys.stdout)
         if line is None:
@@ -805,7 +807,14 @@ class Drawn(Plain):
         if not line:
             raise EOFError
         self.half = not line.endswith("\n")
-        return line.strip() or ("" if not self.listed or self.mark is None else str(self.mark + 1))
+        typed = line.strip()
+        if typed or not self.listed or self.mark is None:
+            return typed
+        taken = str(self.mark + 1)
+        # The terminal put the cursor below the line of the prompt only where it showed the return key.
+        self.put(f"{'' if self.half else '\x1b[A'}\r{prompt}{taken}\x1b[K\n")
+        self.half = False
+        return taken
 
     def again(self) -> bool:
         """Rule 930: the prompt alone is a line, also below a list, whose keys and whose marked row it has not."""
@@ -2148,52 +2157,70 @@ class Setup:
         return lines
 
     def page(self, link: str) -> tuple[str, list[str]]:
-        """Rule 929: the address on GitHub under See them first, and what the rules of line 3 that select issues on
-        GitHub name that it cannot say. For a repository the link of the plan is a search of its issues, which
-        holds the labels, one author and one milestone of those rules; setup adds what GitHub's search has for
-        the open ones and for an assignee, one or every one of several, an assignee of both sides by the login
-        that the name stands for on GitHub. A state that is not the open ones, a GitHub Project, a date, and
-        one of several milestones, assignees or authors, are not said, and the page of an issue and that of a
-        GitHub Project say no rule at all."""
+        """Rule 929: the address on GitHub under See them first, and the rules of line 3 that select issues on
+        GitHub and that it cannot say. For a repository the link of the plan is a search of its issues, and
+        setup writes the words of that search anew, in what GitHub's search has for those rules: a label, one
+        author, one milestone, the open ones, and an assignee, one or every one of several. A rule of both
+        sides holds names of CoDuck, and the search names what each stands for on GitHub (`Setup.there_of`),
+        as an issue there passes that rule: a label by every name it has there, of which the search takes any
+        one, and a milestone and an assignee where they have one name there. A state that is not the open
+        ones, a GitHub Project, a date, one of several milestones, assignees or authors, and a value of both
+        sides that has no name on GitHub are not said, and the page of an issue and that of a GitHub Project
+        say no rule at all."""
         config = self.config()
-        search = config.repo is not None
         both, there = config.both, config.github
-        only_open = bool(self.there_words(dict(self.remote.get("filters", {})))[1])
-        words, unsaid = [], []
-        if there.state is not None and search and only_open:
-            words.append("is:open")
-        if both.state is not None or (there.state is not None and not words):
-            unsaid.append("a state")
-        if not search and (both.labels is not None or there.labels is not None):
-            unsaid.append("a label")
-        if any(one.milestone is not None and (not search or len(one.milestone) != 1) for one in (both, there)):
-            unsaid.append("a milestone")
-        for choice, named_there in ((both.assignees, False), (there.assignees, True)):
-            if choice is None:
-                continue
-            logins = [name if named_there else self.login_of(config, name) for name in choice.values]
-            if search and (choice.every or len(logins) == 1) and all(logins):
-                words += [f"assignee:{login}" for login in logins]
-            else:
-                unsaid.append("an assignee")
-        if both.projects is not None or there.projects is not None:
-            unsaid.append("a GitHub Project")
-        if there.author is not None and (not search or len(there.author) != 1):
-            unsaid.append("an author")
-        if config.since is not None:
-            unsaid.append("a date")
-        return link + "".join(urllib.parse.quote_plus(f" {word}") for word in words), list(dict.fromkeys(unsaid))
+        search = config.repo is not None
+        words, unsaid = ["is:issue"], []
 
-    def login_of(self, config: Config, name: str) -> str | None:
-        """The login on GitHub that an assignee of the filter of both sides stands for, as the attribute value
-        mapping of the sync config carries the name; None where it has no counterpart there, or where the
-        login of gh, which the reviewer's name stands for, cannot be read now."""
-        if "assignees" not in config.fields:
-            return name
+        def said(what: str, found: Sequence[str] | None) -> None:
+            if search and found is not None:
+                words.extend(found)
+            else:
+                unsaid.append(what)
+
+        def groups(attribute: str, values: Sequence[str], every: bool, ours: bool) -> list[tuple[str, ...]]:
+            """For each value that an issue on GitHub must hold, the names with any one of which it holds it."""
+            names = [self.there_of(config, attribute, value) if ours else (value,) for value in values]
+            return names if every else [tuple(dict.fromkeys(name for found in names for name in found))]
+
+        for choice, ours in ((both.labels, True), (there.labels, False)):
+            if choice is not None:
+                found = groups("labels", choice.values, choice.every, ours)
+                said("a label", ["label:" + ",".join(f'"{name}"' for name in group) for group in found] if all(found) else None)
+        if there.author is not None:
+            said("an author", [f"author:{there.author[0]}"] if len(there.author) == 1 else None)
+        for titles, ours in ((both.milestone, True), (there.milestone, False)):
+            if titles is not None:
+                (names,) = groups("milestone", titles, False, ours)
+                said("a milestone", [f'milestone:"{names[0]}"'] if len(names) == 1 else None)
+        if there.state is not None:
+            said("a state", ["is:open"] if self.there_words(dict(self.remote.get("filters", {})))[1] else None)
+        if both.state is not None:
+            said("a state", None)
+        for choice, ours in ((both.assignees, True), (there.assignees, False)):
+            if choice is not None:
+                found = groups("assignees", choice.values, choice.every, ours)
+                said("an assignee", [f"assignee:{group[0]}" for group in found] if all(len(group) == 1 for group in found) else None)
+        if both.projects is not None or there.projects is not None:
+            said("a GitHub Project", None)
+        if config.since is not None:
+            said("a date", None)
+        address = f"{link.partition('?')[0]}?{urllib.parse.urlencode({'q': ' '.join(words)})}" if search else link
+        return address, list(dict.fromkeys(unsaid))
+
+    def there_of(self, config: Config, attribute: str, name: str) -> tuple[str, ...]:
+        """The values on GitHub that mean the same as a value that the filter of both sides names, as the
+        attribute value mapping of the sync config counts them for an issue on GitHub
+        (`syncplan.selected_on_github`): the value itself where the sync config does not sync the attribute,
+        and none where the value has no counterpart there, or where the login of gh, which the reviewer's name
+        stands for, cannot be read now."""
+        if attribute not in config.fields:
+            return (name,)
         try:
-            return syncrun.assignees_map(config, syncrun.reviewer_of(config), self.login()).github_of(name)
+            me = syncrun.stands_for(config, syncrun.reviewer_of(config), self.login()) if attribute == "assignees" else None
         except Again:
-            return None
+            return ()
+        return syncvalues.value_map(attribute, config.rows.get(attribute, ()), me=me).githubs_of(name)
 
     def last_question(self) -> tuple[str, list[int]]:
         """Rule 929: the last question, whose capital is a no where the repository in which the sync creates issues

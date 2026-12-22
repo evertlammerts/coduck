@@ -885,9 +885,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   reads no file, no clock and no setting, and of CoDuck's modules it imports `common` alone, of which it names
   `Malformed` and `CONTROL` and nothing else. So every reader of a filter that comes after it, a command, the
   server, or a backend that answers a filter with a query, starts from its tree, and the module holds nothing that
-  only one of them could use. No table of attributes is in the package yet, and no command, route or page takes a
-  filter. `filters.parsed` makes a tree of a text by the grammar that `docs/filters.md` gives line for line, and
-  knows no attribute. Terms side by side are "and", `OR` joins what "and" made, and a minus directly before a term,
+  only one of them could use. The one table of attributes in the package is that of an issue, in `issues.py` (rule
+  966), and the one reader of a filter is `coduck issue list -q` (rule 968); no route and no page takes a filter.
+  `filters.parsed` makes a tree of a text by the grammar that `docs/filters.md` gives line for line, and knows no
+  attribute. Terms side by side are "and", `OR` joins what "and" made, and a minus directly before a term,
   or `NOT` before it, negates that one term: the negation binds first, then "and", then `OR`. `AND`, `OR` and `NOT`
   are words of the language only in capitals. A bare term that starts with a letter and holds a colon is a
   condition, and what stands before its first colon must be a name, a lowercase letter and then lowercase letters,
@@ -977,9 +978,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that is too long. The words of a refusal name what stands at its place: the second of two negations is named as
   the minus or the `NOT` it is. A name that nothing holds, as a label no thing carries, is no error. The words of
   each refusal of the parse are pinned twice, by the cases of the file and by the list `PARSE_REFUSALS` of the
-  test; those of the check by the list `CHECK_REFUSALS` and the table of the test, until a table of an issue is
-  there and the cases hold them under `refused` (rule 964). The page must show both lists: change the words in the
-  module, the cases and the page together.
+  test; those of the check by the list `CHECK_REFUSALS` on the table of the test, and against the table of an issue
+  by the cases that hold them under `refused` (rule 969), each of which `coduck issue list -q` must say. The page
+  must show both lists: change the words in the module, the cases and the page together.
 - `filters.matches` answers a checked tree for one thing (rule 963), given a function that reads one attribute of
   that thing: one text, several, a time in seconds since the epoch, or None where the thing has none, and for
   `text` the texts that a word is searched in, as a name and a title. It reads an attribute only as it reaches a
@@ -1002,20 +1003,90 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   JSON form, with `canonical`, the text it is written back as, or the `error` with its `place` and its `words`.
   `error` means one thing to every reader, that the parse refuses the text. They hold the twenty examples of the
   page under their numbers and at least one case of every refusal of the parse, and they name the attributes of an
-  issue alone. Three parts have their names and their places and are not in the file yet, since they need the table
-  of an issue; they come with the first list that takes a filter and change no case that is there: `world`, beside
-  `cases`, the things that the filters are answered for, in a form, a list or an object, that comes with it and
-  that no rule and no test fixes yet; in a case after its `canonical`, `issues`, the names of the things of the
-  world that the filter keeps, in the order of their names; and in the place of `issues`, `refused`, the `place`
-  and the `words` with which the check refuses a text that parses, so that such a case keeps its `tree` and its
-  `canonical`. The test holds every case to that shape (`shaped`) and reads every case with a `tree` through the
-  parse and the writer, whatever stands after its `canonical`. No case holds two hyphens in a row; the test makes
-  that one filter itself.
+  issue alone. Three parts say what the table of an issue makes of the cases (rule 969): `world`, beside `cases`,
+  the things that the filters are answered for; in a case after its `canonical`, `issues`, the names of the issues
+  of the world that the filter keeps, in the order of their names; and in the place of `issues`, `refused`, the
+  `place` and the `words` with which the check refuses a text that parses, so that such a case keeps its `tree` and
+  its `canonical`. The test holds every case to that shape (`shaped`) and reads every case with a `tree` through
+  the parse and the writer, whatever stands after its `canonical`. No case holds two hyphens in a row; the test
+  makes that one filter itself.
 - `docs/filters.md` is the specification of the language (rule 965), which `coduck docs filters` prints: what a
-  filter means in words, the grammar, the twenty examples, what is taken from GitHub and where it differs, the
-  words of every refusal, the limits, the tree with its JSON form, and the file of cases. The index of the pages,
-  the README and the reference lead to it. It says in its first paragraph that no command and no list takes a
-  filter yet: the change that makes one take a filter changes that sentence.
+  filter means in words, the grammar, the twenty examples, the attributes of an issue, what is taken from GitHub
+  and where it differs, the words of every refusal, the limits, the tree with its JSON form, and the file of cases
+  with its world. The index of the pages, the README and the reference lead to it. Its part on the attributes of an
+  issue holds one item for each attribute of `issues.ISSUE_ATTRIBUTES`, in the order of the table: the name, the
+  type in the page's words for it, in parentheses, that it is never empty where it is, and an example that the
+  table takes; a new attribute gets its item with it. The page says in its first paragraph which command takes a
+  filter, `coduck issue list -q FILTER`, and that the lists of the page take none: the change that makes a list
+  take one changes that sentence.
+- The attributes of an issue are one table, `issues.FILTERED` (rule 966): each a `filters.Attribute` beside the
+  function that reads it of one usable issue, from which the `filters.Table` of `an issue`,
+  `issues.ISSUE_ATTRIBUTES`, and the readers by name, `issues.READS`, are both made, so that no attribute is in the
+  table without its reader. `issues.attribute` reads one attribute of one issue from what CoDuck holds for a commit
+  of `main`: the catalog, its stamps, and for `updated` the stamps of the comments and of the attached files
+  (`issues.said_of`). `state` is a `CHOICE` of the seven states, read from the header, and never empty. `product`
+  is a `THING`, the product as the header names it, and never empty, since an issue without one cannot be read.
+  `project` is a `THING`, each usable project whose board holds the issue, itself or through the usable issues it
+  is a part of, a part of a part among them (`Catalog.boards_of`, rule 178), which is what the Project filter of
+  the Issues list and `coduck watch -i` mean, and not what blocks it or what it blocks. `label` and `assignee` are
+  `SET`s and `milestone` and `twin` `ONE` value, as the header holds them. `author` is `ONE` value, the author of
+  the commit that added the file, and `created` a `DAY`, the time of that commit; `updated` is a `DAY`, the latest
+  activity, the time a row of the Issues list shows (`issues.issue_activity`, rules 200 and 271): the newest of the
+  last change of the file, the newest commit of its comments ref and the newest attach. An issue that a merge alone
+  brought in has no author and no time created, and no activity until a comment or an attach gives it one, so all
+  three can be empty. `parent` is a `THING`, each usable issue that names it among its children, and `child` each
+  issue that it names there; `blocked-by` is a `THING`, each issue that it names as blocking it, open or closed,
+  and `blocks` each usable issue that names it so. A name of the header that leads nowhere still counts for
+  `child` and `blocked-by`, since a condition compares names and reads no other issue. `review` and `pull-request`
+  are `SET`s of what the header names, each compared whole: a review named by its branch, as
+  `1-lantern:fold-the-list`, starts with the id of its product and has none of its own, so a `THING` would take
+  every review of a product for the one with that id. `is` holds the `PROPERTIES` `open`, for one of `issues.OPEN`, `closed` for the other two states, and
+  `blocked`, while a usable issue that it names in `blocked-by` is open (`issues.blocked`, rule 94), whatever its
+  own state. A word is searched in the name and in the title, each by itself, and in nothing else: no label, no
+  product and no text below the title. Every attribute that an issue can be without takes `has:` and `no:`, which
+  is every one but `state`, `product` and `is`. `issues.issue_filter` makes the tree of a text and holds it to the
+  table, and refuses what either refuses, with no issue read. Each condition is one that a query over tables of
+  issues, of the labels and assignees by issue, of the relations between issues and of the issues of each board
+  answers, with one closure over the parents for `project`: nothing here reads the text of an issue, a thread of
+  comments, a place on a board or anything that holds on one machine alone, and a new attribute keeps to that.
+- `issues.matching` answers a checked tree with the names of the issues of a catalog that it keeps, in the order of
+  names (rule 967), by `filters.matches` over each usable issue. An issue that CoDuck cannot read is kept by no
+  filter, not by the empty one, not by a negation and not by `no:`, since none of its fields is used and a filter
+  that kept it would say something of fields nobody read. What a filter needs is read once and not once for each
+  issue: the stamps of the comments and of the attached files once for a tree, and only for one that names
+  `updated` (`issues.ACTIVE`), and the boards, the parents and what each issue blocks once for the catalog, where
+  it derives them. So a filter over a thousand issues costs a walk of them and no read of git but, for `updated`,
+  the stamps of the newest commits of the comments refs, from the one listing of the refs, and once for the catalog
+  one log of the attaches. A tree that was not checked fails where the walk reaches what has no answer, as
+  `filters.matches` does (rule 963).
+- `coduck issue list -q FILTER` lists exactly the issues that the filter keeps (rule 968): of every state, the
+  inbox and the closed ones among them, as the rows of the list in its order, by the seven states and each newest
+  first, as columns or with `-j` as the JSON of the list, and nothing where the filter keeps none. `-q` is an
+  option of `issue list` alone: the inbox and the lists of projects and products have none. Beside `-p`, `-s`, `-l`
+  or `-a` it is a usage error that says the filter says all of it (`cli.FILTER_ALONE`), whichever stands first,
+  and a filter that the parse or the table of an issue refuses is a usage error in the words of the refusal after
+  `-q: `; both are found by the usage check of the command's row (`cli.filter_usage`), so each ends with exit 2
+  before anything is read, a state repository that cannot be read among it. An argument that starts with a minus
+  is an option to the parser, so a filter that starts with one stands after `-q` and an equals sign, as
+  `-q=-label:core`, and as the next argument it is the parser's usage error. Without `-q` the command is as it was:
+  the open issues and those that cannot be read, narrowed by `-p`, `-s` and `-l` and widened by `-a`.
+- The file of cases holds the world that its filters are answered for and what each case keeps of it (rule 969).
+  `world` is an object of `products`, each a `name` and a `title`, `projects`, each with its `name`, `title`,
+  `product`, `state` and `issues`, and `issues`, each with its `name`, `title`, `product` and `state`, then the
+  fields of its header that it holds, under their names there, and last its `author` and the times `created` and
+  `updated`, in UTC; what a filter reads and the world does not say, the parents, what an issue blocks, its
+  projects and whether it is open or blocked, follows from it. It holds two products, one project and twelve
+  issues, with a twin on two, assignees, two milestones, a child of a child on the board, a blocker that is open
+  and one that is closed, labels that differ only in case, every state, and issues made and last active in the
+  first and the last second of a day. Every case with a `tree` holds `issues` or `refused` and never both, and the
+  cases hold each refusal of the check against the table of an issue. `tests/filtercases.py` reads the file, and
+  its `seed` makes a state repository of the world: the products and the project in the first commit, then the
+  file of each issue added by a commit of its author at its time created, and for an issue whose latest activity is
+  later a commit at that time that gives its file a text, in the order of their times. Every case that keeps
+  issues is held to that state repository twice, by `issues.matching` and by `coduck issue list -q TEXT -j`, and
+  every refusal by `issues.issue_filter` and by the command. A change of the world changes the `issues` of its
+  cases with it, and another reader of the language, as one that answers a filter with a query, loads the same
+  world and must keep the same issues.
 
 ## The server, the network and runs
 

@@ -170,8 +170,11 @@ its old number: `coduck/4` became `coduck4-` and the words of its title. `REPO/N
 
 Without `-t`, `review wait` has no time limit: leave it running for as long as the reviewer takes, and do not poll
 `review show` in a loop instead. It exits 1 when the time that `-t` gives runs out, or when it was refused, with a
-message that says why. If your session has to stop while the review is open, say in your last message the review's
-name and its state, as `coduck review list` or `review show` prints it, and what you leave unfinished on it.
+message that says why. A wait without `-r` takes the open review of your branch at the moment it starts, so one that
+starts after the review was marked done is refused with `branch BRANCH has no open review of product PRODUCT`: the
+review ended while you acted, and `coduck -n NAME review show -r REVIEW` still prints it. If your session has to stop
+while the review is open, say in your last message the review's name and its state, as `coduck review list` or
+`review show` prints it, and what you leave unfinished on it.
 
 What another session writes on your review, under another name, is news for you as the reviewer's is, a note
 and a run specification left out: `review wait` wakes on it, and `review show -u` lists a thread where it has the

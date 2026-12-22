@@ -457,11 +457,11 @@ closed ones too unless the filter says `is:open`. A filter is one line of terms.
 `author:NAME`, `created:>=2026-12-01` or `updated:2026-12-01..2026-12-21`; `has:ATTRIBUTE` or `no:ATTRIBUTE`, as
 `no:assignee` and `has:twin`; `is:open`, `is:closed` or `is:blocked`; or a word, which is searched in the name and
 the title. Terms side by side mean "and", `OR` joins them, parentheses group, and a minus or `NOT` before a term
-negates it: `-q "project:3 (state:todo OR is:blocked) -label:page"`. A thing is named in full or by its id. `-q`
-stands alone, without `-p`, `-s`, `-l` and `-a`, and a filter that starts with a minus stands after an equals sign,
-`-q=-label:core`. A filter with a mistake lists nothing: the command exits 2 and says what is wrong and at which
-character, and an attribute it does not know is such a mistake, never an empty list. `coduck docs filters` prints
-the language with every attribute.
+negates it: `-q "project:3 (state:todo OR is:blocked) -label:page"`. A thing is named in full or by its id, a
+product too: `product:1`, not its words alone. `-q` stands alone and once, without `-p`, `-s`, `-l` and `-a`, and
+the filter is the argument after it, whatever it starts with: `-q -label:core`. A filter with a mistake lists
+nothing: the command exits 2 and says what is wrong and at which character, and an attribute it does not know is
+such a mistake, never an empty list. `coduck docs filters` prints the language with every attribute.
 
 **Say the state of the issue you work on**: run `coduck -n NAME issue set 447 state "in progress"` when you start.
 When the work has landed, say so in a comment on the issue, `coduck -n NAME issue comment 447 FILE`. `complete` and

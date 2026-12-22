@@ -185,11 +185,15 @@ coduck issue list -q "label:core no:twin is:open"
 
 - An issue that CoDuck cannot read is kept by no filter, the empty one among them, since none of its fields is
   used.
-- `-q` stands alone. Beside `-p`, `-s`, `-l` or `-a` it is a usage error, since the filter says all of it:
-  `product:`, `state:` and `label:` name what those options name, and a filter lists the issues of every state
-  unless it says `is:open`.
-- A filter that starts with a minus stands after an equals sign, as `-q=-label:core`, since the command line reads
-  an argument that starts with a minus as an option. `-q "NOT label:core"` says the same.
+- `-q` stands alone. Beside `-p`, `-s`, `-l` or `-a` it is a usage error, since the filter says all of it: write
+  `product:`, `state:` and `label:` in the filter. They do not read a value as those options do: `product:` takes a
+  product in full or by its id, as `product:1`, and not by its words alone, as `-p lantern` does, and `label:`
+  compares with no regard to case, where `-l` takes the label as it is written. A filter lists the issues of every
+  state, so `is:open` leaves the closed ones out.
+- `-q` stands once. A second `-q` is a usage error, since one filter says all of it: `-q "label:core label:p1"`
+  lists the issues that carry both labels.
+- The filter is the argument after `-q`, whatever it starts with, so that one which starts with a minus is written
+  as any other: `coduck issue list -q -label:core`, or `-q "-label:core no:twin"`.
 - A filter that is refused is a usage error, with exit 2, before anything is read. The words of the refusal stand
   after `-q:` in the line of the error, as `-q: "lable" at 1 is no attribute of an issue: a filter names ...`.
 

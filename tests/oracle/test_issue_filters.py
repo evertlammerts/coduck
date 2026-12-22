@@ -29,7 +29,8 @@ FOLD, PLAN, FIX, MEASURE, SORT, DRAW, UNFOLD, KEEP, PAUSE, COUNT, REPORT, SAY = 
 # The issues of the world in the order of the list: by the seven states, each newest created first.
 LISTED = fc.named(420, 414, 417, 415, 412, 418, 413, 411, 410, 416, 419, 421)
 NAMES = "a filter names assignee, author, blocked-by, blocks, child, created, is, label, milestone, parent, product, project, pull-request, review, state, twin and updated"
-ALONE = "-q takes no -p, -s, -l or -a beside it, since the filter says all of it: product:PRODUCT, state:STATE and label:LABEL name what they name, and a filter lists the issues of every state unless it says is:open"
+ALONE = "-q takes no -p, -s, -l or -a beside it, since the filter says all of it: write product:, state: and label: in the filter, a product in full or by its id, as product:1, and is:open to leave the closed issues out, which a filter lists too"
+ONCE = '-q stands once, since one filter says all of it: write two as one, as -q "label:core label:p1" for the issues that carry both labels'
 ERROR = "coduck issue list: error: "
 # The words of each refusal of the check, rule 962: N stands for the place and X for what the filter holds there.
 CHECK_REFUSALS = [
@@ -58,12 +59,6 @@ def form(words: str) -> re.Pattern[str]:
 def moment(text: str) -> int:
     """A time written as 2026-12-01 23:59:59, in UTC, in seconds since the epoch."""
     return int(datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp())
-
-
-def asked(text: str) -> tuple[str, ...]:
-    """The arguments that give a filter to the command: after -q, or after -q and an equals sign where the filter
-    starts with a minus, which would else be read as an option."""
-    return (f"-q={text}",) if text.startswith("-") else ("-q", text)
 
 
 def kept(text: str, cat: issues.Catalog | None = None) -> list[str]:
@@ -183,7 +178,7 @@ def test_issue_list_q_lists_the_issues_of_a_case(case, coduck, isolated, tmp_pat
     list."""
     fc.seed(isolated)
 
-    found = listed(coduck(tmp_path, "issue", "list", *asked(case["text"]), "-j"))
+    found = listed(coduck(tmp_path, "issue", "list", "-q", case["text"], "-j"))
 
     assert found == [name for name in LISTED if name in case["issues"]]
     assert sorted(found, key=issues.order) == case["issues"]
@@ -196,7 +191,7 @@ def test_a_filter_that_the_check_refuses_is_a_usage_error(case, coduck, tmp_path
     with pytest.raises(filters.Invalid) as invalid:
         issues.issue_filter(case["text"])
 
-    refused = coduck(tmp_path, "issue", "list", *asked(case["text"]))
+    refused = coduck(tmp_path, "issue", "list", "-q", case["text"])
 
     assert (invalid.value.place, invalid.value.words) == (case["refused"]["place"], case["refused"]["words"])
     assert (refused.status, refused.out) == (2, "")
@@ -701,9 +696,10 @@ def test_q_beside_another_option_that_narrows_is_a_usage_error(beside, coduck, i
 
 
 def test_a_filter_is_refused_before_anything_is_read(coduck, isolated, tmp_path):
-    """Rule 968: a filter that does not parse, one that the table of an issue does not take and -q beside another
-    option are refused with exit 2 where the state repository cannot be read at all, which a filter that is taken
-    then says with exit 1; the words of a refusal of the parse stand after -q as those of the check do."""
+    """Rule 968: a filter that does not parse, one that the table of an issue does not take, -q beside another
+    option and a second -q are refused with exit 2 where the state repository cannot be read at all, which a filter
+    that is taken then says with exit 1; the words of a refusal of the parse stand after -q as those of the check
+    do."""
     store = sf.state_path(isolated)
     store.parent.mkdir(parents=True, exist_ok=True)
     store.write_text("no repository\n")
@@ -722,12 +718,14 @@ def test_a_filter_is_refused_before_anything_is_read(coduck, isolated, tmp_path)
     }
     found = {text: coduck(tmp_path, "issue", "list", "-j", "-q", text) for text in refusals}
     beside = coduck(tmp_path, "issue", "list", "-q", "label:core", "-a")
+    twice = coduck(tmp_path, "issue", "list", "-q", "label:core", "-q", "label:p1")
 
     assert (taken.status, taken.out) == (1, "")
     assert taken.err.startswith("coduck: ")
     assert {text: (refused.status, refused.out) for text, refused in found.items()} == dict.fromkeys(refusals, (2, ""))
     assert [text for text, refused in found.items() if not refused.err.endswith(f"{ERROR}-q: {refusals[text]}\n")] == []
     assert (beside.status, beside.out, beside.err.endswith(f"{ERROR}{ALONE}\n")) == (2, "", True)
+    assert (twice.status, twice.out, twice.err.endswith(f"{ERROR}{ONCE}\n")) == (2, "", True)
 
 
 def test_every_text_that_the_parse_refuses_is_no_filter_of_issues():
@@ -744,21 +742,56 @@ def test_every_text_that_the_parse_refuses_is_no_filter_of_issues():
     assert wrong == {}
 
 
-def test_a_filter_that_starts_with_a_minus_stands_after_an_equals_sign(coduck, isolated, tmp_path):
-    """Rule 968: an argument that starts with a minus is read as an option, so a filter that starts with one
-    stands after -q and an equals sign, whatever follows the minus, or is written with NOT; as the next argument
-    it is a usage error that lists nothing."""
+# Filters that start with a minus, each of which the parser would read as an option of the command, or as one
+# with its value joined to its letter, if it read the argument after -q itself.
+AS_OPTIONS = ["-label:core", "-has:twin is:open", "-state:inbox -label:core", "-has:twin -(label:core OR label:page)", "-a", "-p", "-j", "-h", "-q"]
+
+
+def test_the_filter_is_the_argument_after_q_whatever_it_starts_with(coduck, isolated, tmp_path):
+    """Rule 968: the argument after -q is the filter, also where it starts with a minus, of one term or of
+    several, and where it is the letter of an option of the command, which is then no option: -q -h asks for no
+    help and -q -a for no closed issues. -q and an equals sign before the filter give the same list, and so does
+    NOT. -q as the last argument is the usage error of an option without its value, and what follows the filter
+    is no part of it."""
+    fc.seed(isolated)
+    cat = issues.catalog(state.read())
+
+    as_typed = {text: listed(coduck(tmp_path, "issue", "list", "-j", "-q", text)) for text in AS_OPTIONS}
+    with_equals = {text: listed(coduck(tmp_path, "issue", "list", f"-q={text}", "-j")) for text in AS_OPTIONS}
+    without_minus = [listed(coduck(tmp_path, "issue", "list", *given, "-j")) for given in (("-q", "label:core"), ("-q=label:core",))]
+    with_not = listed(coduck(tmp_path, "issue", "list", "-q", "NOT label:core", "-j"))
+    as_columns = coduck(tmp_path, "issue", "list", "-q", "-j")
+    last = [coduck(tmp_path, "issue", "list", *given) for given in (("-q",), ("-j", "-q"))]
+    too_many = coduck(tmp_path, "issue", "list", "-q", "-q", "label:core")
+
+    assert as_typed == with_equals == {text: [name for name in LISTED if name in kept(text, cat)] for text in AS_OPTIONS}
+    assert as_typed["-label:core"] == with_not == [name for name in LISTED if name not in fc.named(410, 411, 412)]
+    assert as_typed["-has:twin -(label:core OR label:page)"] == [name for name in LISTED if name not in fc.named(410, 411, 412, 413, 419, 421)]
+    assert (as_typed["-a"], as_typed["-h"]) == ([COUNT], [])
+    assert without_minus == [fc.named(412, 411, 410)] * 2
+    assert (as_columns.status, as_columns.err, as_columns.out.startswith(REPORT)) == (0, "", True)
+    assert [(refused.status, refused.out) for refused in last] == [(2, "")] * 2
+    assert [refused.err.endswith(f"{ERROR}argument -q: expected one argument\n") for refused in last] == [True] * 2
+    assert (too_many.status, too_many.out, too_many.err.endswith("error: unrecognized arguments: label:core\n")) == (2, "", True)
+
+
+@pytest.mark.parametrize(
+    "twice",
+    [("-q", "label:core", "-q", "label:p1"), ("-q=label:core", "-q", "label:p1"), ("-q", "label:core", "-j", "-q=label:core"), ("-q", "lable:bug", "-a", "-q", "state:done")],
+    ids=["two filters", "one of them after an equals sign", "the same filter twice", "two that are refused, beside another option"],
+)
+def test_q_stands_once(twice, coduck, isolated, tmp_path):
+    """Rule 968: a second -q is a usage error that says to write the two filters as one, with exit 2 and nothing
+    listed, in either form of the option, whatever the filters are and whatever stands beside them: the second
+    takes the place of the first for no one."""
     fc.seed(isolated)
 
-    with_equals = listed(coduck(tmp_path, "issue", "list", "-j", "-q=-label:core"))
-    with_not = listed(coduck(tmp_path, "issue", "list", "-q", "NOT label:core", "-j"))
-    of_two_terms = listed(coduck(tmp_path, "issue", "list", "-q=-has:twin -(label:core OR label:page)", "-j"))
-    apart = [coduck(tmp_path, "issue", "list", "-q", text) for text in ("-label:core", "-has:twin is:open", "-state:inbox -label:core")]
+    refused = coduck(tmp_path, "issue", "list", *twice)
 
-    assert with_equals == with_not == [name for name in LISTED if name not in fc.named(410, 411, 412)]
-    assert of_two_terms == [name for name in LISTED if name not in fc.named(410, 411, 412, 413, 419, 421)]
-    assert [(refused.status, refused.out) for refused in apart] == [(2, "")] * 3
-    assert [refused.err.endswith(f"{ERROR}argument -q: expected one argument\n") for refused in apart] == [True] * 3
+    assert (refused.status, refused.out) == (2, "")
+    assert refused.err.endswith(f"{ERROR}{ONCE}\n")
+    assert refused.err.startswith("usage: coduck issue list ")
+    assert listed(coduck(tmp_path, "issue", "list", "-q", "label:core label:p1", "-j")) == [PLAN]
 
 
 def test_only_the_list_of_issues_takes_a_filter(coduck, isolated, tmp_path):
@@ -775,6 +808,8 @@ def test_only_the_list_of_issues_takes_a_filter(coduck, isolated, tmp_path):
     assert (shown.status, shown.err) == (0, "")
     assert usage == "usage: coduck issue list [-h] [-j] [-q FILTER] [-p PRODUCT] [-s STATE] [-l LABEL] [-a]"
     assert "-q FILTER" in shown.out and "coduck docs filters" in " ".join(shown.out.split())
+    assert "FILTER is the argument after -q whatever it starts with, as -q -label:core" in " ".join(shown.out.split())
+    assert "equals sign" not in shown.out
 
 
 # The documents.
@@ -805,13 +840,18 @@ def test_the_page_names_every_attribute_of_an_issue_with_its_type_and_an_example
 def test_the_documents_say_how_issues_are_listed_by_a_filter():
     """Rule 968: the reference gives the usage of the list with -q and says what it lists and what it refuses, the
     page on the command shows a filter, and the skill tells an agent to list issues by one and where the language
-    is written."""
+    is written; each says that the filter is the argument after -q whatever it starts with, and none asks for an
+    equals sign; the page says how product: reads its value, and not that it reads it as -p does."""
     reference = " ".join((ROOT / "docs" / "reference.md").read_text(encoding="utf-8").split())
     cli = " ".join((ROOT / "docs" / "cli.md").read_text(encoding="utf-8").split())
     skill = " ".join((ROOT / "src" / "coduck" / "SKILL.md").read_text(encoding="utf-8").split())
+    page = " ".join(sections(PAGE.read_text(encoding="utf-8"))["The attributes of an issue"].split())
 
     assert "`coduck issue list [-j] [-q FILTER] [-p PRODUCT] [-s STATE] [-l LABEL] [-a]`" in reference
     assert "`-q FILTER` lists exactly the issues that the filter keeps" in reference
     assert "no command and no list takes yet" not in reference
     assert 'coduck issue list -q "' in cli and "filters.md" in cli
     assert 'coduck issue list -q "' in skill and "coduck docs filters" in skill
+    assert "`coduck issue list -q -label:core`" in page and "the argument after `-q`, whatever it starts with" in page
+    assert [name for name, said in (("the page", page), ("cli.md", cli), ("the skill", skill), ("the reference", reference)) if "equals sign" in said or "the argument after" not in said] == []
+    assert "product in full or by its id" in page and "name what those options name" not in page

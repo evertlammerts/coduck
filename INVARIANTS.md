@@ -1064,12 +1064,23 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   first, as columns or with `-j` as the JSON of the list, and nothing where the filter keeps none. `-q` is an
   option of `issue list` alone: the inbox and the lists of projects and products have none. Beside `-p`, `-s`, `-l`
   or `-a` it is a usage error that says the filter says all of it (`cli.FILTER_ALONE`), whichever stands first,
-  and a filter that the parse or the table of an issue refuses is a usage error in the words of the refusal after
-  `-q: `; both are found by the usage check of the command's row (`cli.filter_usage`), so each ends with exit 2
-  before anything is read, a state repository that cannot be read among it. An argument that starts with a minus
-  is an option to the parser, so a filter that starts with one stands after `-q` and an equals sign, as
-  `-q=-label:core`, and as the next argument it is the parser's usage error. Without `-q` the command is as it was:
-  the open issues and those that cannot be read, narrowed by `-p`, `-s` and `-l` and widened by `-a`.
+  a filter that the parse or the table of an issue refuses is a usage error in the words of the refusal after
+  `-q: `; a second `-q` is a usage error that says to write two filters as one (`cli.FILTER_ONCE`), since the
+  second would else take the place of the first without a word. All three are found by the usage check of the
+  command's row (`cli.filter_usage`), a second `-q` first and then `-q` beside another option, so each ends with
+  exit 2 before anything is read, a state repository that cannot be read among it. The words of
+  `cli.FILTER_ALONE` say what to write in the filter and do not say that `product:` and `label:` read a value as
+  `-p` and `-l` do: `product:` takes a product in full or by its id and not by its words, and `label:` folds the
+  case. The filter is the argument after `-q`, whatever it starts with: an argument that starts with a minus is an
+  option to the parser, so before the parse `cli.with_what_follows` joins each `-q` that stands by itself after the
+  command's words to the argument after it by an equals sign, the form in which the parser takes an option with its
+  value, and `-q -label:core` and `-q "-label:core no:twin"` are read as typed. It does so for the one option that
+  the row of a command names as `follows`, which is `-q` of `issue list` and no other, so no other option and no
+  other command reads its arguments otherwise than before. What it changes of the command line: after `-q` no
+  argument is an option, so `-q -h` and `-q -j` are the filters `-h` and `-j`, and `-q -q X` is the filter `-q` with
+  an argument too many; `-q` as the last argument is the parser's usage error, as it was, and `-q=FILTER` and
+  `-qFILTER`, which the parser reads itself, are as they were. Without `-q` the command is as it was: the open
+  issues and those that cannot be read, narrowed by `-p`, `-s` and `-l` and widened by `-a`.
 - The file of cases holds the world that its filters are answered for and what each case keeps of it (rule 969).
   `world` is an object of `products`, each a `name` and a `title`, `projects`, each with its `name`, `title`,
   `product`, `state` and `issues`, and `issues`, each with its `name`, `title`, `product` and `state`, then the

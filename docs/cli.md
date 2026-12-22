@@ -94,10 +94,10 @@ coduck issue list -q "label:search no:assignee is:open"
 A filter names the attributes of an issue, as its labels, its assignees, its project, its twin, what blocks it and
 the days it was made and last active. Terms side by side mean "and", `OR` and parentheses do what they say, and a
 minus or `NOT` before a term negates it: `-q "project:3 (state:todo OR is:blocked)"`. A word alone is searched in the
-name and the title. `-q` stands alone, without `-p`, `-s`, `-l` and `-a`, and a filter that starts with a minus
-stands after an equals sign, as `-q=-label:search`. A filter with a mistake is refused with the place of the mistake
-and lists nothing. [The filter language](filters.md) has the grammar, every attribute of an issue and the words of
-every refusal, and `coduck docs filters` prints it.
+name and the title. `-q` stands alone and once, without `-p`, `-s`, `-l` and `-a`, and the filter is the argument
+after it, whatever it starts with: `-q -label:search` lists the issues without that label. A filter with a mistake is
+refused with the place of the mistake and lists nothing. [The filter language](filters.md) has the grammar, every
+attribute of an issue and the words of every refusal, and `coduck docs filters` prints it.
 
 A reader may stop reading: `coduck issue list -a | head -1` prints the first line, and the command says nothing of
 it on standard error and exits as it would have, here with 0.

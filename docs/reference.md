@@ -2223,11 +2223,15 @@ repository](#the-commands-of-the-state-repository).
   assignees, milestone, twin, author, parents, children, what blocks it and what it blocks, its reviews and pull
   requests, the days it was created and last active, and whether it is open, closed or blocked; a word alone is
   searched in the name and the title. An issue that cannot be read is kept by no filter, the empty one among them.
-  `-q` stands alone: beside `-p`, `-s`, `-l` or `-a` it is a usage error, since the filter says all of it. A filter
-  that starts with a minus stands after an equals sign, as `-q=-label:core`, since the command line reads an argument
-  that starts with a minus as an option. A filter that the language or the attributes of an issue refuse is a usage
-  error too, exit 2, before anything is read, with the words of the refusal, which name the place of what is wrong,
-  after `-q:` in the line of the error, as `-q: "lable" at 1 is no attribute of an issue: a filter names ...`.
+  `-q` stands alone: beside `-p`, `-s`, `-l` or `-a` it is a usage error, since the filter says all of it, and the
+  error says to write `product:`, `state:` and `label:` in the filter, a product in full or by its id, and `is:open`
+  to leave the closed issues out. `-q` stands once: a second `-q` is a usage error, which says to write two filters
+  as one. The filter is the argument after `-q`, whatever it starts with, so `-q -label:core` and
+  `-q "-label:core no:twin"` are filters that start with a minus, and `-q -h` is the filter `-h` and not a call for
+  the help; `-q=FILTER` gives the same filter in one argument. A filter that the language or the attributes of an
+  issue refuse is a usage error too, exit 2, before anything is read, with the words of the refusal, which name the
+  place of what is wrong, after `-q:` in the line of the error, as `-q: "lable" at 1 is no attribute of an issue: a
+  filter names ...`.
 - `coduck issue inbox [-j] [-p PRODUCT]` lists the inbox, across products.
 - `coduck issue show [-u] [-j] ISSUE` shows an issue: its product, its state, its labels, its assignees, its
   milestone, what it is a part of, its children as a board, what blocks it, what it blocks, its pull requests, its

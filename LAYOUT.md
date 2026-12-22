@@ -404,8 +404,10 @@ page file or fixtures file an entry of its own.
   things and groups of verbs, `GROUPS`, and the groups of the help, `SECTIONS`, from which the parser is built, with
   a function that adds the arguments of each command and one that runs it. A command of an integration is a row of
   `COMMANDS` under the group named after its program, whose `first` refuses it without that program (rule 549), after
-  its usage errors. The usage check of `coduck issue list` (`filter_usage`, rule 968) refuses `-q` beside another
-  option that narrows and a filter that is refused, and keeps the tree of one that is taken for the run. The rows of
+  its usage errors. The usage check of `coduck issue list` (`filter_usage`, rule 968) refuses a second `-q`, `-q`
+  beside another option that narrows and a filter that is refused, and keeps the tree of one that is taken for the
+  run; before the parse, `with_what_follows` joins `-q` to the argument after it, so that a filter may start with a
+  minus, for the one option that a row names as `follows`. The rows of
   `coduck gh sync` name the functions of `synccommands.py`, and that of `setup` those
   of `syncsetup.py`. `main` runs the command
   (`carried_out`) with a `watch.Quiet` in the place of its standard output and of its standard error, so that a

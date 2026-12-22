@@ -881,7 +881,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 ## The filter language
 
 - A filter is one line of text that says which things of a kind a list shows, as `label:core no:twin is:open`, and
-  `filters.py` is the one place that reads one (rule 950). The module is pure, as `model.py` is: it runs no git and
+  `filters.py` is the one place that reads one (rule 958). The module is pure, as `model.py` is: it runs no git and
   reads no file, no clock and no setting, and of CoDuck's modules it imports `common` alone, of which it names
   `Malformed` and `CONTROL` and nothing else. So every reader of a filter that comes after it, a command, the
   server, or a backend that answers a filter with a query, starts from its tree, and the module holds nothing that
@@ -909,7 +909,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   quotes too, since no name, label or title of CoDuck holds one and a later backend may not take one as a value of
   a query. The tab is a blank, and so is every white space that is no control character. An empty filter is the
   `and` of no node and keeps all.
-- A tree is one of four kinds of node (rule 951): `And` and `Or` of two nodes or more, `Not` of one node, and a
+- A tree is one of four kinds of node (rule 959): `And` and `Or` of two nodes or more, `Not` of one node, and a
   `Condition` of an attribute, an operator and its values. The operators are `=`, which is true of one of its
   values and holds one or more; `has`, which holds none; `holds`, the search of the text, with one value on the
   attribute `text`, which no filter names; and `<`, `<=`, `>` and `>=`, with one value. Nothing of the text has a
@@ -923,7 +923,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the operator is `has`: `as_json` writes it and `tree_of` reads it and refuses anything else, a key too many among
   it. The limits of a filter hold for a tree as for a text: `tree_of` refuses a tree whose text would be longer
   than `LENGTH` or hold parentheses deeper than `DEPTH`, as no tree, with the place 0, and so does the check of
-  every tree (rule 953), one that code joined of the trees of two texts among them, so that a tree that was read or
+  every tree (rule 961), one that code joined of the trees of two texts among them, so that a tree that was read or
   checked has a text that the parse reads back. `tree_of` reads no JSON nested deeper than `filters.NESTED`, 29,
   the deepest that the nodes of a filter stand: an `Or`, an `And` and a `Not` stand inside each other with no
   parenthesis, each parenthesis lets three more, and a range or a `no:` under the last `Not` is two; so no JSON
@@ -931,7 +931,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   as code makes them. A condition read from a text knows where the text names its attribute and where each of its
   values starts (`at`, `places`), for the words of the check; the places are no part of the tree, so two trees are
   equal whatever their places, and the JSON form holds none.
-- `filters.written` writes a tree back as text in one form (rule 952): one blank between the terms of an `And`,
+- `filters.written` writes a tree back as text in one form (rule 960): one blank between the terms of an `And`,
   ` OR ` between those of an `Or`, a minus for `Not` and `no:` for `Not` of `has`, `a..b` for the `And` of `>=` and
   `<=` on one attribute, in that order, parentheses only where the tree has an `And` in an `And`, an `Or` in an
   `Or` or an `And`, or more than one term under a `Not`, and quotes only around what the parse would read
@@ -946,7 +946,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   them together, with a case, and `tests/oracle/test_filters.py` holds them to each other on texts and trees made
   from the pieces of the language.
 - The attributes are no part of the language. A `filters.Table` names, for one kind of thing, each attribute with
-  its type (rule 953): `CHOICE`, one value of a fixed list, as a state; `ONE`, one value; `SET`, several values in
+  its type (rule 961): `CHOICE`, one value of a fixed list, as a state; `ONE`, one value; `SET`, several values in
   no order; `THING`, one thing or several, each named in full or by its id; `DAY`, a time, which a filter compares
   with a day; and `PROPERTIES`, the words that `is:` takes, each true or false of a thing. An attribute also says
   whether a thing can be without it (`empty`), and the table names the kind with its article, as `an issue`, for
@@ -965,7 +965,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   and the refusal names the places of that text. A tree that code joined of the trees of two texts keeps the places
   of each, so its refusal names the place in the text that was typed, and the tree does not say which text that
   is: code that shows the place checks each text before it joins them.
-- Every refusal of a filter is a `filters.Invalid` (rule 954), which is a `common.Malformed`, so that the server
+- Every refusal of a filter is a `filters.Invalid` (rule 962), which is a `common.Malformed`, so that the server
   answers it with 400 and its words, and a command can refuse it as a usage error before it reads anything. It
   holds the `place` of what is wrong, counted from 1 in the characters of the text, and the `words`, which name
   that place and read as the refusal itself; the place is 0 where a tree is refused that is no text. Of several
@@ -978,9 +978,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the minus or the `NOT` it is. A name that nothing holds, as a label no thing carries, is no error. The words of
   each refusal of the parse are pinned twice, by the cases of the file and by the list `PARSE_REFUSALS` of the
   test; those of the check by the list `CHECK_REFUSALS` and the table of the test, until a table of an issue is
-  there and the cases hold them under `refused` (rule 956). The page must show both lists: change the words in the
+  there and the cases hold them under `refused` (rule 964). The page must show both lists: change the words in the
   module, the cases and the page together.
-- `filters.matches` answers a checked tree for one thing (rule 955), given a function that reads one attribute of
+- `filters.matches` answers a checked tree for one thing (rule 963), given a function that reads one attribute of
   that thing: one text, several, a time in seconds since the epoch, or None where the thing has none, and for
   `text` the texts that a word is searched in, as a name and a title. It reads an attribute only as it reaches a
   condition on it and stops where an `And` or an `Or` is decided. A condition is true or false, never unknown: on
@@ -997,7 +997,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the check refuses and that has no answer, on an attribute that the table lacks, a comparison of what is no `DAY`
   or a day that is none, it fails with a `ValueError`, for each of the three alike, as a mistake of the code that
   walked a tree it did not check.
-- The cases ship with the package as `src/coduck/stored/filter/1/cases.json` (rule 956), as the cases of a header
+- The cases ship with the package as `src/coduck/stored/filter/1/cases.json` (rule 964), as the cases of a header
   do: an object with `format`, the number 1, and `cases`, each a `name`, a `text` and either the `tree`, in its
   JSON form, with `canonical`, the text it is written back as, or the `error` with its `place` and its `words`.
   `error` means one thing to every reader, that the parse refuses the text. They hold the twenty examples of the
@@ -1011,7 +1011,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `canonical`. The test holds every case to that shape (`shaped`) and reads every case with a `tree` through the
   parse and the writer, whatever stands after its `canonical`. No case holds two hyphens in a row; the test makes
   that one filter itself.
-- `docs/filters.md` is the specification of the language (rule 957), which `coduck docs filters` prints: what a
+- `docs/filters.md` is the specification of the language (rule 965), which `coduck docs filters` prints: what a
   filter means in words, the grammar, the twenty examples, what is taken from GitHub and where it differs, the
   words of every refusal, the limits, the tree with its JSON form, and the file of cases. The index of the pages,
   the README and the reference lead to it. It says in its first paragraph that no command and no list takes a

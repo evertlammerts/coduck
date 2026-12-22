@@ -1,4 +1,4 @@
-"""The filter language, rules 950 to 955: one line of text that says which things of a kind a list shows, as
+"""The filter language, rules 958 to 963: one line of text that says which things of a kind a list shows, as
 `label:core no:twin is:open`. The parse makes a tree of four kinds of node of the text and knows no attribute
 (`parsed`); a tree has a JSON form (`as_json`, `tree_of`) and one text, which the parse reads back as the same
 tree (`written`); the check holds a tree to the table of the attributes of a kind of thing (`Table`, `checked`);
@@ -19,7 +19,7 @@ from datetime import date
 
 from coduck import common
 
-# Rule 950: the limits of a filter, in characters and in parentheses inside each other.
+# Rule 958: the limits of a filter, in characters and in parentheses inside each other.
 LENGTH = 1000
 DEPTH = 8
 # The text of a tree keeps DEPTH only where its nodes stand no deeper than this: an or, an and and a not stand
@@ -36,7 +36,7 @@ EQUALS, HAS, HOLDS = "=", "has", "holds"
 COMPARISONS = (">=", "<=", ">", "<")
 OPERATORS = (EQUALS, HAS, HOLDS, *COMPARISONS)
 KEYWORDS = ("AND", "OR", "NOT")
-# Rule 953: the types of an attribute: one value of a fixed list, as a state; one value; several values in no
+# Rule 961: the types of an attribute: one value of a fixed list, as a state; one value; several values in no
 # order; one thing or several, each named in full or by its id; a time, which a filter compares with a day; and
 # the properties that is: takes, each true or false of a thing.
 CHOICE, ONE, SET, THING, DAY, PROPERTIES = "choice", "one", "set", "thing", "day", "properties"
@@ -61,7 +61,7 @@ Read = Callable[[str], str | float | Iterable[str] | None]
 
 
 class Invalid(common.Malformed):
-    """A filter that is refused, rule 954: the place of what is wrong in its text, counted from 1, and the words,
+    """A filter that is refused, rule 962: the place of what is wrong in its text, counted from 1, and the words,
     which name that place. A tree that is none has no text, and its place is 0."""
 
     def __init__(self, place: int, words: str) -> None:
@@ -72,7 +72,7 @@ class Invalid(common.Malformed):
 
 @dataclass(frozen=True)
 class Condition:
-    """Rule 951: an attribute, an operator and its values. `=` holds one value or more and is true of one of them,
+    """Rule 959: an attribute, an operator and its values. `=` holds one value or more and is true of one of them,
     `has` holds none, a comparison holds one, and `holds`, the search of the text, one on the attribute `text`.
     `at` is the place where the text names the attribute and `places` that of each value, both left out of a
     comparison of two trees; a condition that no text was read to has neither."""
@@ -100,7 +100,7 @@ class Condition:
 
 @dataclass(frozen=True)
 class And:
-    """Rule 951: true where every node is. It holds two nodes or more, or none as the whole of an empty filter,
+    """Rule 959: true where every node is. It holds two nodes or more, or none as the whole of an empty filter,
     which keeps all."""
 
     nodes: tuple[Node, ...]
@@ -113,7 +113,7 @@ class And:
 
 @dataclass(frozen=True)
 class Or:
-    """Rule 951: true where one node is. It holds two nodes or more."""
+    """Rule 959: true where one node is. It holds two nodes or more."""
 
     nodes: tuple[Node, ...]
 
@@ -125,7 +125,7 @@ class Or:
 
 @dataclass(frozen=True)
 class Not:
-    """Rule 951: true where its node is not."""
+    """Rule 959: true where its node is not."""
 
     node: Node
 
@@ -176,7 +176,7 @@ def listed(words: Sequence[str]) -> str:
 
 
 def folded(value: str) -> str:
-    """Rule 955: what a value is compared by, so that no comparison regards the case of a letter."""
+    """Rule 963: what a value is compared by, so that no comparison regards the case of a letter."""
     return value.casefold()
 
 
@@ -198,7 +198,7 @@ def id_of(name: str) -> str | None:
 
 
 def as_json(tree: Node) -> dict:
-    """Rule 951: a tree as JSON: `{"and": [...]}`, `{"or": [...]}`, `{"not": {...}}`, and for a condition
+    """Rule 959: a tree as JSON: `{"and": [...]}`, `{"or": [...]}`, `{"not": {...}}`, and for a condition
     `{"attribute", "op", "values"}`, without `values` where the operator is `has`."""
     if isinstance(tree, Condition):
         return {"attribute": tree.attribute, "op": tree.op} | ({} if tree.op == HAS else {"values": list(tree.values)})
@@ -226,7 +226,7 @@ def _node(data: object, deep: int) -> Node:
 
 
 def tree_of(data: object) -> Node:
-    """Rule 951: the tree that a JSON value is the form of; what is none is refused, with the place 0, and so is a
+    """Rule 959: the tree that a JSON value is the form of; what is none is refused, with the place 0, and so is a
     tree whose text breaks the limits of a filter."""
     tree = _node(data, 1)
     _within(tree)
@@ -478,7 +478,7 @@ class _Parse:
 
 
 def parsed(text: str) -> Node:
-    """Rule 950: the tree of a filter, by the grammar of `docs/filters.md`; the parse knows no attribute. A text
+    """Rule 958: the tree of a filter, by the grammar of `docs/filters.md`; the parse knows no attribute. A text
     of more than one line, with a control character other than the tab, of more than LENGTH characters or with
     parentheses more than DEPTH deep is refused, as is one that the grammar does not take, each with its place; an
     empty one is the and of no node, which keeps all."""
@@ -546,7 +546,7 @@ def _one(node: Node) -> str:
 
 
 def written(tree: Node) -> str:
-    """Rule 952: a tree as a filter, in one form: one blank between the terms of an and, ` OR ` between those of
+    """Rule 960: a tree as a filter, in one form: one blank between the terms of an and, ` OR ` between those of
     an or, a minus for not and `no:` for not of `has`, a..b for the and of >= and <= on one attribute, parentheses
     only where the tree needs them, and quotes only around a word or a value that the parse would read otherwise.
     The parse reads the text back as the same tree wherever the text keeps the limits of a filter, and the text of
@@ -575,7 +575,7 @@ def _within(tree: Node) -> str:
 
 @dataclass(frozen=True)
 class Attribute:
-    """Rule 953: one attribute of a kind of thing: its name as a filter writes it, its type, the values of its
+    """Rule 961: one attribute of a kind of thing: its name as a filter writes it, its type, the values of its
     fixed list where its type has one, and whether a thing can be without it, so that has: and no: take it."""
 
     name: str
@@ -586,7 +586,7 @@ class Attribute:
 
 @dataclass(frozen=True)
 class Table:
-    """Rule 953: the attributes of a kind of thing, and the kind as the words of a refusal name it, with its
+    """Rule 961: the attributes of a kind of thing, and the kind as the words of a refusal name it, with its
     article, as `an issue`. Each attribute stands once, under a name that a filter can write, with one of TYPES,
     and with a fixed list of values where it is a CHOICE or the PROPERTIES and nowhere else."""
 
@@ -623,7 +623,7 @@ def _check(one: Condition, table: Table) -> None:
 
 
 def checked(tree: Node, table: Table) -> Node:
-    """Rule 953: the tree, where the table takes every condition of it. Refused, with the place of what is wrong
+    """Rule 961: the tree, where the table takes every condition of it. Refused, with the place of what is wrong
     and the first such in the order of the text, are an attribute that the table lacks, has: and no: of one that
     is never empty, a comparison or a range of one that is no day, a value that a fixed list lacks, and a value of
     a day that is no day. Every tree whose text written back breaks the limits of a filter is refused first, as no
@@ -668,7 +668,7 @@ def _true(one: Condition, table: Table, read: Read) -> bool:
 
 
 def matches(tree: Node, table: Table, read: Read) -> bool:
-    """Rule 955: whether a checked tree is true of one thing, of which `read` gives one attribute at a time: one
+    """Rule 963: whether a checked tree is true of one thing, of which `read` gives one attribute at a time: one
     text, several, a time in seconds since the epoch, or None where the thing has none; for `text` the texts
     that a word is searched in. A condition is true or false, never unknown: on a value that is not there it is
     false, so that its negation is true. Values are compared folded, a thing by its full name or its id, a time

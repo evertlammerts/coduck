@@ -1,10 +1,10 @@
-"""Rules 950 to 957: the filter language of `coduck.filters`, one line of text that says which things of a kind a
-list shows. The parse makes a tree of it, or refuses it with the place and the words (rule 950); a tree is one of
-four kinds of node, with a JSON form (rule 951) and one text, which the parse reads back as the same tree (rule
-952); the check holds a tree to the table of the attributes of a kind of thing (rule 953); every refusal is one
-class, with its place counted from 1 (rule 954); the walk answers a checked tree for one thing (rule 955); the
-cases ship in the package as `stored/filter/1/cases.json` (rule 956); and the page `docs/filters.md` is the
-specification of the language (rule 957). No test here needs a repository but the two that run the command."""
+"""Rules 958 to 965: the filter language of `coduck.filters`, one line of text that says which things of a kind a
+list shows. The parse makes a tree of it, or refuses it with the place and the words (rule 958); a tree is one of
+four kinds of node, with a JSON form (rule 959) and one text, which the parse reads back as the same tree (rule
+960); the check holds a tree to the table of the attributes of a kind of thing (rule 961); every refusal is one
+class, with its place counted from 1 (rule 962); the walk answers a checked tree for one thing (rule 963); the
+cases ship in the package as `stored/filter/1/cases.json` (rule 964); and the page `docs/filters.md` is the
+specification of the language (rule 965). No test here needs a repository but the two that run the command."""
 
 import ast
 import json
@@ -53,7 +53,7 @@ GRAMMAR = [
     "plain     = a bare with no comma in it",
     """quoted    = '"' { any character but a quote or a backslash | '\\"' | '\\\\' } '"'""",
 ]
-# The words of each refusal, rule 954: N stands for the place and X for what the filter holds there.
+# The words of each refusal, rule 962: N stands for the place and X for what the filter holds there.
 PARSE_REFUSALS = [
     "a filter is one line, and this one breaks at N",
     "the character at N is a control character, and a filter holds none but the tab",
@@ -117,7 +117,7 @@ def placed(held: object) -> bool:
 
 
 def shaped(case: dict) -> bool:
-    """Rule 956: whether a case has the shape of the file. It has a name and a text, and then either the error
+    """Rule 964: whether a case has the shape of the file. It has a name and a text, and then either the error
     with which the parse refuses the text, or the tree and the text written back; a case with a tree may hold one
     part more, the things of the world that its filter keeps, by their names, or the refusal of the check."""
     keys = list(case)
@@ -133,7 +133,7 @@ def shaped(case: dict) -> bool:
 
 
 def test_the_file_of_cases_has_its_format_and_its_cases():
-    """Rule 956: the file is one object with its format, the number 1, and the cases, and beside them the world
+    """Rule 964: the file is one object with its format, the number 1, and the cases, and beside them the world
     once a list takes a filter, in the form that comes with it, and nothing else; every case has the shape of the
     file; and no name stands twice."""
     names = [case["name"] for case in CASES]
@@ -146,7 +146,7 @@ def test_the_file_of_cases_has_its_format_and_its_cases():
 
 
 def test_a_case_holds_what_the_parse_says_and_then_what_the_check_or_the_walk_says():
-    """Rule 956: `error` is the refusal of the parse and stands alone. What the check and the walk say of a text
+    """Rule 964: `error` is the refusal of the parse and stands alone. What the check and the walk say of a text
     that parses stands after its tree and the text written back: `issues`, the names of the things of the world
     that the filter keeps, or `refused`, the place and the words of the check's refusal, and never both. So a
     reader of the parse alone reads every case as it is, whatever comes after `canonical`."""
@@ -178,7 +178,7 @@ def test_a_case_holds_what_the_parse_says_and_then_what_the_check_or_the_walk_sa
 
 
 def test_the_cases_hold_the_twenty_examples_and_every_refusal_of_the_parse():
-    """Rule 956: the cases hold each of the twenty examples of the page under its number, and for each refusal of
+    """Rule 964: the cases hold each of the twenty examples of the page under its number, and for each refusal of
     the parse at least one case; the words of every error of the file are those of exactly one refusal, and name
     its place."""
     numbers = {int(case["name"].split(":")[0].removeprefix("example ")) for case in CASES if case["name"].startswith("example ")}
@@ -193,13 +193,13 @@ def test_the_cases_hold_the_twenty_examples_and_every_refusal_of_the_parse():
 
 @pytest.mark.parametrize("case", TREES, ids=[case["name"] for case in TREES])
 def test_a_text_parses_to_its_tree(case):
-    """Rule 950: the tree of each case, in its JSON form."""
+    """Rule 958: the tree of each case, in its JSON form."""
     assert filters.as_json(filters.parsed(case["text"])) == case["tree"]
 
 
 @pytest.mark.parametrize("case", ERRORS, ids=[case["name"] for case in ERRORS])
 def test_a_text_that_does_not_parse_is_refused_with_its_place_and_its_words(case):
-    """Rules 950 and 954: the place, counted from 1, and the words of each case that is refused; the refusal is
+    """Rules 958 and 962: the place, counted from 1, and the words of each case that is refused; the refusal is
     one that a request answers as malformed, and it reads as its words."""
     with pytest.raises(filters.Invalid) as invalid:
         filters.parsed(case["text"])
@@ -210,7 +210,7 @@ def test_a_text_that_does_not_parse_is_refused_with_its_place_and_its_words(case
 
 
 def test_the_limits_are_1000_characters_and_parentheses_8_deep():
-    """Rule 950: a filter of 1000 characters parses and one of 1001 is refused at its first character too many,
+    """Rule 958: a filter of 1000 characters parses and one of 1001 is refused at its first character too many,
     whatever it holds; parentheses 8 deep parse, and the ninth is refused where it stands."""
     long = " ".join(["label:core"] * 91)
     deep = "(" * 8 + "label:a OR label:b" + ")" * 8
@@ -229,7 +229,7 @@ def test_the_limits_are_1000_characters_and_parentheses_8_deep():
 
 @pytest.mark.parametrize("ending", ["\n", "\r", "\r\n"])
 def test_a_filter_is_one_line(ending):
-    """Rule 950: a line feed or a carriage return is refused wherever it stands, at the end too, before the length
+    """Rule 958: a line feed or a carriage return is refused wherever it stands, at the end too, before the length
     is looked at; every white space that is no control character is a blank, and so is the tab."""
     for text in (f"label:a{ending}", f"{ending}label:a", f'label:"a{ending}b"', "x" * 1200 + ending):
         place = text.index(ending[0]) + 1
@@ -239,7 +239,7 @@ def test_a_filter_is_one_line(ending):
 
 
 def test_a_filter_holds_no_control_character_but_the_tab():
-    """Rule 950: every character that no value of CoDuck holds, common.CONTROL, is refused where it stands,
+    """Rule 958: every character that no value of CoDuck holds, common.CONTROL, is refused where it stands,
     between two terms, in a word and in quotes alike, before the length is looked at and the first of them alone;
     the one exception is the tab, which is a blank between two terms and a character in quotes."""
     controls = [chr(n) for n in (*range(0x20), 0x7F)]
@@ -258,7 +258,7 @@ def test_a_filter_holds_no_control_character_but_the_tab():
 
 
 def test_the_parse_refuses_what_a_read_from_the_left_meets_first():
-    """Rule 954: of several things wrong the one refused is the one that a read from the left meets first, so a
+    """Rule 962: of several things wrong the one refused is the one that a read from the left meets first, so a
     quote that is never closed further on is not looked at, and what stands after has: or no: and is no name is
     refused before the quote that follows it; that a parenthesis is never closed shows only at the end of the
     text."""
@@ -282,7 +282,7 @@ def test_the_parse_refuses_what_a_read_from_the_left_meets_first():
 
 
 def test_the_same_term_is_never_negated_twice():
-    """Rules 950 and 954: two minus signs before one term are refused as NOT and a minus are, at the second of
+    """Rules 958 and 962: two minus signs before one term are refused as NOT and a minus are, at the second of
     them, in words that name it and say how a negation is negated."""
     assert refused(DOUBLE + "label:core") == (2, "the minus at 2 negates a negation: a negation that is negated stands in parentheses")
     assert refused(f"label:a {DOUBLE}(label:b)") == (10, "the minus at 10 negates a negation: a negation that is negated stands in parentheses")
@@ -290,7 +290,7 @@ def test_the_same_term_is_never_negated_twice():
 
 
 def test_a_name_holds_letters_digits_hyphens_and_dots():
-    """Rule 950: the parse knows no attribute, so it takes any name of the form: a lowercase letter, then
+    """Rule 958: the parse knows no attribute, so it takes any name of the form: a lowercase letter, then
     lowercase letters, digits, hyphens and dots."""
     assert filters.parsed("field.owner:ada x2:1 a-.b:c") == And((Condition("field.owner", "=", ("ada",)), Condition("x2", "=", ("1",)), Condition("a-.b", "=", ("c",))))
     assert filters.parsed("has:field.owner no:x2") == And((Condition("field.owner", "has"), Not(Condition("x2", "has"))))
@@ -298,7 +298,7 @@ def test_a_name_holds_letters_digits_hyphens_and_dots():
 
 
 def test_a_condition_knows_its_place_and_the_place_of_each_value():
-    """Rules 950 and 954: the parse notes where each condition names its attribute and where each of its values
+    """Rules 958 and 962: the parse notes where each condition names its attribute and where each of its values
     starts, counted from 1; two trees are the same tree whatever their places."""
     tree = filters.parsed('fold -(label:a,"b c" OR no:twin) created:2026-12-01..2026-12-21 "x y"')
     found = [(one.attribute, one.op, one.at, one.places) for one in filters.conditions(tree)]
@@ -309,7 +309,7 @@ def test_a_condition_knows_its_place_and_the_place_of_each_value():
 
 
 def test_no_text_makes_the_parse_fail_in_another_way():
-    """Rules 950, 951, 952 and 954: of 20000 texts made of the pieces of the language, each either parses to a
+    """Rules 958, 959, 960 and 962: of 20000 texts made of the pieces of the language, each either parses to a
     tree whose text written back is no longer and parses to the same tree, and which reads from its JSON form, or
     is refused with a place inside the text or right after it that its words name."""
     pieces = ["label:", "created:", "has:", "no:", "is:", "a", "b", "core", "2026-12-01", " ", " ", " ", " OR ", "(", ")", '"', "\\", ",", ".", "..", ">=", "<", "-", "OR", "AND", "NOT", ":", "X", "é", "\t"]
@@ -333,7 +333,7 @@ def test_no_text_makes_the_parse_fail_in_another_way():
 
 @pytest.mark.parametrize("case", TREES, ids=[case["name"] for case in TREES])
 def test_a_tree_reads_from_its_json_form_and_writes_back_to_it(case):
-    """Rule 951: the JSON form of each case reads as the tree that its text parses to, and writes back as it was,
+    """Rule 959: the JSON form of each case reads as the tree that its text parses to, and writes back as it was,
     also through a JSON text."""
     tree = filters.tree_of(case["tree"])
 
@@ -389,7 +389,7 @@ NO_TREES = [
 
 @pytest.mark.parametrize(("data", "why"), [case[1:] for case in NO_TREES], ids=[case[0] for case in NO_TREES])
 def test_what_is_no_tree_is_refused(data, why):
-    """Rules 951 and 954: a JSON value that is no tree is refused in words that say why, with the place 0, since
+    """Rules 959 and 962: a JSON value that is no tree is refused in words that say why, with the place 0, since
     it is no text."""
     with pytest.raises(filters.Invalid) as invalid:
         filters.tree_of(data)
@@ -404,7 +404,7 @@ def levels(tree: filters.Node) -> int:
 
 
 def test_a_tree_whose_text_breaks_a_limit_of_a_filter_is_no_tree():
-    """Rules 951 and 953: a tree read from JSON is refused, with the place 0, where its text would be longer than
+    """Rules 959 and 961: a tree read from JSON is refused, with the place 0, where its text would be longer than
     a filter or hold parentheses deeper than one, however deep its JSON is nested, so that every tree that was
     read has a text that the parse reads back; a parenthesis in quotes is none. The check refuses a tree that code
     built in the same words, and names no place of a text that nobody typed; it refuses a tree that code joined of
@@ -463,7 +463,7 @@ def test_a_tree_whose_text_breaks_a_limit_of_a_filter_is_no_tree():
 
 
 def test_the_deepest_tree_that_a_filter_makes_reads_from_its_json_form():
-    """Rule 951: an or, an and and a not stand inside each other with no parenthesis, each parenthesis lets three
+    """Rule 959: an or, an and and a not stand inside each other with no parenthesis, each parenthesis lets three
     more, and a range or a no: under the last not is two nodes, so the nodes of a filter stand at most
     filters.NESTED deep; a tree that deep reads from its JSON form, and the read of a JSON value goes no deeper."""
     deepest = ["x OR y -(" * 8 + f"x OR y -{last}" + ")" * 8 for last in ("created:2026-12-01..2026-12-21", "no:twin")]
@@ -477,7 +477,7 @@ def test_the_deepest_tree_that_a_filter_makes_reads_from_its_json_form():
 
 
 def test_no_node_that_is_no_tree_can_be_made():
-    """Rule 951: the nodes refuse what is no tree as they are made, so that every tree there is has a text: an and
+    """Rule 959: the nodes refuse what is no tree as they are made, so that every tree there is has a text: an and
     of one node, an or of fewer than two, an and of no node as a part, a condition whose operator takes other
     values, and a name or a value that no filter can write."""
     label = Condition("label", "=", ("core",))
@@ -509,7 +509,7 @@ def test_no_node_that_is_no_tree_can_be_made():
 
 
 def test_all_of_and_any_of_make_a_tree_of_any_number_of_nodes():
-    """Rule 951: code joins nodes with all_of and any_of, which give the node itself where there is one, and for
+    """Rule 959: code joins nodes with all_of and any_of, which give the node itself where there is one, and for
     no node the empty filter, which keeps all; nothing keeps nothing, so any_of of no node is refused."""
     a, b = Condition("label", "=", ("a",)), Condition("label", "=", ("b",))
 
@@ -521,7 +521,7 @@ def test_all_of_and_any_of_make_a_tree_of_any_number_of_nodes():
 
 @pytest.mark.parametrize("case", TREES, ids=[case["name"] for case in TREES])
 def test_a_tree_is_written_back_in_one_form(case):
-    """Rule 952: the tree of each case is written as the text the case gives, which parses to that same tree, is
+    """Rule 960: the tree of each case is written as the text the case gives, which parses to that same tree, is
     written back as itself, and is no longer than the text it came from."""
     back = filters.written(filters.tree_of(case["tree"]))
 
@@ -557,14 +557,14 @@ BUILT = [
 
 @pytest.mark.parametrize(("tree", "text"), BUILT, ids=[text for _, text in BUILT])
 def test_a_tree_that_code_built_is_written_as_a_filter_that_reads_back(tree, text):
-    """Rule 952: a tree made by code is written in the one form, in quotes whatever the parse would read otherwise,
+    """Rule 960: a tree made by code is written in the one form, in quotes whatever the parse would read otherwise,
     and parses back to itself."""
     assert filters.written(tree) == text
     assert filters.parsed(text) == tree
 
 
 def test_every_tree_has_a_text_that_parses_back_to_it():
-    """Rules 951 and 952: of 500 trees built from the four kinds of node, with a range for more than one node in
+    """Rules 959 and 960: of 500 trees built from the four kinds of node, with a range for more than one node in
     ten and with values of the characters the language gives a meaning, each whose text is no longer than a
     filter may be reads back from its JSON form and is written as a text that parses to the same tree and is
     written back as itself."""
@@ -669,7 +669,7 @@ CHECKED = [
 
 @pytest.mark.parametrize(("text", "place", "words"), [case[1:] for case in UNCHECKED], ids=[case[0] for case in UNCHECKED])
 def test_the_check_refuses_what_the_table_does_not_take(text, place, words):
-    """Rules 953 and 954: an attribute that the table lacks, with the attributes it has; has: and no: of an
+    """Rules 961 and 962: an attribute that the table lacks, with the attributes it has; has: and no: of an
     attribute that is never empty; a comparison or a range of what is no day; a value that a fixed list lacks,
     with the list; and a value that is no day; each with the place of what is refused, and the first of them in
     the order of the text."""
@@ -686,7 +686,7 @@ def test_every_refusal_of_the_check_has_a_case():
 
 @pytest.mark.parametrize("text", CHECKED)
 def test_the_check_takes_each_type_with_its_operators_and_answers_the_tree(text):
-    """Rule 953: every type takes one of its values; a day takes the comparisons and a range too; has: and no:
+    """Rule 961: every type takes one of its values; a day takes the comparisons and a range too; has: and no:
     take what can be empty; and a value is one of a fixed list whatever its case. What is checked is answered as
     it was given."""
     tree = filters.parsed(text)
@@ -695,7 +695,7 @@ def test_the_check_takes_each_type_with_its_operators_and_answers_the_tree(text)
 
 
 def test_a_tree_that_code_built_is_checked_by_the_places_of_its_text():
-    """Rules 953 and 954: a tree that was not read from a text has no places, so the check names those of the
+    """Rules 961 and 962: a tree that was not read from a text has no places, so the check names those of the
     text it is written as, and so it does where one condition of a tree has no place. A tree that code joined of
     the trees of two texts keeps the places of each, so its refusal names the place in the text that was typed."""
     lacking = Condition("titel", "=", ("atlas",))
@@ -735,7 +735,7 @@ WRONG_TABLES = [
 
 @pytest.mark.parametrize("attributes", [case[1] for case in WRONG_TABLES], ids=[case[0] for case in WRONG_TABLES])
 def test_a_table_names_each_attribute_once_with_a_type_and_a_fixed_list_where_the_type_has_one(attributes):
-    """Rule 953: a table is no input of a user, so one that is none fails as a mistake of the code that made it."""
+    """Rule 961: a table is no input of a user, so one that is none fails as a mistake of the code that made it."""
     with pytest.raises(ValueError, match="no table of attributes"):
         filters.Table("a book", attributes)
 
@@ -844,7 +844,7 @@ def kept(tree: filters.Node) -> list[str]:
 
 @pytest.mark.parametrize(("text", "books"), [case[1:] for case in WALKS], ids=[f"{n} {case[0]}" for n, case in enumerate(WALKS)])
 def test_the_walk_answers_a_tree_for_one_thing(text, books):
-    """Rule 955: the books that each filter keeps, read through the function that gives one attribute of a book;
+    """Rule 963: the books that each filter keeps, read through the function that gives one attribute of a book;
     the text written back keeps the same."""
     tree = filters.checked(filters.parsed(text), TABLE)
 
@@ -881,7 +881,7 @@ EACH = [
 
 @pytest.mark.parametrize("text", EACH)
 def test_a_condition_on_a_value_that_is_not_there_is_false_and_its_negation_true(text):
-    """Rule 955: of a thing that has nothing, every condition is false and its negation true, for each type, each
+    """Rule 963: of a thing that has nothing, every condition is false and its negation true, for each type, each
     operator that the type takes and the search of the text, whether the reader gives nothing or a list of
     nothing. A later translation to a query must keep exactly this, since SQL does otherwise by default."""
     tree = filters.checked(filters.parsed(text), TABLE)
@@ -893,7 +893,7 @@ def test_a_condition_on_a_value_that_is_not_there_is_false_and_its_negation_true
 
 
 def test_only_a_thing_is_named_by_its_id():
-    """Rule 955: the id of a name stands for the name where the attribute is a THING and nowhere else: a label or
+    """Rule 963: the id of a name stands for the name where the attribute is a THING and nowhere else: a label or
     a milestone that starts as an id does is one value, which a filter names whole."""
     read = {"shelf": "3-north", "tag": ["7-wonders", "maps"], "series": ["7-the-skies"], "state": "lent", "cover": "hard", "is": ["new"]}.get
     texts = ["series:7", "series:7-the-skies", "tag:7", "tag:7-wonders", "shelf:3", "shelf:3-north", "-tag:7", "-shelf:3"]
@@ -909,7 +909,7 @@ UNANSWERED = ["titel:atlas", "has:titel", "no:titel", "text:atlas", "has:text", 
 
 @pytest.mark.parametrize("text", UNANSWERED)
 def test_the_walk_fails_on_a_tree_that_the_check_refuses_and_that_has_no_answer(text):
-    """Rule 955: the walk answers a checked tree. A condition on an attribute that the table lacks, a comparison
+    """Rule 963: the walk answers a checked tree. A condition on an attribute that the table lacks, a comparison
     of what is no day and a day that is none have no answer, so the walk of a tree that skipped the check fails
     where it reaches one, for each of them alike, as a mistake of the code, whatever the thing holds."""
     tree = filters.parsed(text)
@@ -923,7 +923,7 @@ def test_the_walk_fails_on_a_tree_that_the_check_refuses_and_that_has_no_answer(
 
 
 def test_the_walk_reads_only_the_attributes_that_the_answer_needs():
-    """Rule 955: the walk asks for an attribute as it reaches a condition on it, and stops where an and or an or
+    """Rule 963: the walk asks for an attribute as it reaches a condition on it, and stops where an and or an or
     is decided."""
     asked = []
 
@@ -938,7 +938,7 @@ def test_the_walk_reads_only_the_attributes_that_the_answer_needs():
 
 
 def test_one_function_folds_every_value():
-    """Rule 955: values are compared without regard to case by filters.folded, which is Python's casefold, and no
+    """Rule 963: values are compared without regard to case by filters.folded, which is Python's casefold, and no
     other line of the module changes the case of a letter."""
     tree = ast.parse(Path(filters.__file__).read_text())
     changes = [node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr in ("casefold", "lower", "upper", "title", "capitalize", "swapcase")]
@@ -950,7 +950,7 @@ def test_one_function_folds_every_value():
 
 
 def test_a_day_starts_at_midnight_in_utc():
-    """Rule 955: the start of a day in seconds since the epoch, and nothing for a text that is no day."""
+    """Rule 963: the start of a day in seconds since the epoch, and nothing for a text that is no day."""
     assert (filters.day_start("1970-01-01"), filters.day_start("1970-01-02")) == (0, 86400)
     assert filters.day_start("2026-12-01") == moment("2026-12-01 00:00:00")
     assert filters.day_start("2024-02-29") == moment("2024-02-29 00:00:00")
@@ -958,14 +958,14 @@ def test_a_day_starts_at_midnight_in_utc():
 
 
 def test_the_id_of_a_name_is_the_id_an_issue_has():
-    """Rule 955: a value names a thing in full or by its id. The module is pure and stands before issues in the
+    """Rule 963: a value names a thing in full or by its id. The module is pure and stands before issues in the
     order of the modules, so it repeats the form of an id, which is the one of issues."""
     assert filters.ID.pattern == issues.LEADING_ID.pattern
     assert [filters.id_of(name) for name in ("412-fix-the-bar", "b12-fix", "7", "0-x", "fix-the-bar", "12x-y", "")] == ["412", "b12", "7", "0", None, None, None]
 
 
 def test_the_module_is_pure():
-    """Rule 950: the module runs no git and reads no file, no clock and no setting. Of CoDuck's modules it imports
+    """Rule 958: the module runs no git and reads no file, no clock and no setting. Of CoDuck's modules it imports
     common alone, and names nothing of it but the refusal that a request answers as malformed and the control
     characters, which no value of CoDuck holds; of the standard library it imports what parses and compares, and
     of datetime the date alone, whose today it does not name."""
@@ -985,7 +985,7 @@ def test_the_module_is_pure():
 
 
 def test_the_page_is_the_specification_of_the_language():
-    """Rule 957: the page has its parts in their order, the grammar line for line, each of the twenty examples in
+    """Rule 965: the page has its parts in their order, the grammar line for line, each of the twenty examples in
     the part of the examples, the limits, the words of every refusal of the parse and of the check, each on a line
     of a block of its part, and the file of cases by its path in the package with each of its parts by name; the
     index of the pages, the README and the reference lead to it."""
@@ -1012,7 +1012,7 @@ def test_the_page_is_the_specification_of_the_language():
 
 
 def test_the_tree_the_page_shows_is_the_tree_of_the_filter_it_shows():
-    """Rule 957: the part on the tree shows one filter and its tree in the JSON form, which is the tree that the
+    """Rule 965: the part on the tree shows one filter and its tree in the JSON form, which is the tree that the
     filter parses to."""
     part = sections(PAGE.read_text(encoding="utf-8"))["The tree"]
     (shown,) = re.findall(r"^```json\n(.*?)^```$", part, re.MULTILINE | re.DOTALL)
@@ -1022,7 +1022,7 @@ def test_the_tree_the_page_shows_is_the_tree_of_the_filter_it_shows():
 
 
 def test_docs_prints_the_page_and_lists_it(coduck, tmp_path):
-    """Rule 957: coduck docs filters prints the page as docs/ holds it, and coduck docs lists it with its title."""
+    """Rule 965: coduck docs filters prints the page as docs/ holds it, and coduck docs lists it with its title."""
     printed = coduck(tmp_path, "docs", "filters")
     listed = coduck(tmp_path, "docs", "-j")
 
@@ -1033,7 +1033,7 @@ def test_docs_prints_the_page_and_lists_it(coduck, tmp_path):
 
 
 def test_the_installed_package_holds_the_cases_and_prints_the_page(tmp_path):
-    """Rule 956: the package built and installed, as the sdist and from it the wheel, holds cases.json under
+    """Rule 964: the package built and installed, as the sdist and from it the wheel, holds cases.json under
     stored/filter/1/ byte for byte and nothing else there, and its coduck docs filters prints the page."""
     uv = shutil.which("uv")
     assert uv, "the check builds and installs the package with uv"

@@ -55,7 +55,7 @@ page file or fixtures file an entry of its own.
   alone, and none of the names of `common` that run git, which `tests/test_seam.py` checks, and the code that reads
   git builds its inputs and acts on its answers.
 - `src/coduck/filters.py`: the filter language, one line of text that says which things of a kind a list shows,
-  rules 950 to 955: the parse of a text into a tree, which knows no attribute (`parsed`, with the limits `LENGTH`
+  rules 958 to 963: the parse of a text into a tree, which knows no attribute (`parsed`, with the limits `LENGTH`
   and `DEPTH`, and `NESTED`, the deepest that the nodes of a filter stand); the four kinds of node (`And`, `Or`,
   `Not`, `Condition`), which refuse what is no tree as they are made, the two that join any number of nodes
   (`all_of`, `any_of`) and the conditions of a tree in the order of its text (`conditions`); the JSON form of a
@@ -122,11 +122,11 @@ page file or fixtures file an entry of its own.
   `stored/issuefile/1/` holds the two files of data of the Issue File Header Specification: `header.schema.json`,
   the schema of the fields of an issue file, and `cases.json`, the cases of a header as read, from which
   `tests/statecases.py` reads `HEADERS`.
-  `stored/filter/1/cases.json` holds the cases of the filter language, rule 956: for each a name and a text, with
+  `stored/filter/1/cases.json` holds the cases of the filter language, rule 964: for each a name and a text, with
   either the tree, in its JSON form, and the text that the tree is written back as, or the error with its place and
   its words; `tests/oracle/test_filters.py` holds the parse, the writer and the JSON form to each. The file is an
   object of named parts and so is each case, and what it does not hold yet has its name and its place, which
-  rule 956 and the page `docs/filters.md` give: `world` beside `cases`, the things that the filters are answered
+  rule 964 and the page `docs/filters.md` give: `world` beside `cases`, the things that the filters are answered
   for, and in a case after its `canonical` either `issues`, the things of that world that its filter keeps, or
   `refused`, the place and the words of the check's refusal of a text that parses. They come with the first list
   that takes a filter and change no case. Until then every case names the attributes of an issue alone.
@@ -623,7 +623,7 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   clock is 23 minutes ahead (`tight_page`), so that a time reads its widest words, it holds the rows that leave the
   parts of a narrow line the least room. It reads a row through `read`, which waits out a redraw: a row that a redraw
   took out of the page answers nothing.
-- `tests/oracle/test_filters.py` holds the filter language to rules 950 to 957, with no repository but for the two
+- `tests/oracle/test_filters.py` holds the filter language to rules 958 to 965, with no repository but for the two
   tests that run the command: every case of `stored/filter/1/cases.json` through the parse, the writer and the JSON
   form, and the shape of a case (`shaped`); the limits, of a text and of a tree; texts and trees made from the
   pieces of the language by a seeded choice, each of which must parse or be refused with a place, and read back;

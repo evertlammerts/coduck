@@ -395,7 +395,9 @@ class Plan:
     files that are no issue files, and the local parents that the sync leaves alone (rule 903), each a dict of
     `local`, the child, `github`, its twin, and `parent`. Rule 905: `answers` holds the words of each failure among
     the open items that no sync run made yet and that a sync run of this plan would make, by local issue and sync
-    attribute: that of a link which is not planned since the twin is a sub-issue of an issue outside the pairs."""
+    attribute: that of a link which is not planned since the twin is a sub-issue of an issue outside the pairs.
+    Rule 920: `refused` holds the blockers of each open item of `blocked-by`, by its local issue: those whose
+    failure stays, each with `local` and `github`, in the order of their names."""
 
     world: World
     reading: Reading
@@ -406,6 +408,7 @@ class Plan:
     not_issue_files: tuple[dict, ...]
     local_parents: tuple[dict, ...] = ()
     answers: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    refused: Mapping[str, tuple[Mapping[str, str | None], ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1346,7 +1349,8 @@ def plan(world: World) -> Plan:
     parent after those of every sync attribute of its pair; the plan holds the words of each such open item that
     is a failure which a sync run would make (`Plan.answers`). Rule 916: the steps of what blocks a pair stand
     after those of the parent of a pair and before those of the comments, and the open item of a failure of it
-    after that of a parent."""
+    after that of a parent. Rule 920: the plan holds the blockers of each such open item, those whose failure
+    stays by the merge of this plan (`Plan.refused`)."""
     reading = read_world(world)
     found = sets(world, reading)
     creates, left = create_steps(world, found)
@@ -1354,13 +1358,15 @@ def plan(world: World) -> Plan:
     members, of_members = membership_steps(world, reading, found)
     kin = kinship(world, reading, found)
     parents, of_parents, answers = kin_steps(world, kin)
-    blockers = blocking_steps(world, blocking(world, reading, found))
+    blocked = blocking(world, reading, found)
+    blockers = blocking_steps(world, blocked)
+    refused = {key: tuple({"local": name, "github": world.refused[key][name].twin} for name in sorted(one.refused, key=order)) for key, one in blocked.items() if one.refused}
     comments, of_comments = comment_steps(world, reading, found)
     files, of_files = no_issue_files(world, reading)
     twice = [item("named-twice", key, twin) for twin, keys in reading.named_twice.items() for key in keys]
     places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES, PART_OF, BLOCKED_BY))}
     open_items = sorted([*twice, *of_files, *failures(world), *of_writes, *of_members, *of_parents, *of_comments], key=lambda one: (order(one["local"] or ""), places.get(one["attribute"], len(places)), one["kind"]))
-    return Plan(world, reading, found, (*record_steps(world), *cache_steps(world, reading), *creates, *writes, *members, *parents, *blockers, *comments), tuple(open_items), left, files, local_parents(world, kin), answers)
+    return Plan(world, reading, found, (*record_steps(world), *cache_steps(world, reading), *creates, *writes, *members, *parents, *blockers, *comments), tuple(open_items), left, files, local_parents(world, kin), answers, refused)
 
 
 def merges(world: World, local: str) -> dict[str, Merged]:
@@ -1487,7 +1493,8 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
     the report of a sync run gives one, with since null, since a plan keeps nothing: a conflict and a text that
     waits are no steps, and a plan of the steps alone would say of them that a sync run writes nothing. Rule 905:
     the open item of a failure that no sync run made yet, as that of a link which an issue outside the pairs stops,
-    holds the words of that failure too, in `answer`, since no report and no sync log holds them yet."""
+    holds the words of that failure too, in `answer`, since no report and no sync log holds them yet. Rule 920:
+    the open item of a failure of `blocked-by` names the blockers whose failure stays (`open_items_of`)."""
     found = plan.sets
     return {
         "format": DOCUMENT,
@@ -1502,26 +1509,34 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
         "steps": [{"step": step.step, "local": step.local, "github": step.github, "attribute": step.attribute, "from": shown(step.attribute, step.before), "to": shown(step.attribute, step.after), "where": step.where} for step in plan.steps],
         "links": {"local": links.get("local"), "github": links.get("github"), "shown_too_many": links.get("shown_too_many", 0)},
         "not_issue_files": [dict(file) for file in plan.not_issue_files],
-        "open_items": [dict(item) | ({"answer": plan.answers[(item["local"], item["attribute"])]} if item["kind"] == "failure" and (item["local"], item["attribute"]) in plan.answers else {}) for item in plan.open_items],
+        "open_items": [one | ({"answer": plan.answers[(one["local"], one["attribute"])]} if one["kind"] == "failure" and (one["local"], one["attribute"]) in plan.answers else {}) for one in open_items_of(plan)],
         "creates_left": plan.creates_left,
     }
 
 
+def open_items_of(plan: Plan) -> list[dict]:
+    """Rule 920: the open items of a plan as its document and the report of a sync run hold them. The pair is one
+    open item of `blocked-by`, however many of its blockers failed (rule 917), and that one names them: it holds
+    `blockers`, a list with `local` and `github` for each blocker whose failure stays, as the plan holds them
+    (`Plan.refused`). No other open item holds that key, nor does one of `blocked-by` of which the plan holds no
+    blocker."""
+    return [dict(item) | ({"blockers": [dict(one) for one in plan.refused[item["local"]]]} if (item["kind"], item["attribute"]) == ("failure", BLOCKED_BY) and plan.refused.get(item["local"]) else {}) for item in plan.open_items]
+
+
 def named_beside(world: World, entry: Mapping[str, object]) -> dict:
-    """Rule 919: the other issue of the relation that an entry of a step of a relation between issues names, by
-    the word a report holds it under: the `blocker` of a step of what blocks a pair, or the `parent` of a step of
-    the parent of a pair, with its local issue and its twin. The entry holds one of the two in `where`, the twin
-    for a step that writes GitHub and the local issue for one that writes locally, and the World gives the other,
+    """Rule 919: the other issue of the relation that an entry of a step of a relation between issues names, as a
+    report holds it, under `other`: the blocker of a step of what blocks a pair, or the parent of a step of the
+    parent of a pair, with its local issue and its twin. The entry holds one of the two in `where`, the twin for
+    a step that writes GitHub and the local issue for one that writes locally, and the World gives the other,
     None where it holds no local issue with that twin. Nothing for an entry of any other step, and for one that
     names no such issue."""
     step, named = str(entry["step"]), entry.get("where")
-    word = "blocker" if step in BLOCKING else "parent" if step in KIN else None
-    if word is None or not isinstance(named, str):
+    if step not in (*KIN, *BLOCKING) or not isinstance(named, str):
         return {}
     twins = {local.key: place(world, local.twin) for local in world.locals if local.twin is not None}
     if step not in (*KIN_ON_GITHUB, *BLOCKING_ON_GITHUB):
-        return {word: {"local": named, "github": twins.get(named)}}
-    return {word: {"local": next((key for key, twin in twins.items() if twin == named), None), "github": named}}
+        return {"other": {"local": named, "github": twins.get(named)}}
+    return {"other": {"local": next((key for key, twin in twins.items() if twin == named), None), "github": named}}
 
 
 def steps_logged(entries: Sequence[dict]) -> list[list[dict]]:
@@ -1550,9 +1565,10 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
     locally. Rule 916: so is a step of what blocks a pair, with the sync attribute blocked-by, a `block` and an
     `unblock` to GitHub and the two local steps locally, after the steps of a parent, in the order they were taken.
     Rule 919: a failure of a step of a relation between issues names the other issue of that relation beside its
-    pair, which the entry holds in `where`: `blocker` for a step of what blocks a pair and `parent` for one of the
-    parent of a pair, each with `local` and `github`, the local issue and its twin as the plan pairs them, null
-    for one that the plan holds no pair of (`named_beside`).
+    pair, which the entry holds in `where`: under `other`, the blocker of a step of what blocks a pair and the
+    parent of a step of the parent of a pair, with `local` and `github`, the local issue and its twin as the plan
+    pairs them, null for one that the plan holds no pair of (`named_beside`). Rule 920: an open item of
+    `blocked-by` names the blockers whose failure the sync run left (`open_items_of`).
     Rule 903: `local_parents` holds the local parents that the sync leaves alone, as the plan gives them. A
     message posted and a comment brought in are each named with the local issue, its twin, the address of the
     comment and the id of the message. Rule 832: so is an edit of a comment that was taken into its message, in
@@ -1600,7 +1616,7 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
         "dropped": listed("drop", **pair, why="after"),
         "skipped": listed("skip", local="local", why="after"),
         "not_issue_files": [dict(file) for file in plan.not_issue_files],
-        "open_items": [dict(item) for item in plan.open_items],
+        "open_items": open_items_of(plan),
         "failures": failed,
         "creates_left": plan.creates_left,
         "folder": folder,
@@ -1714,7 +1730,8 @@ def summary_lines(document: Mapping) -> list[str]:
     how many messages it would post and how many comments it would bring in, the links to look at the issues it
     would create first, the files that are no issue files, the open items a sync run would leave, each in the line
     that the report of a sync run prints for it (rule 823), with the words of a failure that a sync run would make
-    after it (rule 905), and the creates that are left for a later sync run. Rule 923: where the plan holds a step
+    after it (rule 905), that of `blocked-by` once for each blocker it names (rule 920, `item_lines`), and the
+    creates that are left for a later sync run. Rule 923: where the plan holds a step
     of a relation between issues, of the parent of a pair or of what blocks one, a line after the one of the
     creates says how many relations a sync run would change on GitHub and how many locally, each such step being
     one; a plan of such steps alone would else read as one that changes nothing."""
@@ -1743,7 +1760,7 @@ def summary_lines(document: Mapping) -> list[str]:
     lines += [f"not an issue file: {file['path']}: {file['problem']}" for file in document["not_issue_files"]]
     if document["open_items"]:
         lines.append(f"A sync run would leave {counted(len(document['open_items']), 'open item')}:")
-        lines += [f"  {status_line(MARKS.get(item['kind'], '?'), item['local'], item['github'], item['attribute'])}{': ' + item['answer'] if item.get('answer') else ''}" for item in document["open_items"]]
+        lines += [f"  {line}{': ' + item['answer'] if item.get('answer') else ''}" for item in document["open_items"] for line in item_lines(item)]
     if document["creates_left"]:
         lines.append(f"{counted(document['creates_left'], 'create')} on GitHub {'is' if document['creates_left'] == 1 else 'are'} left for a later sync run.")
     return lines
@@ -1759,12 +1776,16 @@ def message_words(named: Mapping) -> str:
     return f"  message {named['message']}" if named.get("message") else ""
 
 
-def related_words(named: Mapping) -> str:
-    """Rule 919: the other issue of a relation that a failure of one of its steps names, a blocker or a parent, as
-    a line holds it after the sync attribute: its local issue and its twin, each where there is one; nothing for
-    a failure that names none."""
-    other = named.get("blocker") or named.get("parent")
-    return "".join(f"  {one}" for one in (other["local"], other["github"]) if one is not None) if other else ""
+def related(other: Mapping | None) -> tuple[str, ...]:
+    """Rule 919: the other issue of a relation, a blocker or a parent, by the names a line holds it with: its
+    local issue and its twin, each where there is one; none for no such issue."""
+    return () if not other else tuple(str(one) for one in (other["local"], other["github"]) if one is not None)
+
+
+def related_words(other: Mapping | None) -> str:
+    """Rule 919: the other issue of a relation as the line of a failed step and a line of status hold it after the
+    sync attribute; nothing for none."""
+    return "".join(f"  {one}" for one in related(other))
 
 
 def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
@@ -1776,7 +1797,8 @@ def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     run wrote, in a line of its own as status prints it: also where no open item is left, since the folder alone
     holds the mark and the texts of a text that merged by lines and was written. Rule 919: the line of a step of a
     relation that failed names the blocker or the parent of that step after the sync attribute, by its local issue
-    and its twin (`related_words`)."""
+    and its twin (`related_words`). Rule 920: the open item of `blocked-by` of a pair is counted once and has a
+    line for each blocker it names (`item_lines`)."""
 
     def pair(entry: Mapping) -> str:
         return "  ".join(str(one) for one in (entry.get("local"), entry.get("github")) if one is not None)
@@ -1798,13 +1820,13 @@ def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     lines += [f"  pair dropped       {pair(one)}  ({one['why']})" for one in report["dropped"]]
     lines += [f"  left its sync sets {pair(one)}" for one in report["left"]]
     lines += [f"  skipped            {one['local']}: {one['why']}" for one in report["skipped"]]
-    lines += [f"  failed             {one['step']}  {pair(one)}{'' if one['attribute'] is None else '  ' + str(one['attribute'])}{related_words(one)}{message_words(one)}: {one['answer'] or 'the step stayed open'}" for one in report["failures"]]
+    lines += [f"  failed             {one['step']}  {pair(one)}{'' if one['attribute'] is None else '  ' + str(one['attribute'])}{related_words(one.get('other'))}{message_words(one)}: {one['answer'] or 'the step stayed open'}" for one in report["failures"]]
     lines += [f"not an issue file: {file['path']}: {file['problem']}" for file in report["not_issue_files"]]
     if len(lines) == 1:
         lines.append("  nothing to write")
     if report["open_items"]:
         lines.append(f"{counted(len(report['open_items']), 'open item')}:")
-        lines += [f"  {status_line(MARKS.get(item['kind'], '?'), item['local'], item['github'], item['attribute'])}" for item in report["open_items"]]
+        lines += [f"  {line}" for item in report["open_items"] for line in item_lines(item)]
     lines.append(f"folder: {report['folder']}")
     if report["creates_left"]:
         lines.append(f"{counted(report['creates_left'], 'create')} on GitHub {'is' if report['creates_left'] == 1 else 'are'} left for a later sync run.")
@@ -1832,6 +1854,20 @@ def status_line(mark: str, local: str | None, github: str | None, attribute: str
     return " ".join((mark, local or "-", github or "-", attribute or "-", *more))
 
 
+def item_lines(item: Mapping) -> list[str]:
+    """Rules 756 and 920: the lines of an open item of the document of a plan or of a report, as the file STATUS
+    holds them: one, and for a failure of `blocked-by` that names its blockers one for each, with that blocker
+    after the sync attribute, as `status` lists it."""
+    mark = MARKS.get(item["kind"], "?")
+    return [status_line(mark, item["local"], item["github"], item["attribute"], *related(blocker)) for blocker in item.get("blockers") or (None,)]
+
+
+def by_name(refused: Sequence[Mapping]) -> list[Mapping]:
+    """Rule 920: the failures of the blockers of one pair, each with its `blocker`, in the order of the names of
+    the blockers."""
+    return sorted(refused, key=lambda one: order(str(one["blocker"]["local"])))
+
+
 def by_blocker(items: Sequence[Mapping], refused: Mapping[str, Sequence[Mapping]]) -> list[dict]:
     """Rule 920: the open items as coduck gh sync status and the file STATUS list them. The pair is one open item
     of `blocked-by`, however many of its blockers failed (rule 917), and it is listed once for each blocker whose
@@ -1842,7 +1878,7 @@ def by_blocker(items: Sequence[Mapping], refused: Mapping[str, Sequence[Mapping]
     listed: list[dict] = []
     for item in items:
         kept = refused.get(str(item["local"]), ()) if (item["kind"], item["attribute"]) == ("failure", BLOCKED_BY) else ()
-        listed += [dict(item) | dict(one) for one in sorted(kept, key=lambda one: order(str(one["blocker"]["local"])))] or [dict(item)]
+        listed += [dict(item) | dict(one) for one in by_name(kept)] or [dict(item)]
     return listed
 
 
@@ -1870,13 +1906,19 @@ def status_lines(items: Sequence[Mapping], entries: Sequence[Mapping]) -> list[s
     by mark. Rule 920: an open item that names a blocker, as `by_blocker` gives the failure of one, has a line for
     that blocker, which names it after the sync attribute, and those of one pair stand in the order of the names
     of their blockers."""
+
+    def blocker(item: Mapping) -> tuple[str | None, str | None]:
+        named = item.get("blocker")
+        return (named["local"], named["github"]) if named else (None, None)
+
     last = {entry["step_id"]: entry for entry in entries}
-    did = [(mark, entry["local"], entry["github"], entry["attribute"], ()) for entry in last.values() if entry["result"] == "done" and (mark := did_mark(entry)) is not None]
-    merged = {(local, attribute) for mark, local, _, attribute, _ in did if mark == "M"}
-    found = {(MARKS[item["kind"]], item["local"], item["github"], item["attribute"], tuple(related_words(item).split())) for item in items}
+    did = [(mark, entry["local"], entry["github"], entry["attribute"], None, None) for entry in last.values() if entry["result"] == "done" and (mark := did_mark(entry)) is not None]
+    merged = {(local, attribute) for mark, local, _, attribute, _, _ in did if mark == "M"}
+    found = {(MARKS[item["kind"]], item["local"], item["github"], item["attribute"], *blocker(item)) for item in items}
     found |= {one for one in did if one[0] == "M" or (one[1], one[3]) not in merged}
     places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES, PART_OF, BLOCKED_BY))}
-    return [status_line(*one[:4], *one[4]) for one in sorted(found, key=lambda one: (order(one[1] or ""), places.get(one[3], len(places)), MARK_ORDER.index(one[0]), one[2] or "", tuple(order(name) for name in one[4])))]
+    ordered = sorted(found, key=lambda one: (order(one[1] or ""), places.get(one[3], len(places)), MARK_ORDER.index(one[0]), one[2] or "", order(one[4] or "")))
+    return [status_line(*one[:4], *(name for name in one[4:] if name is not None)) for one in ordered]
 
 
 def text_sides(local: object, github: object, base: Base | None, merger: Merger) -> tuple[dict[str, str], bool]:

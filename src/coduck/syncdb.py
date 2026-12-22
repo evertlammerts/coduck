@@ -511,15 +511,15 @@ class Db:
         with self.transaction() as connection:
             connection.execute("DELETE FROM waiting WHERE store_key = ? AND local = ? AND attribute IS ? AND (? IS NULL OR kind = ?)", (store_key, local, attribute, kind, kind))
 
-    def fail(self, store_key: str, local: str, attribute: str | None, answer: str, local_form: object, github_form: object) -> None:
+    def fail(self, store_key: str, local: str, attribute: str | None, answer: str, local_form: object, github_form: object, at: str | None = None) -> None:
         """Keeps a failure that stays, with the answer of GitHub and the form each side had when it failed, in place
         of the failure kept before for the same sync attribute of the same local issue. It is tried again once
-        either form differs."""
+        either form differs. It failed now, or at the time given, for one that is kept anew under another name."""
         with self.transaction() as connection:
             connection.execute("DELETE FROM failures WHERE store_key = ? AND local = ? AND attribute IS ?", (store_key, local, attribute))
             connection.execute(
                 "INSERT INTO failures (store_key, local, attribute, answer, at, local_form, github_form) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (store_key, local, attribute, answer, common.now(), json.dumps(kept(local_form)), json.dumps(kept(github_form))),
+                (store_key, local, attribute, answer, at or common.now(), json.dumps(kept(local_form)), json.dumps(kept(github_form))),
             )
 
     def failures(self, store_key: str) -> list[dict]:

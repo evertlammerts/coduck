@@ -548,10 +548,6 @@ def kept(found: Registration, out: TextIO) -> None:
         db.register(name, found.raw, found.config, found.store_key, found.repository, replaces, found.ids)
         if replaces is not None:
             db.retire(replaces)
-            # Rule 851: a time belongs to what its lists were asked with, so each is handed over under that.
-            for read in db.connection.execute("SELECT source, since, etag FROM reads WHERE config = ?", (replaces,)).fetchall():
-                if read["source"] == found.repo or read["source"].startswith(f"{found.repo} "):
-                    db.keep_read(name, read["source"], read["since"], read["etag"])
             handed_over(db, replaces, found)
     print(f"registered sync config {name}: {local_side(found.config, found.repository)} with {github_side(found.config)}", file=out)
     if replaces is not None:
@@ -559,7 +555,9 @@ def kept(found: Registration, out: TextIO) -> None:
 
 
 def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
-    """Rule 902: hands what the sync config `replaces` kept of the parents of its pairs to the one that takes its
+    """Rules 716 and 851: hands the sync config that takes the place of `replaces` the time up to which that one
+    read the repository, each time under what its lists were asked with, since a time belongs to those lists.
+    Rule 902: it hands what the sync config `replaces` kept of the parents of its pairs to the one that takes its
     place, where both sync the children of an issue of the same local issue store: the sync base of `parent` of
     each pair and each failure of it, which are kept under the name of a sync config (`syncplan.parent_key`), now
     under the new name and no more under the old one. Without them the new sync config would merge every relation
@@ -570,36 +568,39 @@ def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
     (`syncplan.blocked_key`) and each failure of one of its blockers (`syncplan.refused_key`), is handed over in
     the same way where the new one syncs `blocked-by`: without it a blocker that one side removed while the old one
     synced it would come back from the other side.
-    Rule 924: where the new one syncs the comments, it is handed the update time at which the old one last read
-    the comments of each twin and carried out every step they gave (`comments_of`). A mirrored thread is that of
-    a local issue, whichever sync config carried it, so the new one goes on as a sync run of the old one would:
-    its looks read the comments of a twin only where it changed since. Only a sync run keeps such a time, and a
-    plan keeps nothing, so without it every plan before the first sync run of the new one would read the comments
-    of every twin."""
-    store_key = next(row["store_key"] for row in db.configs() if row["name"] == replaces)
-    if store_key != found.store_key:
+    Rule 924: where the new one syncs the comments of the same local issue store, it is handed the update time at
+    which the old one last read the comments of each twin and carried out every step they gave (`comments_of`).
+    A mirrored thread is that of a local issue, whichever sync config carried it, so the new one goes on as a
+    sync run of the old one would: its looks read the comments of a twin only where it changed since. Only a
+    sync run keeps such a time, and a plan keeps nothing, so without it every plan before the first sync run of
+    the new one would read the comments of every twin. Only a sync config for CoDuck names the comments (rule
+    800)."""
+    same_store = next(row["store_key"] for row in db.configs() if row["name"] == replaces) == found.store_key
+    comments = same_store and "comments" in found.config.fields
+    for read in db.connection.execute("SELECT source, since, etag FROM reads WHERE config = ?", (replaces,)).fetchall():
+        source = read["source"]
+        if source == found.repo or source.startswith(f"{found.repo} ") or (comments and source.startswith(comments_of(""))):
+            db.keep_read(found.name, source, read["since"], read["etag"])
+    if not same_store:
         return
     if syncplan.syncs_children(found.config):
         renamed(db, found.store_key, syncplan.parent_key(replaces), syncplan.parent_key(found.name))
     if syncplan.syncs_blockers(found.config):
         renamed(db, found.store_key, syncplan.blocked_key(replaces), syncplan.blocked_key(found.name))
-    if found.config.store == "coduck" and "comments" in found.config.fields:
-        for read in db.connection.execute("SELECT source, since, etag FROM reads WHERE config = ?", (replaces,)).fetchall():
-            if read["source"].startswith(comments_of("")):
-                db.keep_read(found.name, read["source"], read["since"], read["etag"])
 
 
 def renamed(db: syncdb.Db, store_key: str, was: str, now: str) -> None:
     """Rules 902 and 914: moves the sync base and the failures that the pairs of a local issue store keep under the
     name `was` to the name `now`, in the pairs cache and in the database: the failure kept under that very name,
-    and each kept under it and a further word, as that of one blocker is (rule 917)."""
+    and each kept under it and a further word, as that of one blocker is (rule 917). A failure keeps the time at
+    which it failed, which coduck gh sync status gives for a blocker (rule 920)."""
     for pair in db.pairs(store_key):
         if was in pair.base:
             db.keep_pair(store_key, replace(pair, base={**{name: base for name, base in pair.base.items() if name != was}, now: pair.base[was]}))
     for failure in db.failures(store_key):
         kept_under = str(failure["attribute"])
         if kept_under == was or kept_under.startswith(f"{was} "):
-            db.fail(store_key, failure["local"], f"{now}{kept_under[len(was) :]}", failure["answer"], failure["local_form"], failure["github_form"])
+            db.fail(store_key, failure["local"], f"{now}{kept_under[len(was) :]}", failure["answer"], failure["local_form"], failure["github_form"], failure["at"])
             db.drop_failure(store_key, failure["local"], kept_under)
 
 
@@ -3947,8 +3948,10 @@ class Run:
         by the last entry of the step where this sync run added none (`unfinished`)."""
         run = self.numbered()
         entries = [entry for entry in self.db.log(self.name, self.began) if entry["run"] == run]
-        folder = folder_written(self, plan, items, entries)
-        left = replace(plan, open_items=tuple(self.db.open_items(self.name)))
+        refused = refused_blockers(self.db, self.name, self.store.key)
+        folder = folder_written(self, plan, syncplan.by_blocker(items, refused), entries)
+        # Rule 920: the report names, in each open item of blocked-by, the blockers whose failure this sync run left.
+        left = replace(plan, open_items=tuple(self.db.open_items(self.name)), refused={local: tuple(one["blocker"] for one in syncplan.by_name(found)) for local, found in refused.items()})
         # Rule 824: a step that could not be finished for the cause its last entry names got no entry of this sync run.
         noted = {entry["step_id"] for entry in entries}
         still = {int(step[0]["step_id"]) for step in self.db.open_steps(self.name)}.intersection(self.stuck)
@@ -4920,7 +4923,8 @@ def folder_written(run: Run, plan: Plan, items: Sequence[Mapping], entries: Sequ
     """Rule 756: writes the folder of open items of the sync config after a sync run, and answers its path: STATUS,
     made from the open items the sync run left and the entries of the sync log it wrote, and the four texts of each
     pair whose text has a conflict, waits, or merged by lines and was written. Rule 920: STATUS lists the open item
-    of `blocked-by` of a pair once for each blocker whose failure the database keeps, as status does."""
+    of `blocked-by` of a pair once for each blocker whose failure the database keeps, as status does, and the
+    items are given so (`syncplan.by_blocker`)."""
     locals_ = {local.key: local for local in plan.world.locals}
     bases = {pair.local: pair.base for pair in run.db.pairs(run.store.key)}
     texts: dict[str, dict[str, str]] = {}
@@ -4932,5 +4936,4 @@ def folder_written(run: Run, plan: Plan, items: Sequence[Mapping], entries: Sequ
     for entry in entries:
         if entry["step"] == "merged" and entry["result"] == "done" and entry["local"] in run.merging:
             texts[entry["local"]] = syncplan.text_sides(*run.merging[entry["local"]], syncstores.merge_texts)[0]
-    listed = syncplan.by_blocker(items, refused_blockers(run.db, run.name, run.store.key))
-    return str(syncdb.write_open_folder(run.name, syncplan.status_lines(listed, entries), texts))
+    return str(syncdb.write_open_folder(run.name, syncplan.status_lines(items, entries), texts))

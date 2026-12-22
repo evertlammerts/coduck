@@ -636,7 +636,7 @@ def test_a_report_lists_a_step_of_a_parent_among_what_was_written_and_names_the_
     assert report["pushed"] == [{"local": C, "github": J, "attribute": "parent", "from": H, "to": None}, {"local": C, "github": J, "attribute": "parent", "from": None, "to": G}]
     assert report["pulled"] == [{"local": D, "github": K, "attribute": "parent", "from": B, "to": None}, {"local": D, "github": K, "attribute": "parent", "from": None, "to": A}]
     assert report["local_parents"] == [{"local": C, "github": J, "parent": B}]
-    assert report["failures"] == [{"local": A, "github": G, "attribute": "parent", "step": "link", "answer": "GitHub refused: Sub issue may not create a circular dependency", "parent": {"local": C, "github": J}}]
+    assert report["failures"] == [{"local": A, "github": G, "attribute": "parent", "step": "link", "answer": "GitHub refused: Sub issue may not create a circular dependency", "other": {"local": C, "github": J}}]
     assert list(report)[list(report).index("stays_local") :][:4] == ["stays_local", "left", "local_parents", "edits"]
     assert lines[1:6] == [
         f"  pushed             {C}  {J}  parent: {H} to none",
@@ -650,9 +650,10 @@ def test_a_report_lists_a_step_of_a_parent_among_what_was_written_and_names_the_
 
 def test_the_report_names_the_parent_of_a_step_of_a_parent_that_failed():
     """Rule 919: a failure of a step of the parent of a pair names the parent that the step was to link the twin
-    under or to unlink it from, or the local issue whose children it was to change: in `parent` of the failure,
+    under or to unlink it from, or the local issue whose children it was to change: in `other` of the failure,
     with the local issue and its twin, and in the line of the failure after the sync attribute. The entry of the
-    step holds one of the two, and the plan gives the other."""
+    step holds one of the two, and the plan gives the other. The key is not `parent`, which the report holds in
+    `local_parents` as the name of a local issue."""
     locals_ = [issue(A, G), issue(B, H), issue(C, J), issue(D, K)]
     plan = syncplan.plan(world(locals_, [pc.remote(G), pc.remote(H), pc.remote(J), pc.remote(K)], [synced(A, G), synced(B, H), synced(C, J), synced(D, K)], {J: None, K: None}))
     refused = "GitHub refused: Sub issue may not create a circular dependency"
@@ -669,11 +670,12 @@ def test_the_report_names_the_parent_of_a_step_of_a_parent_that_failed():
     lines = syncplan.report_lines(report, {})
 
     assert report["failures"] == [
-        {"local": C, "github": J, "attribute": "parent", "step": "link", "answer": refused, "parent": {"local": A, "github": G}},
-        {"local": D, "github": K, "attribute": "parent", "step": "unlink", "answer": "GitHub answered 403: Forbidden", "parent": {"local": B, "github": H}},
-        {"local": C, "github": J, "attribute": "parent", "step": "add-child", "answer": "the local issue is no child of it", "parent": {"local": B, "github": H}},
-        {"local": D, "github": K, "attribute": "parent", "step": "remove-child", "answer": None, "parent": {"local": A, "github": G}},
+        {"local": C, "github": J, "attribute": "parent", "step": "link", "answer": refused, "other": {"local": A, "github": G}},
+        {"local": D, "github": K, "attribute": "parent", "step": "unlink", "answer": "GitHub answered 403: Forbidden", "other": {"local": B, "github": H}},
+        {"local": C, "github": J, "attribute": "parent", "step": "add-child", "answer": "the local issue is no child of it", "other": {"local": B, "github": H}},
+        {"local": D, "github": K, "attribute": "parent", "step": "remove-child", "answer": None, "other": {"local": A, "github": G}},
     ]
+    assert [sorted(one) for one in report["failures"]] == [["answer", "attribute", "github", "local", "other", "step"]] * 4
     assert lines[1:5] == [
         f"  failed             link  {C}  {J}  parent  {A}  {G}: {refused}",
         f"  failed             unlink  {D}  {K}  parent  {B}  {H}: GitHub answered 403: Forbidden",

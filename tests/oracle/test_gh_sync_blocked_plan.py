@@ -430,7 +430,7 @@ def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
         {"local": C, "github": J, "attribute": "blocked-by", "from": G, "to": None},
     ]
     assert report["pulled"] == [{"local": D, "github": K, "attribute": "blocked-by", "from": None, "to": A}, {"local": D, "github": K, "attribute": "blocked-by", "from": B, "to": None}]
-    assert report["failures"] == [{"local": A, "github": G, "attribute": "blocked-by", "step": "block", "answer": "GitHub refused: Validation failed: a cycle", "blocker": {"local": C, "github": J}}]
+    assert report["failures"] == [{"local": A, "github": G, "attribute": "blocked-by", "step": "block", "answer": "GitHub refused: Validation failed: a cycle", "other": {"local": C, "github": J}}]
     assert lines[1:6] == [
         f"  pushed             {C}  {J}  parent: none to {G}",
         f"  pushed             {C}  {J}  blocked-by: none to {H}",
@@ -444,7 +444,7 @@ def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
 
 def test_the_report_names_the_blocker_of_a_step_of_what_blocks_a_pair_that_failed():
     """Rule 919: a failure of a step of what blocks a pair is that of one blocker, so the report names it: in
-    `blocker` of the failure, with the local issue of the blocker and its twin, and in the line of the failure
+    `other` of the failure, with the local issue of the blocker and its twin, and in the line of the failure
     after the sync attribute. The entry of the step holds one of the two, the twin for a step that writes GitHub
     and the local issue for one that writes locally, and the plan gives the other; a blocker that the plan holds
     no pair of is named by the one that the entry holds, and a step that stayed open is named as one that failed
@@ -467,11 +467,11 @@ def test_the_report_names_the_blocker_of_a_step_of_what_blocks_a_pair_that_faile
     lines = syncplan.report_lines(report, {})
 
     assert report["failures"] == [
-        {"local": A, "github": G, "attribute": "blocked-by", "step": "block", "answer": refused, "blocker": {"local": C, "github": J}},
-        {"local": A, "github": G, "attribute": "blocked-by", "step": "unblock", "answer": "GitHub answered 403: Forbidden", "blocker": {"local": B, "github": H}},
-        {"local": C, "github": J, "attribute": "blocked-by", "step": "add-blocker", "answer": "the local issue is not blocked by it", "blocker": {"local": B, "github": H}},
-        {"local": C, "github": J, "attribute": "blocked-by", "step": "remove-blocker", "answer": None, "blocker": {"local": A, "github": G}},
-        {"local": B, "github": H, "attribute": "blocked-by", "step": "block", "answer": refused, "blocker": {"local": None, "github": OUTSIDE}},
+        {"local": A, "github": G, "attribute": "blocked-by", "step": "block", "answer": refused, "other": {"local": C, "github": J}},
+        {"local": A, "github": G, "attribute": "blocked-by", "step": "unblock", "answer": "GitHub answered 403: Forbidden", "other": {"local": B, "github": H}},
+        {"local": C, "github": J, "attribute": "blocked-by", "step": "add-blocker", "answer": "the local issue is not blocked by it", "other": {"local": B, "github": H}},
+        {"local": C, "github": J, "attribute": "blocked-by", "step": "remove-blocker", "answer": None, "other": {"local": A, "github": G}},
+        {"local": B, "github": H, "attribute": "blocked-by", "step": "block", "answer": refused, "other": {"local": None, "github": OUTSIDE}},
         {"local": D, "github": K, "attribute": "title", "step": "write-github", "answer": "GitHub answered 422: Validation Failed"},
     ]
     assert lines[1:7] == [
@@ -520,6 +520,36 @@ def test_the_open_item_of_blocked_by_is_listed_once_for_each_blocker_whose_failu
     ]
     assert syncplan.status_lines(listed, []) == [f"C {A} {G} title", f"F {A} {G} blocked-by {B} {H}", f"F {A} {G} blocked-by {C} {J}", f"F {B} {H} blocked-by", f"F {C} {J} labels"]
     assert syncplan.by_blocker(items, {}) == items
+    unpaired = syncplan.by_blocker(items[1:2], {A: [{"blocker": {"local": D, "github": None}, "answer": "GitHub refused: no", "since": since}, {"blocker": {"local": B, "github": H}, "answer": "GitHub refused: no", "since": since}]})
+    assert syncplan.status_lines(unpaired, []) == [f"F {A} {G} blocked-by {B} {H}", f"F {A} {G} blocked-by {D}"]
+
+
+def test_a_plan_and_a_report_name_the_blockers_of_an_open_item_of_blocked_by():
+    """Rule 920: the pair is one open item of `blocked-by`, however many of its blockers failed, and the document
+    of a plan and the report of a sync run name them in it: `blockers`, a list with `local` and `github` for each
+    blocker whose failure stays, in the order of their names, which no other open item holds. Their lines hold a
+    line for each such blocker, as the file STATUS and status do, under a count that holds the pair once. A
+    blocker whose failure stays no more, as one that blocks the twin by now, is not named."""
+    locals_ = [issue(A, G), issue(B, H), issue(C, J, B, A), issue(D, K, A)]
+    remotes = [pc.remote(G), pc.remote(H), pc.remote(J), pc.remote(K)]
+    pairs = [synced(A, G), synced(B, H), synced(C, J), synced(D, K)]
+    kept = {C: {B: syncplan.Refused(H, True, False), A: syncplan.Refused(G, True, False)}, D: {A: syncplan.Refused(G, True, False)}}
+    failed = {(C, "title"): "GitHub answered 422: Validation Failed", (C, "blocked-by"): "GitHub refused: a cycle"}
+    plan = syncplan.plan(world(locals_, remotes, pairs, {K: (G,)}, failed=failed, refused=kept))
+    since = "2026-11-01T12:00:00+00:00"
+
+    document = syncplan.plan_json(plan, {})
+    left = replace(plan, open_items=tuple(item | {"since": since} for item in plan.open_items), refused={C: ({"local": B, "github": H},)})
+    report = syncplan.report_json(NAME, 7, 3, [], left, "/the/folder")
+
+    title = {"kind": "failure", "local": C, "github": J, "attribute": "title", "since": None}
+    of_blockers = {"kind": "failure", "local": C, "github": J, "attribute": "blocked-by", "since": None}
+    assert plan.refused == {C: ({"local": A, "github": G}, {"local": B, "github": H})}
+    assert document["open_items"] == [title, of_blockers | {"blockers": [{"local": A, "github": G}, {"local": B, "github": H}]}]
+    assert syncplan.plan_lines(document, {})[-4:] == ["A sync run would leave 2 open items:", f"  F {C} {J} title", f"  F {C} {J} blocked-by {A} {G}", f"  F {C} {J} blocked-by {B} {H}"]
+    assert report["open_items"] == [title | {"since": since}, of_blockers | {"since": since, "blockers": [{"local": B, "github": H}]}]
+    assert syncplan.report_lines(report, {})[2:5] == ["2 open items:", f"  F {C} {J} title", f"  F {C} {J} blocked-by {B} {H}"]
+    assert syncplan.plan_json(replace(plan, refused={}), {})["open_items"] == [title, of_blockers]
 
 
 def test_an_open_step_of_what_blocks_a_pair_is_merged_again_by_the_next_sync_run():

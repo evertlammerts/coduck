@@ -6,8 +6,8 @@ names the login or the reviewer's name holds it already. Rule 841: GitHub answer
 exactly in case and assigns a login written in any case, so a login that it says no to is looked up in the list
 of the logins that can be assigned, and sent as the list spells it. Rule 842: an interrupt at the question of a
 sync run ends it with 130 and one line. Rule 843: where gh lacks the scope for GitHub Projects, setup says so in
-the sentence of new and asks again. Rule 844: setup shows at its questions what a first user needs to answer
-them. Rule 845: the page on the sync shows a whole sync config with each of the three filters. Rule 846: the
+the sentence of new and gives its prompt again. Rule 844: the summary of setup shows what a first user needs to
+say yes. Rule 845: the page on the sync shows a whole sync config with each of the three filters. Rule 846: the
 pages say where the milestone of an issue is written by hand.
 
 GitHub is the stand-in of tests/ghapi.py behind the stand-in for gh of tests/ghfixtures.py, and no test reaches
@@ -22,7 +22,6 @@ import select
 import signal
 import sqlite3
 import subprocess
-import termios
 import time
 from collections.abc import Sequence
 from dataclasses import replace
@@ -30,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import test_gh_sync_setup as su
 
 import ghfixtures as gh
 import ghsyncfixtures as gs
@@ -372,87 +372,46 @@ def test_an_interrupt_while_the_question_of_a_sync_run_is_written_ends_it_as_one
     assert (database(), sync.github.holds(), sf.main(store)) == before
 
 
-# Rules 843 and 844: what coduck gh sync setup says at its questions.
+# Rules 843 and 844: what coduck gh sync setup says where it reads a GitHub Project, and in its summary.
 
-PROMPT = "> "
 BOARD = "orgs/acme/projects/7"
-NO_SCOPE = "  {login}, the login of gh, lacks the scope project, which a project sync needs to read and write the GitHub Project {project}; gh auth refresh -s project gives it\n"
-
-
-class Setup:
-    """coduck gh sync setup at a pseudo terminal that does not echo: what it printed before each question, and the
-    answers typed. A setup whose question does not come within a minute is killed."""
-
-    def __init__(self, sync: gs.Sync, cwd: Path) -> None:
-        self.typed, slave = pty.openpty()
-        quiet = termios.tcgetattr(slave)
-        quiet[3] &= ~termios.ECHO
-        termios.tcsetattr(slave, termios.TCSANOW, quiet)
-        self.proc = subprocess.Popen(gh.syncing("gh", "sync", "setup"), cwd=cwd, env=environment({**sync.stand_in.env()}), stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-        os.close(slave)
-        self.out = ""
-
-    def answers(self, *script: tuple[str, str]) -> list[str]:
-        """Answers each question of the script, which names how its line starts; gives what setup printed since the
-        answer before, up to the prompt of each."""
-        assert self.proc.stdout is not None
-        blocks = []
-        for starts, answer in script:
-            read = len(self.out)
-            end = time.monotonic() + 60
-            while not self.out.endswith(PROMPT):
-                ready, _, _ = select.select([self.proc.stdout], [], [], max(end - time.monotonic(), 0))
-                data = os.read(self.proc.stdout.fileno(), 65536) if ready else b""
-                if not data:
-                    self.proc.kill()
-                    raise AssertionError(f"the question {starts!r} did not come; setup printed:\n{self.out}")
-                self.out += data.decode()
-            block = self.out[read : -len(PROMPT)]
-            asked = next((line for line in reversed(block.splitlines()) if line and not line.startswith(" ")), "")
-            assert asked.startswith(starts), f"the question {starts!r} did not come, but {asked!r}; setup printed:\n{self.out}"
-            blocks.append(block)
-            self.out += "\n"
-            os.write(self.typed, f"{answer}\n".encode())
-        return blocks
-
-    def stopped(self) -> int:
-        """Ends the input of setup, which then ends with nothing written; gives its exit status."""
-        os.write(self.typed, b"\x04")
-        try:
-            self.proc.communicate(timeout=60)
-        finally:
-            self.proc.kill()
-            os.close(self.typed)
-        return self.proc.returncode
+NO_SCOPE = "not taken: {login}, the login of gh, lacks the scope project, which a project sync needs to read and write the GitHub Project {project}; gh auth refresh -s project gives it; Enter reads it again."
 
 
 @pytest.mark.parametrize("scopes", ["repo", "repo, read:project"])
-def test_setup_names_the_scope_that_gh_lacks_for_a_github_project_and_asks_again(sync, isolated, tmp_path, scopes):
+def test_setup_names_the_scope_that_gh_lacks_for_a_github_project_and_reads_it_again(sync, isolated, tmp_path, scopes):
     """Rule 843: where the answers of GitHub name the scopes of the login of gh and project is none of them, setup
-    says so at the question of the GitHub Project, in the one sentence that coduck gh sync new refuses such a sync
-    config with, which names gh auth refresh -s project, and asks its question again. It does not ask GitHub for
-    the GitHub Project, so it prints nothing of what GitHub would answer."""
+    does not take a GitHub Project: it says so in the one sentence that coduck gh sync new refuses such a sync
+    config with, which names gh auth refresh -s project, and gives the prompt again. It does not ask GitHub for the
+    GitHub Project, so it prints nothing of what GitHub would answer. The return key reads the same address again,
+    with the scopes that the login has then: once it has the scope, the GitHub Project is taken."""
     gs.seeded(isolated)
     sync.github.repo(REPO)
     sync.github.project(BOARD, "Roadmap")
     sync.github.account(scopes=scopes)
-    setup = Setup(sync, tmp_path)
+    setup = su.Setup(sync, tmp_path)
 
-    said = setup.answers(("Where do you start?", "1"), ("Which repository or GitHub Project?", BOARD), ("Which repository or GitHub Project?", BOARD), ("Which repository or GitHub Project?", REPO), ("Where do its issues go on this machine?", ""))
-    ended = setup.stopped()
+    said = setup.answers(("What do you want to sync?", BOARD), ("", ""))
+    again = setup.asked() or ""
+    asked = [one.op for one in sync.github.requests() if one.op in ("project", "items")]
+    sync.github.account()
+    setup.type("")
+    taken = setup.asked() or ""
+    ended = setup.stopped(True)
 
-    assert said[2] == said[3] == NO_SCOPE.format(login=LOGIN, project=BOARD) + f"Which repository or GitHub Project? gh runs as {LOGIN}.\n"
-    assert said[4].startswith("  private, no issues yet.")
-    assert ([one.op for one in sync.github.requests() if one.op in ("project", "items")], "GitHub answered" in setup.out, ended) == ([], False, 1)
+    refused = " ".join(said[1].split())
+    assert refused == " ".join(again.split()) == NO_SCOPE.format(login=LOGIN, project=BOARD)
+    assert (asked, "GitHub answered" in setup.out, ended.status) == ([], False, 1)
+    assert taken.startswith(f'  Reading {BOARD} as {LOGIN} ...\n  ok: {BOARD} "Roadmap", no issues yet\n')
 
-def test_setup_says_what_a_first_user_needs_at_its_questions(sync, isolated, tmp_path):
-    """Rule 844: setup shows at its questions what a person who has never seen the sync needs to answer them. The
-    line that counts the issues of a repository says that closed ones are among them. Above the question which
-    filter to set, a line each says what the three filters are. Where a part of the issues was chosen and the
-    local filter names no state, the line that says how many issues in inbox or proposed stay local by the default
-    filter is printed as where all were chosen, for the issues that the filters pass, so that it and the number of
-    issues in the sync set add up to those. The question for the login shows the reviewer's name, and where the
-    default name of the sync config is taken, a line above the question of the name says so."""
+
+def test_the_summary_of_setup_says_what_a_first_user_needs(sync, isolated, tmp_path):
+    """Rule 844: the summary of setup shows what a person who has never seen the sync needs to say yes. The line of
+    which issues says that the closed ones of a repository come along. Where a rule narrows the issues and the
+    local filter names no state, the line counts the issues in CoDuck that pass the rule and, of them, those in
+    todo or further, so that the rest are those in inbox or proposed that stay behind. The last line names the
+    reviewer with the login that the name stands for on GitHub. And where a sync config has the name that the
+    repository would give, the name gets a number."""
     files = {
         "1-fold-accents": issue("Fold accents", labels=["search"]),
         "2-sort-by-date": issue("Sort by date", "in progress", labels=["search"]),
@@ -465,77 +424,39 @@ def test_setup_says_what_a_first_user_needs_at_its_questions(sync, isolated, tmp
     sync.github.issue(REPO, "Export to PDF")
     sync.github.issue(REPO, "Tabs in code", status="Done", state="closed")
     gs.kept(NAME, gs.coduck_config(), "default")
-    setup = Setup(sync, tmp_path)
+    setup = su.Setup(sync, tmp_path)
 
-    said = setup.answers(
-        ("Where do you start?", "2"),
-        ("Where are the local issues?", "1"),
-        ("Which product?", "1"),
-        ("Which repository on GitHub?", REPO),
-        (f"Which issues of {PRODUCT}?", "2"),
-        ("Which filter do you set?", "1"),
-        ("What must an issue hold to pass it?", "labels"),
-        ("All of these labels, or any one of them?", ""),
-        ("Which labels?", "search"),
-        ("What must an issue hold to pass it?", ""),
-        ("Which filter do you set?", ""),
-        ("What is synced?", ""),
-        ("More settings?", "yes"),
-        ("Leave out issues without a twin", ""),
-        ("When both sides changed a text", ""),
-        ("How many seconds", ""),
-        ("Which login on GitHub does your name in CoDuck stand for?", ""),
-        ("Which product does a new local issue get?", ""),
-        ("In which repository is a new twin made?", ""),
-        ("A row of an attribute value mapping", ""),
-        ("Name of the sync config?", ""),
-        ("Name of the sync config?", "second"),
-    )
-    ended = setup.stopped()
+    first = su.at_the_summary(setup, [("What do you want to sync?", REPO), ("Where do its issues go in CoDuck?", "")])
+    setup.type("3")
+    said = setup.answers(("3 Which issues? Now: every issue.", "3"), ("Which label?", "search"), ("Where must an issue carry it?", ""), ("Another rule for which issues?", ""))
+    second = setup.asked() or ""
+    ended = setup.stopped(True)
 
-    assert said[4].startswith(f"  private, 3 issues, counting closed ones. {LOGIN} may write issues and create labels there.\n")
-    assert said[5] == (
-        "  The filter of both sides passes an issue by its values on either side, and is written with the local values.\n"
-        "  The local filter narrows the side of this machine alone.\n"
-        "  The GitHub filter narrows the side of GitHub alone, and is written with the values of GitHub.\n"
-        "Which filter do you set?\n"
-        "  1. the filter of both sides, written with local values\n"
-        "  2. the local filter, which narrows this machine's side alone\n"
-        "  3. the GitHub filter, which narrows the side of GitHub alone\n"
-        "  4. no more filters                                 default\n"
-    )
-    assert "The filter of both sides passes" not in said[10]
-    assert said[11].startswith(f"  1 issue in inbox or proposed stays local, by the default filter.\n  2 of the 4 issues of {PRODUCT} are in the sync set.\n  1 of the 3 issues of {REPO} is in the sync set.\n")
-    assert said[16] == f"  Your name in CoDuck is {REVIEWER}.\nWhich login on GitHub does your name in CoDuck stand for? [{LOGIN}, the login of gh]\n"
-    assert said[20] == f"  A sync config {NAME} is registered already.\nName of the sync config?\n"
-    assert said[21] == f"  Type a name.\n  A sync config {NAME} is registered already.\nName of the sync config?\n"
-    assert ended == 1
+    assert su.line_of(first, 3) == f"all 3 issues of {REPO}, closed ones too; of {PRODUCT} the 2 in todo or further (2 in inbox or proposed stay behind)"
+    assert said[3].startswith("  ok: on both sides: 3 of the 4 issues in CoDuck carry search\n")
+    assert su.line_of(second, 3) == "on both sides those with the label search: 3 in CoDuck, 2 of them in todo or further; 1 on GitHub"
+    assert su.line_of(second, 7) == f"GitHub is asked every 5 minutes; {REVIEWER} is {LOGIN} there"
+    assert (su.line_of(second, 6), ended.status) == (f"{NAME}-2", 1)
 
 
-def test_setup_names_no_default_filter_where_the_local_filter_names_a_state(sync, isolated, tmp_path):
-    """Rule 844: the default filter holds only where the local filter names no state. Where it names one, an issue
-    in inbox or proposed is in the sync set by that filter, and setup says nothing of a default filter."""
+def test_setup_names_no_issue_that_stays_behind_where_the_local_filter_names_a_state(sync, isolated, tmp_path):
+    """Rule 844: an issue in inbox or proposed stays behind only where the local filter names no state. Where a
+    rule names states for the issues in CoDuck, an issue in the inbox goes out by that rule, and the line of which
+    issues says nothing of todo or further."""
     gs.seeded(isolated)
     sync.github.repo(REPO)
-    setup = Setup(sync, tmp_path)
+    setup = su.Setup(sync, tmp_path)
 
-    said = setup.answers(
-        ("Where do you start?", "2"),
-        ("Where are the local issues?", "1"),
-        ("Which product?", "1"),
-        ("Which repository on GitHub?", REPO),
-        (f"Which issues of {PRODUCT}?", "2"),
-        ("Which filter do you set?", "2"),
-        ("What must an issue hold to pass it?", "state"),
-        ("Which states?", "inbox, todo"),
-        ("What must an issue hold to pass it?", ""),
-        ("Which filter do you set?", ""),
-        ("What is synced?", ""),
-    )
-    ended = setup.stopped()
+    su.at_the_summary(setup, [("What do you want to sync?", REPO), ("Where do its issues go in CoDuck?", "")])
+    setup.type("3")
+    said = setup.answers(("3 Which issues? Now: every issue.", "6"), ("Where must an issue carry it?", "3"), ("Which state?", "inbox, todo"), ("Another rule for which issues?", ""))
+    block = setup.asked() or ""
+    ended = setup.stopped(True)
 
-    assert said[10].startswith(f"  2 of the 4 issues of {PRODUCT} are in the sync set.\n  0 of the 0 issues of {REPO} are in the sync set.\n")
-    assert ("default filter" in "".join(said), ended) == (False, 1)
+    assert su.rows(said[1]) == ["on both sides", f"on GitHub: of {REPO} only those come in", f"in CoDuck: of {PRODUCT} only those go out"]
+    assert " ".join(said[3].split()).startswith("ok: in CoDuck: 2 of the 4 issues are in the state inbox or todo, and only those go out")
+    assert su.line_of(block, 3) == f"of GitHub every issue; of {PRODUCT} the 2 in the state inbox or todo"
+    assert ("todo or further" in su.line_of(block, 3), ended.status) == (False, 1)
 
 
 # Rule 845: the page on the sync shows a whole sync config with the three filters.

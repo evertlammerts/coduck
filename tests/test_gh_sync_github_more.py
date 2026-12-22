@@ -1019,12 +1019,12 @@ def test_an_address_that_differs_from_githubs_in_case_alone_is_the_same_issue(hu
 def test_a_twin_that_is_a_pull_request_is_unreadable_and_named_as_one(hub, github):
     """GitHub answers a pull request where an issue is asked for by its number. No list of the GitHub sync holds a
     pull request, and a twin field that names one is read as a twin that cannot be read, so that a sync run
-    reports it and leaves its pair alone."""
+    reports it and leaves its pair alone. The read holds the title of the pull request, by which setup names it."""
     pull = hub.pull_request(REPO)
 
     read = github.issue(pull, None)
 
-    assert read == syncgithub.Read("unreadable", None, None, None, 200, f"{pull} is a pull request, not an issue")
+    assert read == syncgithub.Read("unreadable", None, None, None, 200, f"{pull} is a pull request, not an issue", title="A pull request")
     assert [(one.op, one.status) for one in hub.requests()] == [("issue", 200)]
 
 

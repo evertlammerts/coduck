@@ -258,7 +258,7 @@ def test_the_github_sync_names_no_credential():
     words = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "Authorization", "auth token", "hosts.yml")
     texts = {path.name: path.read_text() for path in sorted(MODULES.glob("sync*.py"))} | {"gh.api": inspect.getsource(coduck_gh.api)}
 
-    assert len(texts) == 9
+    assert len(texts) == 10
     assert {name: found for name, text in texts.items() if (found := [word for word in words if word.casefold() in text.casefold()])} == {}
 
 

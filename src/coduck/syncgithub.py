@@ -122,7 +122,7 @@ class Read:
     `status` and `answer`, or, for a pull request, words that say so. A moved issue is given as it is at its new
     place, None where it cannot be read there. Rule 890: `parent` is the parent that the answer names for the
     issue, by its address, None for an issue that is a sub-issue of none and for an answer that holds no issue, as
-    one that was not modified."""
+    one that was not modified. `title` is the title of a pull request that was asked for as an issue."""
 
     kind: str
     issue: Remote | None
@@ -131,6 +131,7 @@ class Read:
     status: int | None = None
     answer: str | None = None
     parent: str | None = None
+    title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -307,6 +308,14 @@ def names_one_thing(method: str, path: str, body: object) -> bool:
     return method == "POST" and path == "graphql" and isinstance(body, dict) and body.get("query") in (STATUSES, ORG_PROJECT, USER_PROJECT)
 
 
+def reads(method: str, path: str, body: object) -> bool:
+    """Whether a request reads and writes nothing: a GET, and a query of GitHub's GraphQL API, which is no
+    mutation."""
+    if method == "GET":
+        return True
+    return method == "POST" and path == "graphql" and isinstance(body, dict) and str(body.get("query", "")).lstrip().startswith("query")
+
+
 class Remembered:
     """Rule 893: gh.api, or the call given, as a call that sends the request of a check once: a request that reads
     one thing by its name (`names_one_thing`) and carries no tag is answered from what GitHub answered an earlier
@@ -314,14 +323,17 @@ class Remembered:
     query of GraphQL that failed with 200 too, a body that holds no errors. Every other request is sent: one that
     writes, a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held
     when it was asked, which may be another thing by now: so one is shared by the checks of a command that follow
-    each other, checks that are there to find what changed take a new one, and `forget` empties it."""
+    each other, checks that are there to find what changed take a new one, and `forget` empties it. Rule 923: with
+    `every`, it answers so every request that reads and carries no tag, a list, a search and a count among them,
+    which is for coduck gh sync setup before its yes, where nothing is read twice."""
 
-    def __init__(self, call: Callable[..., ApiAnswer] = gh.api) -> None:
+    def __init__(self, call: Callable[..., ApiAnswer] = gh.api, every: bool = False) -> None:
         self.call = call
+        self.every = every
         self.answers: dict[str, ApiAnswer] = {}
 
     def __call__(self, method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> ApiAnswer:
-        if headers or not names_one_thing(method, path, body):
+        if headers or not (names_one_thing(method, path, body) or (self.every and reads(method, path, body))):
             return self.call(method, path, body, headers)
         asked = json.dumps([path, body], sort_keys=True)
         if asked not in self.answers:
@@ -580,10 +592,13 @@ class GitHub:
         }
         return Remote(address, values, str(found["node_id"]), str((found.get("user") or {}).get("login") or ""), str(found["updated_at"]), frozenset())
 
-    def count(self, repo: str) -> int:
+    def count(self, repo: str, labels: Sequence[str] = (), every: bool = True) -> int:
         """Rule 853: how many issues a repository has, open and closed, without its pull requests: what GitHub's
-        search counts for it, asked for with one entry, so that no list of issues is read for the number."""
-        answer = self.sent("GET", f"search/issues?{urllib.parse.urlencode({'q': f'repo:{repo} is:issue', 'per_page': '1'})}")
+        search counts for it, asked for with one entry, so that no list of issues is read for the number. Rule 920:
+        with labels, how many of them carry every one of the labels, or with `every` off any one of them."""
+        named = [f'"{label}"' for label in labels]
+        words = [f"label:{name}" for name in named] if every else [f"label:{','.join(named)}"] if named else []
+        answer = self.sent("GET", f"search/issues?{urllib.parse.urlencode({'q': ' '.join([f'repo:{repo} is:issue', *words]), 'per_page': '1'})}")
         with reading(answer.status):
             return int(held(answer)["total_count"])
 
@@ -820,7 +835,7 @@ class GitHub:
         with reading(answer.status):
             body = held(answer)
             if "pull_request" in body:
-                return Read("unreadable", None, None, None, answer.status, f"{address} is a pull request, not an issue")
+                return Read("unreadable", None, None, None, answer.status, f"{address} is a pull request, not an issue", title=str(body.get("title") or ""))
             found, above = self.remote(body), parent_named(body)
         tag = answer.headers.get("etag")
         return Read("ok", found, tag, None, parent=above) if same_place(found.address, address) else Read("moved", found, tag, found.address, parent=above)

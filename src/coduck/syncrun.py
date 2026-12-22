@@ -18,7 +18,7 @@ import sqlite3
 import sys
 import time
 import urllib.parse
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -256,14 +256,14 @@ def as_read(twins: Mapping[str, str], remotes: Mapping[str, Remote]) -> dict[str
     return {key: spelled.get(twin.casefold(), twin) for key, twin in twins.items()}
 
 
-def state_repository(config: Config, making: str | None = None) -> str | None:
+def state_repository(config: Config, making: Collection[str] = ()) -> str | None:
     """Rules 718 to 720: the state repository a sync config belongs to, the current one for CoDuck and none for
     files, once its local side is there. For files, the folder that the pattern starts from exists, and nothing of
     a state repository is read, its settings among it. For CoDuck, the two screen names differ, as for every command
     that reads them, and the product it names and the one a new local issue gets are products of the current state
     repository, or the project it names is a project there whose file can be read, each read after the recovery of
-    its log of actions, which every command that reads it runs first. Rule 806: a project that the caller is about
-    to make, `making`, is taken as there."""
+    its log of actions, which every command that reads it runs first. Rule 806: a product and a project that the
+    caller is about to make, `making`, are taken as there."""
     if config.store == "files":
         root = syncconfig.glob_root(str(config.glob))
         if not root.is_dir():
@@ -274,9 +274,9 @@ def state_repository(config: Config, making: str | None = None) -> str | None:
     actions.started()
     things = issues.catalog(state.read(), stamps=False).things
     for product in dict.fromkeys(name for name in (config.product, config.create_product) if name is not None):
-        if product not in things["product"]:
+        if product not in things["product"] and product not in making:
             raise common.Refused(f"there is no product {product} in the state repository {repository}; the GitHub sync makes no product, and coduck product list lists them")
-    if config.root == "project" and config.project != making:
+    if config.root == "project" and config.project not in making:
         if config.project not in things["project"]:
             raise common.Refused(f"there is no project {config.project} in the state repository {repository}; the GitHub sync makes no project, and coduck project list lists them")
         with_product(config, things["project"][str(config.project)])
@@ -428,7 +428,20 @@ class Registration:
     public: bool
 
 
-def registration(name: str, raw: bytes, replaces: str | None, making: str | None = None, call: Callable[..., gh.ApiAnswer] | None = None) -> Registration:
+@contextmanager
+def about(part: str) -> Generator[None]:
+    """Rule 921: the part of a sync config that a check of its registration is about, kept on the refusal of that
+    check as `part`: its name, its local side, its values, the login, its side of GitHub, where a new issue is
+    created, or a filter. coduck gh sync setup names by it the line of its summary that holds what was refused; no
+    word of the refusal changes."""
+    try:
+        yield
+    except common.Refused as refused:
+        refused.__dict__.setdefault("part", part)
+        raise
+
+
+def registration(name: str, raw: bytes, replaces: str | None, making: Collection[str] = (), call: Callable[..., gh.ApiAnswer] | None = None) -> Registration:
     """Rules 715 to 721, section 5.12 of the design: the checks of a sync config that is to be registered under
     NAME from the bytes of its file, in the place of the sync config that replaces names. It writes nothing
     anywhere. The checks that ask GitHub nothing come first: the name, the file as syncconfig reads it, no sync
@@ -443,14 +456,16 @@ def registration(name: str, raw: bytes, replaces: str | None, making: str | None
     GitHub filter names. Rule 874: for a project sync with a parent issue, gh reads the parent issue, which is an
     issue that is there, and the login may write issues in its repository. Rule 876: the twin field of the project
     of a project sync for CoDuck is empty or names what the sync config names on GitHub (`record_of`). `making`
-    names a local project that is not there yet and that the caller makes before it registers the sync config, as
-    coduck gh sync setup does, rule 806: the check that the project of a project sync is there takes that project
-    as there (`state_repository`). Rule 893: the checks send each of their requests once, as the one for the
+    names a local product and a local project that are not there yet and that the caller makes before it registers
+    the sync config, as coduck gh sync setup does, rule 806: the checks that the product and the project are there
+    take them as there (`state_repository`). Rule 921: a refusal holds the part of the sync config that its check
+    is about (`about`). Rule 893: the checks send each of their requests once, as the one for the
     issue statuses of a repository, which the read of a parent issue asks for too: through the call given, which
     a caller shares with what else it reads of GitHub before and after them, and else through one of their own
     (`syncgithub.Remembered`)."""
-    if common.REPOSITORY_NAME.fullmatch(name) is None:
-        raise common.Refused(f"{name} is no name of a sync config: a to z, digits and single hyphens, at most 40 characters")
+    with about("name"):
+        if common.REPOSITORY_NAME.fullmatch(name) is None:
+            raise common.Refused(f"{name} is no name of a sync config: a to z, digits and single hyphens, at most 40 characters")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -458,12 +473,13 @@ def registration(name: str, raw: bytes, replaces: str | None, making: str | None
     config = syncconfig.checked(syncconfig.parsed(text), Path.home())
     db = syncdb.Db()
     rows = {row["name"]: row for row in db.configs()}
-    if name in rows:
-        raise common.Refused(
-            f"there was a sync config {name}, which is retired, and its name stays taken; register this one under another name"
-            if rows[name]["retired"] is not None
-            else f"there is a sync config {name} already, and a sync config never changes; register this one under another name, with -r {name} where it takes its place"
-        )
+    with about("name"):
+        if name in rows:
+            raise common.Refused(
+                f"there was a sync config {name}, which is retired, and its name stays taken; register this one under another name"
+                if rows[name]["retired"] is not None
+                else f"there is a sync config {name} already, and a sync config never changes; register this one under another name, with -r {name} where it takes its place"
+            )
     if replaces is not None and replaces not in rows:
         raise common.Refused(syncdb.unknown(replaces))
     if replaces is not None and rows[replaces]["retired"] is not None:
@@ -471,35 +487,47 @@ def registration(name: str, raw: bytes, replaces: str | None, making: str | None
     if replaces is not None:
         retirable(db, replaces)
     repo = config.repo or config.create_repo
-    repository = state_repository(config, making)
-    key = syncconfig.store_key(config, repository)
-    if config.store == "coduck" and config.project is not None and config.project != making:
-        record_of(config, name, issues.catalog(state.read(), stamps=False).things["project"][config.project].value("twin"), db, key)
+    with about("local"):
+        repository = state_repository(config, making)
+        key = syncconfig.store_key(config, repository)
+        if config.store == "coduck" and config.project is not None and config.project not in making:
+            record_of(config, name, issues.catalog(state.read(), stamps=False).things["project"][config.project].value("twin"), db, key)
     others = {other["name"]: db.config(other["name"])[1] for other in rows.values() if other["retired"] is None and other["store_key"] == key and other["name"] != replaces}
-    alike(others, lambda other: syncconfig.clash(config, other))
+    with about("values"):
+        alike(others, lambda other: syncconfig.clash(config, other))
     github = syncgithub.GitHub(syncgithub.Remembered() if call is None else call)
-    login = answered("the login of gh", github.login)
-    reviewer = reviewer_of(config)
-    alike(others, lambda other: reviewer_clash(config, other, reviewer, login))
-    scopes = github.scopes()
-    if config.github_project is not None and scopes is not None and "project" not in scopes:
-        raise common.Refused(NO_SCOPE.format(login=login, project=config.github_project))
+    with about("login"):
+        login = answered("the login of gh", github.login)
+        reviewer = reviewer_of(config)
+        alike(others, lambda other: reviewer_clash(config, other, reviewer, login))
+    with about("github"):
+        scopes = github.scopes()
+        if config.github_project is not None and scopes is not None and "project" not in scopes:
+            raise common.Refused(NO_SCOPE.format(login=login, project=config.github_project))
     for spec in named_projects(config):
-        found = answered(f"the GitHub Project {spec}", lambda spec=spec: github.project(spec), "; the GitHub sync makes no GitHub Project")
-        if spec == config.github_project and not found[2]:
-            raise common.Refused(f"{login}, the login of gh, may not change the GitHub Project {spec}: a project sync puts twins into it and takes them out")
-    if config.parent is not None:
-        parent = str(config.parent)
-        found_parent = answered(f"the parent issue {parent}", lambda: github.issue(parent, None))
-        if found_parent.kind != "ok":
-            raise common.Refused(no_parent(parent, found_parent))
-        if syncplan.repository(parent) != repo:
-            writable(github, login, syncplan.repository(parent))
-    read = writable(github, login, repo)
-    creates = read if config.create_repo == repo else writable(github, login, config.create_repo)
-    statuses = answered(f"the issue statuses of the repository {repo}", lambda: github.statuses(repo))
-    filter_states(config, repo, statuses)
-    return Registration(name, raw, config, repository, key, replaces, repo, statuses, bound(config, repo, statuses), not creates.private)
+        with about("github" if spec == config.github_project else "filter"):
+            found = answered(f"the GitHub Project {spec}", lambda spec=spec: github.project(spec), "; the GitHub sync makes no GitHub Project")
+            if spec == config.github_project and not found[2]:
+                raise common.Refused(f"{login}, the login of gh, may not change the GitHub Project {spec}: a project sync puts twins into it and takes them out")
+    with about("github"):
+        if config.parent is not None:
+            parent = str(config.parent)
+            found_parent = answered(f"the parent issue {parent}", lambda: github.issue(parent, None))
+            if found_parent.kind != "ok":
+                raise common.Refused(no_parent(parent, found_parent))
+            if syncplan.repository(parent) != repo:
+                writable(github, login, syncplan.repository(parent))
+    with about("github" if config.repo is not None else "new"):
+        read = writable(github, login, repo)
+    with about("new"):
+        creates = read if config.create_repo == repo else writable(github, login, config.create_repo)
+    with about("github"):
+        statuses = answered(f"the issue statuses of the repository {repo}", lambda: github.statuses(repo))
+    with about("filter"):
+        filter_states(config, repo, statuses)
+    with about("values"):
+        ids = bound(config, repo, statuses)
+    return Registration(name, raw, config, repository, key, replaces, repo, statuses, ids, not creates.private)
 
 
 def register(name: str, file: Path, replaces: str | None, public: bool, out: TextIO) -> int:
@@ -2148,22 +2176,28 @@ def links_of(config: Config, plan: Plan) -> dict[str, object]:
         shown = [local.key for local in listed if local.values is not None and local.values.get("state") != syncvalues.STATES[0] and set(labels) <= syncvalues.set_form(local.values.get("labels"))]
         found["shown_too_many"] = len([key for key in shown if key not in twins])
     if arrive:
-        forge = links.default_forge()
-        if config.repo is not None:
-            owner, _, repo = config.repo.partition("/")
-            words = ["is:issue"]
-            for choice in (config.both.labels, config.github.labels):
-                if choice is not None:
-                    words += [f'label:"{label}"' for label in choice.values] if choice.every else ["label:" + ",".join(f'"{label}"' for label in choice.values)]
-            words += [f"author:{name}" for names in (config.github.author,) if names is not None and len(names) == 1 for name in names]
-            words += [f'milestone:"{title}"' for titles in (config.both.milestone, config.github.milestone) if titles is not None and len(titles) == 1 for title in titles]
-            found["github"] = f"{forge.issue.rpartition('/')[0].format(owner=owner, repo=repo)}?{urllib.parse.urlencode({'q': ' '.join(words)})}"
-        elif config.parent is not None:
-            owner, _, rest = config.parent.partition("/")
-            found["github"] = forge.issue.format(owner=owner, repo=rest.rpartition("#")[0], number=rest.rpartition("#")[2])
-        else:
-            found["github"] = f"{forge.issue.partition('{owner}')[0]}{config.github_project}?{urllib.parse.urlencode({'filterQuery': 'is:issue'})}"
+        found["github"] = page_of(config)
     return found
+
+
+def page_of(config: Config) -> str:
+    """Rule 733: the page on GitHub that shows the issues a sync config brings in: the list of the repository's
+    issues with a search text of the labels, the author and the milestone of the filters, the GitHub Project, or
+    the page of the parent issue, which lists its sub-issues."""
+    forge = links.default_forge()
+    if config.repo is not None:
+        owner, _, repo = config.repo.partition("/")
+        words = ["is:issue"]
+        for choice in (config.both.labels, config.github.labels):
+            if choice is not None:
+                words += [f'label:"{label}"' for label in choice.values] if choice.every else ["label:" + ",".join(f'"{label}"' for label in choice.values)]
+        words += [f"author:{name}" for names in (config.github.author,) if names is not None and len(names) == 1 for name in names]
+        words += [f'milestone:"{title}"' for titles in (config.both.milestone, config.github.milestone) if titles is not None and len(titles) == 1 for title in titles]
+        return f"{forge.issue.rpartition('/')[0].format(owner=owner, repo=repo)}?{urllib.parse.urlencode({'q': ' '.join(words)})}"
+    if config.parent is not None:
+        owner, _, rest = config.parent.partition("/")
+        return forge.issue.format(owner=owner, repo=rest.rpartition("#")[0], number=rest.rpartition("#")[2])
+    return f"{forge.issue.partition('{owner}')[0]}{config.github_project}?{urllib.parse.urlencode({'filterQuery': 'is:issue'})}"
 
 
 def status_names(github: GitHub | None = None) -> dict[str, str]:

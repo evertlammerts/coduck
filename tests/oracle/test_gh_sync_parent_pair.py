@@ -1,6 +1,7 @@
 """Rules 876 to 880: the project of a project sync and what the sync config names on GitHub. The twin field of the
 project is the record of the pairing, for a parent issue and for a GitHub Project alike: a sync run writes it where
-it is empty, and a project whose field names another thing refuses `new`, `setup`, a plan and a sync run. With a
+it is empty, and a project whose field names another thing refuses `new`, a plan and a sync run, and is not taken
+where `setup` picks it. With a
 parent issue the project and that issue are a pair of the sync, known by the local key `project:NAME`: its title, its
 brief and whether it is open are merged with the title, the text and the state of the parent issue as the sync
 attributes of every pair are, with a sync base, conflicts that `take` settles and `diff` shows, and failures that
@@ -85,11 +86,12 @@ def sync(tmp_path: Path) -> gs.Sync:
 
 @pytest.fixture
 def setup_of(sync: gs.Sync, tmp_path: Path) -> Iterator:
-    """Starts coduck gh sync setup at a pseudo terminal, in the folder of the test; after the test it has ended."""
+    """Starts coduck gh sync setup at a pseudo terminal with the arguments given, in the folder of the test; after
+    the test it has ended."""
     made: list[su.Setup] = []
 
-    def start() -> su.Setup:
-        made.append(su.Setup(sync, tmp_path))
+    def start(*args: object) -> su.Setup:
+        made.append(su.Setup(sync, tmp_path, args))
         return made[-1]
 
     yield start
@@ -233,39 +235,31 @@ def test_a_project_whose_twin_names_something_else_refuses_new_a_plan_and_a_sync
 
 
 @pytest.mark.parametrize("mode", ["a parent issue", "a GitHub Project"])
-def test_a_project_whose_twin_names_something_else_refuses_setup(sync, setup_of, isolated, tmp_path, mode):
-    """Rule 876: setup runs the checks of `new` before its last question, so a project whose twin field names
-    another thing than the sync config that the answers give is refused there, in the words of `new`, with the name
-    that the user gave the sync config: setup prints the sync config, ends with 1 and asks no last question.
-    Nothing is registered, no file is written, and the state repository and GitHub are as they were."""
+def test_a_project_whose_twin_names_something_else_is_refused_when_setup_picks_it(sync, setup_of, isolated, tmp_path, mode):
+    """Rule 876: where setup lists the projects that an issue or a GitHub Project can land in, the row of a project
+    whose twin field names another thing says what it is paired with, and picking it is not taken, in a line that
+    names the command that frees it. Setup goes on: the list stays, another row is taken, and the summary comes.
+    Nothing is written before the yes: the state repository and GitHub are as they were."""
     hub(sync)
     child(sync, "From work")
     sync.github.project(SPEC, "The split view")
     sync.github.item(SPEC, sync.github.issue(WORK, "An item"))
     other = f"{NOTES}#9" if mode == "a parent issue" else "users/ada/projects/3"
     named = PARENT if mode == "a parent issue" else SPEC
-    config = parent_config() if mode == "a parent issue" else f'format = 1\n\n[project.coduck]\nproject = "{PROJECT}"\n\n[project.github]\nproject = "{SPEC}"\ncreate_in = "{WORK}"\n'
     store = seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), project=board("1-fold-accents", twin=other))
     before = (su.everything(isolated, sync, tmp_path), sf.main(store))
     setup = setup_of()
 
-    setup.answers(
-        ("Where do you start?", "1"),
-        (f"Which repository or GitHub Project? gh runs as {LOGIN}.", named),
-        *([] if mode == "a parent issue" else [("Where do its issues go on this machine?", "1")]),
-        ("Which project?", "1"),
-        ("In which repository is a twin made for an issue that starts here?", ""),
-        ("Which issues?", ""),
-        ("What is synced?", ""),
-        ("More settings? [no]", ""),
-        ("Name of the sync config? [the-split-view]", NAME),
-        (f"In which file is it kept? [{NAME}.toml]", ""),
-    )
-    ran = setup.refused_all()
+    said = setup.answers(("What do you want to sync?", named), ("Where does it go in CoDuck?", "3"), ("", "1"))
+    last = setup.asked() or ""
+    setup.type("n")
+    ran = setup.closed()
 
-    assert (ran.status, ran.err, su.config_in(ran.out)) == (1, another_twin(other, named), config)
-    assert ("Register it?" in ran.out, sorted(su.registered()), (tmp_path / f"{NAME}.toml").exists(), su.writes(sync.github)) == (False, [], False, [])
-    assert (su.everything(isolated, sync, tmp_path), sf.main(store)) == before
+    assert su.rows(said[1])[2] == f"the project {PROJECT} paired with {other}"
+    assert " ".join(said[2].split()) == f"not taken: {PROJECT} is paired with {other}. To free it, in another terminal: coduck project unset {PROJECT} twin. Then pick it again here."
+    assert last.startswith(f'  ok: a new project "{TITLE}", about {ONE}\n') and su.question(last) == "Set it up? [Y/n]"
+    assert (ran.status, ran.err, ran.out.endswith(su.NOTHING)) == (0, "", True)
+    assert (su.everything(isolated, sync, tmp_path), sf.main(store), su.writes(sync.github)) == (*before, [])
 
 
 def test_the_second_of_two_sync_configs_of_one_project_is_refused_once_the_first_wrote_the_twin(sync, isolated, tmp_path):
@@ -808,12 +802,13 @@ def test_the_watch_carries_a_change_of_the_project_to_the_parent_issue(sync, iso
 
 LOGIN = gh.LOGIN
 MADE = "2-the-split-view"
+THE_EPIC = (("What do you want to sync?", PARENT), ("Where does it go in CoDuck?", "3"))
 
 
-def parent_hub(sync: gs.Sync, isolated) -> Path:
+def parent_hub(sync: gs.Sync, isolated, twin: str | None = None) -> Path:
     """A state repository with the project of the tests, which holds one issue, and on GitHub the parent issue with
     two sub-issues, one of them in another repository; answers the state repository."""
-    store = seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), project=board("1-fold-accents", twin=None))
+    store = seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), project=board("1-fold-accents", twin=twin))
     hub(sync)
     child(sync, "From work")
     child(sync, "From notes", repo=NOTES)
@@ -821,174 +816,143 @@ def parent_hub(sync: gs.Sync, isolated) -> Path:
 
 
 def test_setup_takes_a_parent_issue_into_a_project_that_exists(sync, setup_of, isolated, tmp_path):
-    """Rule 880: where setup asks what to sync with on GitHub, it also takes a parent issue, as OWNER/NAME#N, which a
-    line above the question says. It shows the issue with its sub-issues by repository, goes the way of a project
-    sync with a project of CoDuck, offers no folder of files, and takes the repository of the parent issue as the
-    one for a new twin, which the sync config then leaves out. After the yes the sync config is registered, and
-    nothing is written to either side."""
+    """Rule 880: the first question of setup takes an issue, as OWNER/NAME#N, which becomes a project in CoDuck. It
+    shows the issue with the number of its sub-issues, lists the projects it can land in and no folder of files,
+    and takes the repository of the issue as the one for a new issue, which the sync config then leaves out. After
+    the yes the sync config is saved, and nothing is written to either side."""
     store = parent_hub(sync, isolated)
     before = (sf.main(store), sync.github.holds())
-    setup = setup_of()
+    setup = setup_of("-a", NAME)
 
-    said = setup.answers(
-        ("Where do you start?", "1"),
-        (f"Which repository or GitHub Project? gh runs as {LOGIN}.", PARENT),
-        ("Which project?", "1"),
-        ("In which repository is a twin made for an issue that starts here?", ""),
-        ("Which issues?", ""),
-        ("What is synced?", ""),
-        ("More settings? [no]", ""),
-        ("Name of the sync config? [the-split-view]", NAME),
-        (f"In which file is it kept? [{NAME}.toml]", ""),
-    )
-    last = su.last_question(setup)
+    said = setup.answers(*THE_EPIC)
+    last = setup.asked() or ""
     setup.type("yes")
+    setup.answers(("Run it now?", "n"))
     ran = setup.closed()
 
-    assert said[1].splitlines()[0] == "  A parent issue is taken too, as OWNER/NAME#N or as the address of its page: its sub-issues are then synced with the board of a project in CoDuck."
-    assert f'  Parent issue "{TITLE}", open: 2 sub-issues, in {NOTES} (1) and {WORK} (1).' in said[2].splitlines()
-    assert "A folder of Markdown files" not in said[2]
-    assert su.options(said[3]) == [f"{WORK} the repository of the parent issue, which holds 1 sub-issue default", f"{NOTES} holds 1 sub-issue", "another repository"]
-    assert (ran.status, ran.err, su.question(last)) == (0, "", "Register it? [yes]")
-    assert (tmp_path / f"{NAME}.toml").read_text() == parent_config()
-    assert f"registered sync config {NAME}: project {PROJECT} in default with {PARENT}\n" in ran.out
+    assert said[1].startswith(f'  Reading {PARENT} as {LOGIN} ...\n  ok: {PARENT} "{TITLE}", open, 2 sub-issues\n')
+    assert su.rows(said[1]) == [f"a new project, about {ONE}", "a new project, about 2-notes", f"the project {PROJECT} 1 issue on its board, same title", "a new project, about a new product"]
+    assert su.line_of(last, 4) == f"created on both sides; one you put on the board goes to {WORK}, under #1, once it is in todo or further"
+    assert (ran.status, ran.err, su.question(last)) == (0, "", "Set it up? [Y/n]")
+    assert f"  ok: saved the sync config {NAME}\n" in ran.out and su.kept(NAME) == parent_config()
     assert (sorted(su.registered()), sf.main(store), sync.github.holds()) == ([NAME], *before)
 
 
-def test_setup_sends_each_check_of_a_project_sync_with_a_parent_issue_once(sync, setup_of, isolated, tmp_path):
-    """Rule 893: for a project sync with a parent issue the questions read the login, the parent issue, the issue
-    statuses of its repository, that repository, the list of the sub-issues and the issue statuses of the other
-    repository that this list brings. The checks of new, which ask for the first four again, send nothing, and
-    the plan of a first sync run, whose look reads the parent issue by its number and the list, sends the list
-    alone, which is read anew as every list: up to the last question no request of a check comes twice. After the
-    yes the checks send each of theirs once more."""
+def test_setup_reads_each_thing_of_a_project_sync_with_a_parent_issue_once(sync, setup_of, isolated, tmp_path):
+    """Rules 893 and 923: for an issue the first question reads the login, the issue, the issue statuses of its
+    repository, that repository and the list of the sub-issues. The checks of new and the plan of a first sync
+    run, which ask for all of these again, send none of them: before the yes the plan sends only what nothing
+    asked for yet, the issue statuses of the other repository that the list brings. After the yes the checks send
+    each of theirs once more."""
     parent_hub(sync, isolated)
-    script = (
-        ("Where do you start?", "1"),
-        (f"Which repository or GitHub Project? gh runs as {LOGIN}.", PARENT),
-        ("Which project?", "1"),
-        ("In which repository is a twin made for an issue that starts here?", ""),
-        ("Which issues?", ""),
-        ("What is synced?", ""),
-        ("More settings? [no]", ""),
-        ("Name of the sync config? [the-split-view]", NAME),
-        (f"In which file is it kept? [{NAME}.toml]", ""),
-    )
+    setup = setup_of("-a", NAME)
 
-    before, after = su.asked_of_github(sync, setup_of(), script)
+    su.at_the_summary(setup, THE_EPIC)
+    before = sync.github.requests()
+    setup.type("yes")
+    setup.answers(("Run it now?", "n"))
+    ran = setup.closed()
+    after = sync.github.requests()[len(before) :]
 
-    assert [(one.op, one.address) for one in before] == [("user", None), ("issue", PARENT), ("statuses", None), ("repository", None), (tp.LIST, PARENT), ("statuses", None), (tp.LIST, PARENT)]
+    assert (ran.status, ran.err) == (0, "")
+    assert [(one.op, one.address) for one in before] == [("user", None), ("issue", PARENT), ("statuses", None), ("repository", None), (tp.LIST, PARENT), ("statuses", None)]
     assert [one.body["variables"]["name"] for one in before if one.op == "statuses" and isinstance(one.body, dict)] == ["work", "notes"]
     assert [(one.op, one.address) for one in after] == [("user", None), ("issue", PARENT), ("statuses", None), ("repository", None)]
-    assert (su.sent_twice(before), su.sent_twice(after), sorted(su.registered())) == ([tp.LIST], [], [NAME])
+    assert (su.sent_twice(before), su.sent_twice(after), sorted(su.registered())) == ([], [], [NAME])
 
 
 def test_setup_makes_a_project_with_the_title_and_the_text_of_the_parent_issue(sync, setup_of, isolated, tmp_path):
-    """Rule 880: a new project that setup makes for a parent issue takes the title of that issue and its text as
-    the brief, so setup asks for its product alone; it is made after the last yes and before the sync config is
-    registered. The address of the page of the issue names it as well. A first sync run then has nothing to
-    settle: it writes the twin of the project, finds the pair, and creates the local issues of the sub-issues."""
+    """Rule 880: a new project that setup makes for an issue takes the title of that issue and its text as the
+    brief, so setup asks for its product alone, in the list of where it lands; it is made after the yes and before
+    the sync config is saved. The address of the page of the issue names it as well, and line 4 takes another
+    repository for a new issue. The first sync run then has nothing to settle: it writes the twin of the project,
+    finds the pair, and creates the local issues of the sub-issues, which setup says in one line."""
     store = parent_hub(sync, isolated)
-    setup = setup_of()
+    setup = setup_of("-a", NAME)
 
-    said = setup.answers(
-        ("Where do you start?", "1"),
-        (f"Which repository or GitHub Project? gh runs as {LOGIN}.", f"https://github.com/{WORK}/issues/1"),
-        ("Which project?", "2"),
-        ("Which product is the new project about?", "1"),
-        ("In which repository is a twin made for an issue that starts here?", NOTES),
-        ("Which issues?", ""),
-        ("What is synced?", ""),
-        ("More settings? [no]", ""),
-        ("Name of the sync config? [the-split-view]", NAME),
-        (f"In which file is it kept? [{NAME}.toml]", ""),
-    )
-    last = su.last_question(setup)
+    said = setup.answers(("What do you want to sync?", f"https://github.com/{WORK}/issues/1"), ("Where does it go in CoDuck?", "1"))
+    su.at_the_summary(setup, [])
+    setup.type("4")
+    setup.answers(("4 In which repository is a new issue on GitHub created? Paste its address.", NOTES))
+    last = setup.asked() or ""
     at_the_question = sf.files_at(store)
     setup.type("yes")
+    setup.answers(("Run it now? [Y/n]", ""))
     ran = setup.closed()
-    found = report(sync, tmp_path)
 
-    key = f"project:{MADE}"
-    assert f'  The new project takes the title and the text of the parent issue: "{TITLE}".' in said[3].splitlines()
-    assert f"The project {MADE} is made after your yes, with the title and the text of the parent issue and an empty board: a first sync run would create no issue on GitHub, and a local issue for each sub-issue of the parent issue that the filters pass.\n" in last
+    assert su.rows(said[1])[0] == f"a new project, about {ONE}"
+    assert f'  ok: a new project "{TITLE}", about {ONE}\n' in ran.out
+    assert "  The first sync run would create 2 issues in CoDuck and none on GitHub.\n" in last and su.line_of(last, 4).startswith(f"created on both sides; one you put on the board goes to {NOTES}, under #1")
     assert (ran.status, ran.err, f"projects/{MADE}.md" in at_the_question) == (0, "", False)
-    assert (tmp_path / f"{NAME}.toml").read_text() == parent_config(create_in=NOTES).replace(PROJECT, MADE)
-    assert [line for line in ran.out.splitlines() if "project" in line and MADE in line][-3:-1] == [f"created project {MADE}, open", f"project {MADE} has the text of the parent issue"]
-    assert (found["conflicts"], found["open_items"], found["edits"], found["status"]) == ([], [], [{"local": key, "github": PARENT}], 0)
+    assert su.kept(NAME) == parent_config(create_in=NOTES).replace(PROJECT, MADE)
+    assert f"ok: created the project {MADE}, with the title and the text of #1 ok: saved the sync config {NAME} The first sync run creates" in " ".join(ran.out.split())
+    assert ran.out.endswith(f"  ok: created 2 issues in CoDuck, on the board of {MADE}\n" + su.from_here(NAME, True))
     assert sf.file_at(store, f"projects/{MADE}.md") == sf.project(TITLE, product=ONE, twin=PARENT, issues=["2-from-notes", "3-from-work"], text=BRIEF)
 
 
 @pytest.mark.parametrize("text", [BRIEF, ""], ids=["with a text", "with no text"])
 def test_setup_closes_the_project_it_makes_for_a_closed_parent_issue(sync, setup_of, isolated, tmp_path, text):
-    """Rule 880: a project that setup makes for a parent issue that is closed is closed too, by the maker of
-    project set, so that the first sync run has nothing to settle: no conflict of the state waits. The line after
-    the yes says each thing that was written, and no other: the text of the parent issue where it has one, and
-    that the project is closed."""
+    """Rule 880: a project that setup makes for an issue that is closed is closed too, by the maker of project
+    set, so that the first sync run has nothing to settle: no conflict of the state waits. The line after the yes
+    says each thing that was written, and no other: the text of the issue where it has one, and that the project
+    is closed."""
     store = parent_hub(sync, isolated)
     sync.github.edit(PARENT, state="closed", body=text)
-    setup = setup_of()
+    setup = setup_of("-a", NAME)
 
-    said = setup.answers(
-        ("Where do you start?", "1"),
-        (f"Which repository or GitHub Project? gh runs as {LOGIN}.", PARENT),
-        ("Which project?", "2"),
-        ("Which product is the new project about?", "1"),
-        ("In which repository is a twin made for an issue that starts here?", ""),
-        ("Which issues?", ""),
-        ("What is synced?", ""),
-        ("More settings? [no]", ""),
-        ("Name of the sync config? [the-split-view]", NAME),
-        (f"In which file is it kept? [{NAME}.toml]", ""),
-    )
-    su.last_question(setup)
-    setup.type("yes")
+    said = setup.answers(("What do you want to sync?", PARENT), ("Where does it go in CoDuck?", "1"), ("Set it up? [Y/n]", ""), ("Run it now? [Y/n]", ""))
     ran = setup.closed()
-    found = report(sync, tmp_path)
 
-    line = f"project {MADE} has the text of the parent issue and is closed, as that issue is" if text else f"project {MADE} is closed, as the parent issue is"
-    assert f'  Parent issue "{TITLE}", closed: 2 sub-issues, in {NOTES} (1) and {WORK} (1).' in said[2].splitlines()
-    assert (ran.status, ran.err, [one for one in ran.out.splitlines() if one.startswith(f"project {MADE} ")]) == (0, "", [line])
-    assert (found["conflicts"], found["open_items"], found["pushed"], [one["attribute"] for one in found["pulled"]], found["status"]) == ([], [], [], ["twin"], 0)
+    line = f"ok: created the project {MADE}, with the title and the text of #1, and closed as #1 is" if text else f"ok: created the project {MADE}, with the title of #1, and closed as #1 is"
+    assert f'  ok: {PARENT} "{TITLE}", closed, 2 sub-issues\n' in said[1]
+    assert (ran.status, ran.err, " ".join(said[3].split()).startswith(f"{line} ok: saved the sync config {NAME}")) == (0, "", True)
+    assert ran.out.endswith(f"  ok: created 2 issues in CoDuck, on the board of {MADE}\n" + su.from_here(NAME, True))
     assert sf.file_at(store, f"projects/{MADE}.md") == sf.project(TITLE, product=ONE, state="closed", twin=PARENT, issues=["2-from-notes", "3-from-work"], text=text or None)
 
 
 def test_setup_takes_a_parent_issue_from_this_machine_and_offers_it_no_folder_of_files(sync, setup_of, isolated, tmp_path):
-    """Rule 880: a user who starts from this machine with a project of CoDuck is asked for a GitHub Project and may
-    type a parent issue; a new project that was given a title before then takes the title of the parent issue. One
-    who starts with a folder of files is told that a parent issue needs a project of CoDuck, and asked again. A
-    parent issue that gh cannot read is refused in the words of new, and the question is asked again."""
+    """Rule 880: a user who starts from this machine with a project of CoDuck is asked where on GitHub it goes, and
+    may paste an issue. One who starts with a folder of files is told that an issue becomes a project in CoDuck,
+    and gets the prompt again. An issue that gh cannot read is not taken, in a line that says so, and the prompt
+    comes again."""
     parent_hub(sync, isolated)
     folder = tmp_path / "files"
     folder.mkdir()
     of_files = setup_of()
-    told = of_files.answers(("Where do you start?", "2"), ("Where are the local issues?", "3"), ("Which files?", str(folder)), ("Which repository or GitHub Project on GitHub?", PARENT), ("Which repository or GitHub Project on GitHub?", ""))
-    of_files.stopped()
-    setup = setup_of()
+    told = of_files.answers(("What do you want to sync?", ""), ("What on this machine?", "4"), ("Which folder?", str(folder)), ("Where on GitHub do its issues go?", PARENT), ("", ""))
+    of_files.stopped(True)
+    setup = setup_of("-a", NAME)
 
-    said = setup.answers(
-        ("Where do you start?", "2"),
-        ("Where are the local issues?", "2"),
-        ("Which project?", "2"),
-        ("Title of the new project?", "A title of my own"),
-        ("Which product is the new project about?", "1"),
-        ("Which GitHub Project?", f"{WORK}#99"),
-        ("Which GitHub Project?", PARENT),
-        ("In which repository is a twin made for an issue that starts here?", ""),
-        ("Which issues?", ""),
-        ("What is synced?", ""),
-        ("More settings? [no]", ""),
-        ("Name of the sync config? [the-split-view]", NAME),
-        (f"In which file is it kept? [{NAME}.toml]", ""),
-    )
-    ran = setup.refused_all()
+    said = setup.answers(("What do you want to sync?", ""), ("What on this machine?", "3"), ("Where on GitHub does it go?", f"{WORK}#99"), ("", PARENT))
+    last = setup.asked() or ""
+    setup.type("file")
+    printed = setup.asked() or ""
+    setup.stopped(True)
 
-    assert told[4].splitlines()[0] == "  A parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and these issues are files. Type a repository as OWNER/NAME, or a GitHub Project as orgs/NAME/projects/NUMBER or users/NAME/projects/NUMBER."
-    assert "A parent issue is taken too" not in told[3]
-    assert said[6].splitlines()[0] == f"  gh cannot read the parent issue {WORK}#99: GitHub answered 404, Not Found"
-    assert f"  The new project takes the title and the text of the parent issue: it is made as {MADE}." in said[7].splitlines()
-    assert su.config_in(ran.out) == parent_config().replace(PROJECT, MADE)
+    assert " ".join(told[4].split()) == "not taken: That is an issue, which becomes a project in CoDuck, and these issues are files. Paste the address of a repository or of a GitHub Project."
+    assert su.question(told[3]) == "Where on GitHub do its issues go? Paste the address of a repository or of a"
+    assert " ".join(said[3].split()) == f"Reading {WORK}#99 as {LOGIN} ... not taken: {LOGIN} cannot read {WORK}#99: GitHub knows no such issue. Check its number, or the login of gh with gh auth status; Enter reads it again."
+    assert su.line_of(last, 2) == f"the project {PROJECT}, 1 issue on its board"
+    assert su.config_in(printed) == parent_config()
     assert sorted(su.registered()) == []
+
+
+def test_a_project_that_names_the_issue_already_settles_where_it_lands(sync, setup_of, isolated, tmp_path):
+    """Rule 921: a project whose twin field names the issue that was pasted settles where the issue lands, in one
+    line and with no list; and from this machine, a project whose twin field names an issue goes to that issue,
+    which setup says and does not ask."""
+    parent_hub(sync, isolated, twin=PARENT)
+    pasted, picked = setup_of(), setup_of()
+
+    from_github = su.at_the_summary(pasted, [("What do you want to sync?", PARENT)])
+    from_this_machine = su.at_the_summary(picked, [("What do you want to sync?", ""), ("What on this machine?", "3")])
+    pasted.stopped(True)
+    picked.stopped(True)
+
+    assert f"ok: the project {PROJECT}, about {ONE}, which is paired with {PARENT} already What would be set up:" in " ".join(from_github.split())
+    assert " ".join(from_this_machine.split()).startswith(f"ok: the project {PROJECT}, about {ONE} {PROJECT} is paired with {PARENT} already, so that is where it goes. Reading {PARENT} as {LOGIN} ...")
+    assert [su.line_of(block, 2) for block in (from_github, from_this_machine)] == [f"the project {PROJECT}, 1 issue on its board"] * 2
+    assert "Where does it go in CoDuck?" not in from_github and "Where on GitHub" not in from_this_machine
 
 
 def test_a_text_of_the_parent_issue_that_opens_with_a_heading_goes_below_the_title_of_the_project(sync, isolated, tmp_path):

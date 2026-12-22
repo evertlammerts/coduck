@@ -611,7 +611,7 @@ def test_the_model_imports_no_module_that_runs_git():
 AS_TYPED = {"passed", "clone_passed"}
 MODULES = Path(review.__file__).parent
 # The modules of the GitHub sync, rule 581.
-SYNC = ("syncconfig", "syncvalues", "syncplan", "syncdb", "syncstores", "syncgithub", "syncrun", "synccommands")
+SYNC = ("syncconfig", "syncvalues", "syncplan", "syncdb", "syncstores", "syncgithub", "syncrun", "synccommands", "syncsetup")
 # The order in which the modules may import each other, as the entry of common.py in LAYOUT.md gives it.
 ORDER = (
     "git",

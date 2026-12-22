@@ -463,6 +463,24 @@ def alike(others: Mapping[str, Config], differs: Callable[[Config], str | None])
             raise common.Refused(f"the sync config {name} is of the same local issue store and maps a value differently: {found}; two sync configs of one local issue store map every value alike")
 
 
+# Rule 929: the part of a sync config (`about`) that holds a label by which it is at odds with another sync config
+# of its store, by what `syncconfig.label_at_odds` says holds it.
+HOLDS_LABEL = {"create_with": "new", "filter": "filter", "rows": "values"}
+
+
+def labels_alike(config: Config, others: Mapping[str, Config]) -> None:
+    """Rule 938: refuses a sync config that is at odds with another sync config of its local issue store over a
+    label of create_with (`syncconfig.label_at_odds`), in the words of `alike`, for the first of them with which
+    it is. Rule 929: the refusal holds the part of the sync config that holds the label: where a new issue is
+    created for a label of its own create_with, a filter for a value of its filter of both sides, and its values
+    for a row of its labels."""
+    for name, other in others.items():
+        found = syncconfig.label_at_odds(config, other)
+        if found is not None:
+            with about(HOLDS_LABEL[found[0]]):
+                alike({name: other}, lambda _, words=found[1]: words)
+
+
 def bound(config: Config, repo: str, statuses: tuple[syncvalues.Status, ...] | None) -> dict[str, str]:
     """Rule 721: the id of every issue status that a row of the sync config or the built-in table names and the
     repository holds, by its name, so that a rename on GitHub breaks no row. A row that names an issue status the
@@ -546,7 +564,7 @@ def registration(name: str, raw: bytes, replaces: str | None, making: Collection
     anywhere. The checks that ask GitHub nothing come first: the name, the file as syncconfig reads it, no sync
     config of the name, the sync config it replaces, the local side, and no other sync config of the same local
     issue store that maps a value differently, or that gives a counterpart to a label which one of the two names
-    under create_with (rule 938, `syncconfig.label_clash`). Then gh reads the repository and the one twins are
+    under create_with (rule 938, `labels_alike`). Then gh reads the repository and the one twins are
     created in, each
     with a login that may write issues there, and the issue statuses that the GitHub filter and the rows name, which
     for a project sync are those of the repository it creates twins in. The login gh runs as is read first of
@@ -603,7 +621,7 @@ def registration(name: str, raw: bytes, replaces: str | None, making: Collection
     others = {other["name"]: db.config(other["name"])[1] for other in rows.values() if other["retired"] is None and other["store_key"] == key and other["name"] != replaces}
     with about("values"):
         alike(others, lambda other: syncconfig.clash(config, other))
-        alike(others, lambda other: syncconfig.label_clash(config, other))
+    labels_alike(config, others)
     github = syncgithub.GitHub(syncgithub.Remembered() if call is None else call)
     with about("login"):
         login = answered("the login of gh", github.login)

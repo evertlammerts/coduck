@@ -377,6 +377,8 @@ TAKEN = (
         "a parent issue to create with every other key of the side of GitHub",
         FORMAT + PROJECT_CODUCK + CREATE_UNDER + 'create_in = "acme/triage"\nusername = "ada"\npoll_interval = 3600\n' + LABEL_ON_GITHUB + '\n[project.github.filters]\nlabels = { any = ["python"] }\n',
     ),
+    # Rules 938 to 940 together: the parent issue is created whatever select says, with the labels of create_with.
+    Case("a parent issue to create with labels, issues selected on GitHub alone", FORMAT + PROJECT_CODUCK + CREATE_UNDER + LABEL_ON_GITHUB + '\n[sync]\nselect = "github"\n'),
 )
 
 # Sync configs that the schema takes and that say no more than a smaller one does: a whole number written with a

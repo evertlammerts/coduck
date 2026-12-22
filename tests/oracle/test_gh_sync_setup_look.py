@@ -458,6 +458,64 @@ def test_a_list_that_takes_an_address_says_so_in_its_question(capsys, look):
 
 
 @BOTH
+def test_of_what_is_typed_at_a_list_the_end_is_shown_where_it_is_wider_than_the_line(look):
+    """What is typed at a list is shown whole while it fits the line. Of a wider text the end is shown, where the
+    user types and erases, with the cut of the set before it, in no more columns than the line has: so the number
+    of an issue at the end of an address stays in sight, and each character that the erase key takes is one that
+    was shown. A character of two columns counts as two, and one that joins the character before it does not
+    start what is shown."""
+    form = drawn(look)
+    room = 77
+    address = "https://github.com/acme/a-repository-whose-name-is-wider-than-others/issues/12"
+    kept = room - len(look.cut)
+
+    assert (len(address), form.fitting(address[:room], room), form.fitting("", room)) == (78, address[:room], "")
+    assert [form.fitting(address[:length], room) for length in (78, 77, 76)] == [look.cut + address[78 - kept :], address[:77], address[:76]]
+    assert form.fitting("漢" * 60, room) == look.cut + "漢" * (kept // 2)
+    assert form.fitting("xxxxxe\u0301" + "a" * kept, room) == look.cut + "a" * kept
+    assert all(syncsetup.cells(form.fitting(address + "9" * more, room)) == room for more in range(40))
+
+
+def test_what_a_key_costs_at_a_list_does_not_grow_with_what_was_typed(monkeypatch):
+    """What is typed at a list is drawn anew at each key, so the form measures the text at each key: no more of
+    it than the line shows, whatever was typed before. A paste of four hundred characters, a key at a time, so
+    measures fewer characters than twice the line for each key, where measuring the whole text at each key
+    would measure a hundred times as many."""
+    form = drawn()
+    room = 77
+    measured = []
+    cells = syncsetup.cells
+
+    def counted(text: str) -> int:
+        measured.append(len(text))
+        return cells(text)
+
+    monkeypatch.setattr(syncsetup, "cells", counted)
+    pasted = "https://github.com/acme/work/issues?q=" + "+".join(f"label%3A%22area-{at}%22" for at in range(20))
+    shown_last = [form.fitting(pasted[:length], room) for length in range(1, 401)][-1]
+
+    assert (len(pasted) >= 400, shown_last) == (True, "…" + pasted[400 - room + 1 : 400])
+    assert sum(measured) <= 400 * 2 * (room + 1)
+
+
+def test_the_return_key_at_a_list_that_is_answered_by_a_line_is_handed_over_as_no_answer(capsys, monkeypatch):
+    """The return key alone at a list takes the marked row. The wizard gets it as the plain form hands the return
+    key over, as no answer, and so tells the row that the user left as it was from one that the user named: a
+    number that is typed is handed over as that number, also where it is that of the marked row."""
+    rows = [(f"the product {at}-engine", "") for at in range(1, 4)]
+    form = drawn(UTF8, lines=3)
+
+    typing(monkeypatch, "", "2", "3")
+    form.listing("Where do its issues go in CoDuck?", rows, 1)
+    answers = [form.answer(), form.answer(), form.answer()]
+    typing(monkeypatch, "", "2")
+    plain = syncsetup.Plain()
+    plain.listing("Where do its issues go in CoDuck?", rows, 1)
+
+    assert answers == ["", "2", "3"] == [plain.answer(), plain.answer(), "3"]
+
+
+@BOTH
 def test_the_prompt_alone_is_answered_by_a_line_below_a_list_too(capsys, monkeypatch, look):
     """Where GitHub refused a read that no answer asked for, the prompt comes alone, below the line that says so,
     and the return key reads again. Its answer is a line, also below a list whose row was taken before: the
@@ -868,11 +926,40 @@ def test_a_list_takes_the_marked_row_or_the_number_or_the_name_that_is_typed(syn
     assert f"✓ {REPO}, private, no issues yet\n? Where do its issues go in CoDuck?  (↑ ↓ and Enter, or a number)\n{listed}›{typed}\n{then}" in ran.screen
 
 
+def test_the_return_key_keeps_the_row_of_a_line_that_holds_and_a_row_that_is_named_is_written(sync, isolated, terminal):
+    """At the list of a line of the summary the marked row is what holds. The return key on it keeps what holds
+    and writes nothing, also after the arrow keys moved the mark away and back. A row that the user names is
+    written, by its number, also where it is the number of the row that holds, or by the mark that the arrow
+    keys moved to it: so line 3 writes select = "both" for a typed 1 where issues are picked on both sides, and
+    not for the return key."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+    setup = terminal(REPO, "-p", PRODUCT)
+
+    def picks(keys: str) -> str:
+        setup.asked("? Set it up? [Y/n] ")
+        setup.type("3\n")
+        setup.asked("› ", "Where are issues picked for the sync?")
+        setup.type(keys)
+        setup.asked("› ", "Which issues? Now:")
+        setup.type("\n")
+        setup.asked("? Set it up? [Y/n] ", "What would be set up")
+        setup.type("file\n")
+        return setup.asked("? Set it up? [Y/n] ", "format = 1")
+
+    printed = [picks("\n"), picks(f"{DOWN}{UP}\n"), picks("1\n"), picks(f"{DOWN}\n")]
+    setup.type(INTERRUPT)
+    ran = setup.ended()
+
+    assert [one.partition("select = ")[2].partition("\n")[0] for one in printed] == ["", "", '"both"', '"github"']
+    assert ran.status == 1 and ran.screen.count("› 1\n? Which issues? Now: every issue.") == 3
+
+
 def test_an_address_that_is_wider_than_the_line_is_taken_whole_at_a_list(sync, isolated, terminal):
     """The list of where a project goes on GitHub takes an address, which a person pastes. What is typed at a list
-    is drawn anew at each key, which a line that the terminal breaks cannot be: an address that is wider than the
-    line is shown cut, with the cut of the set, and is taken whole, so that setup reads the issue that was pasted
-    and not the one whose address is the part that the line shows."""
+    is drawn anew at each key, which a line that the terminal breaks cannot be: of an address that is wider than
+    the line the end is shown, which names the issue, with the cut of the set before it, and the address is taken
+    whole, so that setup reads the issue that was pasted and not one whose address is a part of it."""
     su.design(isolated, sync)
     wide = "acme/a-repository-whose-name-is-wider-than-others"
     sync.github.repo(wide)
@@ -892,7 +979,7 @@ def test_an_address_that_is_wider_than_the_line_is_taken_whole_at_a_list(sync, i
 
     assert (len(address), numbers[0], numbers[-1], ran.status) == (78, "1", "12", 1)
     assert "? Where on GitHub does it go?  (↑ ↓ and Enter, a number, or an address)\n" in ran.screen
-    assert f'› {address[:76]}…\n✓ {wide}#12 "Roadmap", open, no\n  sub-issues yet\n' in ran.screen and "Wrong one" not in ran.screen
+    assert f'› …{address[-76:]}\n✓ {wide}#12 "Roadmap", open, no\n  sub-issues yet\n' in ran.screen and "Wrong one" not in ran.screen
 
 
 @pytest.mark.parametrize(

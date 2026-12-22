@@ -834,19 +834,17 @@ def without_counterparts(vmap: ValueMap, labels: Mapping[str, Sequence[str]]) ->
     return replace(vmap, rows=(*alone, *vmap.rows)) if alone else vmap
 
 
-def maps_of(config: Config, statuses: Sequence[Status] | None, ids: Mapping[str, str] | None, me: tuple[str, str] | None, out: Mapping[str, Sequence[str]] | None = None) -> dict[str, ValueMap]:
+def maps_of(config: Config, statuses: Sequence[Status] | None, ids: Mapping[str, str] | None, me: tuple[str, str] | None, out: Mapping[str, Sequence[str]]) -> dict[str, ValueMap]:
     """The attribute value mappings of a sync config for the issues of one repository, by sync attribute, of those
     it syncs: with the issue statuses of that repository, the ids its status names were bound to, and for CoDuck the
     reviewer's name with the login it stands for. Rule 938: `out` holds the labels that are out of the merge of
-    labels, by side, which have no counterpart in the mapping of labels (`without_counterparts`). For a registered
-    sync config they are those of every sync config of its local issue store (`out_of_merge`), whatever reads the
-    mapping: the merge of a pair, the lists of a look, what a look takes from the database and the sets of coduck
-    gh sync list, so that a local issue store has one mapping of labels. With none given, those of the sync config
-    itself are out, which is for a sync config that is not registered: setup counts by it what the first sync run
-    of a project that is not made yet would bring in."""
+    labels, by side, which have no counterpart in the mapping of labels (`without_counterparts`). They are those of
+    every sync config of the local issue store (`out_of_merge`), whatever reads the mapping: the merge of a pair,
+    the lists of a look, what a look takes from the database, the sets of coduck gh sync list, and what setup
+    counts for a project that is not made yet, so that a local issue store has one mapping of labels."""
     found = {attribute: syncvalues.value_map(attribute, config.rows.get(attribute, ()), statuses=statuses, registered=ids, me=me) for attribute in syncconfig.MAPPED if attribute in config.fields}
     if "labels" in found:
-        found["labels"] = without_counterparts(found["labels"], config.create_with if out is None else out)
+        found["labels"] = without_counterparts(found["labels"], out)
     return found
 
 

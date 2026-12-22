@@ -428,7 +428,7 @@ def test_the_summary_of_setup_says_what_a_first_user_needs(sync, isolated, tmp_p
 
     first = su.at_the_summary(setup, [("What do you want to sync?", REPO), ("Where do its issues go in CoDuck?", "")])
     setup.type("3")
-    said = setup.answers(("3 Which issues? Now: every issue.", "3"), ("Which label?", "search"), ("Where must an issue carry it?", ""), ("Another rule for which issues?", ""))
+    said = setup.answers(su.PICKED, ("Which issues? Now: every issue.", "3"), ("Which label?", "search"), ("Where must an issue carry it?", ""), ("Another rule for which issues?", ""))[1:]
     second = setup.asked() or ""
     ended = setup.stopped(True)
 
@@ -449,7 +449,7 @@ def test_setup_names_no_issue_that_stays_behind_where_the_local_filter_names_a_s
 
     su.at_the_summary(setup, [("What do you want to sync?", REPO), ("Where do its issues go in CoDuck?", "")])
     setup.type("3")
-    said = setup.answers(("3 Which issues? Now: every issue.", "6"), ("Where must an issue carry it?", "3"), ("Which state?", "inbox, todo"), ("Another rule for which issues?", ""))
+    said = setup.answers(su.PICKED, ("Which issues? Now: every issue.", "6"), ("Where must an issue carry it?", "3"), ("Which state?", "inbox, todo"), ("Another rule for which issues?", ""))[1:]
     block = setup.asked() or ""
     ended = setup.stopped(True)
 

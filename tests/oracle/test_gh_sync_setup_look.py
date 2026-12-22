@@ -437,6 +437,27 @@ def test_a_list_that_the_terminal_cannot_show_whole_names_no_keys(capsys):
 
 
 @BOTH
+def test_a_list_that_takes_an_address_says_so_in_its_question(capsys, look):
+    """A list that takes something beside a row, as the list of where a project goes on GitHub takes an address,
+    names it in its question: after the keys and the number in the drawn form, and after the number in the words
+    of the plain form, which a list that the terminal cannot show whole has too, with the row that the return key
+    takes last."""
+    rows = [("to an issue that is there (its epic) or a GitHub Project: paste it", ""), ("to a new issue, which the sync creates from the project", "")]
+
+    drawn(look).listing("Where on GitHub does it go?", rows, None, "an address")
+    keys = capsys.readouterr().out
+    drawn(look, lines=2).listing("1 Where on GitHub does it go?", rows, 1, "an address")
+    tall = capsys.readouterr().out
+    syncsetup.Plain().listing("Where on GitHub does it go?", rows, None, "an address")
+    plain = capsys.readouterr().out
+
+    assert keys.splitlines()[0] == look.of("? Where on GitHub does it go?  (↑ ↓ and Enter, a number, or an address)")
+    assert tall.splitlines()[0] == "? 1 Where on GitHub does it go?  (a number, an address, or Enter for 2)"
+    assert plain.splitlines()[0] == "Where on GitHub does it go?  (a number, or an address)"
+    assert keys.splitlines()[1:] == plain.splitlines()[1:] == ["    1  to an issue that is there (its epic) or a GitHub Project: paste it", "    2  to a new issue, which the sync creates from the project"]
+
+
+@BOTH
 def test_the_prompt_alone_is_answered_by_a_line_below_a_list_too(capsys, monkeypatch, look):
     """Where GitHub refused a read that no answer asked for, the prompt comes alone, below the line that says so,
     and the return key reads again. Its answer is a line, also below a list whose row was taken before: the
@@ -845,6 +866,33 @@ def test_a_list_takes_the_marked_row_or_the_number_or_the_name_that_is_typed(syn
     listed = "".join(f"  {'›' if at == mark else ' '} {at}  {row}\n" for at, row in enumerate(rows, start=1))
     assert ran.status == 1
     assert f"✓ {REPO}, private, no issues yet\n? Where do its issues go in CoDuck?  (↑ ↓ and Enter, or a number)\n{listed}›{typed}\n{then}" in ran.screen
+
+
+def test_an_address_that_is_wider_than_the_line_is_taken_whole_at_a_list(sync, isolated, terminal):
+    """The list of where a project goes on GitHub takes an address, which a person pastes. What is typed at a list
+    is drawn anew at each key, which a line that the terminal breaks cannot be: an address that is wider than the
+    line is shown cut, with the cut of the set, and is taken whole, so that setup reads the issue that was pasted
+    and not the one whose address is the part that the line shows."""
+    su.design(isolated, sync)
+    wide = "acme/a-repository-whose-name-is-wider-than-others"
+    sync.github.repo(wide)
+    numbers = [sync.github.issue(wide, title).rpartition("#")[2] for title in ("Wrong one", *(f"Issue {at}" for at in range(2, 12)), "Roadmap")]
+    address = f"https://github.com/{wide}/issues/12"
+    setup = terminal()
+
+    setup.asked("› ", "What do you want to sync?")
+    setup.type("\n")
+    setup.asked("› ", "What on this machine?")
+    setup.type("4\n")
+    setup.asked("› ", "Where on GitHub does it go?")
+    setup.type(f"{address}\n")
+    setup.asked("? Set it up? [Y/n] ", "What would be set up")
+    setup.type(INTERRUPT)
+    ran = setup.ended(200)
+
+    assert (len(address), numbers[0], numbers[-1], ran.status) == (78, "1", "12", 1)
+    assert "? Where on GitHub does it go?  (↑ ↓ and Enter, a number, or an address)\n" in ran.screen
+    assert f'› {address[:76]}…\n✓ {wide}#12 "Roadmap", open, no\n  sub-issues yet\n' in ran.screen and "Wrong one" not in ran.screen
 
 
 @pytest.mark.parametrize(

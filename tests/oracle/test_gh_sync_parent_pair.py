@@ -874,7 +874,7 @@ def test_setup_makes_a_project_with_the_title_and_the_text_of_the_parent_issue(s
     said = setup.answers(("What do you want to sync?", f"https://github.com/{WORK}/issues/1"), ("Where does it go in CoDuck?", "1"))
     su.at_the_summary(setup, [])
     setup.type("4")
-    setup.answers(("4 In which repository is a new issue on GitHub created? Paste its address.", NOTES))
+    setup.answers(("4 In which repository is a new issue on GitHub created? Paste its address.", NOTES), su.GITHUB_GETS, su.CODUCK_GETS)
     last = setup.asked() or ""
     at_the_question = sf.files_at(store)
     setup.type("yes")

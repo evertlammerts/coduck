@@ -641,12 +641,28 @@ program, where that is installed, and the rest of CoDuck works without it.
   `coduck gh sync list`, which counts those of each sync config, to tell whether one waits.
 - An issue names its twin on GitHub in the field `twin` of its header, and the GitHub sync pairs issues by that
   field alone, so leave it as it is unless the user asks.
+- A sync config can say on which side issues are selected for the sync, with `select` under `[sync]`. With
+  `select = "github"` the issues of the repository come in and no local issue gets a new twin, with `select =
+  "local"` the local issues go out and no issue comes in new, and with `both`, the default, both happen. A pair
+  is synced both ways under every value. An issue that such a sync config does not select is no failure and no
+  open item: `coduck gh sync plan NAME` counts it in a line of its own, as `3 local issues stay without a twin:
+  this sync config selects issues on GitHub alone.`, with `-j` under `not_selected`, and `coduck gh sync list
+  ISSUE` names no set of that sync config for it. So where a local issue gets no twin, read that line before you
+  look for a failure, and tell the user, who registers a sync config that selects local issues where the issue is
+  to go out.
 - The sync carries the `assignees` and the `milestone` of an issue. The user's own name in CoDuck stands for their
   login on GitHub, and that login written as an assignee is the user too, sent once; any other assignee is the
   login of the same text. An assignee that GitHub cannot assign, and a
   milestone that the repository lacks, stays local: the sync creates no milestone, and the sync run that first
   finds such a value names it once, in a line `stays local` of its report, with `-j` in `stays_local`, and in an
   entry `stays-local` that `coduck gh sync log NAME` prints.
+- A sync config can name labels that every issue the sync creates on a side gets: `create_with = { labels =
+  ["Python"] }` under that side, as `[product.github]` for every new twin. They are given at a create and nowhere
+  else, and a plan says so in a line after the count of its creates, as `Each issue created on GitHub gets the
+  label Python.` Such a label is out of the merge, for every sync config of the same local issue store: the sync
+  never carries it to the other side, never puts it back where it was taken off, and lists no difference for it.
+  So do not copy it to the other issue of a pair to make the two equal, and do not put it back on an issue that
+  the user took it off: taking it off is how the user takes a twin out of a filter by that label.
 - A sync config can be rooted in a project: a project sync pairs the issues on the board of one project with the
   issues in one GitHub Project, and keeps the two equal. Change such a board only as you would without the sync,
   with `coduck project add PROJECT issues ISSUE` and `coduck project remove PROJECT issues ISSUE`, and know that

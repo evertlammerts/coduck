@@ -1006,25 +1006,35 @@ class Setup:
         """Rules 922 and 923: what GitHub answered a read of setup. Where it refused the read or could not be
         reached, and where `unfit` says why setup cannot use what it answered, the answer is not taken, in a line
         that says what was read and what to do, and the return key reads it again. Setup then forgets the answers
-        that this read gave it and that it could not use, and no other, so that nothing else is sent a second
-        time: a request that GitHub refused left no answer behind."""
+        that this read used and that it could not use, and no other, so that nothing else is sent a second time:
+        a request that GitHub refused left no answer behind."""
         held = set(self.once.answers)
-        try:
-            found = call()
-        except syncgithub.Refusal as refusal:
-            if refusal.status < 300:
-                self.once.forget(set(self.once.answers) - held)
-            who = self.github.account[0] if self.github.account is not None else "gh"
-            if refusal.status == 404 and kind:
-                raise Again(f"{who} cannot read {what}: GitHub knows no such {kind}. Check the name, or the login of gh with gh auth status; Enter reads it again.", True) from None
-            raise Again(f"{who} cannot read {what}: GitHub answered {refusal.status}, {refusal.answer}. Enter reads it again.", True) from None
-        except syncgithub.Passing as passing:
-            raise Again(f"gh cannot read {what} now: {passing.answer}. Enter reads it again.", True) from None
-        why = None if unfit is None else unfit(found)
-        if why is not None:
-            self.once.forget(set(self.once.answers) - held)
-            raise Again(f"{why} Enter reads it again.", True)
-        return found
+        with self.once.noting() as used:
+            try:
+                found = call()
+            except syncgithub.Refusal as refusal:
+                if refusal.status < 300:
+                    self.unlearned(used, held)
+                who = self.github.account[0] if self.github.account is not None else "gh"
+                if refusal.status == 404 and kind:
+                    raise Again(f"{who} cannot read {what}: GitHub knows no such {kind}. Check the name, or the login of gh with gh auth status; Enter reads it again.", True) from None
+                raise Again(f"{who} cannot read {what}: GitHub answered {refusal.status}, {refusal.answer}. Enter reads it again.", True) from None
+            except syncgithub.Passing as passing:
+                raise Again(f"gh cannot read {what} now: {passing.answer}. Enter reads it again.", True) from None
+            why = None if unfit is None else unfit(found)
+            if why is not None:
+                self.unlearned(used, held)
+                raise Again(f"{why} Enter reads it again.", True)
+            return found
+
+    def unlearned(self, used: set[str], held: set[str]) -> None:
+        """Rule 922: forgets the answers of GitHub that one read used and that setup cannot use, so that the return
+        key sends their requests again. Where setup held one of them before that read, the checks of the summary
+        read it, as after a yes that they did not take: the summary was made with it, so it is checked anew, on
+        what is read next."""
+        self.once.forget(used)
+        if used & held:
+            self.planned_for = None
 
     def reread[T](self, call: Callable[[], T], stays: bool = False) -> T:
         """Rule 922: what a read of GitHub gives that no answer asked for, as one for the rows below a question.

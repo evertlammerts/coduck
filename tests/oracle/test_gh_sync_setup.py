@@ -2946,6 +2946,60 @@ def test_the_return_key_reads_again_what_github_refused_at_any_question(sync, st
     assert (ran.status, ran.err, ran.out.endswith(NOTHING), registered()) == (0, "", True, {})
 
 
+@pytest.mark.parametrize("what", ["the repository of line 4", "the GitHub Project of line 1"])
+def test_the_return_key_reads_again_an_answer_that_setup_held_before_it_was_typed(sync, started, isolated, tmp_path, what):
+    """Rule 922: `Enter reads it again` is true also of an answer of GitHub that setup held before the user typed
+    what asks for it. After a yes that the checks did not take, setup holds what GitHub answered then, as a
+    repository in which the login may not write issues, or a GitHub Project that the login may not change. Once
+    that is mended on GitHub, the same address typed at its line is not taken, from what setup holds and with no
+    request; the return key then sends that one request again, and nothing else a second time, and the address
+    is taken. The summary that follows is checked anew, since it was made with the answer that setup forgot: it
+    holds no refusal, and the next yes saves the sync config."""
+    boards(isolated, sync)
+    setup = started()
+    if what == "the repository of line 4":
+        at_the_summary(setup)
+        setup.type("4")
+        setup.answers(("4 In which repository is a new issue on GitHub created?", DOCS), ("Which product does a new issue in CoDuck get?", ""))
+        at_the_summary(setup, [])
+        thing, right, lost, op, name = ("repos", DOCS), "permission", "read", "repository", "work"
+        line, typed, rest = "4", ("4 In which repository is a new issue on GitHub created?", DOCS), [("Which product does a new issue in CoDuck get?", "")]
+        by_the_checks = f"line 4: {LOGIN}, the login of gh, may not write issues in the repository {DOCS}"
+        unfit = f"not taken: {LOGIN} may not write issues in {DOCS}: a sync needs the right to push there or to triage its issues. Enter reads it again."
+    else:
+        at_the_summary(setup, [("What do you want to sync?", BOARD), ("Where does it go in CoDuck?", "2")])
+        thing, right, lost, op, name = ("projects", BOARD), "can_update", False, "project", "parser-rewrite"
+        line, typed, rest = "1", ("1 What do you want to sync?", BOARD), []
+        by_the_checks = f"line 1: {LOGIN}, the login of gh, may not change the GitHub Project {BOARD}"
+        unfit = f"not taken: {LOGIN} may not change the GitHub Project {BOARD}, which a sync of it needs. Enter reads it again."
+    with sync.github.changing() as hub:
+        had = hub[thing[0]][thing[1]][right]
+        hub[thing[0]][thing[1]][right] = lost
+
+    setup.type("yes")
+    refused = setup.asked() or ""
+    with sync.github.changing() as hub:
+        hub[thing[0]][thing[1]][right] = had
+    by_then = len(sync.github.requests())
+    setup.type(line)
+    setup.answers(typed)
+    held = setup.asked() or ""
+    unsent = sync.github.requests()[by_then:]
+    setup.type("")
+    setup.answers(*rest)
+    checked = at_the_summary(setup, [])
+    since = sync.github.requests()[by_then:]
+    setup.type("yes")
+    setup.answers(("Run it now?", "n"))
+    ran = setup.closed()
+
+    assert " ".join(refused.partition("  not taken: ")[2].split()).startswith(by_the_checks) and question(refused) == SET_UP.strip()
+    assert (" ".join(held.split()), unsent) == (unfit, [])
+    assert ([one.op for one in since].count(op), sent_twice(since)) == (1, [])
+    assert ("not taken" in checked, "The first sync run would create" in checked, question(checked)) == (False, True, SET_UP.strip())
+    assert (ran.status, ran.err, sorted(registered())) == (0, "", [name])
+
+
 def test_which_issues_is_asked_again_where_its_rule_was_left_after_a_refused_read(sync, started, isolated, tmp_path):
     """Rules 921 and 922: above the number of issues that setup reads without asking, which issues is asked until
     it is answered. Where GitHub refused the read of the labels for a rule, and the user left that rule, the

@@ -753,6 +753,32 @@ def test_a_call_that_remembers_keeps_no_answer_of_graphql_that_holds_an_error(hu
     assert [(one.op, one.status) for one in hub.requests()] == [("statuses", 200), ("statuses", 200)]
 
 
+def test_a_call_that_remembers_notes_what_the_requests_of_a_block_asked_for(hub):
+    """Rules 893 and 922: inside `noting` the call notes the key of each request that it answers once, whether it
+    sent that request or answered it from what it held before the block, and none of a request that it sends each
+    time, as a list. A block inside another gives what it noted to the outer one too, and after the block nothing
+    is noted. A caller that forgets the keys of a block has those requests sent again, and no other."""
+    once = syncgithub.Remembered()
+    first, second = syncgithub.GitHub(once), syncgithub.GitHub(once)
+    first.login()
+    first.repository(REPO)
+
+    with once.noting() as outer:
+        first.repository(REPO)
+        with once.noting() as inner:
+            first.statuses(REPO)
+        first.changed(REPO, None, None)
+    asked = len(hub.requests())
+    once.forget(outer)
+    second.login()
+    second.repository(REPO)
+    second.statuses(REPO)
+
+    assert (len(inner), outer - inner, once.noted) == (1, {once.key(f"repos/{REPO}")}, None)
+    assert [one.op for one in hub.requests()[:asked]] == ["user", "repository", "statuses", "issues"]
+    assert [one.op for one in hub.requests()[asked:]] == ["repository", "statuses"]
+
+
 def test_requests_go_one_at_a_time_and_the_next_one_starts_no_sooner_than_the_pause_after_a_write(hub):
     """Each request has been answered before the next one starts, and the one after a write comes to GitHub no
     sooner than the pause after that write was answered."""

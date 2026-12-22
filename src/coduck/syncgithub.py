@@ -326,19 +326,22 @@ class Remembered:
     writes, a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held
     when it was asked, which may be another thing by now: so one is shared by the checks of a command that follow
     each other, checks that are there to find what changed take a new one, and `forget` empties it, or forgets the
-    answers that a caller names alone. Rule 923: with `every`, it answers so every request that reads and carries
-    no tag, a list, a search and a count among them, which is for coduck gh sync setup before its yes, where
-    nothing is read twice."""
+    answers that a caller names alone, as those that one read used (`noting`). Rule 923: with `every`, it answers
+    so every request that reads and carries no tag, a list, a search and a count among them, which is for coduck
+    gh sync setup before its yes, where nothing is read twice."""
 
     def __init__(self, call: Callable[..., ApiAnswer] = gh.api, every: bool = False) -> None:
         self.call = call
         self.every = every
         self.answers: dict[str, ApiAnswer] = {}
+        self.noted: set[str] | None = None
 
     def __call__(self, method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> ApiAnswer:
         if headers or not (names_one_thing(method, path, body) or (self.every and reads(method, path, body))):
             return self.call(method, path, body, headers)
         asked = self.key(path, body)
+        if self.noted is not None:
+            self.noted.add(asked)
         if asked not in self.answers:
             answer = self.call(method, path, body, headers)
             if answer.status >= 300 or (isinstance(answer.body, dict) and answer.body.get("errors")):
@@ -356,6 +359,21 @@ class Remembered:
         that the caller names by their keys in `answers`, so that nothing else is sent a second time."""
         for one in list(self.answers) if asked is None else asked:
             self.answers.pop(one, None)
+
+    @contextlib.contextmanager
+    def noting(self) -> Generator[set[str]]:
+        """The keys in `answers` of what the requests inside the block ask for, each whether it is answered from
+        what is held or sent: a caller that cannot use what the block read forgets those, and so also an answer
+        that was held before the block began."""
+        outer = self.noted
+        noted: set[str] = set()
+        self.noted = noted
+        try:
+            yield noted
+        finally:
+            self.noted = outer
+            if outer is not None:
+                outer |= noted
 
 
 @contextlib.contextmanager

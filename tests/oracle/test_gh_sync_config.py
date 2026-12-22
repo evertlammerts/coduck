@@ -14,11 +14,11 @@ file there.
 
 Rules 927 to 929: the format holds three more keys, and stays 1. `create_with` of a side names the labels that every
 issue the sync creates there gets: a table with `labels` alone, whose labels stand once in every case, are held by
-an issue as written, and are named by no row of the labels on that side and by no value of the filter of both
-sides. `select` under `[sync]` is `both`, `local` or `remote`. And the side of GitHub of a project sync names one
-thing: a GitHub Project, a parent issue, or a parent issue to create, by `create_parent_under`, `create_parent_in`
-or both, which a folder of files cannot have. The cases of each are in the tables, and `Config` holds what they
-read as."""
+an issue as written, and are named by no row of the labels on that side, and for which no value of the filter of
+both sides stands on that side. `select` under `[sync]` is `both`, `local` or `remote`. And the side of GitHub of a
+project sync names one thing: a GitHub Project, a parent issue, or a parent issue to create, by
+`create_parent_under`, `create_parent_in` or both, which a folder of files cannot have. The cases of each are in
+the tables, and `Config` holds what they read as."""
 
 import dataclasses
 import hashlib
@@ -223,14 +223,19 @@ def test_the_checks_beyond_the_schema(case, monkeypatch):
     and a sync attribute this version does not build is refused in fields, in a filter and in a mapping, and in
     excluded_fields it is taken.
 
-    Rule 927, after the checks of the mappings: a label of create_with stands once in its list in every case, and
-    the refusal names both spellings; it is one line without control characters and without a blank at its ends,
-    as an issue holds a label; no row of the labels names it on its side, in any case, since it is out of the
-    merge of labels there, while a row may name it on the other side; and it is no label of the filter of both
-    sides, which could pass no issue by it, while the filter of its own side may name it, and so may the filter of
-    both sides where a row carries that label to another one. The labels of create_with are no sync attribute, so
-    a version that does not build labels takes them. Rule 929: a parent issue to create is refused for a folder
-    of files as a parent issue is, with the first of its two keys."""
+    Rule 927, after the checks of the mappings and before those of the paths: a label of create_with stands once
+    in its list in every case, and the refusal names both spellings; it is one line without control characters
+    and without a blank at either of its ends, as an issue holds a label; no row of the labels names it on its
+    side, in any case, since it is out of the merge of labels there, while a row may name it on the other side;
+    and no value of the filter of both sides stands for it on its side, which locally is the value itself and on
+    GitHub the label that the rows write for the value, since the filter could pass no issue of the other side by
+    it, while the filter of its own side may name it, and so may the filter of both sides where a row carries
+    that value to another label on GitHub. Where a sync config is at fault twice, the side of GitHub is judged
+    before the local side, a label in all three ways before the next, and every label of both sides before the
+    filter of both sides, whose values are judged in the order of the file, each for the side of GitHub first.
+    The labels of create_with are no sync attribute, so a version that does not build labels takes them. Rule
+    929: a parent issue to create is refused for a folder of files as a parent issue is, with the first of its
+    two keys."""
     data = tomllib.loads(case.text)
     monkeypatch.setattr(syncconfig, "BUILT", case.built)
 

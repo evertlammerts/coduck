@@ -645,7 +645,8 @@ BEYOND = (
     Beyond("a state word of its own, for files", PRODUCT_FILES + STATE_ROW),
     Beyond("an issue status that GitHub's API does not name, which only the repository can say", PRODUCT + '\n[[sync.value_mappings.state]]\nlocal = "paused"\ngithub = "Blocked"\n'),
     # Rule 927: a label of create_with stands in its list once in every case, is one that an issue holds as written,
-    # and is a label of no row of the labels on its side and of no value of the filter of both sides.
+    # and is named by no row of the labels on its side; and no value of the filter of both sides stands for it on
+    # its side, which locally is the value itself and on GitHub the label that the rows write for that value.
     Beyond(
         "a label of create_with twice in its list, in two cases",
         PRODUCT + 'create_with = { labels = ["Python", "bug", "python"] }\n',
@@ -664,6 +665,12 @@ BEYOND = (
         PRODUCT + 'create_with = { labels = ["Python "] }\n',
         "product.github.create_with.labels.1",
         f'product.github.create_with.labels.1 {NO_LABEL}: "Python "',
+    ),
+    Beyond(
+        "a label of create_with with a blank at its start",
+        PRODUCT + 'create_with = { labels = [" Python"] }\n',
+        "product.github.create_with.labels.1",
+        f'product.github.create_with.labels.1 {NO_LABEL}: " Python"',
     ),
     Beyond(
         "a local label of create_with of two lines",
@@ -709,6 +716,52 @@ BEYOND = (
         PRODUCT + 'create_with = { labels = ["Python", "python"] }\n' + '\n[[sync.value_mappings.labels]]\nlocal = "bug"\ngithub = "defect"\n\n[[sync.value_mappings.labels]]\nlocal = "bug"\ngithub = "flaw"\n',
         "sync.value_mappings.labels.2.local",
         f'sync.value_mappings.labels.2.local: "bug" stands in row 1 as well, {ONE_ROW}',
+    ),
+    # Rule 927, where a sync config is at fault twice: the labels of create_with are judged after the states of the
+    # rows and before the paths of the files; the side of GitHub before the local side, each label in all three ways
+    # before the next, and every label of both sides before the filter of both sides, whose values are judged in the
+    # order of the file, each for the side of GitHub first.
+    Beyond(
+        "a state that is none of CoDuck's and a label of create_with in two cases, of which the state is named",
+        PROJECT + 'create_with = { labels = ["Python", "python"] }\n' + '\n[[sync.value_mappings.state]]\nlocal = "waiting"\ngithub = "Blocked"\n',
+        "sync.value_mappings.state.1.local",
+        f'sync.value_mappings.state.1.local: "waiting" {NO_STATE}',
+    ),
+    Beyond(
+        "a local label of create_with with a blank at its end, for files whose pattern and whose path for new files are at fault too, of which the label is named",
+        FORMAT + '\n[product.files]\nglob = "issues/*.md"\ncreate_in = "issues/new.md"\n' + '\n[product.files.create_with]\nlabels = ["from-github "]\n' + GITHUB_OF_FILES,
+        "product.files.create_with.labels.1",
+        f'product.files.create_with.labels.1 {NO_LABEL}: "from-github "',
+    ),
+    Beyond(
+        "a label of create_with at fault on each side and in the filter of both sides, of which the one of GitHub is named",
+        PRODUCT + 'create_with = { labels = ["Python", "python"] }\n' + '\n[product.coduck.create_with]\nlabels = ["from-github "]\n' + '\n[sync.filters]\nlabels = { any = ["Python"] }\n',
+        "product.github.create_with.labels.2",
+        f'product.github.create_with.labels.2: "python" stands in the list as "Python" as well, {SAME_VALUE}',
+    ),
+    Beyond(
+        "a local label of create_with with a tab in it and a label of the filter of both sides that create_with names on GitHub, of which the local label is named",
+        PRODUCT + LABEL_ON_GITHUB + '\n[product.coduck.create_with]\nlabels = ["from\\tgithub"]\n' + '\n[sync.filters]\nlabels = { any = ["Python"] }\n',
+        "product.coduck.create_with.labels.1",
+        f'product.coduck.create_with.labels.1 {NO_LABEL}: "from\\tgithub"',
+    ),
+    Beyond(
+        "a label of create_with that a row names before two that are at fault in themselves, of which the first is named",
+        PRODUCT + 'create_with = { labels = ["Python", "bug ", "Bug "] }\n' + '\n[[sync.value_mappings.labels]]\nlocal = "py"\ngithub = "Python"\n',
+        "product.github.create_with.labels.1",
+        f'product.github.create_with.labels.1: "Python" stands in row 1 of sync.value_mappings.labels as well, {NO_COUNTERPART}',
+    ),
+    Beyond(
+        "two labels of the filter of both sides that create_with names, the first locally and the second on GitHub, of which the first is named",
+        PRODUCT + LABEL_ON_GITHUB + LABEL_LOCALLY.format(side="product.coduck") + '\n[sync.filters]\nlabels = { any = ["From-GitHub", "Python"] }\n',
+        "sync.filters.labels.any.1",
+        f'sync.filters.labels.any.1: "From-GitHub" is a label of product.coduck.create_with, {NO_MERGE}; name it under product.coduck.filters',
+    ),
+    Beyond(
+        "a label of the filter of both sides that create_with names on both sides, of which the side of GitHub is named",
+        PRODUCT + LABEL_ON_GITHUB + '\n[product.coduck.create_with]\nlabels = ["python"]\n' + '\n[sync.filters]\nlabels = { all = ["Python"] }\n',
+        "sync.filters.labels.all.1",
+        f'sync.filters.labels.all.1: "Python" is a label of product.github.create_with, {NO_MERGE}; name it under product.github.filters',
     ),
     Beyond("create_with of the side on which select creates nothing", PRODUCT + LABEL_ON_GITHUB + '\n[sync]\nselect = "remote"\n'),
     Beyond("create_with in a version that does not build the labels, since its labels are no sync attribute", PRODUCT + LABEL_ON_GITHUB, None, None, frozenset({"title", "text"})),

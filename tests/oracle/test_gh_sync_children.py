@@ -748,8 +748,8 @@ def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_
     before = len(sync.github.requests())
     mended = report(sync, tmp_path)
 
-    assert ([one["step"] for one in plan["steps"]], plan["open_items"]) == (["found"] * 3, [{"kind": "failure", "local": C, "github": c, "attribute": "parent", "since": None, "answer": under_another(away)}])
-    assert (lines.status, lines.out.splitlines()[-2:]) == (0, ["A sync run would leave 1 open item:", f"  F {C} {c} parent: {under_another(away)}"])
+    assert ([one["step"] for one in plan["steps"]], plan["open_items"]) == (["found"] * 3, [{"kind": "failure", "local": C, "github": c, "attribute": "parent", "since": None, "parent": {"local": P, "github": p}, "answer": under_another(away)}])
+    assert (lines.status, lines.out.splitlines()[-2:]) == (0, ["A sync run would leave 1 open item:", f"  F {C} {c} parent {P} {p}: {under_another(away)}"])
     assert (first["failures"], unasked) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away), "other": {"local": P, "github": p}}], [])
     assert kept == [(C, SLOT, P, stopped_by(away))]
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], ([], [LOOK]))
@@ -759,6 +759,71 @@ def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_
     assert (sync.github.parent_of(c), base_of(C), kept_failures(), mended["status"], mended["open_items"]) == (p, Base(P, p), [], 0, [])
     assert [one.op for one in sent(sync, 0, LINK, UNLINK)] == [LINK]
     assert never_replaces(sync) and sync.github.unsent() == []
+
+
+def test_the_open_item_of_a_link_that_failed_names_the_parent(sync, isolated, tmp_path):
+    """Rule 950: the open item of a failure of `parent` names the parent that the pair was to get, after the sync
+    attribute, by its local issue and its twin, as the open item of `blocked-by` names its blocker. So do the
+    lines and the document of a plan, also for a link that no sync run tried yet, the report of a sync run and
+    its lines, coduck gh sync status, and the file STATUS of the folder of open items; with -j the open item
+    holds it as `parent`, with `local` and `github`. The words of a failure that no sync run made yet stand
+    after the parent in the line of a plan."""
+    sync.github.repo(NOTES)
+    away = sync.github.issue(NOTES, "In another repository")
+    twins = family(sync, isolated, {P: [C]})[1]
+    p, c = twins[P], twins[C]
+    sync.github.sub_issue(away, c)
+
+    plan = planned(sync, tmp_path)
+    plan_lines = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+    first = report(sync, tmp_path, status=(3,))
+    printed = run(sync, tmp_path, "-y").out.splitlines()
+    status = sync.run(tmp_path, "gh", "sync", "status", NAME)
+    document = json.loads(sync.run(tmp_path, "gh", "sync", "status", "-j", NAME).out)
+    lines = (Path(first["folder"]) / "STATUS").read_text().splitlines()
+    later = planned(sync, tmp_path)
+    later_lines = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+
+    item = {"kind": "failure", "local": C, "github": c, "attribute": "parent"}
+    named = {"local": P, "github": p}
+    since = first["open_items"][0]["since"]
+    assert plan["open_items"] == [item | {"since": None, "parent": named, "answer": under_another(away)}]
+    assert plan_lines[-2:] == ["A sync run would leave 1 open item:", f"  F {C} {c} parent {P} {p}: {under_another(away)}"]
+    assert first["open_items"] == [item | {"since": since, "parent": named}]
+    assert printed[2:4] == ["1 open item:", f"  F {C} {c} parent {P} {p}"]
+    assert (status.status, status.out.splitlines()[:2]) == (3, [f"sync config {NAME}: 1 open item", f"F  {C}  {c}  parent  {P}  {p}  since {since}"])
+    assert document["open_items"] == [item | {"since": since, "parent": named}]
+    assert lines == [f"F {C} {c} parent {P} {p}"]
+    assert (later["open_items"], later_lines[-2:]) == ([item | {"since": None, "parent": named}], ["A sync run would leave 1 open item:", f"  F {C} {c} parent {P} {p}"])
+
+
+def test_the_open_item_of_a_link_that_github_refused_names_the_parent_and_one_of_no_parent_names_none(sync, isolated, tmp_path):
+    """Rule 950: the parent that an open item of `parent` names is the local parent that the failure was kept
+    with, with the twin that the pairs cache holds for it: so that of a link which GitHub refused names the
+    parent that the twin was to be linked under, in the report of the sync run that made the failure and in
+    every plan, report and status after it. A failure that was kept with no local parent, as that of an unlink
+    which GitHub refused after the local issue left its parent, names none."""
+    store, twins = family(sync, isolated)
+    p, c = twins[P], twins[C]
+    report(sync, tmp_path)
+    edited(store, twins, {P: [C]})
+    sync.github.refuse(ASK, 200, {"data": {"node": None}, "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]})
+
+    first = report(sync, tmp_path, status=(3,))
+    plan = planned(sync, tmp_path)
+    status = sync.run(tmp_path, "gh", "sync", "status", NAME)
+    sync.github.sub_issue(p, c)
+    report(sync, tmp_path)
+    edited(store, twins, {P: []})
+    sync.github.refuse(UNLINK, 200, {"data": {"removeSubIssue": None}, "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]})
+    unlinked = report(sync, tmp_path, status=(3,))
+    after = sync.run(tmp_path, "gh", "sync", "status", NAME)
+
+    named = {"local": P, "github": p}
+    assert ([one["step"] for one in first["failures"]], [one.get("parent") for one in first["open_items"]], [one.get("parent") for one in plan["open_items"]]) == (["link"], [named], [named])
+    assert status.out.splitlines()[1].split()[:6] == ["F", C, c, "parent", P, p]
+    assert ([one["step"] for one in unlinked["failures"]], kept_failures(), ["parent" in one for one in unlinked["open_items"]]) == (["unlink"], [(C, SLOT, None, {"parent": p})], [False])
+    assert after.out.splitlines()[1].split()[:5] == ["F", C, c, "parent", "since"]
 
 
 def test_the_failure_of_a_link_goes_when_the_local_relation_is_removed_or_after_a_retry(sync, isolated, tmp_path):

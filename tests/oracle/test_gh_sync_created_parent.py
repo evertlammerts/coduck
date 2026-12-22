@@ -337,6 +337,30 @@ def test_the_issue_of_a_closed_project_is_created_closed(sync, isolated, tmp_pat
     assert (sf.file_at(store, BOARD_FILE), found["status"], sync.github.sub_issues(ABOVE)) == (sf.project(TITLE, product=ONE, state="closed", text=BRIEF, twin=MADE), 0, [MADE])
 
 
+def test_a_plan_shows_the_create_of_an_issue_that_is_not_open_and_no_write_of_its_state(sync, isolated, tmp_path):
+    """Rule 942: GitHub creates every issue open, so the state of a new issue is written after its create, by the
+    sync run that creates it. A plan holds the create and no step for that write, for the twin of a local issue
+    that is complete as for the parent issue of a closed project: its steps and its lines show the creates and
+    the link alone. The sync run makes each write, and its report lists it among what was written to GitHub."""
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", state="complete")}, ("1-fold-accents",), project=board("1-fold-accents", twin=None, state="closed"))
+
+    plan = planned(sync, tmp_path)
+    lines = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+    found = report(sync, tmp_path)
+
+    twin = f"{WORK}#3"
+    assert [(one["step"], one["local"], one["attribute"]) for one in plan["steps"]] == [("create-github", KEY, None), ("link", KEY, "parent"), ("create-github", "1-fold-accents", None)]
+    assert lines[1:6] == [
+        f"  create on GitHub  {KEY}  in {WORK}",
+        f"  link under {ABOVE}  {KEY}",
+        f"  create on GitHub  1-fold-accents  in {WORK}",
+        "A sync run would create 2 issues on GitHub and 0 issues locally.",
+        "It would change 1 relation on GitHub and 0 relations locally.",
+    ]
+    assert [(one["local"], one["attribute"], one["from"], one["to"]) for one in found["pushed"] if one["attribute"] == "state"] == [(KEY, "state", "open", "closed"), ("1-fold-accents", "state", "Backlog", "Done")]
+    assert (sync.github.state_of(MADE)["state"], sync.github.state_of(twin)["state"], found["status"]) == ("closed", "closed", 0)
+
+
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_the_issue_of_a_closed_project_is_closed_by_the_sync_run_that_finishes_its_create(sync, isolated, tmp_path, when):
     """Rules 942 and 946: the pair of a project is merged by no attribute value mapping, also where a later sync
@@ -556,6 +580,34 @@ def test_a_link_that_github_refuses_leaves_the_parent_issue_and_a_failure_that_s
     assert (kept_failures(), base_of(SLOT), sync.github.sub_issues(ABOVE)) == ([], Base(ABOVE, ABOVE), [MADE])
     if by_hand:
         assert [entry["answer"] for entry in syncdb.Db().log(NAME) if entry["step"] == "link"][-1] == f"the twin was a sub-issue of {ABOVE} already, so nothing was sent"
+
+
+def test_the_open_item_of_the_link_of_a_new_parent_issue_names_the_issue_above(sync, isolated, tmp_path):
+    """Rule 950: the open item of a failure of `parent` names the parent that the pair was to get. For the link of
+    a parent issue that the sync created, that is the issue which the sync config names to create it under, the
+    twin of no local issue: the lines name it by its address after the sync attribute, in the report of a sync
+    run, in a plan, in coduck gh sync status and in the file STATUS, and with -j `parent` holds it as `github`,
+    with `local` null."""
+    started(sync, isolated, {}, ())
+    sync.github.refuse(LINK, 200, LIMIT)
+
+    first = report(sync, tmp_path, status=(3,))
+    printed = run(sync, tmp_path, "-y").out.splitlines()
+    status = sync.run(tmp_path, "gh", "sync", "status", NAME)
+    document = json.loads(sync.run(tmp_path, "gh", "sync", "status", "-j", NAME).out)
+    lines = (Path(first["folder"]) / "STATUS").read_text().splitlines()
+    plan = planned(sync, tmp_path)
+    plan_lines = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+
+    item = {"kind": "failure", "local": KEY, "github": MADE, "attribute": "parent"}
+    named = {"local": None, "github": ABOVE}
+    since = first["open_items"][0]["since"]
+    assert first["open_items"] == [item | {"since": since, "parent": named}]
+    assert printed[2:4] == ["1 open item:", f"  F {KEY} {MADE} parent {ABOVE}"]
+    assert (status.status, status.out.splitlines()[1]) == (3, f"F  {KEY}  {MADE}  parent  {ABOVE}  since {since}")
+    assert document["open_items"] == [item | {"since": since, "parent": named}]
+    assert lines == [f"F {KEY} {MADE} parent {ABOVE}"]
+    assert (plan["open_items"], plan_lines[-2:]) == ([item | {"since": None, "parent": named}], ["A sync run would leave 1 open item:", f"  F {KEY} {MADE} parent {ABOVE}"])
 
 
 def test_a_new_parent_issue_that_has_another_parent_by_the_time_of_its_link_is_not_taken_from_it(sync, isolated, tmp_path):

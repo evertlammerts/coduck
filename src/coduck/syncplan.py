@@ -416,7 +416,8 @@ class Plan:
     the open items that no sync run made yet and that a sync run of this plan would make, by local issue and sync
     attribute: that of a link which is not planned since the twin is a sub-issue of an issue outside the pairs.
     Rule 922: `refused` holds the blockers of each open item of `blocked-by`, by its local issue: those whose
-    failure stays, each with `local` and `github`, in the order of their names."""
+    failure stays, each with `local` and `github`, in the order of their names. Rule 950: `parents` holds the
+    parent that each open item of a failure of `parent` names, by its local issue, with `local` and `github`."""
 
     world: World
     reading: Reading
@@ -428,6 +429,7 @@ class Plan:
     local_parents: tuple[dict, ...] = ()
     answers: Mapping[tuple[str, str], str] = field(default_factory=dict)
     refused: Mapping[str, tuple[Mapping[str, str | None], ...]] = field(default_factory=dict)
+    parents: Mapping[str, Mapping[str, str | None]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1187,6 +1189,32 @@ def kin_steps(world: World, kin: Mapping[str, Kin]) -> tuple[tuple[Step, ...], l
     return tuple(steps), items, answers
 
 
+def parents_named(world: World, kin: Mapping[str, Kin], items: Iterable[Mapping]) -> dict[str, dict[str, str | None]]:
+    """Rule 950: the parent that each open item of a failure of `parent` names, by its local issue, with `local`
+    and `github`: the parent that the pair was to get, which is the local parent that the plan merges for it
+    (`Kin.local`), with the twin of that parent at the address it has now. A failure that stays was kept with
+    that local parent, and one that a look found stopped by an issue outside the pairs is that of its link. For
+    the pair of a project whose parent issue the sync created, it is the issue that the sync config names to
+    create it under, the twin of no local issue: `local` is None. An open item of a pair that has no local
+    parent, as after an unlink that GitHub refused, names none."""
+    twins = {local.key: local.twin for local in world.locals}
+    above = world.config.create_parent_under
+    named: dict[str, dict[str, str | None]] = {}
+    for one in items:
+        key = one["local"]
+        if (one["kind"], one["attribute"]) != ("failure", PART_OF) or key is None:
+            continue
+        if is_project(key):
+            if own_project(world.config, key) and above is not None:
+                named[key] = {"local": None, "github": above}
+            continue
+        parent = kin[key].local if key in kin else None
+        twin = None if parent is None else twins.get(parent)
+        if parent is not None and twin is not None:
+            named[key] = {"local": parent, "github": place(world, twin)}
+    return named
+
+
 @dataclass(frozen=True)
 class Blocked:
     """Rules 914 and 917: the sync attribute `blocked-by` of one pair as a plan reads it. `local` holds the issues
@@ -1456,7 +1484,8 @@ def plan(world: World) -> Plan:
     pair stand
     after those of the parent of a pair and before those of the comments, and the open item of a failure of it
     after that of a parent. Rule 922: the plan holds the blockers of each such open item, those whose failure
-    stays by the merge of this plan (`Plan.refused`)."""
+    stays by the merge of this plan (`Plan.refused`). Rule 950: it holds the parent that each open item of a
+    failure of `parent` names (`Plan.parents`, `parents_named`)."""
     reading = read_world(world)
     found = sets(world, reading)
     creates, left = create_steps(world, found, parent_steps(world, reading))
@@ -1472,7 +1501,7 @@ def plan(world: World) -> Plan:
     twice = [item("named-twice", key, twin) for twin, keys in reading.named_twice.items() for key in keys]
     places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES, PART_OF, BLOCKED_BY))}
     open_items = sorted([*twice, *of_files, *failures(world), *of_writes, *of_members, *of_parents, *of_comments], key=lambda one: (order(one["local"] or ""), places.get(one["attribute"], len(places)), one["kind"]))
-    return Plan(world, reading, found, (*record_steps(world), *cache_steps(world, reading), *creates, *writes, *members, *parents, *blockers, *comments), tuple(open_items), left, files, local_parents(world, kin), answers, refused)
+    return Plan(world, reading, found, (*record_steps(world), *cache_steps(world, reading), *creates, *writes, *members, *parents, *blockers, *comments), tuple(open_items), left, files, local_parents(world, kin), answers, refused, parents_named(world, kin, open_items))
 
 
 def merges(world: World, local: str) -> dict[str, Merged]:
@@ -1600,7 +1629,8 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
     waits are no steps, and a plan of the steps alone would say of them that a sync run writes nothing. Rule 905:
     the open item of a failure that no sync run made yet, as that of a link which an issue outside the pairs stops,
     holds the words of that failure too, in `answer`, since no report and no sync log holds them yet. Rule 922:
-    the open item of a failure of `blocked-by` names the blockers whose failure stays (`open_items_of`). Rule 938:
+    the open item of a failure of `blocked-by` names the blockers whose failure stays, and rule 950: that of a
+    failure of `parent` the parent that the pair was to get (`open_items_of`). Rule 938:
     where the sync config names labels under create_with, the document holds `create_with`, the labels of each
     side, `github` and `local`, as lists in the order of the file; that of any other sync config has no such key.
     Rule 939: for a sync config that selects on one side alone, it holds `not_selected` as well, after every other
@@ -1634,8 +1664,16 @@ def open_items_of(plan: Plan) -> list[dict]:
     open item of `blocked-by`, however many of its blockers failed (rule 917), and that one names them: it holds
     `blockers`, a list with `local` and `github` for each blocker whose failure stays, as the plan holds them
     (`Plan.refused`). No other open item holds that key, nor does one of `blocked-by` of which the plan holds no
-    blocker."""
-    return [dict(item) | ({"blockers": [dict(one) for one in plan.refused[item["local"]]]} if (item["kind"], item["attribute"]) == ("failure", BLOCKED_BY) and plan.refused.get(item["local"]) else {}) for item in plan.open_items]
+    blocker. Rule 950: the open item of a failure of `parent` names the parent that the pair was to get, as the
+    plan holds it (`Plan.parents`): it holds `parent`, with `local` and `github`, which no other open item holds,
+    nor one of `parent` of which the plan holds no parent."""
+    found = []
+    for item in plan.open_items:
+        failed = item["attribute"] if item["kind"] == "failure" else None
+        blockers = plan.refused.get(item["local"]) if failed == BLOCKED_BY else None
+        parent = plan.parents.get(item["local"]) if failed == PART_OF else None
+        found.append(dict(item) | ({"blockers": [dict(one) for one in blockers]} if blockers else {}) | ({"parent": dict(parent)} if parent else {}))
+    return found
 
 
 def named_beside(world: World, entry: Mapping[str, object]) -> dict:
@@ -1683,7 +1721,8 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
     pair, which the entry holds in `where`: under `other`, the blocker of a step of what blocks a pair and the
     parent of a step of the parent of a pair, with `local` and `github`, the local issue and its twin as the plan
     pairs them, null for one that the plan holds no pair of (`named_beside`). Rule 922: an open item of
-    `blocked-by` names the blockers whose failure the sync run left (`open_items_of`).
+    `blocked-by` names the blockers whose failure the sync run left, and rule 950: one of a failure of `parent`
+    the parent that the pair was to get (`open_items_of`).
     Rule 903: `local_parents` holds the local parents that the sync leaves alone, as the plan gives them. A
     message posted and a comment brought in are each named with the local issue, its twin, the address of the
     comment and the id of the message. Rule 832: so is an edit of a comment that was taken into its message, in
@@ -1845,7 +1884,8 @@ def summary_lines(document: Mapping) -> list[str]:
     how many messages it would post and how many comments it would bring in, the links to look at the issues it
     would create first, the files that are no issue files, the open items a sync run would leave, each in the line
     that the report of a sync run prints for it (rule 823), with the words of a failure that a sync run would make
-    after it (rule 905), that of `blocked-by` once for each blocker it names (rule 922, `item_lines`), and the
+    after it (rule 905), that of `blocked-by` once for each blocker it names (rule 922, `item_lines`), that of
+    a failure of `parent` with the parent it names (rule 950), and the
     creates that are left for a later sync run. Rule 938: where the plan creates an issue on a side for which its
     document holds labels of create_with, a line after the one of the creates says which labels each new issue
     gets there, for GitHub and then for the local side. Rule 925: where the plan holds a step
@@ -1930,7 +1970,8 @@ def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     holds the mark and the texts of a text that merged by lines and was written. Rule 921: the line of a step of a
     relation that failed names the blocker or the parent of that step after the sync attribute, by its local issue
     and its twin (`related_words`). Rule 922: the open item of `blocked-by` of a pair is counted once and has a
-    line for each blocker it names (`item_lines`)."""
+    line for each blocker it names (`item_lines`). Rule 950: the open item of a failure of `parent` names its
+    parent in its line."""
 
     def pair(entry: Mapping) -> str:
         return "  ".join(str(one) for one in (entry.get("local"), entry.get("github")) if one is not None)
@@ -1982,16 +2023,17 @@ ITEM = ("kind", "local", "github", "attribute", "since")
 def status_line(mark: str, local: str | None, github: str | None, attribute: str | None, *more: str) -> str:
     """Rule 756: one line of the file STATUS: the mark, the local issue, its twin and the sync attribute, each
     after a blank, with a hyphen where there is none. Rule 922: after them the blocker of a failure of `blocked-by`
-    that names one, its local issue and its twin."""
+    that names one, its local issue and its twin. Rule 950: or the parent that a failure of `parent` names."""
     return " ".join((mark, local or "-", github or "-", attribute or "-", *more))
 
 
 def item_lines(item: Mapping) -> list[str]:
     """Rules 756 and 922: the lines of an open item of the document of a plan or of a report, as the file STATUS
     holds them: one, and for a failure of `blocked-by` that names its blockers one for each, with that blocker
-    after the sync attribute, as `status` lists it."""
+    after the sync attribute, as `status` lists it. Rule 950: the line of a failure of `parent` that names its
+    parent holds that parent after the sync attribute."""
     mark = MARKS.get(item["kind"], "?")
-    return [status_line(mark, item["local"], item["github"], item["attribute"], *related(blocker)) for blocker in item.get("blockers") or (None,)]
+    return [status_line(mark, item["local"], item["github"], item["attribute"], *related(other)) for other in item.get("blockers") or (item.get("parent"),)]
 
 
 def by_name(refused: Sequence[Mapping]) -> list[Mapping]:
@@ -2012,6 +2054,14 @@ def by_blocker(items: Sequence[Mapping], refused: Mapping[str, Sequence[Mapping]
         kept = refused.get(str(item["local"]), ()) if (item["kind"], item["attribute"]) == ("failure", BLOCKED_BY) else ()
         listed += [dict(item) | dict(one) for one in by_name(kept)] or [dict(item)]
     return listed
+
+
+def by_parent(items: Sequence[Mapping], parents: Mapping[str, Mapping[str, str | None]]) -> list[dict]:
+    """Rule 950: the open items as coduck gh sync status and the file STATUS list them, each failure of `parent`
+    with the parent that it names: `parents` holds those, by the local issue of the pair, each with `local` and
+    `github`, and the open item of such a pair holds its one as `parent`. Every other open item stands as it
+    is."""
+    return [dict(item) | ({"parent": dict(parents[str(item["local"])])} if (item["kind"], item["attribute"]) == ("failure", PART_OF) and str(item["local"]) in parents else {}) for item in items]
 
 
 def did_mark(entry: Mapping) -> str | None:
@@ -2037,10 +2087,11 @@ def status_lines(items: Sequence[Mapping], entries: Sequence[Mapping]) -> list[s
     The lines stand pair by pair in the order of the local issues, and those of one pair by sync attribute and then
     by mark. Rule 922: an open item that names a blocker, as `by_blocker` gives the failure of one, has a line for
     that blocker, which names it after the sync attribute, and those of one pair stand in the order of the names
-    of their blockers."""
+    of their blockers. Rule 950: an open item that names a parent, as `by_parent` gives the failure of one, names
+    it after the sync attribute too."""
 
     def blocker(item: Mapping) -> tuple[str | None, str | None]:
-        named = item.get("blocker")
+        named = item.get("blocker") or item.get("parent")
         return (named["local"], named["github"]) if named else (None, None)
 
     last = {entry["step_id"]: entry for entry in entries}
@@ -2070,9 +2121,11 @@ def status_json(name: str, folder: str | None, items: Sequence[Mapping]) -> dict
     twin, its sync attribute and since when it waits. Rule 833: the open item of a post that GitHub refused also
     holds the id of its message, where the item given holds one. Rule 922: the failure of one blocker, as
     `by_blocker` gives it, also holds that blocker, with its local issue and its twin, and the words it failed
-    with, as `answer`."""
+    with, as `answer`. Rule 950: a failure of `parent` that names its parent, as `by_parent` gives it, also holds
+    that parent, as `parent`, with its local issue and its twin."""
 
     def more(item: Mapping) -> dict:
-        return ({"message": item["message"]} if item.get("message") else {}) | ({"blocker": dict(item["blocker"]), "answer": item.get("answer")} if item.get("blocker") else {})
+        blocker = {"blocker": dict(item["blocker"]), "answer": item.get("answer")} if item.get("blocker") else {}
+        return ({"message": item["message"]} if item.get("message") else {}) | blocker | ({"parent": dict(item["parent"])} if item.get("parent") else {})
 
     return {"format": DOCUMENT, "config": name, "folder": folder, "open_items": [{key: item[key] for key in ITEM} | more(item) for item in items]}

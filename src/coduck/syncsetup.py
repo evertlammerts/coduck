@@ -2703,14 +2703,12 @@ class Setup:
 
         for choice, ours in ((both.labels, True), (there.labels, False)):
             if choice is not None:
-                found = groups("labels", choice.values, choice.every, ours)
-                said("a label", ["label:" + ",".join(f'"{name}"' for name in group) for group in found] if all(found) else None)
+                said("a label", syncrun.label_words(config, choice, ours))
         if there.author is not None:
             said("an author", [f"author:{there.author[0]}"] if len(there.author) == 1 else None)
         for titles, ours in ((both.milestone, True), (there.milestone, False)):
             if titles is not None:
-                (names,) = groups("milestone", titles, False, ours)
-                said("a milestone", [f'milestone:"{names[0]}"'] if len(names) == 1 else None)
+                said("a milestone", syncrun.milestone_words(config, titles, ours))
         if there.state is not None:
             said("a state", ["is:open"] if self.there_words(dict(self.remote.get("filters", {})))[1] else None)
         if both.state is not None:
@@ -2738,7 +2736,7 @@ class Setup:
             me = syncrun.stands_for(config, syncrun.reviewer_of(config), self.login()) if attribute == "assignees" else None
         except Again:
             return ()
-        return syncvalues.value_map(attribute, config.rows.get(attribute, ()), me=me).githubs_of(name)
+        return syncrun.there_of(config, attribute, name, me)
 
     def last_question(self) -> tuple[str, list[int]]:
         """Rule 929: the last question, whose capital is a no where the repository in which the sync creates issues

@@ -317,6 +317,33 @@ def test_a_plan_counts_the_issues_that_stay_unpaired_in_a_line_of_its_own():
     assert syncplan.summary_lines(related)[1:] == [WITHOUT_A_TWIN.format("2 local issues stay"), "It would change 1 relation on GitHub and 0 relations locally."]
 
 
+def test_the_first_line_of_a_plan_counts_the_issues_of_the_sync_sets_and_none_that_is_not_selected():
+    """Rules 662 to 664 and 939: the first line of a plan counts the issues of the two sync sets and the pairs. An
+    issue that is not selected is in no sync set, and is counted in the line of its own alone. A pair is counted
+    where only one of its issues is in a sync set: an issue that came in from GitHub and stands in the inbox is
+    in no local sync set, since the local filter takes on no issue of the inbox, and its pair is merged for its
+    twin. So with `github` the line can count fewer local issues than pairs, and the local issues that it counts
+    are those of pairs: here two local issues in todo have no twin, four pairs have their local issue in the
+    inbox, and two have it in todo. With `both` the line counts what it counted before `select`: every local
+    issue that passes the filters, with or without a twin."""
+    twins = [f"{WORK}#{at}" for at in range(51, 57)]
+    locals = [pc.local(A), pc.local(B), *(pc.local(f"{at}-came-in", twin, state="inbox" if at < 25 else "todo") for at, twin in enumerate(twins, start=21))]
+    remotes = [pc.remote(twin) for twin in twins]
+    cached = [pc.based(local, remote) for local, remote in zip(locals[2:], remotes, strict=True)]
+
+    documents = {select: syncplan.plan_json(plan_of(pc.coduck_config(select=select), locals, remotes, cached), {}) for select in ("github", "both")}
+    lines = {select: syncplan.plan_lines(document, {}) for select, document in documents.items()}
+
+    assert lines["github"] == [
+        "sync config work: 6 issues on GitHub and 2 local issues in its sync sets, 6 pairs",
+        "A sync run would write nothing to either side.",
+        WITHOUT_A_TWIN.format("2 local issues stay"),
+    ]
+    assert (documents["github"]["sets"]["local"], documents["github"]["not_selected"]) == ([{"local": "25-came-in"}, {"local": "26-came-in"}], [{"local": A}, {"local": B}])
+    assert lines["both"][0] == "sync config work: 6 issues on GitHub and 4 local issues in its sync sets, 6 pairs"
+    assert [one["local"] for one in documents["both"]["sets"]["local"]] == [A, B, "25-came-in", "26-came-in"]
+
+
 # What a project sync is rooted in on GitHub, each with the sync config of such a World made by hand, an issue on
 # its board, an issue on GitHub that is in the project there, the pair of the two as the pairs cache holds it, and
 # the names of the project on the two sides.

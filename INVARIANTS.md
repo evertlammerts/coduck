@@ -2750,14 +2750,22 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   version (rule 575).
 - The question the upgrade asks the port, `GET /api/state` at 127.0.0.1 (`upgrade.served`), has one deadline for the
   whole of it, `ASK_SECONDS`, from the connect to the end of the answer, and not a limit for each read alone (rule
-  920). It is asked as HTTP 1.0, so that the answer ends where the connection closes, and the answer is read in
-  pieces against that deadline: one that is not whole by then, and one that holds more than `ASK_BYTES`, 65,536
-  with its status line and its headers, which is more than a server of CoDuck's ever gives, is read no further and
-  is the answer of something that is no server of CoDuck's, the empty text, as one whose body is no JSON. So
-  something on the port that sends its answer a byte at a time holds a question no longer than `ASK_SECONDS`, and
-  the waits after the stop and after the start, rules 564 and 569, end within the seconds they say and one more
-  question at most, with the pause before it. A connection refused stays the one answer that says nothing listens,
-  None (`tests/oracle/test_upgrade.py`).
+  920). It is asked as HTTP 1.0, so that the answer ends where the connection closes, and the answer is read in pieces
+  against that deadline: one that is not whole by then, and one that holds more than `ASK_BYTES`, 65,536 with its
+  status line and its headers, which is more than a server of CoDuck's ever gives, is read no further and is the
+  answer of something that is no server of CoDuck's, the empty text. So something on the port that sends its answer a
+  byte at a time holds a question no longer than `ASK_SECONDS`, and the waits after the stop and after the start,
+  rules 564 and 569, end within the seconds they say and one more question at most, with the pause before it. The
+  answer is judged only once it is whole, so that it reads the same wherever it was split, and a whole one gives its
+  release only as an answer of HTTP with the status 200: its first line, what stands before its first `\r\n`, is the
+  status line of HTTP 1.0 or 1.1 with the status 200, with any reason after a space or with none (`upgrade.ANSWERED`),
+  and its body, what follows its first empty line, is JSON. Every other whole answer is the empty text too, and none
+  ends the upgrade with an error: one under another first line, as the greeting of another protocol, or under another
+  status, though its body gives a release, one of no byte at all, and one whose JSON is nested deeper than Python's
+  reader goes, which raises `RecursionError` and no `ValueError`. Every released server of CoDuck's answers this
+  question as HTTP 1.0 with the status 200, and none answers it with another status and a release. A connection
+  refused stays the one answer that says nothing listens, None: something that accepts the connection and closes it
+  without a byte does listen (`tests/oracle/test_upgrade.py`).
 
 ## The page: structure
 

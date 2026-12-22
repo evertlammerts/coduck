@@ -2687,12 +2687,13 @@ time: the driver holds `upgrade.lock` of the state folder for its whole run, and
    is one `GET /api/state` at 127.0.0.1 with one limit of 2 seconds from the connect to the end of the answer,
    however slowly the answer comes: one that is not whole by then, or that holds more than 65,536 bytes with its
    status line and its headers, is read no further and counts as the answer of something that is no server of
-   CoDuck's, as one that is no JSON does. It asks the service's manager whether the service runs, systemd by
-   `is-active` and launchd by `print`. A server that answers `GET /api/state` on the port while no service runs, as
-   one started by hand, is refused with nothing stopped and nothing started, in words that say that no service of
-   CoDuck's runs it, and that give what the manager answered where a service file is there: stop it, run the upgrade
-   again, and start it yourself after. With no service file and nothing on the port, the upgrade stops and starts
-   nothing and says in its last lines that it started no server. It never writes the unit or the launch agent's
+   CoDuck's. So does a whole answer that is no answer of HTTP 1.0 or 1.1 with the status 200, whatever it holds, and
+   one whose body is no JSON or JSON nested too deep to read. It asks the service's manager whether the service runs,
+   systemd by `is-active` and launchd by `print`. A server that answers `GET /api/state` on the port while no service
+   runs, as one started by hand, is refused with nothing stopped and nothing started, in words that say that no
+   service of CoDuck's runs it, and that give what the manager answered where a service file is there: stop it, run
+   the upgrade again, and start it yourself after. With no service file and nothing on the port, the upgrade stops and
+   starts nothing and says in its last lines that it started no server. It never writes the unit or the launch agent's
    file.
 3. Where a state repository exists, it reads its log of actions: an entry held back, or one not yet pushed to a
    remote that is set, is refused, with their count and what to do, `coduck held list`, or wait for the server's next

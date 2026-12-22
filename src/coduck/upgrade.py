@@ -54,6 +54,9 @@ LOOK_SECONDS = 0.25
 # hundred and the path of the state repository, which the system keeps far shorter than this. Each read at each use.
 ASK_SECONDS = 2
 ASK_BYTES = 64 * 1024
+# Rule 920: the first line of an answer that a server of CoDuck's may give: HTTP 1.0, as every release answers, or 1.1,
+# and the status 200, with any reason or none.
+ANSWERED = re.compile(rb"HTTP/1\.[01] 200(?: .*)?")
 LS_REMOTE_SECONDS = 60
 SHOWN_LINES = 10
 
@@ -323,7 +326,9 @@ def served(port: int) -> str | None:
     CoDuck's. Asked straight, so that no proxy of the environment stands between, as a question of HTTP 1.0, whose
     answer ends where the connection closes, with one deadline of ASK_SECONDS from the connect to that end: the
     answer is read in pieces against it, and one that is not whole by then, or holds more than ASK_BYTES, is read no
-    further and is one of no server of CoDuck's, as one whose body, what follows its first empty line, is no JSON."""
+    further and is one of no server of CoDuck's. So is a whole one whose first line is no status line of HTTP 1.0 or
+    1.1 with the status 200, and one whose body, what follows its first empty line, is no JSON or JSON nested deeper
+    than Python's reader goes."""
     deadline = time.monotonic() + ASK_SECONDS
     answer = b""
     try:
@@ -340,11 +345,11 @@ def served(port: int) -> str | None:
         return None
     except OSError:
         return ""
-    if len(answer) > ASK_BYTES:
+    if len(answer) > ASK_BYTES or not ANSWERED.fullmatch(answer.partition(b"\r\n")[0]):
         return ""
     try:
         found = json.loads(answer.partition(b"\r\n\r\n")[2])
-    except ValueError:
+    except (ValueError, RecursionError):
         return ""
     release = found.get("release") if isinstance(found, dict) else None
     return release if isinstance(release, str) else ""

@@ -1071,10 +1071,11 @@ MARGIN = 4
 RELEASE = "9.9.9"
 
 
-def answer_with(pad: int = 0) -> bytes:
-    """An answer framed as CoDuck's server frames its own, whose JSON gives a release, and so many letters beside it."""
+def answer_with(pad: int = 0, status: str = "HTTP/1.0 200 OK") -> bytes:
+    """An answer framed as CoDuck's server frames its own, under the status line given, whose JSON gives a release,
+    and so many letters beside it."""
     body = json.dumps({"release": RELEASE} | ({"pad": "a" * pad} if pad else {})).encode()
-    return f"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    return f"{status}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
 
 
 def answer_of(size: int) -> bytes:
@@ -1165,6 +1166,41 @@ def test_an_answer_larger_than_the_bound_is_read_no_further():
         found, took = asked(port)
 
     assert (found, took < ASKED_SECONDS) == ("", True), took
+
+
+# Answers within the bound that are none of a server of CoDuck's, though all but the last two hold JSON that gives a
+# release: by their status line, by holding no byte, and by JSON nested deeper than Python's reader goes.
+NO_ANSWERS = {
+    "a first line that is no status line of HTTP": answer_with(status="SSH-2.0-other"),
+    "an empty first line": answer_with(status=""),
+    "the status 404": answer_with(status="HTTP/1.0 404 Not Found"),
+    "the status 500": answer_with(status="HTTP/1.0 500 Internal Server Error"),
+    "a status that only starts as 200": answer_with(status="HTTP/1.0 2000 OK"),
+    "a version of HTTP that is neither 1.0 nor 1.1": answer_with(status="HTTP/2 200 OK"),
+    "no byte at all": b"",
+    "JSON nested deeper than is read": b"HTTP/1.0 200 OK\r\n\r\n" + b"[" * 60_000,
+}
+
+
+@pytest.mark.parametrize("answer", NO_ANSWERS.values(), ids=NO_ANSWERS.keys())
+def test_an_answer_that_is_no_answer_of_http_with_the_status_200_and_json_is_one_of_no_server_of_coducks(answer: bytes):
+    """Rules 570 and 920: only an answer whose first line is a status line of HTTP 1.0 or 1.1 with the status 200,
+    and whose body is JSON that Python reads, gives its release. Any other is one of no server of CoDuck's, the empty
+    text, and none ends the question with an error: one under another first line or another status, one of no byte
+    at all, since something that accepts a connection and closes it does listen, and one whose JSON is nested deeper
+    than Python's reader goes."""
+    assert len(answer) <= ASKED_BYTES
+
+    with answering(answer, 65536) as port:
+        assert upgrade.served(port) == ""
+
+
+@pytest.mark.parametrize("status", ["HTTP/1.1 200 OK", "HTTP/1.0 200"], ids=["HTTP 1.1", "no reason"])
+def test_an_answer_of_http_1_0_or_1_1_with_the_status_200_gives_its_release_whatever_its_reason(status: str):
+    """Rule 920: the status line that gives a release names HTTP 1.0 or 1.1 and the status 200, with any reason after
+    a space or with none, so that a server that answers as HTTP 1.1 is read as one that answers as HTTP 1.0."""
+    with answering(answer_with(status=status), 65536) as port:
+        assert upgrade.served(port) == RELEASE
 
 
 def test_the_question_gives_the_release_of_coducks_own_server_and_nothing_where_none_answers(isolated, tmp_path):

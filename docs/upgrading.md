@@ -271,6 +271,18 @@ install that failed:
    older version reads the state as it is, and this step is not needed.
 4. Start the server again.
 
+The sync configs of the GitHub sync are not in that backup and are not migrated: their format stayed 1 when it
+gained the keys `select`, `create_with`, `create_parent_under` and `create_parent_in`. A version before those keys
+does not know them, and refuses a sync config that holds one, by that key, as `product.github.create_with is no
+key of a sync config of format 1`: when `coduck gh sync new` registers its file, and each time a command reads one
+that is registered. So after going back to such a version, every command of a sync config that holds one of the
+four is refused, `coduck gh sync list` shows it with `its file is no sync config that this version reads`, and
+every other sync config works as before. `coduck gh sync setup` writes `select` for a repository that is public,
+`create_with` for a repository that was given with a label, and `create_parent_under` or `create_parent_in` for a
+project whose issue the sync creates, so a sync that it set up can be such a one; `coduck gh sync show NAME`
+prints what a sync config holds. Nothing is lost by it: the newer version reads the sync config again once it is
+installed.
+
 ## While it runs
 
 The upgrade holds a lock of its own, which keeps a second upgrade out; other commands do not wait for it. A command

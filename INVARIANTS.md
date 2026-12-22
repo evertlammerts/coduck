@@ -1068,8 +1068,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold them, and
   `Config` holds what they read as. A sync run acts on all three: on `create_with` and on `select` as rules 938 and
   939 say below, and on a parent issue to create by creating it (rules 941 to 949, under "A project sync can
-  create its parent issue" below). `coduck gh sync setup` asks for none of the three, and its test that builds
-  every sync config of the tables expects to fail for one that holds them (`NOT_ASKED_YET`).
+  create its parent issue" below). `coduck gh sync setup` asks for all three, at lines 1, 3 and 4 of its summary (rule
+  929), and its test that builds
+  every sync config of the tables builds those that hold them (rule 809).
   Rule 938: each of the six sides, `github`, `coduck` and `files` of a product sync and of a project sync, can hold
   `create_with`, a table with `labels` alone (`$defs/create-with`, `syncconfig.CREATE_WITH`), a list that `values`
   checks; `[sync]` cannot. Beyond the schema, after the checks of the mappings and before those of the paths
@@ -1121,9 +1122,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the labels once for a command (`Sides.out_of_merge`); the sets of `coduck gh sync list` (`sets_as_last_read`),
   for which `holding` reads them once for each store; and `syncrun.differences`, by which `coduck gh sync diff`
   compares a pair. So a label reaches the other side or not by no order in which sync configs run, and a look
-  and `list` select as the plan does. `syncrun.maps_of` given no labels holds out those of its own sync config,
-  which is for a sync config that is not registered: setup counts by it what the first sync run of a project
-  that is not made yet would bring in. `syncrun.registration` checks two sync configs of a store against each
+  and `list` select as the plan does. `syncrun.maps_of` has no default for these labels and takes none from the sync
+  config by itself: every caller names those of the store, setup among them, where it counts what the first sync run of
+  a project
+  that is not made yet would bring in (`Setup.plan_of_a_new_project`), for a sync config that is not registered.
+  `syncrun.registration` checks two sync configs of a store against each
   other with `syncconfig.label_clash`, through `alike`, after `syncconfig.clash` and before GitHub is asked: of
   two sync configs of a store that are not retired, neither gives a counterpart to a label that the other names
   under `create_with`, by a row of its labels that names the label on that side, in any case, or by a value of
@@ -1171,7 +1174,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `github`, after every other key, exactly where `select` is not `both`, an empty list where there is none, so
   that the keys of the document of a sync config that names no `select` are what they were; and
   `syncplan.summary_lines` counts them in a line of its own after the line of the creates and those of
-  `create_with` and before the line of the relations, `N local issues stay without a twin: this sync config selects issues on GitHub alone.` or `N
+  `create_with` and before the line of the relations, `N local issues stay without a twin: this sync config selects
+  issues on GitHub alone.` or `N
   issues on GitHub stay without a local issue: this sync config selects local issues alone.`, and prints none
   for none. A report holds neither. `coduck gh sync list ISSUE` reads the sets, so it names no set of a sync
   config for an issue that it does not select.
@@ -2568,21 +2572,30 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   about to make get the names that are free then (`Setup.named_anew`): the sync config names them by the next id
   of the moment their row was picked, which another command may have taken since, and the makers refuse a name
   whose id is taken. Where a name changed, setup goes back to the summary with nothing written and one line at
-  line 2. Then the checks run once more, through a call of their own: where they refuse, where the
-  repository in which the sync creates issues turned public since the summary, or where a file came to be at the
-  path of the copy, setup goes back to the summary with nothing written (`Setup.confirmed`). Only then it makes
+  line 2. Then the checks run once more, through a call of their own: where they refuse, where a repository that the
+  agreement of a registration is about turned public since the summary, or where a file came to be at the
+  path of the copy, setup goes back to the summary with nothing written (`Setup.confirmed`). That repository is the one
+  that `syncrun.registration` asks the agreement for, and `Setup.public` follows it for the warning above the last
+  question and for its capital: the repository in which the sync creates issues; where issues are selected on GitHub
+  alone, so that none is created there, the repository whose issues are synced (rule 939); and for a parent issue to
+  create, the repository in which it is created and that of the issue above it (rule 947). Only then it makes
   the product, by the maker of `coduck product new` with its title alone, and the project, by the maker of `coduck
   project new`, each under the command user's name and with the name that the sync config gave it, and saves the
   sync config through `syncrun.kept`, the one write of a registration, which `syncrun.register` makes too, with the
-  sync config it takes the place of, so that what it saves is what `coduck gh sync new` with `-r OLD` would. Rule 807: the sync config is the
+  sync config it takes the place of, so that what it saves is what `coduck gh sync new` with `-r OLD` would. Rule 807:
+  the sync config is the
   data that the answers hold, and its text a function of that data alone (`syncsetup.toml_of`): the format, the
   local side, the side of GitHub, each with its filter, then `[sync]`, the rows and the filter of both sides, every
-  key in the order of the schema; so both ways in, from GitHub and from this machine, give the same bytes for the
+  key in the order of the schema, `create_with` of a side as one line with the table of its labels, the last of the
+  values of its side; so both ways in, from GitHub and from this machine, give the same bytes for the
   same answers. Rule 808: the first question takes what to sync as one address, and the next where it lands, one
   list that is always shown but where a fact settles it: a project whose twin field names the issue, the project
   of a sync config that syncs the same thing, which setup then goes on as the replacement of, and for an issue a
   CoDuck without a product, which is then made after the yes. The marked row is the product that is synced with the
-  same repository, else the only product, else none. Everything else is a default on the summary; setup asks
+  same repository, else the only product, else none. From this machine the second question is where on GitHub it goes: a
+  question for an address, but for a project of CoDuck whose twin field is empty, where it is one list (`Setup.goes_to`)
+  that takes the address of an issue or of a GitHub Project and has a row for a new issue, which the sync creates from
+  the project (rule 929). Everything else is a default on the summary; setup asks
   before the summary only what it holds no default for: a state word of the files that no row names, which is no
   state the sync config knows, so its question has no default; the repository of a new issue for a GitHub Project
   that holds no issue; the path of a new file where one in the folder of the pattern would not match the pattern;
@@ -2590,13 +2603,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   sync config that the schema of format 1 takes can be built, and every key is reached through a line of the
   summary (`Setup.opened`): a filter, what is synced, a setting and a row enter the data only where
   `syncconfig.checked` takes the sync config with them (`Setup.kept`), in a line the return key keeps a value, a
-  typed value is written also where it says what holds without it, and `none` takes it out. Two things that the
+  typed value is written also where it says what holds without it, and `none` takes it out. Three things that the
   schema takes are not built, since they do nothing: `username` of a sync config for files, where nothing stands
   for a login, so line 7 asks for the login for CoDuck alone; and a filter of CoDuck that names a project which
   CoDuck does not hold, which passes no issue, so the rule of a project is asked for its side first and takes on
-  the side of CoDuck a project that is there, by its name, its id or its words (`Setup.rule`). Nor are the three
-  keys of rules 938 to 940, for which no line asks yet, so that the test of rule 809 expects to fail for a sync
-  config that holds one (`NOT_ASKED_YET`). The row that setup
+  the side of CoDuck a project that is there, by its name, its id or its words (`Setup.rule`). A third is `create_with`
+  of a side on which the sync config creates no issue, the side of GitHub with `select = "github"` and the local side
+  with `select = "local"`: line 4 asks nothing for that side, and setup writes no `create_with` there
+  (`Setup.given_labels`). The three
+  keys of rules 938 to 940 are built as every other: `select` at line 3, `create_with` at line 4, and a parent issue to
+  create at the list of where a project goes on GitHub and at line 1, from this machine alone, since no address names an
+  issue that is not there. A list of a line writes a row only where it is another row than the one that holds, so
+  `select = "both"` is written by a user who picks another side first. The row that setup
   writes for an issue status that the owner of a repository made (`Setup.status_row`) changes how no other value is
   carried where a row can say so: the state the user chose keeps its row of the built-in table, with the issue
   status after its own, and `paused` alone, which stands behind `todo`, gets a row of its own; after every row
@@ -2667,7 +2685,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   from the question alone: it takes one line, has no rows below it and ends with a question mark or with a
   bracket, as `[Y/n]` and `[the-split-view]`. Any other answer, as an address, is typed at `›` on a line below the
   question, and so is every answer after one that was not taken. A list prints its rows as the plain form does
-  (`syncsetup.numbered`), with `›` in the place of a blank before the number of the marked row. The summary starts
+  (`syncsetup.numbered`), with `›` in the place of a blank before the number of the marked row; one that takes something
+  beside a row, as the list of where a project goes on GitHub takes an address, names it in its question, after the keys
+  and the number, and in the plain form after the number (`syncsetup.hinted`). The summary starts
   after an empty line and stands between three rules, `┌─ What would be set up`, `├─ The first sync run` and `└`,
   behind a gutter `│` and with no border on the right, so that an address that is wider than a line breaks none; a
   changed line has a star after its number. Nothing is drawn wider than `syncsetup.WIDE` columns, 80: a rule is 78
@@ -2691,10 +2711,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   line that the terminal itself reads, in the settings it has, so that paste and its own editing work as in a
   shell. The answer of a list alone is read key by key (`Drawn.keyed`, `syncsetup.pressed`): `↑` and `↓` move the
   mark and the return key takes the marked row, whose number is then shown where the user types, as a number
-  that was typed is, so that no prompt stays alone under a list whose row was taken; a number or a name that is
+  that was typed is, so that no prompt stays alone under a list whose row was taken; a number, a name or an address that
+  is
   typed is shown where the user types, is
   mended with the keys of the terminal that erase a character and the line, and wins over the mark at the return
-  key. With no default the mark starts on no row: the return key alone then asks again, the down key puts the mark
+  key. What was typed is drawn anew at each key, which a line that the terminal breaks cannot be, so a text that is
+  wider than the line, as an address that was pasted, is shown cut, with the cut of the set, and taken whole
+  (`Drawn.fitting`). With no default the mark starts on no row: the return key alone then asks again, the down key puts
+  the mark
   on the first row and the up key on the last; at either end of the list the mark stays where it is. The list is
   drawn once. A move draws the row that the mark left and the row it came to where they stand, also below the
   lines of answers that were not taken, and puts the cursor back (`Drawn.marks`), for which the form counts the
@@ -2728,7 +2752,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   GitHub. A pull request and an owner are read as what they are, which setup then says; an owner is named by its
   page or by its name with a slash after it, as `NAME/`. Any other text is not taken in a line that says what it
   is: a word alone, as `hello`, names no account, and what is none of the things that can be pasted gets one
-  line with the forms that can (`syncsetup.NO_ADDRESS`). The host is that of `links.default_forge`.
+  line with the forms that can (`syncsetup.NO_ADDRESS`). The first word is judged first: several words whose first is no
+  address, as `hello world`, get that line, and the line for a word after an address that is no `label:NAME` is for
+  words after what is one. The host is that of `links.default_forge`.
 - The summary of setup (rule 929). It has seven numbered lines in the order of the user's concern, `Setup.lines`:
   on GitHub, in CoDuck, which issues, new issues, kept equal, the name, and the other settings; below them what the
   first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). The address
@@ -2770,12 +2796,40 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   a GitHub Project. From this machine the local side stays, so for a folder of files, whose line 1 takes a
   repository and a GitHub Project, the root follows the kind of the address, with `archive` for a GitHub Project
   (`Setup.line_1`). A second sync config of a product is named in
-  the row of the product, in the line of the pick and in line 2, with a warning that a new issue goes to whichever
-  of the two runs first; a sync config of the same issue or GitHub Project is replaced. Until a sync config can
-  say where the sync may create issues and what a new issue gets, line 4 reads created on both sides, and says of
-  the labels of the GitHub filter, as those of the address, what is true of a new issue on GitHub
-  (`Setup.new_issues`): it carries the labels that its issue has in CoDuck, or its file, and those of the filter
-  are not added to it; where the labels are not kept equal, it comes without them.
+  the row of the product, in the line of the pick and in line 2; where both create issues on GitHub, a warning says that
+  a new issue goes to whichever
+  of the two runs first (`Setup.warned_of_two`), which follows `select`: it is not said where one of the two selects
+  issues on GitHub alone, and it comes at line 3 once this one creates issues on GitHub too. A sync config of the same
+  issue or GitHub Project is replaced. Lines 1, 3 and 4 say and ask the three things of rules 938 to 940, in the words
+  `on GitHub`, `in CoDuck` and `on both sides`. Line 3 says on which side issues are picked for the sync, `select`: its
+  first question, `syncsetup.PICKED`, has the three rows of `syncsetup.PICKS` with what holds as the marked row
+  (`Setup.side_picked`), the side on which issues are picked stands first in the line, and of the other side the line
+  says that none of its issues gets a counterpart (`Setup.none_of`). A repository that is public starts as picked on
+  GitHub alone, `select = "github"`, so that the sync creates no issue there, whichever way in (`Setup.starts`); every
+  other thing starts on both sides, with the key left out, an issue and a GitHub Project of a public repository among
+  them. What the user picks at line 3 and says at line 4 stays with another address. Line 4 says what follows
+  (`Setup.new_issues`): created on both sides, or only in CoDuck, for a public repository with that as the reason, or
+  only on GitHub, and that the issues on both sides stay equal both ways; and what each new issue gets on each side,
+  `create_with`. Its questions ask where a new issue is created and what it gets for each side on which the sync config
+  creates issues (`Setup.creating_on`, `Setup.gets_asked`), and nothing for the other side, where no `create_with` is
+  written. Until the user says otherwise at line 4, a new issue on GitHub gets the labels that the address carried and
+  that every issue it selects carries, its one label or the labels of which an issue must carry all, and none where an
+  issue passes with any one of several (`Setup.given_labels`); a label that the sync config does not take there, as one
+  that a row gives another name, is not given. Where a new issue on GitHub gets no label and issues are created on both
+  sides, line 4 says of
+  the labels of the GitHub filter what is true of a new issue there: it carries the labels that its issue has in CoDuck,
+  or its file, and those of the filter
+  are not added to it; where the labels are not kept equal, it comes without them. A new issue that the sync creates
+  from a project, a parent issue to create, is the thing of kind `new` (`syncsetup.Thing`): no address names it, so it
+  is asked for from this machine alone, for a project whose twin field is empty, in the list of where the project goes
+  on GitHub (`Setup.goes_to`), whose second row it is. Setup then asks for the issue under which it is created, with the
+  return key for none, and after none for the repository in which it is created (`Setup.new_issue`); line 1 opens the
+  list again and asks both with what they hold, where a repository that is typed is written beside the issue. Line 1
+  says what the first sync run creates and where, with the labels of `create_with` of the side of GitHub, which that
+  issue gets whatever `select` says; the second part of the summary names it among the issues that the run would create
+  on GitHub and counts the others as its sub-issues (`Setup.creating`), and the line of what the run created names it by
+  its address (`Setup.created`). What `coduck gh sync new` checks for such a sync config is checked by the checks of the
+  summary, and a refusal stands above it with the number of line 1.
 - Nothing in the way ends setup (rule 930). An answer that it cannot use, one that a check of a sync config
   refuses, an argument that it cannot use and a row that cannot be picked each get one line that starts with `not
   taken:`, in the words of the question and without the key of the file (`syncsetup.in_words`), and the prompt
@@ -2816,16 +2870,21 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   ask GitHub anew, each thing once.
 - The arguments of setup (rule 932). Each answers the question it is for, once, when that question comes
   (`Setup.given`): ADDRESS with its `label:NAME` words the first question; `-p`, `-t`, `-i` and `-f`, of which the
-  parser takes one, where it lands or what on this machine; `-a` the name; `-y` the last question, a public
+  parser takes one, where it lands or what on this machine; `-u` the issue under which a new issue is created for a
+  project (rule 929), and with it the list of where that project goes and, where no ADDRESS is given, the first question
+  as the return key answers it, since no address names a new issue, so that `-i PROJECT -u ISSUE -y` asks nothing; `-a`
+  the name; `-y` the last question, a public
   repository included, after which no first sync run is offered; the summary then has no lines below it that
   say how to answer the question, since none follows. An argument that cannot be used is not taken, in
   one line, and its question is asked. No argument is dropped without a word: one for where it lands whose
   question does not come is not taken either, in one line that says why (`Setup.unused`, `syncsetup.ARGUMENTS`),
   at each place where the list is not asked: a folder for an issue, any of the four where a project settles
   where it lands, a product and a project for an issue on a machine without a product, and what names a thing of
-  CoDuck where CoDuck cannot be read or holds nothing to start from. Setup then goes on, and the yes of `-y`
+  CoDuck where CoDuck cannot be read or holds nothing to start from; and `-u` where no new issue is asked for, as with
+  an ADDRESS, for a product, or for a project whose twin field names an issue. Setup then goes on, and the yes of `-y`
   holds; it does not hold where the checks refuse the sync config, where the last question is asked. What no
-  argument answers is asked, and at the end of the input setup ends with 1. No argument sets a line of the summary: those are answered on standard input, or the sync config is
+  argument answers is asked, and at the end of the input setup ends with 1. No argument sets a line of the summary:
+  those are answered on standard input, or the sync config is
   written as a file for `new`.
 - What a plan, a report and the sync log tell their reader (rules 820 to 829). The sync knows an issue status by
   its id, and the sync log, the sync base and every plan keep that id. A document that a command prints with `-j`

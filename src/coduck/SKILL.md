@@ -607,7 +607,12 @@ program, where that is installed, and the rest of CoDuck works without it.
   `coduck gh sync setup OWNER/NAME#N -p PRODUCT -y`: with `-y` it asks nothing and makes no sync run, and where a
   question is left it ends with 1 at the end of its input, with nothing written. Read what it printed: a line
   that starts with `not taken:` names an argument that it did not use, as `-p` where a project that names the
-  issue already settles where it lands, and the yes of `-y` holds all the same.
+  issue already settles where it lands, and the yes of `-y` holds all the same. What it sets up without a word
+  of yours: a repository that is public starts with `select = "github"`, so that the sync creates no issue there,
+  and a label of the address is what each new issue on GitHub gets, `create_with`; lines 3 and 4 of the summary
+  say both, and no argument changes them, so for anything else write the file. `coduck gh sync setup -i PROJECT
+  -u OWNER/NAME#N -y` sets up a project that has no issue on GitHub yet: the first sync run creates one from the
+  project, under the issue of `-u`.
 - `coduck gh sync list` prints the sync configs of the machine, and `coduck gh sync show NAME` one as it was
   registered. A sync config never changes: to change one, write a new file and register it with `-r OLD`. That is
   refused while OLD has a step that a sync run began and did not complete: the refusal names it, and a sync run of

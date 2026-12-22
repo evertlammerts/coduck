@@ -346,8 +346,10 @@ page file or fixtures file an entry of its own.
   in words where another process holds it (`writing`). `cli.py` holds only their rows.
 - `src/coduck/syncsetup.py`: `coduck gh sync setup`, the guided way to a sync config (rules 805 to 809 and 927 to
   937): its arguments and the function that runs it (`arguments`, `command`); what an answer names on GitHub
-  (`named`, `Thing`); the questions, where it lands, the summary of seven numbered lines with what the first sync
-  run would create, what each line opens, the checks before and after the yes, what is made and saved after it,
+  (`named`, `Thing`), and the new issue that the sync creates from a project, which no address names; the
+  questions, where it lands, the summary of seven numbered lines with what the first sync run would create, what
+  each line opens, the three keys of rules 938 to 940 among it, at lines 1, 3 and 4, the checks before and after
+  the yes, what is made and saved after it,
   and the offer of the first sync run (`Setup`); the text of a sync config as a function of its data (`toml_of`);
   and the one part that prints the lines of the wizard and reads the answers, in its two forms, between which
   `chosen` decides: the plain form (`Plain`), and the drawn form of a terminal (`Drawn`), with its two sets of

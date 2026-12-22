@@ -154,7 +154,11 @@ the issues there that carry it, the twins among them, with no labelling by hand.
 label off leaves that selection; its pair is synced on while its local issue is selected, and else it leaves, as
 any pair does. A plan says what a new issue gets, in a line after the count of the creates:
 `Each issue created on GitHub gets the label Python.` The sync does not ask whether the repository has the label,
-as it asks of no label that it sends. `coduck gh sync setup` asks at line 4 of its summary what each new issue gets, for
+as it asks of no label that it sends. GitHub was seen to take a create with a label that the repository lacks, and
+to make that label, grey and with no description. It matches a label without regard to case, in the filter of a
+list and at a create, and gives the twin the label as the repository spells it: so a twin can carry another
+spelling than `create_with` writes, and the line of the plan names the spelling of the sync config.
+`coduck gh sync setup` asks at line 4 of its summary what each new issue gets, for
 each side on which the sync config creates issues, and gives a new issue on GitHub the label of the address that you
 pasted until you say otherwise there; line 5 of its summary names each label that is so out of the merge of labels.
 
@@ -662,6 +666,13 @@ assignees and the milestones it can take, which the database keeps for an hour
 ("What these questions cost" under [Assignees and milestone](#assignees-and-milestone)). It takes no lock, so it
 also works while a sync run goes.
 
+The first line counts the issues of the two sync sets and the pairs, as `sync config client: 6 issues on GitHub and
+2 local issues in its sync sets, 6 pairs`. A pair is merged where one of its issues is in a sync set, so there can
+be more pairs than local issues: an issue that came in from GitHub and stands in `inbox` is in no local sync set,
+since a local filter that names no state takes on no issue in `inbox` or `proposed`, and its pair counts for its
+twin. An issue that a sync config does not select (`select`) is in no sync set and in neither number: it is
+counted in the line of its own, below.
+
 After the steps, `plan` lists the open items that a sync run would leave, each in the line that the report of a
 sync run prints for it: a mark, the local issue, the twin and the sync attribute. The mark is `C` for a conflict,
 `W` for a merged text that waits for you, `F` for a write that failed for good, `G` for a twin that is gone, `H` for
@@ -670,7 +681,10 @@ with a conflict and nothing to write shows here, under `A sync run would write n
 item with `F` is a failure that no sync run made yet and that a sync run would make: a twin that is to be linked
 under the twin of its parent and that the look found as a sub-issue of an issue outside the pairs
 ([The children of an issue](#the-children-of-an-issue)). The plan holds no link for it, and prints the words of
-that failure after its line. A failure of `blocked-by` is one open item of its pair and has a line for each
+that failure after its line. The open item of a failure of `parent` names the parent that the pair was to get
+after the sync attribute, by its local issue and its twin, as `F 3-the-height acme/work#43 parent 1-the-list
+acme/work#41`, and for a parent issue that the sync created the issue that it is to be linked under. A failure of
+`blocked-by` is one open item of its pair and has a line for each
 blocker that GitHub refused, which names that blocker after the sync attribute, as `status` lists it
 ([What blocks an issue](#what-blocks-an-issue)). `plan` ends with 0 also where it lists open items: only `run`
 ends with 3 for them.
@@ -710,8 +724,14 @@ at those issues first. For issues in CoDuck that is the Issues list of CoDuck's 
 with the product and the labels that the filters ask all of. That list leaves out the inbox and knows nothing of a
 twin, so it can show more than a sync run would create, as proposed issues and issues that have a twin, and `plan`
 says how many. For issues on GitHub it is the list of the repository's issues, with a search text of the labels,
-the author and the milestone of the filters. For files there is no link: the plan prints the paths. The steps that
-`plan` prints are the exact ones, and the links are for looking.
+the author and the milestone of the filters. A label and a milestone of the filter of both sides are names of
+CoDuck: where an attribute value mapping gives one another name on GitHub, the search names it as GitHub has it, a
+label by every name it has there, of which the search takes any one, and a milestone where it has one name there,
+so that the search lists the issues that the plan counts. For files there is no link: the plan prints the paths.
+The steps that `plan` prints are the exact ones, and the links are for looking. One write of a sync run is no step
+of a plan: GitHub creates every issue open, and in a repository with issue statuses in Backlog, so a sync run
+writes the state of a twin right after it created it, as it moves the twin of an issue in `todo` from Backlog to
+Todo and closes the parent issue that it creates for a closed project, and the plan shows the create alone.
 
 With `-j`, `plan` prints one JSON document: `format`, 1; `config`; `sets`, with `gh`, `local`, `paired`,
 `missing_remote` and `missing_local`, each a list of issues, a local issue as `local` and an issue on GitHub as
@@ -725,8 +745,9 @@ a parent and for one of a blocker; `links`, with
 that are no issue files, each with `path`, `problem` and `github`; `open_items`, the open items a sync run would
 leave, each with `kind`, `local`, `github`, `attribute` and `since`, as in the report, with `since` null, since a
 plan keeps nothing, for a failure that a sync run would make and none made yet also `answer`, the words of
-that failure, and for a failure of `blocked-by` also `blockers`, a list with `local` and `github` for each blocker
-whose failure stays; `creates_left`; only where the sync config names labels under `create_with`, `create_with`,
+that failure, for a failure of `blocked-by` also `blockers`, a list with `local` and `github` for each blocker
+whose failure stays, and for a failure of `parent` also `other`, with `local` and `github`, the parent that the
+pair was to get; `creates_left`; only where the sync config names labels under `create_with`, `create_with`,
 the labels of each side as `{"github": ["Python"], "local": []}`; and, for a sync config whose `select` is not
 `both`, `not_selected`, the issues that it does not select, a list with `local` for each local issue or `github`
 for each issue on GitHub, empty where there is none. A text in `from` and `to` is the number of its lines and its
@@ -827,8 +848,9 @@ their messages, each a list with `local`, `github`, `comment` and `message`; `co
 parents that the sync leaves alone, which every report of a sync config that syncs the children names; `edits`, with
 `local` and `github`; `moved`, with `local`, `from` and `to`; `renamed`, with `from`, `to` and `github`; `dropped`,
 with `local`, `github` and `why`, which is `unpaired` or `gone`; `skipped`, with `local` and `why`; `not_issue_files`;
-`open_items`, every open item that waits, each with `kind`, `local`, `github`, `attribute` and `since`, and for a
-failure of `blocked-by` also `blockers`, a list with `local` and `github` for each blocker that GitHub refused;
+`open_items`, every open item that waits, each with `kind`, `local`, `github`, `attribute` and `since`, for a
+failure of `blocked-by` also `blockers`, a list with `local` and `github` for each blocker that GitHub refused, and
+for a failure of `parent` also `other`, with `local` and `github`, the parent that the pair was to get;
 `failures`, with `local`, `github`, `attribute`, `step` and `answer`, for a post that failed `message`, the id of its
 message, and for a step of a relation between issues `other`, the other issue of that relation, the blocker of a step
 of what blocks a pair or the parent of a step of the parent of a pair, with `local` and `github`, its local issue and
@@ -1000,7 +1022,9 @@ that only printed its plan and wrote nothing leaves it as it was. It holds:
 - a file `STATUS`, with a line for each open item and for each thing the sync run did: the mark, the local issue,
   its twin and the sync attribute, each after a blank, with a hyphen where there is none. A blocker that GitHub
   refused has a line of its own, as in `status`, which names it after the sync attribute, by its local issue and
-  its twin: `F 14-add-y acme/work#43 blocked-by 12-fix-x acme/work#41`. Besides the six marks
+  its twin: `F 14-add-y acme/work#43 blocked-by 12-fix-x acme/work#41`. The line of a link that failed names
+  the parent that the pair was to get in that place: `F 3-the-height acme/work#43 parent 1-the-list
+  acme/work#41`. Besides the six marks
   above, `M` is a text that merged by lines and was written, to both sides or to the one that held another text,
   `>` a sync attribute written to GitHub, `<` one written locally, and `+` an issue created. A text of a file of
   your own that the sync run wrote for a choice is no merge by lines: it shows as its writes, `>` and `<`. An issue
@@ -1053,6 +1077,21 @@ The line of `status` that says how a failure is settled says of this one that it
 out of the local issue or GitHub takes it, with no `retry`. A sync config that took the place of another with
 `coduck gh sync new -r OLD` keeps each failure with the time at which it failed, and OLD, which keeps them no
 more, lists such a pair in one line that names no blocker.
+
+A failure of `parent` names the parent that the pair was to get, after the sync attribute, by its local issue and
+its twin: the local parent that the failure was kept with, as that of a link which GitHub refused or which an issue
+outside the pairs stopped. For the link of a parent issue that the sync created it names the issue that the sync
+config creates it under, the twin of no local issue, by its address alone. `status`, the file `STATUS`, the plan
+and the report of a sync run all name it so, and with `-j` the open item holds it as `other`, with `local` and
+`github`, as a failure of a report names the other issue of its relation, `local` null for that issue above. A
+failure that was kept with no local parent, as an unlink that GitHub refused once the local issue had left its
+parent, names none.
+
+```
+$ coduck gh sync status work
+sync config work: 1 open item
+F  3-the-height  acme/work#43  parent  1-the-list  acme/work#41  since 2026-12-18T09:30:00+00:00
+```
 
 **`coduck gh sync diff [-j] ISSUE [ATTRIBUTE]`** prints, for one pair, the local value, the value on GitHub and the
 sync base of each sync attribute in which the two differ, or of the one you name. For a text it prints the merge by
@@ -1508,8 +1547,11 @@ and one that syncs `blocked-by` for the issues that block each, in that request 
 GitHub the tag of that list was seen to move with every change of the list and of an issue in it: a sub-issue added
 or taken out, a title, a label, a comment. The list holds each sub-issue as a whole issue, so a look that finds the
 tag moved reads the list anew and no issue by its number. The tag of the parent issue was seen to move as well,
-some seconds after a sub-issue was linked under it, while its update time stays; whether it moves after an unlink
-was not seen. Where it moved, the next sync run reads the parent issue anew, a request that counts, and keeps the
+some seconds after a sub-issue was linked under it, while its update time stays; whether it moves after a
+sub-issue is unlinked from it was not seen. After a parent issue was itself unlinked from the issue above it, its
+tag and the tag of the list of its sub-issues were both seen to move: the next sync run read both anew, and the one
+after it got both as not modified. Where a tag moved, the next sync run reads the parent issue anew, a request that
+counts, and keeps the
 new tag. A plan keeps no tag, so each plan before that sync run reads the parent issue anew too. The list takes
 no filter, so nothing of the filters is
 sent, and the sync applies them to what the list holds. A twin that the list lacks is read by its number: that of a
@@ -1622,12 +1664,14 @@ parent issue on GitHub stays without a local issue, and the plan counts it.
 for the parent that the new issue has: with none it links, and where the issue is under the named issue already
 it writes nothing, which `coduck gh sync log` says. Once the link is made, the sync never makes it again: a
 parent issue that you unlink later, or move under another issue, stays where you put it, and so does one that
-the sync did not create.
+the sync did not create. After such an unlink GitHub was seen to move the tag of the parent issue and the tag of
+the list of its sub-issues, so the next sync run reads both anew, and writes nothing.
 
 A link that GitHub refuses, as for its limit of a hundred sub-issues of one issue, leaves the created issue as
 the parent issue: the `twin` field stays written and the board is synced under it. The step failed with what
 GitHub answered, and it is a failure of `parent` of the pair of the project, an open item `F` with which a sync
-run ends with 3. It stays, with nothing sent for it, until you say `coduck gh sync retry project:NAME parent`: the
+run ends with 3, and which names the issue that the parent issue is to be linked under after the sync attribute.
+It stays, with nothing sent for it, until you say `coduck gh sync retry project:NAME parent`: the
 next sync run then takes the link again, and finds it made where you made it by hand meanwhile. So does a link
 whose issue to link under was deleted or moved to another repository since the sync config was registered: the
 step fails in words that say so, as `the issue acme/work#40, under which the parent issue is created, is gone:
@@ -1636,7 +1680,7 @@ GitHub answered 410, the issue was deleted`, and no link is sent.
 ```
 $ coduck gh sync status epic
 sync config epic: 1 open item
-F  project:4-the-split-view  acme/work#57  parent  since 2026-12-22T09:30:00+00:00
+F  project:4-the-split-view  acme/work#57  parent  acme/work#40  since 2026-12-22T09:30:00+00:00
 folder: /home/ada/.local/state/coduck/gh-sync/open/epic
 F: a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, while the link of a parent issue that the sync created waits for coduck gh sync retry project:NAME parent, and a failure of blocked-by goes once its blocker is taken out of the local issue or GitHub takes it, which coduck gh sync retry ISSUE blocked-by has the next sync run ask again. For every other failure coduck gh sync retry ISSUE makes the next sync run try again.
 $ coduck gh sync retry project:4 parent
@@ -1809,7 +1853,8 @@ which parent the twin has now.
   twin is a sub-issue of OTHER on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue
   from another parent: unlink it from OTHER there, or take CHILD out of the children of PARENT`. The look reads
   that parent already, so `plan` shows no link for such a pair: it names it among the open items that a sync run
-  would leave, with those words, and a sync run records the failure and sends no request for the link. Only a twin
+  would leave, with the local parent and its twin after the sync attribute and with those words, and a sync run
+  records the failure and sends no request for the link. Only a twin
   that came under another issue between the look and the step is found there by the step itself. The failure stays
   only while the twin has that parent and the local issue that local parent: once the twin is freed, the next sync
   run links it, with no `retry`, and once the local relation is removed nothing is left to link. It also goes once
@@ -2317,7 +2362,11 @@ twin field is empty one list, below.
 twin field is empty, where on GitHub it goes is a list: you paste the address of an issue that is there, its epic,
 or of a GitHub Project, or you take the row `to a new issue, which the sync creates from the project`. `setup`
 then asks under which issue the new one is created, with the return key for none, and after none in which
-repository it is created. The sync config then names no issue of its own: it holds `create_parent_under`,
+repository it is created. An issue above that is closed is taken as an open one is: a warning says, where it is
+read, that it is closed and that the new issue is created under it all the same, and line 1 of the summary says
+`which is closed` after it. The question for the repository shows as its default the one in which the other sync
+configs of the product that the project is about create twins, where they name one, and no default otherwise. The
+sync config then names no issue of its own: it holds `create_parent_under`,
 `create_parent_in` or both ([A parent issue that the sync creates](#a-parent-issue-that-the-sync-creates)), and
 the first sync run creates the issue from the project and the issues of the board under it.
 
@@ -2333,14 +2382,17 @@ line, without the list, and so does the project of a sync config that syncs the 
 `setup` then goes on as the replacement of that sync config, which is retired after your yes, as `coduck gh sync new
 -r` does it. A sync config that creates the issue of a project syncs that project as well: `setup` goes on as its
 replacement for the issue that it created, pasted or named by the project, and before its first sync run where you
-take the row of a new issue for the same project, so that no two sync configs create one. Where CoDuck holds no
+take the row of a new issue for the same project, so that no two sync configs create one: the warning that says so
+comes once you picked that row, before the question for the issue above. From this machine, the row of a project
+that a sync config syncs names that sync config, as `3 issues on its board, synced by parser-rewrite`: one that
+pairs the project with an issue or a GitHub Project, and one that is to create its issue. Where CoDuck holds no
 product, `setup` asks what the software is called and makes the product after
 your yes, as `coduck product new` makes one; a new project takes the title of its issue or GitHub Project.
 
 **The summary** has seven numbered lines, and below them what the first sync run would create:
 
 1. On GitHub: what you pasted, or the new issue that the first sync run creates from your project, with the
-   repository it is created in and the issue it is created under.
+   repository it is created in and the issue it is created under, with `which is closed` after an issue that is.
 2. In CoDuck: where it lands, with the other sync config of a product that has one.
 3. Which issues: of GitHub and of CoDuck, each with its number. Of CoDuck these are the issues in `todo` or further,
    with how many in `inbox` or `proposed` stay behind. Closed issues of a repository come along, unless a rule says
@@ -2356,7 +2408,12 @@ your yes, as `coduck product new` makes one; a new project takes the title of it
    address is not added to it. What `setup` gives so, without a question, gives way to what you say: it is given
    while the filter on GitHub holds the label as the address wrote it, and no more once a rule of line 3 gives that
    filter another label or names the label on both sides, once a row of line 5 gives it another name, or where another
-   sync config of the same local issue store gives it a counterpart, which the checks would refuse.
+   sync config of the same local issue store gives it a counterpart, which the checks would refuse. Where issues
+   are created on both sides and a new issue on GitHub does not get a label that the filter on GitHub asks for,
+   since it gets another label or none,
+   such an issue stays synced as a pair and is not among the issues that the sync picks there: the line says so in
+   one clause, `a new issue stays synced without it`, which names the label where the line did not yet, as `a new
+   issue stays synced without the label bug, by which issues are picked there`.
 5. Kept equal: the values that the sync keeps equal on both sides, the relations between issues, and the names
    that differ on GitHub. A status that the owner of the repository made and that no state stands for is named here,
    and so is each label that a new issue gets, from this sync config or from another one of the same local issue
@@ -2372,7 +2429,9 @@ GitHub follows the rules of line 3 where GitHub's search can say them: a label, 
 assignee and an author, each by the name it has on GitHub, also where a rule asks for it on both sides and line 5
 gives it another name there. Where a rule cannot be said there, as a state or a date, a line below the address says
 that it also shows issues left out by that rule, as the line below the address of CoDuck's page says how many
-issues it shows that the run would not create.
+issues it shows that the run would not create. Where the address searches for a label that a new issue on GitHub
+does not get, a line below it says that it does not show the issues that the sync creates there without that
+label.
 
 **A public repository starts as picked on GitHub alone.** What a sync creates where anyone can read it cannot be
 taken back, so for a repository that is public `setup` starts with `select = "github"`: its issues come in, none of
@@ -2441,7 +2500,9 @@ that you asked for, saves the sync config, writes the copy that you asked for, a
 `Run it now?` has the capital Y where the run creates nothing on GitHub and the capital N where it does, so that
 the return key never creates an issue there. The run is the one of `coduck gh sync run NAME -y`. Where it left
 nothing to settle, one line says what it created; where it left open items or failed, `setup` prints its report
-and ends with its exit status. The last lines name the commands that come next, each with what it does beside
+and ends with its exit status. At a terminal each line of that report that is wider than the terminal is broken at
+a blank and set in, so that the terminal cuts no word. The last lines name the commands that come next, each with
+what it does beside
 it, or on the line below it where the name of the sync config is long.
 
 **Nothing in the way ends it.** An answer that `setup` cannot use gets one line that says what it is and what to
@@ -2491,7 +2552,8 @@ before a question, `›` where you type, `✓` before what was read or done, `!`
 answer that was not taken. A short answer, as a yes, a title or the number of a line, is typed on the line of its
 question, and an address or a row at `›` below it. In a list `↑` and `↓` move the mark and the return key takes the
 marked row, whose number then stands at `›`; a number or a name and the return key take that row, and where a list takes
-an address, as the one of where a project goes on GitHub, you paste it there. While GitHub is
+an address, as the one of where a project goes on GitHub, you paste it there. A row that would pass 80 columns,
+or the width of a narrower terminal, is broken at a blank, with the mark at its first line. While GitHub is
 read one line turns, and the line
 of what was read then stands in its place. The summary stands between rules. Colour and weight go with a marker or
 a word and say nothing alone, and `NO_COLOR`, set and not empty, takes them away. Where the locale is not UTF-8,
@@ -2500,8 +2562,9 @@ a word and say nothing alone, and `NO_COLOR`, set and not empty, takes them away
 Everywhere else, as in a pipe, for an agent or a script, with `TERM=dumb` and on a terminal of fewer than 40
 columns, `setup` takes the plain form, which asks and writes the same without the banner, the drawing and the keys:
 a question starts in column 1 and everything else is indented, the answer is a line at `> `, and the markers are
-the words `ok:`, `warning:` and `not taken:`. [The reference](reference.md#coduck-gh-sync-setup) describes both
-forms.
+the words `ok:`, `warning:` and `not taken:`. A row of a list that would pass 80 columns is broken at a blank
+there too: what stands beside a row goes on in its column while it has room there, and else the row goes on under
+its words. [The reference](reference.md#coduck-gh-sync-setup) describes both forms.
 
 A whole run at a terminal, where `VERSION` stands for the version that runs, the user pasted the address, typed
 `2`, and pressed the return key twice:

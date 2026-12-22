@@ -652,6 +652,49 @@ def test_the_links_of_a_plan_hold_the_labels_of_the_filters(sync, isolated, tmp_
     assert f"  create on GitHub  {folder}/1-fold.md  in {REPO}\n" in printed and f"  create locally  {REPO}#1  in {folder}/1-search-is-slow.md\n" in printed and "on this machine" not in printed
 
 
+def test_the_link_to_github_of_a_plan_names_a_label_and_a_milestone_as_github_has_them(sync, isolated, tmp_path):
+    """Rule 733: the filter of both sides holds names of CoDuck, and an issue on GitHub passes it with a value
+    that the attribute value mapping counts as the same. So the link to GitHub of a plan names a label of that
+    filter by every name it has on GitHub, with commas, of which GitHub's search takes any one, and its milestone
+    by the one name it has there, so that the search lists the issues that the plan counts. A label of the GitHub
+    filter is named as it is, and a value that no row names by itself."""
+    sync.github.repo(REPO, milestones=("1.8.0",))
+    arriving = sync.github.issue(REPO, "Search is slow", labels=["kind/bug", "ui"], milestone="1.8.0")
+    sync.github.issue(REPO, "No bug", labels=["ui"], milestone="1.8.0")
+    filters = '[sync.filters]\nlabels = { all = ["bug"] }\nmilestone = ["next"]\n\n[product.github.filters]\nlabels = { any = ["ui"] }\n'
+    rows = '\n[[sync.value_mappings.labels]]\nlocal = "bug"\ngithub = ["kind/bug", "defect"]\n\n[[sync.value_mappings.milestone]]\nlocal = "next"\ngithub = "1.8.0"\n'
+    started(sync, isolated, {}, gs.coduck_config(more=filters + rows))
+
+    found = json.loads(sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME).out)
+    printed = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+
+    link = f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22kind%2Fbug%22%2C%22defect%22+label%3A%22ui%22+milestone%3A%221.8.0%22"
+    assert [(step["step"], step["github"]) for step in found["steps"]] == [("create-local", arriving)]
+    assert (found["links"]["github"], printed[-1]) == (link, f"  on GitHub        {link}")
+
+
+def test_the_link_to_github_of_a_plan_leaves_out_what_the_search_of_github_cannot_say(sync, isolated, tmp_path):
+    """Rule 733: the link to GitHub of a plan names a label and a milestone of the filter of both sides only as
+    GitHub has them, never by their names in CoDuck, which mean something else there or nothing. Of the labels of
+    which an issue carries any one, one that has no name on GitHub, since a row gives that name to another label
+    of CoDuck, is left out of the search, which would else list issues that the plan does not count; and a
+    milestone that passes the filter by two names there is left out, since the search takes one. What the GitHub
+    filter names stays in the search as it is."""
+    sync.github.repo(REPO, milestones=("1.8.0", "1.9.0"))
+    arriving = sync.github.issue(REPO, "Search is slow", labels=["feature", "ui"], milestone="1.9.0")
+    sync.github.issue(REPO, "A defect in CoDuck", labels=["bug", "ui"], milestone="1.9.0")
+    filters = '[sync.filters]\nlabels = { any = ["bug", "feature"] }\nmilestone = ["next"]\n\n[product.github.filters]\nlabels = { any = ["ui"] }\n'
+    rows = '\n[[sync.value_mappings.labels]]\nlocal = "defect"\ngithub = "bug"\n\n[[sync.value_mappings.milestone]]\nlocal = "next"\ngithub = ["1.8.0", "1.9.0"]\n'
+    started(sync, isolated, {}, gs.coduck_config(more=filters + rows))
+
+    found = json.loads(sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME).out)
+    printed = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+
+    link = f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22feature%22+label%3A%22ui%22"
+    assert [(step["step"], step["github"]) for step in found["steps"]] == [("create-local", arriving)]
+    assert (found["links"]["github"], printed[-1]) == (link, f"  on GitHub        {link}")
+
+
 def test_the_documents_of_plan_and_run_with_j(sync, isolated, tmp_path):
     """Rule 734: the document of plan -j, whole, for a pair to write and an issue to create on each side; and the
     report of run -j, which holds every list also where it is empty, a text as the number of its lines and its

@@ -241,8 +241,11 @@ page file or fixtures file an entry of its own.
   a plan and a report are printed as (`plan_lines`, `report_lines`, and `summary_lines` for the last lines of a
   plan, the labels of `create_with` that each new issue gets among them),
   the blocker or the parent that a failed step of a relation names (`named_beside`, `related_words`), the
-  open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`), and
-  as the documents of a plan and of a report hold them, that one with its blockers (`open_items_of`), with the
+  open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`) and
+  that of a failure of `parent` with the parent that the pair was to get (`by_parent`, and `parents_named` for
+  those of a plan), and
+  as the documents of a plan and of a report hold them, that of `blocked-by` with its blockers and that of
+  `parent` with its parent (`open_items_of`), with the
   lines of one (`item_lines`), whether a report says that something is
   left (`left_over`), the lines of the file `STATUS` of the folder of open items (`status_lines`) and the four
   texts of a pair whose text is open (`text_sides`). It is pure as the two before it are, which it may import.
@@ -315,7 +318,9 @@ page file or fixtures file an entry of its own.
   an issue (`no_issue_above`, `SUB_ISSUES`), the create of
   that issue and its pair (`Run.create_twin`, `Run.commit`), its link (`Run.hang`, and `Run.hung` for one that an
   earlier sync run left open), and what a refusal of a look names while there is none (`read_side`), the plan
-  (`plan_of`, with its links, `links_of`), the
+  (`plan_of`, with its links, `links_of`, and the page on GitHub among them, `page_of`, whose search names a label
+  and a milestone of the filter of both sides as GitHub has them, `there_of`, `label_words` and
+  `milestone_words`, which the address of `setup` shares), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, those of what
   blocks a pair among them (`Run.blockers`, `Run.blocker`, `Run.set_blocker`, and `blocker_made` for an open one),
   and the report;
@@ -337,7 +342,7 @@ page file or fixtures file an entry of its own.
   names (`located`, and `found` with its pair), what `coduck gh sync diff` shows of a pair (`differences`, with
   `kin_differences` for its parent and `blocker_differences` for what blocks it, and `not_read_yet` for the words
   of a relation that no sync run has read), the blockers whose failure the database keeps, for `status`
-  (`refused_blockers`), and the
+  (`refused_blockers`), the parent of each failure of `parent` that it keeps (`failed_parents`), and the
   recording of a choice or a try again for an open item (`take`, `retry`), with what a sync run does with them and
   the folder of open items it leaves.
   `MAX_ROUNDS`, `CREATES_PER_HOUR`, `WRITE_PAUSE`, `DOUBT_SECONDS`, `ANSWER_SECONDS`, `MARGIN_SECONDS`, `SPLIT`,
@@ -356,7 +361,9 @@ page file or fixtures file an entry of its own.
   and the one part that prints the lines of the wizard and reads the answers, in its two forms, between which
   `chosen` decides: the plain form (`Plain`), and the drawn form of a terminal (`Drawn`), with its two sets of
   characters (`Signs`, `UTF8`, `ASCII`), its line of progress, which a thread turns, and the keys of a list
-  (`pressed`), for which alone it changes the settings of the terminal. `WIDTH`, `TEXT`, `LARGE`, `SHOWN`, `CUT`,
+  (`pressed`), for which alone it changes the settings of the terminal; the rows of a list as both forms print
+  them, a row that would pass 80 columns broken at a blank (`numbered`), and the report of a first sync run that
+  left something to settle, whose wide lines the drawn form breaks (`Plain.report`, `Drawn.report`). `WIDTH`, `TEXT`, `LARGE`, `SHOWN`, `CUT`,
   `TICK` and `ESCAPE` are read from the module at each use. None of the
   nine modules of the GitHub sync starts a program of its own: git they run through `git.py`, as every module does,
   and gh through `gh.api` alone (rule 580). No module of the server imports one of them (rule 581).
@@ -694,7 +701,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   issue (rules 940 to 949), end to end against the stand-in for GitHub, with the helpers of
   `tests/oracle/test_gh_sync_parent.py`: the first plan and the first sync run, with the create of the parent
   issue, its link and the board under it, a closed project, an empty brief, `since` and a filter, the cap of an
-  hour, a watch before the agreement and a create that GitHub refuses; the link, made once, refused, under an
+  hour, a watch before the agreement and a create that GitHub refuses; the link, made once, refused, with an
+  open item that names the issue above, under an
   issue that is gone or moved by then, and tried again; a create and a link that were cut off; the sync config
   once the twin field names the issue, a field set by hand, one that names a GitHub Project, one that changes
   while a command goes, and a parent issue that is gone or moved; what `new` checks and what `list` shows; the
@@ -707,7 +715,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   the sub-issues of its twin: the first holds the sync config, the request of the look and a product sync end to
   end, each direction of a change, the first merge, a conflict with `diff` and `take`, several local parents, a
   parent that leaves the pairs, a sync config that takes the place of another, a twin under an issue outside the
-  pairs, a loop, a step that was cut off and the seconds for which the sync takes its own link as made; the second
+  pairs, the open item of a link that failed, which names the parent, a loop, a step that was cut off and the
+  seconds for which the sync takes its own link as made; the second
   the plan, with Worlds made by hand, and the documents of a plan and of a report; the third a project sync with
   a GitHub Project and one with a parent issue, a product sync beside such a project, and a project sync that
   names no relation.

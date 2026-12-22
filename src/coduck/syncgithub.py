@@ -227,9 +227,12 @@ WHOLE = Selection()
 
 class Refusal(Exception):
     """A request that GitHub refused, with the HTTP status and the words of its answer: a failure that stays until
-    something changes. Rule 922: `stated` says whether GitHub gave that status. It answers a request of its GraphQL
-    API that it refuses with 200 and an error, and the status of such a refusal is the one its type stands for
-    (`REFUSED`), by which the sync judges it as it judges any other: so its words name no status."""
+    something changes. Rule 922: `stated` says whether its words name that status. GitHub answers a request of
+    its GraphQL API that it refuses with 200 and an error, and the status of such a refusal is the one its type
+    stands for (`REFUSED`), by which the sync judges it as it judges any other: GitHub never gave it, so the
+    words of that one refusal name no status, and `GitHub.asked` alone makes it. Every other names its status:
+    the one that GitHub gave, and for a refusal that the sync makes itself, of an answer that does not hold what
+    was asked for or what was sent, or of a write that it never sends, the one by which the sync judges it."""
 
     status: int
     answer: str
@@ -242,9 +245,9 @@ class Refusal(Exception):
         super().__init__(self.said())
 
     def said(self, who: str = "GitHub", then: str = ":") -> str:
-        """Rule 922: the refusal in words, after who refused: `answered`, the status and what was answered where
-        GitHub gave the status, with `then` between the two, and `refused:` and what was answered where it gave
-        none."""
+        """Rule 922: the refusal in words, after who refused: `answered`, the status and what was answered, with
+        `then` between the two, and for the refusal of a request that GitHub answered with 200 and an error
+        `refused:` and what GitHub said."""
         return f"{who} answered {self.status}{then} {self.answer}" if self.stated else f"{who} refused: {self.answer}"
 
 

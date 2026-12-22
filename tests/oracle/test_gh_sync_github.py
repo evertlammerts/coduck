@@ -759,15 +759,18 @@ def test_a_call_that_remembers_keeps_no_answer_of_graphql_that_holds_an_error(hu
 def test_a_refusal_of_graphql_is_said_without_a_status_and_one_of_the_rest_api_with_the_status_github_gave(hub, github):
     """Rule 922: GitHub answers a request of its GraphQL API that it refuses with 200 and an error, so the status
     by which the sync judges such a refusal, 422 or the one its type stands for, is none that GitHub gave: its
-    words are `GitHub refused:` and what GitHub said, with no number. A refusal of the REST API came with its
-    status, and names it. Either is judged by its status as before."""
+    words are `GitHub refused:` and what GitHub said, with no number. A refusal that came with its status names
+    it: one of the REST API, and a request of the GraphQL API that GitHub refused with a status of its own.
+    Either is judged by its status as before. A refusal that the sync makes itself names the status by which the
+    sync judges it."""
     twin = hub.issue(REPO, "Keep the split")
     hub.refuse("statuses", 200, {"data": None, "errors": [{"type": "VALIDATION", "message": "Validation failed: this would create a cycle"}]})
     hub.refuse("statuses", 200, {"data": None, "errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository."}]})
     hub.refuse("update", 422, "Validation Failed")
+    hub.refuse("statuses", 403, "Resource protected by organization SAML enforcement.")
     refusals = []
 
-    for call in (lambda: github.statuses(REPO), lambda: github.statuses(REPO), lambda: github.update(twin, {"title": "Keep the height"})):
+    for call in (lambda: github.statuses(REPO), lambda: github.statuses(REPO), lambda: github.update(twin, {"title": "Keep the height"}), lambda: github.statuses(REPO)):
         with pytest.raises(syncgithub.Refusal) as refusal:
             call()
         refusals.append(refusal.value)
@@ -776,9 +779,14 @@ def test_a_refusal_of_graphql_is_said_without_a_status_and_one_of_the_rest_api_w
         (422, False, "GitHub refused: Validation failed: this would create a cycle"),
         (404, False, "GitHub refused: Could not resolve to a Repository."),
         (422, True, "GitHub answered 422: Validation Failed"),
+        (403, True, "GitHub answered 403: Resource protected by organization SAML enforcement."),
     ]
-    assert [one.said("which", ",") for one in refusals] == ["which refused: Validation failed: this would create a cycle", "which refused: Could not resolve to a Repository.", "which answered 422, Validation Failed"]
+    assert [one.said("which", ",") for one in refusals[:3]] == ["which refused: Validation failed: this would create a cycle", "which refused: Could not resolve to a Repository.", "which answered 422, Validation Failed"]
     assert str(syncgithub.Refusal(301, "the issue moved")) == "GitHub answered 301: the issue moved"
+    with pytest.raises(syncgithub.Refusal) as never_sent:
+        github.set_status("I_1", "S_never")
+    assert (never_sent.value.status, never_sent.value.stated, str(never_sent.value).startswith("GitHub answered 422: the issue status S_never is none of a repository")) == (422, True, True)
+    assert [one.op for one in hub.requests() if one.op == "set-status"] == []
 
 
 def test_requests_go_one_at_a_time_and_the_next_one_starts_no_sooner_than_the_pause_after_a_write(hub):

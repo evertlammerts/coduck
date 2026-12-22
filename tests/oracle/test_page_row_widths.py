@@ -470,3 +470,46 @@ def test_a_row_of_the_list_of_projects_keeps_its_title_and_stays_inside_its_list
             assert pf.AGENT not in when["text"] and f"by {pf.AGENT}" in when["tip"], f"who was active last is not in the tooltip of the time: {when}"
         assert under(worst, cd("blocked-link"), cd("row-title"))
         assert on_one_line(worst, cd("product-pill"), cd("progress"), cd("blocked-link"))
+
+
+# ==== a board In order
+
+
+BOARD_PARTS = [cd(hook) for hook in ("row-check", "board-fold", "issue-state", "row-title", "num", "board-grip", "waiting-mark")]
+BOARD_FILES = PRODUCTS | {
+    f"projects/{BOARD}.md": sf.project(BOARD_TITLE, issues=[WORST, SHORT, BLOCKER]),
+    f"issues/{WORST}.md": sf.issue(WORST_TITLE, state="paused", labels=LABELS[:4], blocked_by=[BLOCKER]),
+    f"issues/{SHORT}.md": sf.issue("Update the guide", state="todo", labels=["ci"]),
+    f"issues/{BLOCKER}.md": sf.issue("Make the key", state="in progress"),
+}
+
+
+def board_page(coduck, note, server, isolated, tab, tmp_path) -> tuple[Locator, Locator]:
+    """A board In order with its worst row, blocked by one issue, with four labels and two threads that wait, and a
+    plain row with one label."""
+    sf.seed(isolated, BOARD_FILES)
+    waiting(coduck, note, tmp_path, WORST, 2)
+    tab.set_viewport_size(WINDOW)
+    tab.goto(server.url(f"/projects/{BOARD}"))
+    worst, plain = (tab.locator(cd("board-row", name=name)) for name in (WORST, SHORT))
+    expect(worst.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
+    expect(worst.locator(cd("blocked-mark"))).to_be_visible()
+    return worst, plain
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_a_row_of_a_board_in_order_keeps_its_title_on_one_line_and_its_marks_first(coduck, note, server, isolated, tab, tmp_path, width):
+    worst, plain = board_page(coduck, note, server, isolated, tab, tmp_path)
+
+    sized(tab, ".board-list", width)
+
+    for row, what in ((worst, "the worst row"), (plain, "the plain row")):
+        keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), BOARD_PARTS), width, 66, what)
+    assert under(worst, cd("waiting-mark"), cd("row-title"))
+    assert on_one_line(worst, cd("waiting-mark"), cd("blocked-mark"))
+    mark, labels = one(worst, cd("waiting-mark")), boxes(worst, cd("label"))[0]
+    assert mark["text"] == "2 waiting for you"
+    assert one(plain, cd("label"))["text"] == "ci"
+    if width < STEP:
+        assert labels and all(mark["right"] <= label["left"] for label in labels), f"the threads that wait do not stand before the labels at {width}"
+        assert mark["right"] <= one(worst, cd("blocked-mark"))["left"], "the threads that wait do not stand first"

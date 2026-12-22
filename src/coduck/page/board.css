@@ -103,6 +103,35 @@
   max-width: 300px;
 }
 
+/* The line under the title is one line that fades at its end, so that a row is two lines at every width. */
+.board-irow .ck-row-meta {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.board-irow .ck-row-meta > * {
+  flex: none;
+}
+
+.board-irow .ck-row-meta .ck-labels {
+  flex-wrap: nowrap;
+}
+
+/* In a narrow list what waits on the reader stands first on that line, then the other marks, and what only
+   describes, the labels among it, fades last. */
+@container rows (width < 860px) {
+  .board-irow .ck-row-meta > .ck-mark {
+    order: -1;
+  }
+
+  .board-irow .ck-row-meta > .ck-mark.comments-rwait {
+    order: -3;
+  }
+}
+
 .board-accept .ic {
   color: #1f883d;
 }

@@ -796,16 +796,17 @@ a.ck-ref:hover {
   min-width: 0;
 }
 
+/* A title is one line, cut with an ellipsis: its tooltip says it whole. */
 :where(.ck-main) a.ck-row-t,
 .ck-row-t {
-  display: -webkit-box;
+  display: block;
   overflow: hidden;
   color: #1f2328;
   font-weight: 600;
   line-height: 1.4;
   text-decoration: none;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :where(.ck-main) a.ck-row-t:hover {

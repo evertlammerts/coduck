@@ -3737,7 +3737,8 @@ issue, has that failure among its open items no more, and a `retry` of it is non
 are left to a sync config that selects the issue, as a failure of the pair of a project is left to the sync config
 that pairs it. Where no sync config of the store selects the issue, as after one with `select = "github"` took
 the place of the one that tried the create, the failure and a `retry` of it are kept and wait: the failure is an
-open item of none, so `status` and `list` show nothing of it and no exit status changes. A sync config that
+open item of no sync config that is not retired, so `status` and the line of `list` show nothing of it for one and
+no exit status changes, while the retired one keeps the open item that its last sync run left. A sync config that
 selects the issue later takes the failure up as it was kept, as an open item while the local issue is as it was
 when the create failed, and with a create once the issue changed or a `retry` waits. The failure is kept for the
 local issue and for no repository, so a sync config that creates twins in another repository holds it too.

@@ -903,9 +903,10 @@ mark that the sync prints for it:
   issue store reads. A sync config that does not select that issue, as one with `select = "github"` or one whose
   filters do not pass it, holds no open item for the failure and takes no `retry` of it: it leaves both to a
   sync config that selects the issue. While none does, as after a sync config with `select = "github"` took the
-  place of the one that tried the create, the failure is kept and is an open item of no sync config, so `status`
-  and `list` show nothing of it, and a `retry` waits; the plan of a sync config with `select = "github"` counts
-  the issue among those that stay without a twin. A sync config that selects the issue later takes the failure
+  place of the one that tried the create, the failure is kept and is an open item of no sync config that still
+  runs, so its `status` and its line of `list` show nothing of it, and a `retry` waits; the retired one keeps the
+  open item that its last sync run left, and the plan of a sync config with `select = "github"` counts the issue
+  among those that stay without a twin. A sync config that selects the issue later takes the failure
   up as it was kept: an `F` while the local issue is as it was when the create failed, and a create once the
   issue changed or after a `retry`. The failure is of the local issue and not of a repository, so a sync config
   that creates twins in another repository holds it as well.

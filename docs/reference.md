@@ -2682,17 +2682,18 @@ time: the driver holds `upgrade.lock` of the state folder for its whole run, and
    `~/Library/LaunchAgents/` whose `ProgramArguments` run a program named `coduck` with `server` and `run` next, as
    [deploy/install.md](../deploy/install.md) writes it, its label being the file's own `Label`. More than one such
    file is refused, with words that name each. The unit wins where both kinds are there. The port is `-p PORT`, else
-   the last `-p` of the unit's `ExecStart` line or of the launch agent's `ProgramArguments`, else 8090. Each
-   question to the port, here and in steps 4 and 8, is one `GET /api/state` at 127.0.0.1 with one limit of 2 seconds
-   from the connect to the end of the answer, however slowly the answer comes: one that is not whole by then, or
-   that holds more than 65,536 bytes with its status line and its headers, is read no further and counts as the
-   answer of something that is no server of CoDuck's, as one that is no JSON does. It asks the
-   service's manager whether the service runs, systemd by `is-active` and launchd by `print`. A server that answers
-   `GET /api/state` on the port while no service runs, as one started by hand, is refused with nothing stopped and
-   nothing started, in words that say that no service of CoDuck's runs it, and that give what the manager answered
-   where a service file is there: stop it, run the upgrade again, and start it yourself after. With no service file
-   and nothing on the port, the upgrade stops and starts nothing and says in its last lines that it started no
-   server. It never writes the unit or the launch agent's file.
+   the last `-p` of the unit's `ExecStart` line or of the launch agent's `ProgramArguments`, read as the server's
+   command reads it, `-p PORT`, `-pPORT` or `-p=PORT`, else 8090. Each question to the port, here and in steps 4 and 8,
+   is one `GET /api/state` at 127.0.0.1 with one limit of 2 seconds from the connect to the end of the answer,
+   however slowly the answer comes: one that is not whole by then, or that holds more than 65,536 bytes with its
+   status line and its headers, is read no further and counts as the answer of something that is no server of
+   CoDuck's, as one that is no JSON does. It asks the service's manager whether the service runs, systemd by
+   `is-active` and launchd by `print`. A server that answers `GET /api/state` on the port while no service runs, as
+   one started by hand, is refused with nothing stopped and nothing started, in words that say that no service of
+   CoDuck's runs it, and that give what the manager answered where a service file is there: stop it, run the upgrade
+   again, and start it yourself after. With no service file and nothing on the port, the upgrade stops and starts
+   nothing and says in its last lines that it started no server. It never writes the unit or the launch agent's
+   file.
 3. Where a state repository exists, it reads its log of actions: an entry held back, or one not yet pushed to a
    remote that is set, is refused, with their count and what to do, `coduck held list`, or wait for the server's next
    push, and run the upgrade again. It makes the empty folder its migration runs in, which must lie inside the

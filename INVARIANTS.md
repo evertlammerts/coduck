@@ -2708,8 +2708,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   service is found by its file, never by the platform: the systemd user unit under the config folder first, else
   the one launch agent in `~/Library/LaunchAgents/` whose `ProgramArguments` run `coduck` with `server` and `run`,
   more than one being a refusal, its label the plist's own, so that the source, the help and the pages name no
-  label; the port from `-p`, else the last `-p` of the service's command line, else 8090. Whether the service runs is
-  its manager's word, systemd's `is-active` or launchd's `print`, read before the stop: a server that answers on the
+  label; the port from `-p`, else the last `-p` of the service's command line, read as the server's command reads
+  it, a word of its own, joined to its value or joined to it by `=`, else 8090 (`upgrade.port_in`). Whether the
+  service runs is its manager's word, systemd's `is-active` or launchd's `print`, read before the stop: a server
+  that answers on the
   port while the service does not run is refused with nothing stopped and nothing started, with what the manager
   answered; a service that runs is stopped, and after the stop command the manager is asked until it says the
   service runs no more, then the port until it falls silent, each for at most 10 seconds, a service still running

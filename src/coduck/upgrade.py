@@ -244,14 +244,14 @@ class Service:
 
 
 def port_in(words: Sequence[str]) -> int | None:
-    """Rule 564: the last -p of a command line, as the command reads it, as a word of its own or joined to its
-    value."""
+    """Rule 564: the last -p of a command line, as the command reads it: as a word of its own, joined to its value,
+    or joined to it by =. A value that is no number is no port."""
     found = None
     for at, word in enumerate(words):
         if word == "-p" and at + 1 < len(words) and re.fullmatch("[0-9]+", words[at + 1]):
             found = int(words[at + 1])
-        elif re.fullmatch("-p[0-9]+", word):
-            found = int(word[2:])
+        elif joined := re.fullmatch("-p=?([0-9]+)", word):
+            found = int(joined[1])
     return found
 
 

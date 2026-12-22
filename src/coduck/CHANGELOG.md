@@ -3,6 +3,106 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.10.2, 2026-12-22
+
+1.10.2 is a release of fixes alone. The GitHub sync says more of a relation between issues that failed: the report
+of a sync run, `coduck gh sync status`, a plan and the file `STATUS` name the blocker or the parent that the failed
+step was about, `diff` says which relations it could not compare yet, and a refusal names no status that GitHub
+never gave. `coduck gh pr watch` counts a check that GitHub marked stale as failed. Two things of `coduck upgrade`
+are mended: the question it asks the server's port, which something slow or strange on that port can no longer
+hold up or end with a traceback, and the port it reads from a command line that writes it as `-p=PORT`. Nothing is
+to be done after the upgrade: 1.10.1 and 1.10.2 read and write the same state and the same database of the sync.
+No format changed: the state repository and its reviews are as they were, the database of the sync stays at its
+format 1 with the same tables and columns, a sync config stays at format 1, and the JSON documents of `-j` keep
+their format 1, with the keys that the points below name added.
+
+**`coduck gh sync`, a relation between issues that failed:**
+
+- The line of a failed step of a relation in the report of a sync run names the other issue of that relation after
+  the sync attribute, by its local issue and its twin: the blocker of a `block`, `unblock`, `add-blocker` or
+  `remove-blocker`, and the parent of a `link`, `unlink`, `add-child` or `remove-child`, as in `failed  block
+  14-add-y  acme/work#43  blocked-by  12-fix-x  acme/work#41: GitHub refused: WORDS`. 1.10.1 printed `failed  STEP
+  LOCAL  TWIN  ATTRIBUTE: WORDS` with no other issue, so a pattern that takes the colon right after `blocked-by` or
+  `parent` now finds the two names between. With `-j` such a failure holds `other`, with `local` and `github`, one
+  of them null where the sync config holds no pair of that issue.
+- `coduck gh sync status` lists a failure of `blocked-by` once for each blocker that GitHub refused, with the local
+  issue of that blocker and its twin after `blocked-by` and the time at which that blocker failed, and counts each:
+  a pair with two refused blockers is `2 open items`. 1.10.1 listed the pair once, as `F  LOCAL  TWIN  blocked-by
+  since TIME`. With `-j` each such open item also holds `blocker`, with `local` and `github`, and `answer`,
+  GitHub's words. The file `STATUS` of the folder of open items has the same line for each blocker, `F LOCAL TWIN
+  blocked-by BLOCKER BLOCKERTWIN`, from the first sync run after the upgrade, which writes that folder anew.
+  `coduck gh sync list` and the report of a sync run count the pair once, as before.
+- A plan and the report of a sync run name each refused blocker of an open item of `blocked-by`: a line for each
+  under the count of the open items, as `status` lists it, where 1.10.1 printed one line for the pair. With `-j`
+  that open item holds `blockers`, a list with `local` and `github` for each.
+- The line of `status` that says how an `F` is settled names a failure of `blocked-by` now: `Take its cause away:
+  the link of a twin that is a sub-issue of another issue is then tried again by itself, and a failure of
+  blocked-by goes once its blocker is taken out of the local issue or GitHub takes it, which coduck gh sync retry
+  ISSUE blocked-by has the next sync run ask again. For every other failure coduck gh sync retry ISSUE makes the
+  next sync run try again.`
+- A request that GitHub refused with 200 and an error in its answer, as it refuses a link, a blocker, an issue
+  status and a GitHub Project, fails with `GitHub refused: WORDS`, where 1.10.1 wrote `GitHub answered 422: WORDS`,
+  or 403 or 404, with a status that GitHub never gave: in the answer of such a failure, match `GitHub refused:` now.
+  A look that GitHub refused so says `which refused: WORDS`, as in `coduck: gh cannot read OWNER/NAME on GitHub,
+  which refused: WORDS`, where 1.10.1 said `which answered 422: WORDS`, and a check of `coduck gh sync new` and
+  `setup` says `GitHub refused: WORDS` where it said `GitHub answered 422, WORDS`. A refusal that came with a
+  status keeps `GitHub answered STATUS` before its words, and so does a refusal that the sync makes itself, with
+  the status by which it judges it: an answer of 200 that does not hold what was sent, as a twin that is no
+  sub-issue of its parent after the request that linked it, and a write that it never sends, as a milestone that
+  the repository lacks. A failure that 1.10.1 kept keeps the words it was kept with until a sync run sends its step
+  again. What the sync does with a refusal is as it was.
+
+**`coduck gh sync`, other mends:**
+
+- `coduck gh sync diff ISSUE` with no sync attribute ends with a line for the relations, `parent` and `blocked-by`,
+  that a sync config syncs and that no sync run of it has read from GitHub for the pair yet, in the words that
+  refuse `diff ISSUE parent` and `diff ISSUE blocked-by` there, as `the GitHub sync holds no parent and no
+  blocked-by of both LOCAL and TWIN yet: ...`. 1.10.1 printed `no sync attribute differs` alone for such a pair,
+  though it compared neither. With `-j` the document then holds `not_read`, as `["parent", "blocked-by"]`. It ends
+  with 0, as before.
+- A plan that holds a step of a relation between issues counts them in a line after the one that counts the issues
+  it would create: `It would change 2 relations on GitHub and 1 relation locally.` So a plan whose only steps are
+  links or blockers no longer reads as one that changes nothing.
+- `coduck gh sync new -r OLD NAME FILE` hands NAME the update time at which OLD last read the comments of each twin,
+  where NAME syncs the comments of the same local issue store, so a plan of NAME before its first sync run reads
+  the comments of a twin only where they changed since a sync run of OLD read them. 1.10.1 read the comments of
+  every twin at each such plan, one request for each. A sync config that takes the place of none still does so at
+  each plan before its first sync run. A failure of a blocker that `new -r` hands over keeps the time at which it
+  failed, where 1.10.1 gave it the time of the registration, and `status OLD` lists such a pair once, with no
+  blocker.
+- An issue status reaches a twin that was transferred to another repository since the look. GitHub gives an issue
+  that is transferred a new node id and refuses a write by the one that the look read, so on GitHub the step of
+  1.10.1 failed. The sync run now reads the address the twin left, which GitHub answers with the issue where it is
+  now, and writes the issue status by the node id of that answer, one read more. Where the twin cannot be read at
+  its new place, the step fails with the 301 of that read, and no failure is kept.
+- Not mended: a twin that was transferred and that no look reads by its number still gets a second local issue. In
+  a product sync that is the twin of a local issue in no sync set, as one in `inbox`, where the issue at its new
+  address passes the filters; in a project sync the twin of a pair that left the project, where its item is
+  restored after the transfer. Once a look reads the old address by its number, the sync reports the two local
+  issues as a twin that is named twice, as in 1.10.1.
+
+**`coduck gh pr watch`:**
+
+- A check whose run GitHub marked stale counts as failed and is named among the failed checks, in `checks: N
+  failed (NAMES)`, where 1.10.1 counted it as running. GitHub changes such a run no more: a new result comes only
+  with a new run of the check. So the checks of its pull request are finished once nothing else runs, and a watch
+  that waits for that ends. The state of a pull request with such a check is another one now, so a watch started
+  with `-s` and a state that 1.10.1 printed for it prints at its first look.
+
+**`coduck upgrade`:**
+
+- Each question to the server's port, `GET /api/state` at 127.0.0.1, waits at most 2 seconds for the whole answer,
+  where that limit held for each read alone, so something on the port that answers a byte at a time no longer
+  holds the upgrade. An answer that is not whole by then, or that holds more than 65,536 bytes with its status line
+  and its headers, counts as the answer of something that is no server of CoDuck's.
+- An answer counts as one of CoDuck's server only where it is an answer of HTTP 1.0 or 1.1 with the status 200 and
+  JSON as its body. One with another status counts as the answer of something that is no server of CoDuck's, also
+  where its body names a release, and so does one whose JSON is nested too deep to read, which ended the upgrade of
+  1.10.1 with a traceback of Python.
+- The port of the service is read from its command line also where it is written as `-p=PORT`, as `coduck server
+  run` reads it, beside `-p PORT` and `-pPORT`. 1.10.1 did not read that form: for a service that gave its port
+  only so, it asked port 8090.
+
 ## 1.10.1, 2026-12-21
 
 1.10.1 is a release of fixes, with one thing more that `coduck gh sync` can sync: what blocks an issue. A sync

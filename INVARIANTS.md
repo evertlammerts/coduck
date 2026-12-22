@@ -945,6 +945,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   are null is read by its state. A review
   whose state is none of `gh.REVIEWED`, as one that is pending, says how it stands and is left out as before
   (`tests/oracle/test_gh.py`, `tests/test_gh_built_more.py`).
+- A check of a pull request counts as failed where what it came to is a result that GitHub changes no more and that
+  is no success (`gh.FAILED`, rule 919), a run that GitHub marked stale among them: `STALE` is a conclusion, which
+  GitHub alone sets, on a check run that completed, and a new result comes only with a new run of the check, which
+  is then the one the check counts by (`gh.latest`). Such a check is named among the failed ones and does not count
+  as running, so that the checks of its pull request are finished once nothing else runs, and a watch that waits
+  for that ends. What is in neither `gh.FAILED` nor `gh.PASSED` counts as running: of the states of a status
+  context `PENDING` and `EXPECTED`, which GitHub still changes, and a value CoDuck does not know, until a rule says
+  how it counts (`tests/oracle/test_gh.py`).
 - `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of
   `discussions/` alone, runs neither git nor herdr, and its row runs no recovery of the log and reads no screen names
   (rule 550), so that it never takes the lock of the log. A round of the marks that cannot read the server's listing,
@@ -2787,8 +2795,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   service is found by its file, never by the platform: the systemd user unit under the config folder first, else
   the one launch agent in `~/Library/LaunchAgents/` whose `ProgramArguments` run `coduck` with `server` and `run`,
   more than one being a refusal, its label the plist's own, so that the source, the help and the pages name no
-  label; the port from `-p`, else the last `-p` of the service's command line, else 8090. Whether the service runs is
-  its manager's word, systemd's `is-active` or launchd's `print`, read before the stop: a server that answers on the
+  label; the port from `-p`, else the last `-p` of the service's command line, read as the server's command reads
+  it, a word of its own, joined to its value or joined to it by `=`, else 8090 (`upgrade.port_in`). Whether the
+  service runs is its manager's word, systemd's `is-active` or launchd's `print`, read before the stop: a server
+  that answers on the
   port while the service does not run is refused with nothing stopped and nothing started, with what the manager
   answered; a service that runs is stopped, and after the stop command the manager is asked until it says the
   service runs no more, then the port until it falls silent, each for at most 10 seconds, a service still running
@@ -2825,6 +2835,24 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   and `coduck state migrate` (rules 566 and 572). The pages say only what the code does: a restore after going back
   is needed where the migration's own lines of that run said it brought anything to a newer format, never by the
   version (rule 575).
+- The question the upgrade asks the port, `GET /api/state` at 127.0.0.1 (`upgrade.served`), has one deadline for the
+  whole of it, `ASK_SECONDS`, from the connect to the end of the answer, and not a limit for each read alone (rule
+  920). It is asked as HTTP 1.0, so that the answer ends where the connection closes, and the answer is read in pieces
+  against that deadline: one that is not whole by then, and one that holds more than `ASK_BYTES`, 65,536 with its
+  status line and its headers, which is more than a server of CoDuck's ever gives, is read no further and is the
+  answer of something that is no server of CoDuck's, the empty text. So something on the port that sends its answer a
+  byte at a time holds a question no longer than `ASK_SECONDS`, and the waits after the stop and after the start,
+  rules 564 and 569, end within the seconds they say and one more question at most, with the pause before it. The
+  answer is judged only once it is whole, so that it reads the same wherever it was split, and a whole one gives its
+  release only as an answer of HTTP with the status 200: its first line, what stands before its first `\r\n`, is the
+  status line of HTTP 1.0 or 1.1 with the status 200, with any reason after a space or with none (`upgrade.ANSWERED`),
+  and its body, what follows its first empty line, is JSON. Every other whole answer is the empty text too, and none
+  ends the upgrade with an error: one under another first line, as the greeting of another protocol, or under another
+  status, though its body gives a release, one of no byte at all, and one whose JSON is nested deeper than Python's
+  reader goes, which raises `RecursionError` and no `ValueError`. Every released server of CoDuck's answers this
+  question as HTTP 1.0 with the status 200, and none answers it with another status and a release. A connection
+  refused stays the one answer that says nothing listens, None: something that accepts the connection and closes it
+  without a byte does listen (`tests/oracle/test_upgrade.py`).
 
 ## The page: structure
 

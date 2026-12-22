@@ -336,12 +336,14 @@ page file or fixtures file an entry of its own.
   reader that closed either ends nothing, is told of by no word and changes no exit status (rule 910).
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`) and the answer of a
   write (`written`).
-- `src/coduck/upgrade.py`: `coduck upgrade` (rules 560 to 574): the two roles (`upgrade`, `handed_over`), where a
-  distribution came from (`source_of`), the service found by its file (`service_of`, `servers_agents`), one upgrade
-  at a time (`alone`), the migration's empty folder (`empty_folder`), the checks before anything changes and the
-  steps in their order (`driven`, `Run`, `steps`), the lines of the steps (`Said`), and `STOPPED_SECONDS` and
-  `CONFIRM_SECONDS`, read at each use. It passes uv, git, systemctl and launchctl their own long options. No module
-  of the server imports it (rule 576).
+- `src/coduck/upgrade.py`: `coduck upgrade` (rules 560 to 574 and 920): the two roles (`upgrade`, `handed_over`),
+  where a distribution came from (`source_of`), the service found by its file (`service_of`, `servers_agents`) and
+  its port (`port_in`), the question to that port, written by hand over a socket, with one deadline, a bound on its
+  answer and the status line it takes (`served`, `left`, `ANSWERED`), one upgrade at a time (`alone`), the
+  migration's empty folder (`empty_folder`), the checks before anything changes and the steps in their order
+  (`driven`, `Run`, `steps`), the lines of the steps (`Said`), and `STOPPED_SECONDS`, `CONFIRM_SECONDS`,
+  `ASK_SECONDS` and `ASK_BYTES`, read at each use. It passes uv, git, systemctl and launchctl their own long
+  options. No module of the server imports it (rule 576).
 - `src/coduck/runs.py`: what a block can run on, the key, the limits, read from the settings, the folders of runs,
   and the runs themselves: SQL through DuckDB's command line program, Python through the driver.
 - `src/coduck/driver.py`: the program that runs a Python script's parts inside the interpreter of the run. It

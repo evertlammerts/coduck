@@ -1,4 +1,4 @@
-"""The integration with gh, GitHub's command line program, rules 525 to 529, 547 to 550, 911 and 912: coduck gh pr
+"""The integration with gh, GitHub's command line program, rules 525 to 529, 547 to 550, 911, 912 and 919: coduck gh pr
 checkout runs gh pr checkout as the user typed it and opens the review of the pull request it checked out, rules 450
 to 455; coduck gh pr link prints the address of GitHub's form for a new pull request, filled in, and runs no gh;
 coduck gh pr watch reads how the pull request of a branch stands through gh pr list and gh pr view and waits for news
@@ -58,7 +58,9 @@ PULL_FIELDS = {"number": int, "state": str, "url": str, "headRefOid": (str, NOTH
 # which a check holds one at least, rule 912.
 CHECK_TEXTS = ("name", "context", "workflowName", "startedAt", "status", "conclusion", "state")
 CHECK_STANDS = ("status", "conclusion", "state")
-FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
+# Rule 919: what a check came to that counts as failed, each a result GitHub changes no more; STALE is one, since a new
+# result comes only with a new run of the check.
+FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"})
 PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REVIEWED = {"APPROVED": "approved", "CHANGES_REQUESTED": "asked for changes", "COMMENTED": "commented", "DISMISSED": "was dismissed"}
 
@@ -379,7 +381,9 @@ def outcome(check: dict) -> object:
 def look(repository: str, owner: str, branch: str) -> tuple[list[str], str]:
     """Rule 528: how the pull request of owner's branch in the repository stands, as the lines that say it and the
     digest of what in them is news: the open pull request with the highest number whose head's owner is owner, in any
-    case, else the one with the highest number."""
+    case, else the one with the highest number. Rule 919: a check counts as failed by what it came to in FAILED, a
+    stale run among them, as passed by one in PASSED and as running otherwise, and the checks are finished once none
+    runs."""
     listed = answer_of(["pr", "list", "-R", repository, "--head", branch, "--state", "all", "--limit", str(LISTED), "--json", ",".join(LIST_FIELDS)], "pr list")
     if not isinstance(listed, list):
         raise Unread("gh pr list printed no JSON list")

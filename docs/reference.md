@@ -2682,13 +2682,19 @@ time: the driver holds `upgrade.lock` of the state folder for its whole run, and
    `~/Library/LaunchAgents/` whose `ProgramArguments` run a program named `coduck` with `server` and `run` next, as
    [deploy/install.md](../deploy/install.md) writes it, its label being the file's own `Label`. More than one such
    file is refused, with words that name each. The unit wins where both kinds are there. The port is `-p PORT`, else
-   the last `-p` of the unit's `ExecStart` line or of the launch agent's `ProgramArguments`, else 8090. It asks the
-   service's manager whether the service runs, systemd by `is-active` and launchd by `print`. A server that answers
-   `GET /api/state` on the port while no service runs, as one started by hand, is refused with nothing stopped and
-   nothing started, in words that say that no service of CoDuck's runs it, and that give what the manager answered
-   where a service file is there: stop it, run the upgrade again, and start it yourself after. With no service file
-   and nothing on the port, the upgrade stops and starts nothing and says in its last lines that it started no
-   server. It never writes the unit or the launch agent's file.
+   the last `-p` of the unit's `ExecStart` line or of the launch agent's `ProgramArguments`, read as the server's
+   command reads it, `-p PORT`, `-pPORT` or `-p=PORT`, else 8090. Each question to the port, here and in steps 4 and 8,
+   is one `GET /api/state` at 127.0.0.1 with one limit of 2 seconds from the connect to the end of the answer,
+   however slowly the answer comes: one that is not whole by then, or that holds more than 65,536 bytes with its
+   status line and its headers, is read no further and counts as the answer of something that is no server of
+   CoDuck's. So does a whole answer that is no answer of HTTP 1.0 or 1.1 with the status 200, whatever it holds, and
+   one whose body is no JSON or JSON nested too deep to read. It asks the service's manager whether the service runs,
+   systemd by `is-active` and launchd by `print`. A server that answers `GET /api/state` on the port while no service
+   runs, as one started by hand, is refused with nothing stopped and nothing started, in words that say that no
+   service of CoDuck's runs it, and that give what the manager answered where a service file is there: stop it, run
+   the upgrade again, and start it yourself after. With no service file and nothing on the port, the upgrade stops and
+   starts nothing and says in its last lines that it started no server. It never writes the unit or the launch agent's
+   file.
 3. Where a state repository exists, it reads its log of actions: an entry held back, or one not yet pushed to a
    remote that is set, is refused, with their count and what to do, `coduck held list`, or wait for the server's next
    push, and run the upgrade again. It makes the empty folder its migration runs in, which must lie inside the
@@ -2839,7 +2845,12 @@ login`, with their own words in front.
   ```
 
   Where the branch has none, it prints `no pull request for OWNER:BRANCH in OWNER/NAME` and `state: none`. A check
-  counts by its run that started last. The last line, `state: STATE`, is twelve characters of a digest of what is
+  counts by its run that started last. It counts as failed where that run ended in a result that GitHub changes no
+  more and that is no success: a failure, an error, a time out, a cancellation, a start that failed, an action that
+  is required, and a run that GitHub marked stale because it took too long, for which a new result comes only with a
+  new run. It counts as passed where the run succeeded, was skipped or is neutral, and as running otherwise, as while
+  it is queued, pending or expected. The checks are all finished once none of them runs and one at least failed or
+  passed. The last line, `state: STATE`, is twelve characters of a digest of what is
   news: a pull request that appeared, was merged or closed, another head, another set of failed checks, its checks
   all finished, a review or a comment; a check that passes while others still run is none. Without `-s` it prints
   how the pull request stands and exits 0. With `-s STATE`, the value of a last line or the line itself, it looks

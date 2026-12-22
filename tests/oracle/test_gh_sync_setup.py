@@ -1564,34 +1564,45 @@ def test_a_sync_config_that_the_checks_refuse_after_the_yes_goes_back_to_the_sum
     assert (ran.status, ran.err, kept("work"), writes(sync.github)) == (0, "", WORK_CONFIG, [])
 
 
-@pytest.mark.parametrize(("picked", "line"), [("on both sides", 4), ("on GitHub alone", 1)])
-def test_a_repository_that_turned_public_after_the_summary_is_not_set_up_by_that_yes(sync, started, isolated, tmp_path, picked, line):
+@pytest.mark.parametrize(
+    ("picked", "new_in", "line", "turned"),
+    [("on both sides", REPO, 4, REPO), ("on GitHub alone", REPO, 1, REPO), ("on both sides", DOCS, 4, DOCS), ("on GitHub alone", DOCS, 1, REPO)],
+)
+def test_a_repository_that_turned_public_after_the_summary_is_not_set_up_by_that_yes(sync, started, isolated, tmp_path, picked, new_in, line, turned):
     """The warning of a public repository and the capital N are for a repository that is public when the summary is
     made. Where the repository that the agreement is about turned public after that, the user never agreed to
-    it: the checks that run again after the yes find it, nothing is written, one line above the summary says so
-    with the number of the line that holds that repository, and the last question comes again with the warning
-    and the capital N. That is line 4 for the repository in which the sync creates issues, and line 1 where
-    issues are picked on GitHub alone, so that none is created there and the repository is the one whose issues
-    are synced."""
+    it: the checks that run again after the yes find it, nothing is written, one line above the summary names
+    that repository with the number of the line that holds it, and the last question comes again with the
+    warning and the capital N. That is line 4 for the repository in which the sync creates issues, also where
+    that is another one than the repository of line 1, and line 1 where issues are picked on GitHub alone, so
+    that none is created there and the repository is the one whose issues are synced, also where the sync
+    config names another one for a new issue."""
     gs.seeded(isolated)
     sync.github.repo(REPO)
+    sync.github.repo(DOCS)
     before = everything(isolated, sync, tmp_path)
     setup = started()
     at_the_summary(setup)
-    if line == 1:
+    if new_in != REPO:
+        setup.type("4")
+        at_the_summary(setup, [("4 In which repository is a new issue on GitHub created?", new_in), GITHUB_GETS, ("Which product does a new issue in CoDuck get?", ""), CODUCK_GETS])
+    if picked == "on GitHub alone":
         setup.type("3")
         at_the_summary(setup, [("3 Where are issues picked for the sync?", "2"), ("Which issues? Now: every issue.", "")])
+    setup.type("file")
+    printed = config_in(setup.asked() or "")
 
     with sync.github.changing() as hub:
-        hub["repos"][REPO]["private"] = False
+        hub["repos"][turned]["private"] = False
     after = sync.github.holds()
     setup.type("yes")
     block = setup.asked() or ""
     setup.type("")
     ran = setup.closed()
 
-    assert block.startswith(f"  not taken: line {line}: {REPO} is public now: anyone can read what a sync\n  writes there\n")
-    assert f"  1  On GitHub     the repository {REPO}, public, no issues yet\n" in block
+    assert ((f'create_in = "{DOCS}"\n' in printed), ('select = "github"\n' in printed)) == (new_in == DOCS, picked == "on GitHub alone")
+    assert block.startswith(f"  not taken: line {line}: {turned} is public now: anyone can read what a sync\n  writes there\n")
+    assert f"  1  On GitHub     the repository {REPO}, {'public' if turned == REPO else 'private'}, no issues yet\n" in block
     assert block.endswith("  warning: Public: what you change in such an issue, a comment too, anyone can\n  read.\nSet it up? [y/N]\n")
     assert (ran.status, ran.err, ran.out.endswith(NOTHING)) == (0, "", True)
     assert everything(isolated, sync, tmp_path) == (before[0], after, *before[2:])

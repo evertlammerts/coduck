@@ -75,6 +75,7 @@ SETTLES = {
     "C": "C: a conflict. coduck gh sync diff ISSUE ATTRIBUTE prints both values and the sync base, and coduck gh sync take ISSUE ATTRIBUTE local, or github, takes one of them; for a text, a file of your own can take their place.",
     "W": "W: a merged text that waits. coduck gh sync take ISSUE text merged takes the merge, and local, github or a file of your own takes another text.",
     "F": "F: a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, "
+    "while the link of a parent issue that the sync created waits for coduck gh sync retry project:NAME parent, "
     "and a failure of blocked-by goes once its blocker is taken out of the local issue or GitHub takes it, which coduck gh sync retry ISSUE blocked-by has the next sync run ask again. "
     "For every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
     "G": "G: a twin that is gone. Empty the twin field of the local issue to get a new twin, or write another issue into it.",
@@ -327,7 +328,9 @@ def test_status_lists_what_waits_with_its_marks_and_the_folder_and_ends_with_3(i
     local issue, the twin, the sync attribute and since when it waits; then the folder of open items, which a sync
     run wrote, and for each kind among them how it is settled. It ends with 3. Rules 890 and 906: the line of a
     failure says both ways in which one goes once its cause is taken away: the link of a twin that is a sub-issue
-    of another issue is tried again by itself, and every other failure after coduck gh sync retry."""
+    of another issue is tried again by itself, and every other failure after coduck gh sync retry. Rule 945: among
+    those is the link of a parent issue that the sync created, which the line names, since it is a link under
+    another issue too."""
     db = paired(isolated)
     syncdb.write_open_folder("work", [], {})
     db.keep_open_items("work", [item("conflict", FIRST, TWINS[FIRST], "title"), item("waits", FIRST, TWINS[FIRST], "text")])

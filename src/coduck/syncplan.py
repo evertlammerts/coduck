@@ -728,7 +728,7 @@ def parent_steps(world: World, reading: Reading) -> tuple[Step, ...]:
         return ()
     key, above = project_key(config.project), config.create_parent_under
     local = next((local for local in world.locals if local.key == key), None)
-    if local is None or local.values is None:
+    if local is None:
         return ()
     if awaits_parent(config):
         if local.twin is not None or key in world.held or (key, None) in world.failed:

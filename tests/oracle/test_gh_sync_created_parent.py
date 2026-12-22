@@ -66,6 +66,8 @@ from conftest import environment
 ABOVE, MADE = f"{WORK}#1", f"{WORK}#2"
 # What the pairs cache keeps the link of the parent issue under, for the sync config of the tests.
 SLOT = f"parent {NAME}"
+# The page of CoDuck that lists the issues of the board, which a plan that creates twins of them gives to look at.
+BOARD_PAGE = f"http://localhost:8090/issues?project={PROJECT}&state=all"
 KILLED = -9
 # What GitHub refuses a link with once an issue holds a hundred sub-issues, as the stand-in is told to answer.
 LIMIT = {"data": {"addSubIssue": None}, "errors": [{"type": "VALIDATION", "message": "Parent issue may not have more than 100 sub-issues"}]}
@@ -82,6 +84,18 @@ def cut(self, *given, made=syncstores.CoduckStore.pair_project):
     made(self, *given)
     os.kill(os.getpid(), signal.SIGKILL)
 syncstores.CoduckStore.pair_project = cut
+sys.exit(cli.main(sys.argv[1:]))
+"""
+# The child Python of a command during which a person types another command of coduck: once the command read its
+# sync config with the twin field of the project as it was, and before it reaches both sides for its look.
+MEANWHILE = """import subprocess, sys
+from coduck import cli, syncrun
+syncrun.WRITE_PAUSE = 0
+syncrun.DOUBT_SECONDS = 0
+def after(*given, reached=syncrun.sides_of, **named):
+    subprocess.run([sys.executable, "-c", "import sys; from coduck import cli; sys.exit(cli.main(sys.argv[1:]))", *{typed}], check=True, stdout=subprocess.DEVNULL)
+    return reached(*given, **named)
+syncrun.sides_of = after
 sys.exit(cli.main(sys.argv[1:]))
 """
 
@@ -176,6 +190,11 @@ def base_of(attribute: str) -> Base | None:
     return None if held is None else held.base.get(attribute)
 
 
+def listed_side(sync: gs.Sync, cwd: Path, name: str = NAME) -> str | None:
+    """What coduck gh sync list -j gives as the side of GitHub of a sync config."""
+    return next(one["github"] for one in json.loads(sync.run(cwd, "gh", "sync", "list", "-j").out)["configs"] if one["name"] == name)
+
+
 TWO = {"1-fold-accents": issue("Fold accents"), "2-sort-by-date": issue("Sort by date")}
 
 
@@ -188,9 +207,10 @@ def test_the_first_plan_shows_the_create_of_the_parent_issue_its_link_and_the_cr
     repository of the issue that the sync config names, then its link under that issue, with the sync attribute
     parent, and then the creates of the board, in the repository for a new twin. The lines print them in the words
     of every create and of every link, and the last lines count the parent issue among the issues created on
-    GitHub and the link as one relation changed there. The plan holds no step that pairs the project, and writes
-    nothing. A sync config that names a repository alone plans no link, and one that names both creates the parent
-    issue in that repository and links it under the issue of the other."""
+    GitHub and the link as one relation changed there, and give the page of the board to look at the issues first.
+    The plan holds no step that pairs the project, and writes nothing. A sync config that names a repository alone
+    plans no link, and one that names both creates the parent issue in that repository and links it under the
+    issue of the other."""
     store = started(sync, isolated, TWO, tuple(TWO))
     sync.registered("bare", creating(under=None, into=NOTES))
     sync.registered("both", creating(into=NOTES, create_in=WORK))
@@ -216,6 +236,7 @@ def test_the_first_plan_shows_the_create_of_the_parent_issue_its_link_and_the_cr
         "A sync run would create 3 issues on GitHub and 0 issues locally.",
         "It would change 1 relation on GitHub and 0 relations locally.",
     ]
+    assert (plan["links"], lines[7:]) == ({"local": BOARD_PAGE, "github": None, "shown_too_many": 0}, ["To look at them first:", f"  on this machine  {BOARD_PAGE}"])
     assert steps_of(bare) == [("create-github", KEY, None, NOTES), ("create-github", "1-fold-accents", None, NOTES), ("create-github", "2-sort-by-date", None, NOTES)]
     assert steps_of(both) == [("create-github", KEY, None, NOTES), ("link", KEY, None, ABOVE), ("create-github", "1-fold-accents", None, WORK), ("create-github", "2-sort-by-date", None, WORK)]
     assert (plan["creates_left"], plan["open_items"], (sf.main(store), sync.github.holds())) == (0, [], before)
@@ -227,9 +248,11 @@ def test_the_first_sync_run_creates_the_parent_issue_from_the_project_and_writes
     is committed with the title before the request and the second with the address once GitHub answered; then the
     twin field of the project is written, by the maker of project set; and then the step is done and the pair of
     the project is committed with its sync base. A sync run whose standard input is no terminal prints the plan
-    and writes nothing. The next plan holds the pair and no step."""
+    and writes nothing. Rule 941: the parent issue is no issue of the board, so a plan that creates it alone gives
+    no page to look at first. The next plan holds the pair and no step."""
     store = started(sync, isolated, {}, ())
 
+    alone = planned(sync, tmp_path)
     unasked = run(sync, tmp_path)
     untouched = (sf.file_at(store, BOARD_FILE), sorted(sync.github.holds()["issues"]))
     found = report(sync, tmp_path)
@@ -237,6 +260,7 @@ def test_the_first_sync_run_creates_the_parent_issue_from_the_project_and_writes
 
     made = sync.github.state_of(MADE)
     assert (unasked.status, f"  create on GitHub  {KEY}  in {WORK}" in unasked.out.splitlines(), untouched) == (3, True, (board(twin=None), [ABOVE]))
+    assert (alone["links"], "To look at them first:" in unasked.out) == ({"local": None, "github": None, "shown_too_many": 0}, False)
     assert found["created"] == {"local": [], "github": [{"local": KEY, "github": MADE, "where": WORK}]}
     assert [one.body for one in sent(sync, 0, "create")] == [{"title": TITLE, "body": BRIEF, "labels": [], "assignees": []}]
     assert (made["title"], made["body"], made["state"], made["labels"], made["assignees"]) == (TITLE, BRIEF, "open", [], [])
@@ -313,6 +337,26 @@ def test_the_issue_of_a_closed_project_is_created_closed(sync, isolated, tmp_pat
     assert (sf.file_at(store, BOARD_FILE), found["status"], sync.github.sub_issues(ABOVE)) == (sf.project(TITLE, product=ONE, state="closed", text=BRIEF, twin=MADE), 0, [MADE])
 
 
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_the_issue_of_a_closed_project_is_closed_by_the_sync_run_that_finishes_its_create(sync, isolated, tmp_path, when):
+    """Rules 942 and 946: the pair of a project is merged by no attribute value mapping, also where a later sync
+    run finishes the create: a sync run that stopped once GitHub answered, before or after it wrote the twin
+    field, left the issue of a closed project open. The sync run that commits the pair gives it the sync base of
+    an open issue, so that its plan holds the write that closes the issue as completed, and makes it."""
+    store = started(sync, isolated, {}, (), project=board(twin=None, state="closed"))
+
+    killed = child(sync, tmp_path, FIELD_CUT.format(before=when == "before"), "gh", "sync", "run", "-y", NAME)
+    left = (sync.github.state_of(MADE)["state"], tp.pair_of(KEY))
+    found = report(sync, tmp_path)
+
+    made = sync.github.state_of(MADE)
+    assert (killed.returncode, left) == (KILLED, ("open", None))
+    assert [one.body for one in sent(sync, 0, "create", "update")] == [{"title": TITLE, "body": BRIEF, "labels": [], "assignees": []}, {"state": "closed", "state_reason": "completed"}]
+    assert (made["state"], made["state_reason"], base_of("state"), sent(sync, 0, "set-status")) == ("closed", "completed", Base("closed", "closed"), [])
+    assert sorted(of_project(found), key=str) == sorted([("state", "open", "closed"), ("parent", None, ABOVE)], key=str)
+    assert (twin_field(store), found["open_items"], found["status"]) == (MADE, [], 0)
+
+
 def test_a_sync_config_that_does_not_sync_text_creates_the_parent_issue_without_one(sync, isolated, tmp_path):
     """Rule 942: the text and the state of the new issue follow what the sync config syncs. One that syncs neither
     creates the issue of a closed project with the title alone, and leaves it open: no write follows the create,
@@ -329,6 +373,36 @@ def test_a_sync_config_that_does_not_sync_text_creates_the_parent_issue_without_
     held = tp.pair_of(KEY)
     assert held is not None and dict(held.base) == {"title": Base(TITLE, TITLE), SLOT: Base(ABOVE, ABOVE)}
     assert (of_project(found), of_project(again), [one.op for one in sent(sync, 0, LINK)], found["status"], again["status"]) == ([("parent", None, ABOVE)], [], [LINK], 0, 0)
+
+
+@pytest.mark.parametrize("text", [None, ""], ids=["no brief", "a brief of no text"])
+def test_a_project_with_an_empty_brief_gets_a_parent_issue_with_an_empty_text(sync, isolated, tmp_path, text):
+    """Rule 942: a project whose brief is empty gets its parent issue all the same, with an empty text where the
+    sync config syncs the text: the pair holds that both sides have none, and the next plan has nothing to write."""
+    store = started(sync, isolated, {}, (), project=board(twin=None, text=text))
+
+    found = report(sync, tmp_path)
+    again = planned(sync, tmp_path)
+
+    assert [one.body for one in sent(sync, 0, "create")] == [{"title": TITLE, "body": "", "labels": [], "assignees": []}]
+    assert (sync.github.state_of(MADE)["body"], base_of("text"), twin_field(store)) == ("", Base("", ""), MADE)
+    assert (found["created"]["github"], found["status"], again["steps"], again["open_items"]) == ([{"local": KEY, "github": MADE, "where": WORK}], 0, [], [])
+
+
+@pytest.mark.parametrize("more", ['[sync]\nsince = "2099-01-01"\n', '[project.coduck.filters]\nlabels = { any = ["nothing-has-this"] }\n'], ids=["since", "a local filter"])
+def test_neither_since_nor_a_filter_holds_for_the_create_of_the_parent_issue(sync, isolated, tmp_path, more):
+    """Rules 878 and 941: the pair of a project is in no sync set, so neither `since` nor a filter says anything of
+    it or of its create. A sync config whose `since` lies after the last change of the project, or whose local
+    filter passes no issue, plans the create of the parent issue and its link all the same, and a sync run makes
+    them; the issue of the board, which `since` or the filter leaves out, gets no twin."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), config=creating(more=more))
+
+    plan = planned(sync, tmp_path)
+    found = report(sync, tmp_path)
+
+    assert steps_of(plan) == [("create-github", KEY, None, WORK), ("link", KEY, None, ABOVE)]
+    assert (found["created"]["github"], of_project(found), found["status"]) == ([{"local": KEY, "github": MADE, "where": WORK}], [("parent", None, ABOVE)], 0)
+    assert (twin_field(store), sync.github.sub_issues(ABOVE), sorted(sync.github.holds()["issues"]), sf.file_at(store, "issues/1-fold-accents.md")) == (MADE, [MADE], [ABOVE, MADE], issue("Fold accents"))
 
 
 def test_the_parent_issue_counts_against_the_creates_of_an_hour(sync, isolated, tmp_path):
@@ -361,6 +435,37 @@ def test_a_watch_makes_neither_the_parent_issue_nor_its_link_before_a_sync_run_w
 
     assert (first, stopped.status, held_back) == ([3], tw.INTERRUPTED, ([ABOVE], None, [], []))
     assert ([one["local"] for one in found["created"]["github"]], twin_field(store), sync.github.sub_issues(ABOVE), found["status"]) == ([KEY, "1-fold-accents"], MADE, [MADE], 0)
+
+
+def test_a_create_of_the_parent_issue_that_github_refuses_holds_the_board_back_until_it_is_tried_again(sync, isolated, tmp_path):
+    """Rules 941 and 943: a create of the parent issue that GitHub refuses is a failure of the pair of the
+    project, which stays until coduck gh sync retry, as that of every create that GitHub refused. While it stays
+    the sync config has no parent issue to link a twin under: the sync run that met the refusal creates no twin of
+    the board, the plan after it holds no step, and the next sync run sends GitHub the request for its login and
+    nothing else. Once the user asked to try the create again, one sync run creates the parent issue, links it,
+    and creates the board under it."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    sync.github.refuse("create", 422, {"message": "Validation Failed"})
+
+    first = report(sync, tmp_path, status=(3,))
+    left = (sorted(sync.github.holds()["issues"]), twin_field(store), len(sent(sync, 0, "create")), [(local, kept_under) for local, kept_under, _, _ in kept_failures()])
+    waiting = planned(sync, tmp_path)
+    before = len(sync.github.requests())
+    stays = report(sync, tmp_path, status=(3,))
+    quiet = came(sync, before)
+    status = sync.run(tmp_path, "gh", "sync", "status", NAME)
+    retried = sf.outcome(sync.run(tmp_path, "gh", "sync", "retry", KEY))
+    found = report(sync, tmp_path)
+
+    item = {"kind": "failure", "local": KEY, "github": None, "attribute": None}
+    assert (first["created"]["github"], [(one["step"], one["local"], one["answer"]) for one in first["failures"]]) == ([], [("create-github", KEY, "GitHub answered 422: Validation Failed")])
+    assert left == ([ABOVE], None, 1, [(KEY, None)])
+    assert (waiting["steps"], [{key: one[key] for key in item} for one in waiting["open_items"]], waiting["links"]["local"]) == ([], [item], None)
+    assert (stays["created"]["github"], stays["failures"], [{key: one[key] for key in item} for one in stays["open_items"]], quiet) == ([], [], [item], [("user", None, 200)])
+    assert (status.status, [line.split()[:4] for line in status.out.splitlines()[1:2]]) == (3, [["F", KEY, "-", "-"]])
+    assert retried == (0, f"the next sync run tries again what failed for {KEY}\n", "")
+    assert ([one["local"] for one in found["created"]["github"]], of_project(found), twin_field(store)) == ([KEY, "1-fold-accents"], [("parent", None, ABOVE)], MADE)
+    assert (sync.github.sub_issues(ABOVE), sync.github.sub_issues(MADE), kept_failures(), found["open_items"], found["status"]) == ([MADE], [f"{WORK}#3"], [], [], 0)
 
 
 # ==== the link
@@ -451,7 +556,9 @@ def test_a_link_that_github_refuses_leaves_the_parent_issue_and_a_failure_that_s
 def test_a_new_parent_issue_that_has_another_parent_by_the_time_of_its_link_is_not_taken_from_it(sync, isolated, tmp_path):
     """Rules 875 and 945: the sync never takes an issue from another parent. Where a person linked the new parent
     issue under another issue before the sync made its link, as after a link that GitHub refused, the link that
-    is tried again fails in words that name that issue and the two ways out, and nothing is sent for it."""
+    is tried again fails in words that name that issue, the two ways out and the command that ends the failure
+    after either, and nothing is sent for it. The words hold: once the issue is unlinked there, the failure stays,
+    with no request sent, until coduck gh sync retry, and the sync run after it makes the link."""
     started(sync, isolated, {}, ())
     other = sync.github.issue(NOTES, "Another roadmap")
     sync.github.refuse(LINK, 200, LIMIT)
@@ -461,10 +568,54 @@ def test_a_new_parent_issue_that_has_another_parent_by_the_time_of_its_link_is_n
     before = len(sync.github.requests())
 
     found = report(sync, tmp_path, status=(3,))
+    refused = ([one.op for one in sent(sync, before, *LINKS)], sync.github.parent_of(MADE), kept_failures())
+    sync.github.unlink(MADE)
+    before = len(sync.github.requests())
+    stays = report(sync, tmp_path, status=(3,))
+    quiet = sent(sync, before, *LINKS)
+    sync.run(tmp_path, "gh", "sync", "retry", KEY, "parent")
+    mended = report(sync, tmp_path)
 
-    words = f"its twin is a sub-issue of {other} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {other} there, or register a sync config in the place of this one that names that issue, or none, as the one to create the parent issue under"
+    words = f"its twin is a sub-issue of {other} on GitHub, which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from {other} there, "
+    words += "or register a sync config in the place of this one that names that issue as the one to create the parent issue under, "
+    words += f"and after either have the link tried again with coduck gh sync retry {KEY} parent; a sync config in its place that names no issue to create the parent issue under ends this failure by itself"
     assert [(one["step"], one["local"], one["answer"]) for one in found["failures"]] == [("link", KEY, words)]
-    assert ([one.op for one in sent(sync, before, *LINKS)], sync.github.parent_of(MADE), kept_failures()) == ([ASK], other, [(KEY, SLOT, ABOVE, {"parent": other})])
+    assert refused == ([ASK], other, [(KEY, SLOT, ABOVE, {"parent": other})])
+    assert (stays["failures"], [(one["kind"], one["attribute"]) for one in stays["open_items"]], quiet) == ([], [("failure", "parent")], [])
+    assert (of_project(mended), sync.github.parent_of(MADE), kept_failures(), mended["status"]) == ([("parent", None, ABOVE)], ABOVE, [], 0)
+
+
+@pytest.mark.parametrize("what", ["gone", "moved", "gone, and the database holds it"])
+def test_a_link_under_an_issue_that_is_gone_or_moved_by_then_fails_in_words_that_say_so(sync, isolated, tmp_path, what):
+    """Rule 945: the link reads the issue to link under by its number first, whatever the database holds of it,
+    as where a product sync of its repository read it. One that was deleted or moved to another repository since
+    the sync config was registered fails the link in the words of the check that new makes of it, with no link
+    sent for the parent issue. The new issue stays the parent issue: the twin field is written and the board is
+    created under it. The failure is one of the sync attribute parent of the pair of the project, with which the
+    sync run ends with 3, and it stays, with no request sent, as every failure of that link does."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", product="2-notes")}, ("1-fold-accents",))
+    if what == "gone, and the database holds it":
+        sync.registered("work", gs.coduck_config(product=ONE, repo=WORK))
+        report(sync, tmp_path, name="work")
+    held = syncdb.Db().remote(ABOVE) is not None
+    if what == "moved":
+        there = sync.github.transfer(ABOVE, NOTES)
+        words = f"the issue {ABOVE}, under which the parent issue is created, moved to {there} on GitHub, and a sync config names it where it is: register one that names {there}"
+    else:
+        sync.github.delete(ABOVE)
+        words = f"the issue {ABOVE}, under which the parent issue is created, is gone: GitHub answered 410, the issue was deleted"
+
+    first = report(sync, tmp_path, status=(3,))
+    before = len(sync.github.requests())
+    stays = report(sync, tmp_path, status=(3,))
+
+    twin = f"{WORK}#3"
+    assert held == (what == "gone, and the database holds it")
+    assert first["created"]["github"] == [{"local": KEY, "github": MADE, "where": WORK}, {"local": "1-fold-accents", "github": twin, "where": WORK}]
+    assert first["failures"] == [{"local": KEY, "github": MADE, "attribute": "parent", "step": "link", "answer": words, "other": {"local": "2-roadmap" if held else None, "github": ABOVE}}]
+    assert [tp.variables(one) for one in sent(sync, 0, LINK)] == [{"parent": node(sync, MADE), "child": node(sync, twin)}]
+    assert (twin_field(store), sync.github.sub_issues(MADE), sync.github.parent_of(MADE), kept_failures(), base_of(SLOT)) == (MADE, [twin], None, [(KEY, SLOT, ABOVE, {"parent": None})], Base(None, None))
+    assert (stays["failures"], [(one["kind"], one["attribute"]) for one in stays["open_items"]], sent(sync, before, *LINKS)) == ([], [("failure", "parent")], [])
 
 
 # ==== a create that was cut off
@@ -582,16 +733,21 @@ def test_once_the_twin_names_the_issue_it_is_a_project_sync_with_a_parent_issue_
 def test_a_twin_field_set_by_hand_names_the_parent_issue_and_nothing_is_created_or_linked(sync, isolated, tmp_path):
     """Rule 940: a twin field that a person set to an issue names the parent issue of a sync config that creates
     one. new takes the sync config and names that issue as its side of GitHub, the plan takes the pair, and a
-    sync run creates no issue for the project and links nothing: who names the issue by hand hangs it by hand."""
+    sync run creates no issue for the project and links nothing: who names the issue by hand hangs it by hand.
+    Rule 948: list, which reads no state repository, promises no new issue meanwhile: until a sync run paired the
+    project, its words name the issue that the project names before the new issue that a sync run would create."""
     hub(sync)
     by_hand = sync.github.issue(WORK, TITLE, BRIEF)
     store = seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), project=board("1-fold-accents", twin=by_hand))
 
     registered = sync.run(tmp_path, "gh", "sync", "new", NAME, sync.written(NAME, creating()))
+    listed = [listed_side(sync, tmp_path)]
     found = report(sync, tmp_path)
+    listed.append(listed_side(sync, tmp_path))
 
     twin = f"{WORK}#3"
     assert (registered.status, registered.out.splitlines()[:3]) == (0, [f"registered sync config {NAME}: project {PROJECT} in default with {by_hand}", f"sync config {NAME}: 0 issues on GitHub and 1 local issue in its sync sets, 1 pair", f"  take the pair  {KEY}  {by_hand}"])
+    assert listed == [f"the issue that its project names, or else a new issue in {WORK} under {ABOVE}", by_hand]
     assert (found["edits"], found["created"]["github"], of_project(found)) == ([{"local": KEY, "github": by_hand}], [{"local": "1-fold-accents", "github": twin, "where": WORK}], [])
     assert (len(sent(sync, 0, "create")), sync.github.parent_of(by_hand), sync.github.sub_issues(by_hand), twin_field(store), base_of(SLOT), found["status"]) == (1, None, [twin], by_hand, None, 0)
 
@@ -602,12 +758,16 @@ def test_a_parent_issue_that_is_gone_or_moved_refuses_the_look_with_the_way_out(
     refuses a plan and a sync run, as that of every project sync with a parent issue does, in words that give the
     way out: for one that is gone, the command that empties the twin field of the project, after which the next
     sync run creates a new parent issue, and for one that moved, the command that names it where it is. No
-    parent issue is created by itself."""
-    store = started(sync, isolated, {}, ())
+    parent issue is created by itself. The sync run after the field was emptied drops the pair, creates the new
+    parent issue and links it, and its next round asks GitHub to link the twin of the board under it, as it puts
+    in every twin that is no sub-issue of the parent issue (rule 770). What GitHub answers that for a twin which
+    was a sub-issue of a deleted issue was not seen there, so the test holds the request and not its answer."""
+    on_board = {"1-fold-accents": issue("Fold accents")} if what == "gone" else {}
+    store = started(sync, isolated, on_board, tuple(on_board))
     report(sync, tmp_path)
     if what == "gone":
         sync.github.delete(MADE)
-        words = f"the parent issue {MADE} is gone: GitHub answered 410, the issue was deleted; coduck project unset {PROJECT} twin empties the twin field of the project, after which the next sync run creates a new parent issue and links the twins of the board under it"
+        words = f"the parent issue {MADE} is gone: GitHub answered 410, the issue was deleted; coduck project unset {PROJECT} twin empties the twin field of the project, after which the next sync run creates a new parent issue"
         way_out = ("project", "unset", PROJECT, "twin")
     else:
         there = sync.github.transfer(MADE, NOTES)
@@ -618,15 +778,84 @@ def test_a_parent_issue_that_is_gone_or_moved_refuses_the_look_with_the_way_out(
     refused = [sync.run(tmp_path, "gh", "sync", "plan", NAME), run(sync, tmp_path, "-y")]
     untouched = (sent(sync, before, "create", LINK), twin_field(store))
     mended = sync.run(tmp_path, *way_out)
-    found = report(sync, tmp_path)
+    plan = planned(sync, tmp_path)
+    found = report(sync, tmp_path, status=(0, 3) if what == "gone" else (0,))
 
     assert [sf.outcome(one) for one in refused] == [(1, "", f"coduck: {words}\n")] * 2
-    assert (untouched, mended.status, found["status"]) == (([], MADE), 0, 0)
+    assert (untouched, mended.status) == (([], MADE), 0)
     if what == "gone":
-        again = f"{WORK}#3"
+        twin, again = f"{WORK}#3", f"{WORK}#4"
+        assert steps_of(plan) == [("drop", KEY, MADE, None), ("create-github", KEY, None, WORK), ("link", KEY, None, ABOVE)]
         assert (found["created"]["github"], of_project(found), twin_field(store), sync.github.sub_issues(ABOVE)) == ([{"local": KEY, "github": again, "where": WORK}], [("parent", None, ABOVE)], again, [again])
+        assert [tp.variables(one) for one in sent(sync, before, LINK)] == [{"parent": node(sync, ABOVE), "child": node(sync, again)}, {"parent": node(sync, again), "child": node(sync, twin)}]
     else:
-        assert (found["created"]["github"], found["edits"], twin_field(store), sent(sync, before, "create", LINK)) == ([], [{"local": KEY, "github": there}], there, [])
+        assert (found["created"]["github"], found["edits"], twin_field(store), sent(sync, before, "create", LINK), found["status"]) == ([], [{"local": KEY, "github": there}], there, [], 0)
+
+
+def test_a_twin_field_that_names_a_github_project_once_the_project_was_paired_is_refused_with_the_issue_to_name_again(sync, isolated, tmp_path):
+    """Rule 940: a twin field that names a GitHub Project names no issue, and refuses every command of a sync
+    config that creates its parent issue, before GitHub is asked anything. Once a sync run paired the project
+    with an issue, the words name that issue as the parent issue of the sync config and give the command that
+    writes it into the field again, and not the one that empties the field, after which a sync run would create a
+    second parent issue. The sync run after that command creates nothing and links nothing."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    report(sync, tmp_path)
+    spec = "orgs/acme/projects/7"
+    sync.run(tmp_path, "project", "set", PROJECT, "twin", spec)
+    before = len(sync.github.requests())
+
+    refused = [sf.outcome(sync.run(tmp_path, "gh", "sync", "plan", NAME)), sf.outcome(run(sync, tmp_path, "-y")), new(sync, tmp_path, creating(under=None, into=NOTES), name="second")]
+    left = (sent(sync, before), twin_field(store))
+    mended = sync.run(tmp_path, "project", "set", PROJECT, "twin", MADE)
+    found = report(sync, tmp_path)
+
+    words = "coduck: the project {project} names {spec} as its twin, and the parent issue of the sync config {name} is {made}, which the GitHub sync last paired the project with, while a project has one counterpart on GitHub: "
+    words += "name that issue again with coduck project set {project} twin {made}, or retire the sync config that is not to sync the project, with coduck gh sync retire\n"
+    assert refused == [(1, "", words.format(project=PROJECT, spec=spec, name=name, made=MADE)) for name in (NAME, NAME, "second")]
+    assert (left, mended.status) == (([], spec), 0)
+    assert (found["created"]["github"], found["pushed"], found["edits"], found["status"]) == ([], [], [], 0)
+    assert (len(sent(sync, 0, "create")), [one.op for one in sent(sync, before, *LINKS)], twin_field(store), sync.github.sub_issues(ABOVE), sync.github.sub_issues(MADE)) == (2, [], MADE, [MADE], [f"{WORK}#3"])
+
+
+@pytest.mark.parametrize("change", ["emptied", "set to another issue", "written"])
+def test_a_twin_field_that_changed_since_the_command_started_holds_for_its_look(sync, isolated, tmp_path, change):
+    """Rule 940: a look reads the sync config with the issue that the twin field of the project names when the
+    look reads it, whatever issue the command took the sync config with when it started. A person who empties the
+    field, writes another issue into it, or writes one into an empty field, once a plan has started and before
+    it looks at both sides, gets the plan of a command that started after the change: the pair of the issue that
+    the field names no more is dropped, an emptied field has the parent issue created and linked, and an issue
+    that was written is taken as the parent issue."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    other = sync.github.issue(NOTES, TITLE, BRIEF)
+    if change != "written":
+        report(sync, tmp_path)
+    typed = ["project", "unset", PROJECT, "twin"] if change == "emptied" else ["project", "set", PROJECT, "twin", other]
+
+    ran = child(sync, tmp_path, MEANWHILE.format(typed=typed), "gh", "sync", "plan", "-j", NAME)
+    after = planned(sync, tmp_path)
+
+    assert (ran.returncode, ran.stderr, twin_field(store)) == (0, "", None if change == "emptied" else other)
+    assert json.loads(ran.stdout) == after
+    assert steps_of(after) == {
+        "emptied": [("drop", KEY, MADE, None), ("create-github", KEY, None, WORK), ("link", KEY, None, ABOVE)],
+        "set to another issue": [("drop", KEY, MADE, None), ("found", KEY, other, None), ("put-in", "1-fold-accents", f"{WORK}#3", other)],
+        "written": [("found", KEY, other, None), ("create-github", "1-fold-accents", None, WORK)],
+    }[change]
+
+
+def test_a_look_that_github_refuses_names_the_repository_of_new_twins_while_the_project_names_no_issue(sync, isolated, tmp_path):
+    """Rule 941: while the project names no issue, the side of GitHub of the sync config is an issue that is not
+    there yet, and a look reads nothing of GitHub but what it asks about the repository in which the sync config
+    creates twins. So a plan and a sync run that GitHub refuses name that repository as what gh cannot reach, and
+    nothing is written."""
+    store = started(sync, isolated, {}, (), config=creating(into=NOTES, create_in=WORK))
+    before = (sf.main(store), sync.github.holds())
+
+    sync.github.refuse("user", 403, "Resource not accessible by integration", times=2)
+    refused = [sync.run(tmp_path, "gh", "sync", "plan", NAME), run(sync, tmp_path, "-y")]
+
+    assert [sf.outcome(one) for one in refused] == [(1, "", f"coduck: gh cannot reach {WORK} on GitHub, which answered 403: Resource not accessible by integration\n")] * 2
+    assert (sf.main(store), sync.github.holds()) == before
 
 
 # ==== new
@@ -738,7 +967,7 @@ def test_new_checks_an_issue_that_the_twin_field_names_as_a_parent_issue_and_ref
     other = new(sync, tmp_path, creating())
 
     root = f"a new issue in {WORK} under {ABOVE}"
-    assert gone == (1, "", f"coduck: the parent issue {deleted} is gone: GitHub answered 410, the issue was deleted; coduck project unset {PROJECT} twin empties the twin field of the project, after which the next sync run creates a new parent issue and links the twins of the board under it\n")
+    assert gone == (1, "", f"coduck: the parent issue {deleted} is gone: GitHub answered 410, the issue was deleted; coduck project unset {PROJECT} twin empties the twin field of the project, after which the next sync run creates a new parent issue\n")
     words = f"the project {PROJECT} names {spec} as its twin, and the sync config {NAME} names {root}, while a project has one counterpart on GitHub: "
     words += f"empty the field with coduck project unset {PROJECT} twin, so that a sync run writes {root} into it, or retire the sync config that is not to sync the project, with coduck gh sync retire"
     assert other == (1, "", f"coduck: {words}\n")
@@ -749,10 +978,12 @@ def test_new_checks_an_issue_that_the_twin_field_names_as_a_parent_issue_and_ref
 
 
 def test_list_names_the_parent_issue_once_the_sync_created_it(sync, isolated, tmp_path):
-    """Rule 948: the line of the registration, list and list -j name the side of GitHub of a sync config that
-    creates its parent issue as the new issue that a sync run creates, with its repository and the issue it is
-    created under, and once the sync created it, as that issue. The report prints the create in the line of every
-    create, with the pair of the project, and the link among what was pushed."""
+    """Rule 948: list and list -j read no state repository, so they name the side of GitHub of a sync config
+    that creates its parent issue from the pairs cache: as the issue that a sync run paired its project with, and
+    while none did, in words that hold whatever the twin field of the project says: the issue that the project
+    names, or else the new issue that a sync run creates, with its repository and the issue it is created under.
+    The report prints the create in the line of every create, with the pair of the project, and the link among
+    what was pushed."""
     started(sync, isolated, {}, ())
     sync.registered("bare", creating(under=None, into=NOTES))
 
@@ -765,9 +996,9 @@ def test_list_names_the_parent_issue_once_the_sync_created_it(sync, isolated, tm
     ran = sync.run(tmp_path, "gh", "sync", "run", "-y", NAME)
     after = sides()
 
-    to_come = f"a new issue in {WORK} under {ABOVE}"
-    assert before[0] == [("bare", "project", PROJECT, f"a new issue in {NOTES}"), (NAME, "project", PROJECT, to_come)]
-    assert before[1] == [f"bare project sync project {PROJECT} in default a new issue in {NOTES} never run no open items", f"{NAME} project sync project {PROJECT} in default {to_come} never run no open items"]
+    to_come = f"the issue that its project names, or else a new issue in {WORK} under {ABOVE}"
+    assert before[0] == [("bare", "project", PROJECT, f"the issue that its project names, or else a new issue in {NOTES}"), (NAME, "project", PROJECT, to_come)]
+    assert before[1] == [f"bare project sync project {PROJECT} in default the issue that its project names, or else a new issue in {NOTES} never run no open items", f"{NAME} project sync project {PROJECT} in default {to_come} never run no open items"]
     assert (ran.status, ran.out.splitlines()[:3]) == (0, [f"sync run 1 of {NAME}", f"  created on GitHub  {KEY}  {MADE}  in {WORK}", f"  pushed             {KEY}  {MADE}  parent: none to {ABOVE}"])
     assert after[0] == [("bare", "project", PROJECT, MADE), (NAME, "project", PROJECT, MADE)]
     assert after[1][1].startswith(f"{NAME} project sync project {PROJECT} in default {MADE} last run ")
@@ -779,10 +1010,11 @@ def test_list_names_the_parent_issue_once_the_sync_created_it(sync, isolated, tm
 def test_a_product_sync_of_that_repository_gives_the_new_parent_issue_no_local_issue(sync, isolated, tmp_path):
     """Rules 669, 879 and 946: between the answer of GitHub and the write of the twin field, the open step of the
     create holds the new issue back from every other sync config: a product sync of its repository plans no local
-    issue for it, and a second sync config that creates the parent issue of the same project plans no create.
-    Once the field names the new issue, it is taken for every other sync config: the product sync counts it in no
-    set, and the second sync config takes it as its parent issue and creates nothing."""
-    started(sync, isolated, {}, ())
+    issue for it, and a second sync config that creates the parent issue of the same project plans no create,
+    neither of the parent issue nor, with no parent issue to link it under, of the twin that the issue of the
+    board lacks. Once the field names the new issue, it is taken for every other sync config: the product sync
+    counts it in no set, and the second sync config takes it as its parent issue and creates nothing."""
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents", product="2-notes")}, ("1-fold-accents",))
     sync.registered("work", gs.coduck_config(product=ONE, repo=WORK))
     sync.registered("second", creating(under=None, into=NOTES))
 
@@ -793,10 +1025,11 @@ def test_a_product_sync_of_that_repository_gives_the_new_parent_issue_no_local_i
     arrived = report(sync, tmp_path, name="work")
     second = report(sync, tmp_path, name="second")
 
-    assert (killed.returncode, steps_of(held_back[0], "create-local"), steps_of(held_back[1], "create-github")) == (KILLED, [("create-local", None, ABOVE, ONE)], [])
-    assert ([one["github"] for one in taken["sets"]["gh"]], [one["github"] for one in taken["sets"]["missing_local"]]) == ([ABOVE], [ABOVE])
+    twin = f"{WORK}#3"
+    assert (killed.returncode, steps_of(held_back[0], "create-local"), steps_of(held_back[1]), held_back[1]["sets"]["missing_remote"]) == (KILLED, [("create-local", None, ABOVE, ONE)], [], [{"local": "1-fold-accents"}])
+    assert ([one["github"] for one in taken["sets"]["gh"]], [one["github"] for one in taken["sets"]["missing_local"]]) == ([ABOVE, twin], [ABOVE])
     assert ([one["github"] for one in arrived["created"]["local"]], second["created"]["github"], of_project(second)) == ([ABOVE], [], [])
-    assert (len(sent(sync, 0, "create")), sync.github.parent_of(MADE), arrived["status"], second["status"]) == (1, ABOVE, 0, 0)
+    assert (len(sent(sync, 0, "create")), sync.github.parent_of(MADE), sync.github.sub_issues(MADE), arrived["status"], second["status"]) == (2, ABOVE, [twin], 0, 0)
 
 
 def test_a_sync_config_with_parent_and_one_that_creates_take_each_others_place(sync, isolated, tmp_path):
@@ -859,3 +1092,41 @@ def test_a_sync_config_that_creates_hands_the_link_it_did_not_make_to_the_one_th
     assert ([(one["kind"], one["attribute"]) for one in waits["open_items"]], quiet) == ([("failure", "parent")], [])
     assert (of_project(found), sync.github.parent_of(MADE), sync.github.sub_issues(ABOVE), found["status"]) == ([("parent", None, other)], other, [], 0)
     assert links_kept() == {"parent bare": Base(other, other)}
+
+
+def test_a_failure_of_the_link_that_is_handed_to_a_sync_config_which_names_no_issue_to_create_under_is_over(sync, isolated, tmp_path):
+    """Rule 949: a sync config that creates its parent issue under no issue has no link to make. Where it takes
+    the place of one whose link GitHub refused, it is handed that failure with what the pairs cache keeps of the
+    link, and the failure is over at its next look, by itself: its first sync run ends with 0, leaves no open
+    item, keeps no failure, and sends nothing for a link."""
+    started(sync, isolated, {}, ())
+    sync.github.refuse(LINK, 200, LIMIT)
+    report(sync, tmp_path, status=(3,))
+
+    sync.registered("bare", creating(under=None, into=WORK), "-r", NAME)
+    handed = (kept_failures(), base_of("parent bare"), base_of(SLOT))
+    before = len(sync.github.requests())
+    found = report(sync, tmp_path, name="bare")
+
+    assert handed == ([(KEY, "parent bare", ABOVE, {"parent": None})], Base(None, None), None)
+    assert (found["failures"], found["open_items"], found["pushed"], found["status"]) == ([], [], [], 0)
+    assert (kept_failures(), sent(sync, before, *LINKS), sync.github.parent_of(MADE), sync.run(tmp_path, "gh", "sync", "status", "bare").status) == ([], [], None, 0)
+
+
+def test_a_sync_config_that_takes_the_place_of_one_which_synced_the_children_is_handed_the_link_of_the_parent_issue_alone(sync, isolated, tmp_path):
+    """Rules 902 and 949: a sync config that syncs the children of an issue keeps the parent of each of its pairs
+    under the name by which it keeps the link of its parent issue. One that creates its parent issue and does not
+    sync the children is handed, of all that the one it replaces kept under that name, what the pair of its
+    project holds, the link of the parent issue: the parents of the other pairs stay under the name of the old
+    one, as for every sync config that does not sync the children, so that no later one takes them for its own."""
+    started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), config=creating(more='[sync]\nrelations = ["children"]\n'))
+    report(sync, tmp_path)
+
+    def parents_kept() -> dict[str, dict[str, Base]]:
+        return {pair.local: {name: base for name, base in pair.base.items() if name.startswith("parent ")} for pair in syncdb.Db().pairs("coduck:default")}
+
+    before = parents_kept()
+    sync.registered("next", creating(), "-r", NAME)
+
+    assert before == {KEY: {SLOT: Base(ABOVE, ABOVE)}, "1-fold-accents": {SLOT: Base(None, None)}}
+    assert parents_kept() == {KEY: {"parent next": Base(ABOVE, ABOVE)}, "1-fold-accents": {SLOT: Base(None, None)}}

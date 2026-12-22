@@ -163,10 +163,28 @@ def as_last_paired(db: syncdb.Db, store_key: str, config: Config) -> Config:
     return with_parent(config, next((pair.twin for pair in db.pairs(store_key) if pair.local == key), None))
 
 
+def listed_side(db: syncdb.Db, store_key: str, config: Config) -> str:
+    """Rule 948: the side of GitHub of a sync config as coduck gh sync list names it, which reads no state
+    repository: what `github_side` names, for a sync config that creates its parent issue with the issue that the
+    pairs cache pairs its project with (`as_last_paired`). While the pairs cache pairs the project with none, no
+    sync run has read what the twin field of the project names, which may be an issue that a person wrote there,
+    so the words say both: the issue that the project names, or else the new issue that a sync run creates."""
+    found = as_last_paired(db, store_key, config)
+    side = github_side(found)
+    return f"the issue that its project names, or else {side}" if syncplan.awaits_parent(found) else side
+
+
 # Rule 876: what a command is refused with where the twin field of a project names another thing than its sync config.
 ANOTHER_TWIN = (
     "the project {project} names {twin} as its twin, and the sync config {name} names {root}, while a project has one counterpart on GitHub: "
     "empty the field with coduck project unset {project} twin, so that a sync run writes {root} into it, or retire the sync config that is not to sync the project, with coduck gh sync retire{other}"
+)
+# Rule 940: the same for a sync config that creates its parent issue, once the pairs cache pairs its project with
+# an issue: an emptied field would have the next sync run create a second parent issue, so the way out names the
+# issue that is there.
+PAIRED_BEFORE = (
+    "the project {project} names {twin} as its twin, and the parent issue of the sync config {name} is {root}, which the GitHub sync last paired the project with, while a project has one counterpart on GitHub: "
+    "name that issue again with coduck project set {project} twin {root}, or retire the sync config that is not to sync the project, with coduck gh sync retire{other}"
 )
 
 
@@ -198,13 +216,19 @@ def record_of(config: Config, name: str, twin: str | None, db: syncdb.Db, store_
     parent issue names no issue, and the field names its parent issue: an empty field is left for the create,
     which writes it, a field that names an issue is left, whatever issue the sync config was read with, and one
     that names anything else, as a GitHub Project, refuses the command in the same words, with the new issue that
-    the sync config creates as what it names."""
+    the sync config creates as what it names; but once the pairs cache pairs the project with an issue
+    (`as_last_paired`), in words that name that issue and the command which writes it into the field again
+    (`PAIRED_BEFORE`), since a sync run after an emptied field would create a second parent issue."""
     if config.store != "coduck" or config.project is None:
         return False
+    words = ANOTHER_TWIN
     if config.create_parent_in is not None:
         if twin is None or issues.TWIN.fullmatch(twin):
             return False
-        root = github_side(with_parent(config, None))
+        paired = as_last_paired(db, store_key, config)
+        root = github_side(paired)
+        if paired.parent is not None:
+            words = PAIRED_BEFORE
     else:
         root = config.github_root
         if root is None:
@@ -215,7 +239,7 @@ def record_of(config: Config, name: str, twin: str | None, db: syncdb.Db, store_
             return False
     other = pairing(db, store_key, config.project, twin, name)
     named = "" if other is None else f" {other} for the one that pairs it with {twin}"
-    raise common.Refused(ANOTHER_TWIN.format(project=config.project, twin=twin, name=name, root=root, other=named))
+    raise common.Refused(words.format(project=config.project, twin=twin, name=name, root=root, other=named))
 
 
 def no_parent(parent: str, read: Read, config: Config | None = None) -> str:
@@ -227,7 +251,7 @@ def no_parent(parent: str, read: Read, config: Config | None = None) -> str:
     where it is. No sync run creates a second parent issue by itself."""
     created = config is not None and config.create_parent_in is not None
     if read.kind == "gone" and config is not None and created:
-        return f"the parent issue {parent} is gone: GitHub answered 410, the issue was deleted; coduck project unset {config.project} twin empties the twin field of the project, after which the next sync run creates a new parent issue and links the twins of the board under it"
+        return f"the parent issue {parent} is gone: GitHub answered 410, the issue was deleted; coduck project unset {config.project} twin empties the twin field of the project, after which the next sync run creates a new parent issue"
     if read.kind == "gone":
         return f"the parent issue {parent} is gone: GitHub answered 410, the issue was deleted, and the GitHub sync makes no parent issue"
     if read.kind == "moved" and config is not None and created:
@@ -923,8 +947,12 @@ THE_PARENT_ISSUE = "the parent issue"
 # Rule 890: what the failure of a link under the parent issue of a project sync names as the second way out.
 OFF_THE_BOARD = "take the local issue off the board"
 # Rule 945: what the failure of the link of a parent issue that the sync created names as the second way out,
-# where a person linked that issue under another one before the sync made its link.
-UNDER_THAT_ISSUE = "register a sync config in the place of this one that names that issue, or none, as the one to create the parent issue under"
+# where a person linked that issue under another one before the sync made its link, with what ends the failure
+# after either way: it stays until the user asks to try the link again, but for a sync config that names no issue.
+UNDER_THAT_ISSUE = (
+    "register a sync config in the place of this one that names that issue as the one to create the parent issue under, and after either have the link tried again with coduck gh sync retry {key} parent; "
+    "a sync config in its place that names no issue to create the parent issue under ends this failure by itself"
+)
 # Rule 905: what the last entry of an unlink says after what it found, where the twin was a sub-issue of another
 # issue than the parent that the step names, the one that the look read it under: GitHub changed since the look,
 # and the step failed.
@@ -1878,9 +1906,7 @@ def looked(sides: Sides) -> Look:
         if attribute == "comments":
             stays = key in threads and failure["local_form"] == next((message.id for message in threads[key].messages if message.comment is None), None)
         elif local is not None and local.values is not None and attribute is None:
-            # Rule 942: the parent issue is created by no attribute value mapping, as its pair is merged by none.
-            creating = {} if syncplan.is_project(key) else sides.checks.creating(config.create_repo, maps[config.create_repo])
-            stays = local.twin is None and same_shape(attribute, failure["local_form"], shapes(sending(config, local.values, creating)))
+            stays = local.twin is None and same_shape(attribute, failure["local_form"], shapes(sending(config, local.values, sides.checks.creating(config.create_repo, maps[config.create_repo]))))
         elif attribute == "projects":
             if local is not None and local.values is not None and local.twin is not None:
                 member = syncplan.member(config, remotes.get(local.twin))
@@ -3104,9 +3130,9 @@ class Run:
         GitHub refuses and that carried an assignee or a milestone drops what the database kept of them for the
         repository. Rule 942: the parent issue of a sync config that creates one is created so too, for the pair
         of its project: with the title of the project and its brief as the text where the sync config syncs it,
-        by no attribute value mapping, and as no sub-issue of anything."""
+        which are all that a project holds of what a create sends, and as no sub-issue of anything."""
         project = syncplan.is_project(local.key)
-        maps = {} if project else world.maps.get(repo, {})
+        maps = world.maps.get(repo, {})
         given = sending(self.config, local.values or {}, self.sides.checks.creating(repo, maps))
         began = time.time()
         step = Step("create-github", local.key, None, None, None, given if project or self.config.root != "project" else {**given, "projects": self.config.github_root}, repo, None)
@@ -3225,7 +3251,8 @@ class Run:
         does: that asks GitHub for the parent which the issue has now, sends the link where it has none, sends
         nothing where it has the named one, which the last entry of the step then says and no report lists (rule
         891), and is refused for an issue that has another parent, which the sync never takes it from. The issue
-        to link under is taken by its node id, as the database holds it or else read by its number. A step that
+        to link under is read by its number first, whatever the database holds of it: one that is gone, moved or
+        no issue by then fails the step in the words of `no_issue_above`, with no link sent. A step that
         is done is committed with the sync base it leaves, the named issue on both sides, under the name of the
         sync config (`syncplan.parent_key`), so that no later plan links again. A failure that goes away leaves
         the step open, for a later round, which takes it up, or for the next sync run, which ends it by asking
@@ -3244,13 +3271,13 @@ class Run:
             node = attempt(self.parent_node)
             self.above.pop(node, None)
             self.sent_for.discard(node)
-            held = self.db.remote(named)
-            read = None if held is not None else attempt(lambda: self.github.issue(named, None))
-            wrong = None if read is None else no_issue_above(named, replace(read, sub_issues=None))
+            read = attempt(lambda: self.github.issue(named, None))
+            # An issue that holds as many sub-issues as GitHub takes may hold this one already, so GitHub judges the count.
+            wrong = no_issue_above(named, replace(read, sub_issues=None))
             if wrong is not None:
                 raise common.Refused(wrong)
-            over = held["node_id"] if held is not None else None if read is None or read.issue is None else read.issue.node_id
-            found = attempt(lambda: self.set_child(str(node), True, (str(over), named), UNDER_THAT_ISSUE))
+            over = cast(Remote, read.issue).node_id
+            found = attempt(lambda: self.set_child(str(node), True, (over, named), UNDER_THAT_ISSUE.format(key=key)))
         except Passing as passing:
             self.db.note(step_id, "begun", passing.answer, run=run)
             self.unanswered[(key, step.step, PART_OF)] = (step_id, *said)

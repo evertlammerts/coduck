@@ -126,14 +126,17 @@ def list_arguments(sub: argparse.ArgumentParser) -> None:
 
 
 def entry_of(db: syncdb.Db, row: dict, config: Config | None) -> dict:
-    """Rule 722: one sync config as list -j gives it, its two sides null where its file cannot be read."""
+    """Rule 722: one sync config as list -j gives it, its two sides null where its file cannot be read. Rule 948:
+    the side of GitHub of a sync config that creates its parent issue is that issue once the pairs cache pairs
+    its project with one (`syncrun.as_last_paired`), and before that the new issue that a sync run creates, in
+    words; no state repository is read for it."""
     last = syncrun.last_run(db, row["name"])
     return {
         "name": row["name"],
         "kind": row["kind"],
         "store": row["store"],
         "local": None if config is None else config.glob if config.store == "files" else config.product if config.root == "product" else config.project,
-        "github": None if config is None else syncrun.github_side(config),
+        "github": None if config is None else syncrun.github_side(syncrun.as_last_paired(db, str(row["store_key"]), config)),
         "retired": row["retired"] is not None,
         "registered": row["registered"],
         "last_run": None if last is None else last["at"],

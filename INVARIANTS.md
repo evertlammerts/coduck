@@ -1066,10 +1066,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - The format of a sync config holds three more keys, and stays 1 (rules 938 to 940), so that a version before them
   refuses a file that holds one, by that key, when it is registered and each time it is read. The schema,
   `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold them, and
-  `Config` holds what they read as. A sync run acts on `create_with` and on `select`, as rules 938 and 939 say
-  below. No function of the plan, of a sync run or of a command reads a parent issue to create yet. `coduck gh sync
-  setup` asks for none of the three, and its test that builds every sync config of the tables expects to fail for
-  one that holds them (`NOT_ASKED_YET`).
+  `Config` holds what they read as. A sync run acts on all three: on `create_with` and on `select` as rules 938 and
+  939 say below, and on a parent issue to create by creating it (rules 941 to 949, under "A project sync can
+  create its parent issue" below). `coduck gh sync setup` asks for none of the three, and its test that builds
+  every sync config of the tables expects to fail for one that holds them (`NOT_ASKED_YET`).
   Rule 938: each of the six sides, `github`, `coduck` and `files` of a product sync and of a project sync, can hold
   `create_with`, a table with `labels` alone (`$defs/create-with`, `syncconfig.CREATE_WITH`), a list that `values`
   checks; `[sync]` cannot. Beyond the schema, after the checks of the mappings and before those of the paths
@@ -1195,7 +1195,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   retry` takes the issue and its choice waits. The sync config that selects the issue later
   judges the failure as one it kept itself: it stays while what would be sent is what was sent, and a try again
   that waits has the twin created. The failure of a local issue that cannot be read is left to none, and stays
-  no more, as before.
+  no more, as before. The pair of a project is no issue and in no local sync set (rule 878), so the rule does not
+  hold for it: the failure of the create of a parent issue that the sync creates (rule 941), and a try again of
+  it, are of the sync config that pairs the project under every value of `select`.
   `coduck gh sync new` checks `select` against no other sync config of the store: sync configs have no order
   (rule 666), and two that select on different sides give no issue two counterparts, since a local issue without
   a twin is in the local sync set of the one that selects it alone, an issue that came in holds its twin from the
@@ -1222,15 +1224,35 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `create_in`, or else that repository. With `[project.files]` it is refused as `parent` is, with the first of
   its keys (`syncconfig.a_parent_is_of_coduck`). `Config.pairs_with_issue` is the one property that says whether a
   sync config pairs its project with an issue, true for `parent` and for a parent issue to create: what must know
-  that before a store is read is to ask it there. Nothing asks it yet, and `Config.github_root` of a sync config
-  that names a parent issue to create is None: it is registered with nothing on GitHub, and the line of its
-  registration and `coduck gh sync list` print `None` for that side. Such a sync config is not one that does
-  nothing: no issue on GitHub is in its sync set, since none is in a project named None
-  (`syncplan.selected_on_github`), while the board of its project is in the local one as for every project sync,
-  so its plan holds a create on GitHub for each of those issues, in `Config.create_repo`. A sync run makes the
-  first of them, writes its twin field and then fails in `Run.joined`, which puts a new twin into `github_root`:
-  `syncgithub.project` raises a `ValueError` for the name None, which no command catches, and each sync run after
-  it fails there too. No such sync config is to be registered while no module acts on the keys.
+  that before a store is read asks it there, as `syncplan.own_project`, `CoduckStore.project_local`,
+  `syncrun.own_pairs`, `paired_projects`, `holding` and `differences` do, and never whether `parent` is set.
+  The file of a sync config that names a parent issue to create names no issue, so its parent issue is the issue that
+  the twin field of its project names, and `Config.github_root` is None while that field names none.
+  `syncrun.with_parent` is the one reading: it gives such a sync config the issue of the field as `Config.parent`, and
+  none for a field that is empty or names no issue, and gives every other sync config as it is. Every command reads the
+  sync config so: `at_home` for a plan, a sync run and a turn of a watch; `registration` for the checks of `new`;
+  `holding`, with the twin of the project as the store read it, for `coduck gh sync list ISSUE`; `pairing` for the
+  refusal of rule 876, since such a sync config pairs its project with whatever issue the field names; `looked` at every
+  look, with the field as it reads it then, from where the command holds the sync config so (`Sides.read_with`), so that
+  a field which was written or emptied since the command started holds; and `as_last_paired` for `coduck gh sync list`,
+  which reads no state repository, with the issue that the pairs cache pairs the project with. From there the sync
+  config is a project sync with a parent issue, and rules 873 to 895 hold with no second code path: the functions of
+  those rules, which act on a parent issue that is there, read `Config.parent` and `Config.github_root` alone and never
+  `create_parent_in` or `create_parent_under`. The functions that read those two are the ones that decide which issue
+  the parent issue is, or what to do and to say while there is none: `with_parent`, `as_last_paired`, `record_of`,
+  `no_parent`, `registration`, `handed_over`, `github_side` for its words, `CoduckStore.twin_of_project`,
+  `syncplan.parent_steps`, `syncplan.awaits_link` and `syncplan.awaits_parent`; and `listed_side`, `read_side`,
+  `syncplan.create_steps`, `syncplan.membership` and `Run.carry` ask `awaits_parent` whether there is none. Add a
+  function that must know of the key to that list, and keep the key out of every other.
+  `CoduckStore.twin_of_project` gives
+  the project of such a sync config the twin that its field names and nothing else, whatever issue the sync config was
+  read with. `record_of` writes no field for it: it takes an empty field, which the create of the parent issue writes,
+  and a field that names an issue, whoever wrote it, so that a field set by hand names the parent issue and nothing is
+  created or linked; and it refuses a field that names anything else, as a GitHub Project, in `ANOTHER_TWIN`, with the
+  words of `github_side` for what the sync config names. Once the pairs cache pairs the project with an issue, that
+  refusal is `PAIRED_BEFORE`, which names the issue and `coduck project set PROJECT twin ADDRESS` in the place of the
+  command that empties the field: a sync run after an emptied field creates a new parent issue, and no refusal sends
+  the user there while one is paired.
 - One sync attribute of one pair is merged by `syncvalues.merge`, a function of its own values alone (rules 643 to
   653): the local value, the value on GitHub and the sync base. The base keeps both halves (`Base`), the value each
   side held when the two were last equal, and each side is compared with its own half, so nothing is ever translated
@@ -1788,7 +1810,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   not settle, and what does (`syncrun.NOT_BY_TAKE`). The line with which `status` says how a failure is settled
   (`synccommands.SETTLES`) holds for both kinds of failure: the cause is taken away, after which the link of a twin
   that is a sub-issue of another issue is tried again by itself (rules 890 and 906), and every other failure after
-  `retry`. A take and a retry of one sync
+  `retry`; it names the one link under another issue that is among those others, the link of a parent issue that the
+  sync created (rule 945). A take and a retry of one sync
   attribute are two rows, and a sync run that carried one out takes out that one alone (`Db.drop_waiting` with its
   kind): the write that failed may be the write of the choice. A look reads a choice into its World, where the merge
   reads it only where it would leave the open item. The sync run takes it out of `waiting` in the transaction that
@@ -1954,7 +1977,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - A project sync names one of two things on GitHub (rule 873): a GitHub Project, `project.github.project`, or a
   parent issue, `project.github.parent`, an issue as `OWNER/NAME#N` (`syncconfig.PARENT`), whose direct sub-issues
   are the board of the project. The schema and the checks by hand take exactly one of the two, or the parent issue
-  to create of rule 940, which no module acts on yet; with `project`,
+  to create of rule 940, which a sync run creates (rules 941 to 949) and which is the parent issue from then on;
+  with `project`,
   `create_in` stays required, which the schema says with `if` and `then` and `syncconfig.table` with `with_it`, so
   that the two name the same key, and with `parent` it may be left out and is the repository of the parent issue
   (`Config.create_repo`). A parent issue with `[project.files]` is refused beyond the schema, with the key
@@ -2176,6 +2200,119 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   are equal and has nothing to settle; the line it then prints says each thing that was written, the text and that
   the project is closed, and no other. The repository of the issue is where a new issue is created, and the sync
   config leaves `create_in` out until line 4 of the summary names a repository.
+- A project sync can create its parent issue (rules 941 to 949; rule 940 holds its format and which issue is its parent
+  issue). While the twin field of its project names no issue, `syncplan.awaits_parent`, the sync config is rooted in
+  nothing on GitHub: `Config.github_root` is None, no issue on GitHub is in its sync set, a look reads no parent issue
+  and no list of sub-issues, and the World holds the project as a local issue with no twin, under the key
+  `project:NAME`. The first sync run then creates the issue from the project, links it, and creates the board under it,
+  in one round, and writes the field, after which the sync config is read with that issue as its parent issue.
+  `tests/oracle/test_gh_sync_created_parent.py` holds all of it against the stand-in for GitHub; no sync run of it was
+  made against GitHub.
+  Rule 941: `syncplan.parent_steps` gives the plan `create-github` for `project:NAME`, in `Config.create_parent_in`,
+  and, where the sync config names `create_parent_under`, the step `link` after it, with `parent` as its sync attribute,
+  no twin, and that issue as the value after and in `where`. They stand after the edits of the pairs cache and before
+  every other create (`syncplan.create_steps`): a sync run drops the pair of a field that was emptied before it creates,
+  and the create of the parent issue is the first that the cap of rule 750 counts, so that with none allowed neither it
+  nor its link nor a twin of the board is planned and `creates_left` holds them all. The board gets twins only in a plan
+  that holds the create of the parent issue, since without a parent issue `Run.joined` has nothing to link a twin under;
+  and `syncplan.membership` merges nothing meanwhile, so an issue of the board that has a twin already gets no step in
+  that plan and is linked by the next look, as rule 770 has it. The project gets no create while an open step names it
+  (rule 669), as that of another sync config which creates the parent issue of the same project, and while a failure of
+  its create stays. A plan that creates the parent issue alone has no local link (`syncrun.links_of`), and what a
+  refusal of such a look names is the repository in which the sync config creates twins (`syncrun.read_side`). The plan
+  holds no `pair-project`. `select` says nothing of these steps: the pair of a project is in no sync set (rule 878),
+  and `select` governs the issues of the board that have no counterpart alone (rule 939), so under `github` the plan
+  holds the create and the link with no create of the board and counts the issues of the board without a twin, and
+  under `local` a sub-issue that a person adds under the new issue gets no local issue and is counted.
+  Rule 942: the create goes as every create does (rules 739 and 740), through `Run.create_twin` and `Run.commit`:
+  `sending` gives the title of the project and its brief where `text` is synced, which are all that a project holds of
+  what a create sends, so that no attribute value mapping says anything of it and no code keeps one from it, and the
+  labels of `create_with` of the side of GitHub (rule 938), as to every issue that the sync creates there, in the one
+  request of the create; the pair of the project keeps no labels, so they are out of its merge as well; the
+  first entry of the step holds no `projects`; then `answered` with the address; then the field, written by the maker of
+  `project set` (`CoduckStore.pair_project`); then, in one transaction, `done` and the pair with its sync base. The new
+  issue is merged as the twin of a project (`Run.as_twin`), by no attribute value mapping, which `Run.commit` is the one
+  place to say, for the sync run that creates the issue and for one that finishes the create of an earlier one
+  (`Run.adopt`) alike: the state of a project is one of two words that no row of states holds. So the issue of a closed
+  project, which GitHub made open, is
+  closed as completed by a `write-github` of its own in that sync run, from a sync base of an open issue (rule 696), and
+  by the next plan where the sync run stopped first; the database keeps the issue as the issue it is; and `Run.joined`
+  is not called for it, since the parent issue is put into no project. Its text and its state follow what the sync
+  config syncs. `Run.allowed` holds the create back from a watch before a sync run was agreed to (rule 785), and with it
+  the `link` that names no twin yet.
+  Rule 943: from that create on, in the same round, the sync run reads its sync config with the new issue as its parent
+  issue: `Run.commit` says so to `Sides.read_with`, with the node id of the issue, and `Run.config` is the sync config
+  of `Sides` and never a copy, so that `Run.joined` links each twin of the board that the sync run creates next under
+  the new issue, and `Sides.link` keeps those links for the looks that follow. `Run.carry` creates a twin of the board
+  only while the sync config has a parent issue: none where the create of the parent issue failed or stayed without an
+  answer.
+  Rule 944: the link is a step of its own, `Run.hang`, which `Run.carry` takes right after the create, once the pair is
+  committed. It goes through `Run.set_child`, as every link (rule 875): it asks for the parent that the new issue has,
+  sends `addSubIssue` where it has none, and nothing where it has the named issue, which the last entry then says and no
+  report lists (rule 891). The issue to link under is read by its number first, whatever the database holds of it, and
+  linked under by the node id of that answer. The pairs cache keeps for the pair, under
+  `syncplan.parent_key(NAME)`, whether the link is made: `Base(None, None)` from `Run.commit` on, and the named issue
+  on both sides once the step is done (`Run.settled`).
+  `syncplan.awaits_link` is the one judgement of both the plan and the look: only a pair that holds no parent on both
+  sides there, of a sync config that names an issue to create under, is linked. So a parent issue that a person unlinked
+  or moved later is left where it is, and so is one that the sync did not create, whose pair holds nothing under that
+  name. The pair of a project is no pair of `syncplan.kin_pairs`, so that name is free of the sync base of rule 902 for
+  it, `Run.relate` takes no such step, and the link is none of the relations of rule 901.
+  Rule 945: a link that fails for good leaves the created issue as the parent issue, with the field written and the
+  board synced under it: one that GitHub refused, whose words the step holds (rule 924), one whose issue to link under
+  is gone, moved or no issue by then (`syncrun.no_issue_above`, by the read that `Run.hang` makes of it before every
+  link, with no link sent; how many sub-issues it holds is not judged there, since an issue that is full may hold the
+  new one already, and GitHub refuses a link under one that is full), and one of a new issue that has another parent by
+  then, which the sync never takes it from (`UNDER_THAT_ISSUE` is its second way out, and names the `retry` that ends
+  the failure after either way, and that a sync config which names no issue ends it by itself). It is a failure of
+  `parent` of `project:NAME`, kept under `parent_key(NAME)` with the issue named and the parent that the step found.
+  `looked` keeps it while the link is still to be made (`awaits_link`), whatever either side holds, until `coduck gh
+  sync retry project:NAME parent`, and the plan holds no link while it stays: a read of the parent issue that is
+  answered as not modified names no parent, so a look cannot tell for nothing that a person made the link meanwhile,
+  and the step that is tried again finds it made. No check is made of a link across two repositories or two owners, nor of the levels of
+  sub-issues: where GitHub refuses, it is this failure. The line that `coduck gh sync status` prints for a failure
+  (`synccommands.SETTLES`) says that the link of a twin under another issue is tried again by itself, and that this
+  link is not: it waits for `coduck gh sync retry project:NAME parent`.
+  Rule 946: nothing is created twice, by the means that every create has. `Run.finish_creates` finishes an open create
+  of the project as that of an issue: one in doubt is looked up among the issues that the login created in the
+  repository of the step since, by the title of the project, and one that was answered is given its field, through
+  `pair_project`, and its pair (`Run.adopt`, `Run.commit`), with the link still to be made. A create in doubt ends the
+  creates and the rounds of its sync run, the link and the board among them. An open `link` of the project is ended by
+  `Run.hung`, which `Run.close_writes` calls once both sides are read: it asks for the parent that the issue has,
+  commits the step as done where that is the named issue, with an entry of this sync run, whose report lists it, and
+  else ends it as one that never happened, after which the plan links again. The link asks first, so ending it so is
+  safe also where the parent could not be asked for. Between the answer of GitHub and the write of the field, the open
+  step holds the new issue back from every other sync config (`World.held`), and once the field names it, rule 879 does.
+  Rule 947: `new` creates nothing. `registration` reads the sync config with the issue of the field, which it then
+  checks as `parent` is checked. While the field is empty it reads the issue of `create_parent_under` by its number and
+  refuses one that is none, in the words of `no_parent` for the issue under which the parent issue is created, and one
+  that holds `syncrun.SUB_ISSUES` sub-issues, the most GitHub takes, by the count in that answer
+  (`syncgithub.Read.sub_issues`, `no_issue_above`); and it holds the login to `writable` in the repository in which the
+  parent issue is created and in that of the issue to create it under. `Registration.public` says so of those two
+  repositories as well as of the one for a new twin, and `Registration.open_to_all` holds the words of the refusal
+  without `-y` for the first public one of them. Each request is sent once (rule 893).
+  Rule 948: `syncrun.github_side` names a sync config that is read with no parent issue as `a new issue in OWNER/NAME
+  under OWNER/NAME#N`, without the last three words where it names no issue to create under: in the line of the
+  registration, which reads the field, and in `ANOTHER_TWIN`. `coduck gh sync list` reads no state repository and so not
+  the field: `syncrun.listed_side` names the issue that the pairs cache pairs the project with (`as_last_paired`), and
+  while it pairs it with none, `the issue that its project names, or else` and those words, since a field that a person
+  set names an issue which no sync run has paired yet, and a line that promised a new issue there would be untrue.
+  `no_parent` gives a sync config that creates its parent
+  issue the way out in the words of the refusal: for an issue that is gone, `coduck project unset PROJECT twin`, after
+  which the next sync run creates a new parent issue, and for one that moved, `coduck project set PROJECT twin ADDRESS`;
+  a sync config with `parent` keeps its words. No sync run creates a second parent issue by itself, and none follows a
+  transfer. The words for an issue that is gone promise the new parent issue and nothing of the board: the sync run
+  after the field was emptied plans `put-in` for each twin of the board in its next round, as for every twin that is no
+  sub-issue of the parent issue (rule 770), and what GitHub answers that for a twin which was a sub-issue of a deleted
+  issue was not seen; the stand-in refuses it, which no test holds.
+  Rule 949: with `-r OLD` of `coduck gh sync new`, `handed_over` hands a sync config that creates its parent issue
+  what OLD kept under `parent_key(OLD)` for the pair of its project alone, the sync base and the failure (`renamed` with `only`), so that a
+  link which was not made is made under the issue that the new one names, once the user asked to try it again where it
+  had failed, and one that was made is not made again. One that takes the place of a sync config with `parent` is handed
+  nothing, takes the issue of the field, and creates and links nothing; back, rule 876 takes a sync config with `parent`
+  that names the issue of the field and refuses one that names another. A failure handed to a sync config that names no
+  issue to create under is over at its next look. Add what else is kept of the link under that name, with its judgement
+  in `awaits_link`.
 - A command sends the request of a check of a registration once (rule 893). The checks of `new` (`syncrun.registration`)
   read one thing each by its name: the login, a repository, a parent issue by its number, the issue statuses of a
   repository and a GitHub Project (`syncgithub.names_one_thing`). They are made through a `syncgithub.Remembered`, a

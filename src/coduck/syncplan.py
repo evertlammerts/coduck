@@ -96,6 +96,15 @@ choices of the user, the failures that stay and what the open steps of other syn
   twin field of the project, where the World says that the field is empty (`World.record`). The issue that a
   project is paired with is taken for every other sync config of the store too (`World.projects`): it is in none
   of their sets, gets no local issue, and a local issue that names it is named twice with the project.
+- A parent issue to create (`parent_steps`, rules 940 to 944). A sync config can name, in the place of a parent
+  issue, one that the sync creates, and its parent issue is then the issue that the twin field of its project
+  names: the World holds the sync config with that issue as `parent`, and everything above holds for it. While the
+  field names no issue (`awaits_parent`), the sync config is rooted in nothing on GitHub: the World holds the
+  project with no twin, no issue on GitHub is in its sync set, and no step of the project is planned. The plan
+  then holds, as the first of its creates, `create-github` for the pair of the project, where the sync config
+  names an issue to create it under the `link` of that pair after it, and then the creates of the board, which a
+  sync run links under the new issue. Once the field names the issue, the link that was not made is the one step
+  of this kind (`awaits_link`).
 - The open items, each a dict of `kind`, `local`, `github`, `attribute` and `since`, which is None here: a
   `conflict`, a merged text that `waits`, a `failure` that stays, a twin that is `gone`, a paired file that is a
   `not-issue-file`, and a twin that is `named-twice`.
@@ -117,7 +126,9 @@ file, with the path it is moved to in `where`, which for a file that the pairs c
 the sync config with its `{number}` and `{slug}`, which the sync run fills in as for a new file; `link` and `unlink`
 the local issue, its twin, the sync attribute `parent`, the parent that the twin has in `before` and the one it is to
 have in `after`, each an issue on GitHub by its address or none, and in `where` the issue it is linked under or
-unlinked from; `add-child` and `remove-child` the same for the local issue, each parent a local issue by its key;
+unlinked from, and the `link` of a parent issue that the sync creates the same for the pair of the project, with no
+twin while the plan creates that issue; `add-child` and `remove-child` the same for the local issue, each parent a
+local issue by its key;
 `block` and `unblock` the local issue, its twin, the sync attribute `blocked-by`, the one blocker that the step adds
 in `after` or the one that it removes in `before`, an issue on GitHub by its address, that blocker in `where`, and
 in `base` the two issues of the blocker, its local issue and its twin, which the sync base of the pair gains or
@@ -455,8 +466,26 @@ def is_project(key: str | None) -> bool:
 
 def own_project(config: Config, key: str) -> bool:
     """Rule 878: whether a local key is that of the pair of the project of the sync config with its parent issue,
-    which a sync run of that sync config always merges."""
-    return config.parent is not None and config.project is not None and key == project_key(config.project)
+    which a sync run of that sync config always merges. Rule 940: so is that of a sync config that creates its
+    parent issue, also while its project names no issue yet (`Config.pairs_with_issue`)."""
+    return config.pairs_with_issue and config.project is not None and key == project_key(config.project)
+
+
+def awaits_parent(config: Config) -> bool:
+    """Rule 941: whether a sync config creates its parent issue and has none yet, since the twin field of its
+    project names no issue: its side of GitHub is rooted in nothing, so no issue on GitHub is in its sync set, no
+    step of the project is planned, and the twins of the board are created only in a plan that creates the parent
+    issue first."""
+    return config.create_parent_in is not None and config.parent is None
+
+
+def awaits_link(config: Config, name: str, pair: Cached | None) -> bool:
+    """Rule 944: whether the parent issue that the sync config NAME created is still to be linked under the issue
+    that the sync config names: it names one, and the pair of its project holds, under the name of the sync config
+    (`parent_key`), that the issue has no parent on either side, as the create of the issue leaves it. A pair that
+    holds nothing under that name is that of an issue which the sync did not create, and one that holds an issue
+    there was linked: neither is linked, whatever parent the issue has now."""
+    return config.create_parent_under is not None and pair is not None and pair.base.get(parent_key(name)) == Base(None, None)
 
 
 def another_project(config: Config, key: str | None) -> bool:
@@ -717,24 +746,62 @@ def since_of(config: Config) -> float | None:
     return None if config.since is None else datetime.datetime.combine(config.since, datetime.time(), datetime.UTC).timestamp()
 
 
-def create_steps(world: World, found: Sets) -> tuple[tuple[Step, ...], int]:
+def parent_steps(world: World, reading: Reading) -> tuple[Step, ...]:
+    """Rules 941 and 944: the steps of the parent issue of a sync config that creates one, which stand before
+    every other create; none for any other sync config. While the twin field of the project names no issue
+    (`awaits_parent`): `create-github` for the pair of the project, in the repository in which the parent issue is
+    created, and after it, where the sync config names an issue to create it under, `link`, with the sync
+    attribute `parent`, no twin yet, and that issue as the value after and in `where`. The project gets no create
+    while an open step names it, as that of another sync config which creates the parent issue of the same project
+    (rule 669), while the World holds a failure of its create that stays, and where its file cannot be read. Once
+    the field names an issue, the one step left is the link that was not made (`awaits_link`), for the parent
+    issue at the address it has now: where the sync run that created the issue stopped before its link, and once
+    the user asked to try a link again that GitHub refused, whose failure keeps it out of the plan while it stays
+    (rule 945). The sync base that the link leaves holds the issue on both sides."""
+    config = world.config
+    if config.create_parent_in is None or config.project is None:
+        return ()
+    key, above = project_key(config.project), config.create_parent_under
+    local = next((local for local in world.locals if local.key == key), None)
+    if local is None:
+        return ()
+    if awaits_parent(config):
+        if local.twin is not None or key in world.held or (key, None) in world.failed:
+            return ()
+        create = Step("create-github", key, None, None, None, None, config.create_parent_in, None)
+        return (create,) if above is None else (create, Step("link", key, None, PART_OF, None, above, above, Base(above, above)))
+    if above is None or local.twin is None or (key, PART_OF) in world.failed or not awaits_link(config, world.name, reading.known.get(key)):
+        return ()
+    return (Step("link", key, place(world, local.twin), PART_OF, None, above, above, Base(above, above)),)
+
+
+def create_steps(world: World, found: Sets, of_parent: tuple[Step, ...] = ()) -> tuple[tuple[Step, ...], int]:
     """Rules 662, 665 and 669: the creates, and how many creates on GitHub are left for a later sync run. Every
     local issue of MISSING_REMOTE gets a twin in the repository the sync config creates in, and every issue of
     MISSING_LOCAL a local issue, but for one that was last changed before `since`, one that an open step of another
     sync config names, and a local issue of which the World holds a failure that stays, as a create that GitHub
-    refused. The twins are created in the order of the local keys, as many as the World allows."""
+    refused. The twins are created in the order of the local keys, as many as the World allows. Rule 941:
+    `of_parent` holds the steps of the parent issue of a sync config that creates one (`parent_steps`), which
+    stand before the others: the create of the parent issue is the first of the creates and one of those that the
+    World allows, so that with none allowed neither it nor its link is planned, and it is left for a later sync
+    run with the twins of the board. While such a sync config has no parent issue (`awaits_parent`), the board
+    gets its twins only in a plan that holds the create of the parent issue, under which the sync run links each
+    twin that it creates."""
     config, since = world.config, since_of(world.config)
     changed = {local.key: local.changed for local in world.locals}
     updated = {remote.address: remote.updated for remote in world.remotes.values()}
     failed = {key for key, _ in world.failed}
-    twins = [key for key in found.missing_remote if key not in world.held and key not in failed and (since is None or changed[key] >= since)]
+    first = [step.local for step in of_parent if step.step == "create-github"]
+    waits = awaits_parent(config) and not first
+    twins = [] if waits else [key for key in found.missing_remote if key not in world.held and key not in failed and (since is None or changed[key] >= since)]
     issues = [address for address in found.missing_local if address not in world.held and (since is None or common.seconds(updated[address]) >= since)]
-    allowed = twins[: max(world.creates_allowed, 0)]
+    allowed = [*first, *twins][: max(world.creates_allowed, 0)]
     where = config.create_path if config.store == "files" else config.create_product or config.product
     return (
-        *(Step("create-github", key, None, None, None, None, config.create_repo, None) for key in allowed),
+        *(of_parent if not first or allowed else ()),
+        *(Step("create-github", key, None, None, None, None, config.create_repo, None) for key in allowed[len(first) :]),
         *(Step("create-local", None, address, None, None, None, where, None) for address in issues),
-    ), len(twins) - len(allowed)
+    ), len(first) + len(twins) - len(allowed)
 
 
 def pairs_of(world: World, reading: Reading, keys: Iterable[str]) -> list[Pair]:
@@ -826,7 +893,9 @@ def membership(world: World, reading: Reading, found: Sets) -> dict[str, Merged]
     for the first time, with one issue in and the other out, is put in on the side that is out (rule 770). A merge
     that writes nothing can still move the sync base: where both are in and the sync base does not say so, and for
     a pair of the pairs cache that is in no sync set because both of its issues left the project, so that an issue
-    put back later is put back on the other side too. A product sync merges no `projects` (rule 768), and neither
+    put back later is put back on the other side too. Rule 941: a sync config that creates its parent issue and
+    has none yet merges none either, since there is no issue to link a twin under: once the issue is created, the
+    next look merges the board. A product sync merges no `projects` (rule 768), and neither
     does a project sync that leaves it out of what it syncs (rule 769). A pair whose step failed for good is left
     out until the sync run tries it again. The pairs cache keeps this sync base under the two projects of the sync
     config (`projects_key`), apart from that of every other project sync of the local issue store.
@@ -839,7 +908,7 @@ def membership(world: World, reading: Reading, found: Sets) -> dict[str, Merged]
     nothing but the sync base of a pair whose local issue left too. A pair in no sync set whose sync base says
     nothing of `projects`, or that both were out, is not merged, so that nothing is taken on that was not in."""
     config = world.config
-    if config.root != "project" or "projects" not in config.fields:
+    if config.root != "project" or "projects" not in config.fields or awaits_parent(config):
         return {}
     merges: dict[str, Merged] = {}
     slot = projects_key(config)
@@ -1382,13 +1451,15 @@ def plan(world: World) -> Plan:
     project of a project sync is empty, the step that writes it comes before every other. Rule 905: the steps of
     the parent of a pair stand after those of the project and before those of the comments, and the open item of a
     parent after those of every sync attribute of its pair; the plan holds the words of each such open item that
-    is a failure which a sync run would make (`Plan.answers`). Rule 916: the steps of what blocks a pair stand
+    is a failure which a sync run would make (`Plan.answers`). Rule 941: the steps of a parent issue that the
+    sync config creates stand before every other create (`parent_steps`). Rule 916: the steps of what blocks a
+    pair stand
     after those of the parent of a pair and before those of the comments, and the open item of a failure of it
     after that of a parent. Rule 922: the plan holds the blockers of each such open item, those whose failure
     stays by the merge of this plan (`Plan.refused`)."""
     reading = read_world(world)
     found = sets(world, reading)
-    creates, left = create_steps(world, found)
+    creates, left = create_steps(world, found, parent_steps(world, reading))
     writes, of_writes = merge_steps(world, reading, found)
     members, of_members = membership_steps(world, reading, found)
     kin = kinship(world, reading, found)

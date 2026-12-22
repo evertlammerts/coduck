@@ -124,7 +124,9 @@ class Read:
     `status` and `answer`, or, for a pull request, words that say so. A moved issue is given as it is at its new
     place, None where it cannot be read there. Rule 890: `parent` is the parent that the answer names for the
     issue, by its address, None for an issue that is a sub-issue of none and for an answer that holds no issue, as
-    one that was not modified. `title` is the title of a pull request that was asked for as an issue."""
+    one that was not modified. `title` is the title of a pull request that was asked for as an issue. Rule 947:
+    `sub_issues` is how many sub-issues the answer says the issue holds, None for an answer that holds no issue or
+    no such count."""
 
     kind: str
     issue: Remote | None
@@ -134,6 +136,7 @@ class Read:
     answer: str | None = None
     parent: str | None = None
     title: str | None = None
+    sub_issues: int | None = None
 
 
 @dataclass(frozen=True)
@@ -440,6 +443,14 @@ def parent_named(found: Mapping[str, object]) -> str | None:
     sub-issue of none no such key."""
     place = PLACE.search(str(found.get("parent_issue_url") or ""))
     return None if place is None else f"{place[1]}#{place[2]}"
+
+
+def sub_issues_counted(found: Mapping[str, object]) -> int | None:
+    """Rule 947: how many sub-issues the answer for an issue says it holds: GitHub's REST API gives the count
+    under `sub_issues_summary`, as `total`; None for an answer that holds none."""
+    summary = found.get("sub_issues_summary")
+    total = summary.get("total") if isinstance(summary, Mapping) else None
+    return total if isinstance(total, int) and not isinstance(total, bool) else None
 
 
 def written(address: str, found: dict) -> dict:
@@ -873,14 +884,14 @@ class GitHub:
                 raise Refusal(301, "the issue moved, and the answer of GitHub does not say where to")
             moved = f"{place[1]}#{place[2]}"
             there = self.read(moved, None, False) if follow else None
-            return Read("moved", None, None, moved) if there is None else Read("moved", there.issue, there.etag, there.moved_to or moved, parent=there.parent)
+            return Read("moved", None, None, moved) if there is None else Read("moved", there.issue, there.etag, there.moved_to or moved, parent=there.parent, sub_issues=there.sub_issues)
         with reading(answer.status):
             body = held(answer)
             if "pull_request" in body:
                 return Read("unreadable", None, None, None, answer.status, f"{address} is a pull request, not an issue", title=str(body.get("title") or ""))
-            found, above = self.remote(body), parent_named(body)
+            found, above, held_under = self.remote(body), parent_named(body), sub_issues_counted(body)
         tag = answer.headers.get("etag")
-        return Read("ok", found, tag, None, parent=above) if same_place(found.address, address) else Read("moved", found, tag, found.address, parent=above)
+        return Read("ok", found, tag, None, parent=above, sub_issues=held_under) if same_place(found.address, address) else Read("moved", found, tag, found.address, parent=above, sub_issues=held_under)
 
     def created_by(self, repo: str, login: str, since: str) -> tuple[Remote, ...]:
         """The issues of a repository that the login created and that changed since the time, newest first: where

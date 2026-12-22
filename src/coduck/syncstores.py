@@ -238,8 +238,9 @@ class CoduckStore:
         the key `project:NAME`: its title, its brief and its state, open or closed, as `title`, `text` and `state`,
         on no board and of no product, since it is no issue, and as its twin the parent issue (`twin_of_project`).
         None for any other sync config, and where the project is gone or cannot be read, which refuses a sync run
-        before it reads the store."""
-        thing = cat.things["project"].get(str(self.config.project)) if self.config.parent is not None else None
+        before it reads the store. Rule 940: a sync config that creates its parent issue has it too, with no twin
+        while the twin field of the project is empty (`Config.pairs_with_issue`)."""
+        thing = cat.things["project"].get(str(self.config.project)) if self.config.pairs_with_issue else None
         if thing is None or not thing.usable:
             return None
         stamp = issues.changed_of(cat, thing)
@@ -251,8 +252,12 @@ class CoduckStore:
         parent issue as the sync config names it, where the twin field of the project is empty, since the sync
         config pairs the two and a sync run writes the field, and where the field names that issue, in whatever
         case of its owner and its repository, which GitHub reads without regard to case; and what the field names
-        where that is another thing, which refuses a sync run."""
+        where that is another thing, which refuses a sync run. Rule 940: for a sync config that creates its parent
+        issue it is what the field names and nothing else, since the file of such a sync config names no issue:
+        none while the field is empty, whatever issue the sync config was read with before."""
         held, parent = (thing.value("twin") if thing.usable else None), self.config.parent
+        if self.config.create_parent_in is not None:
+            return held
         return parent if held is None or (parent is not None and held.casefold() == parent.casefold()) else held
 
     def twin_now(self, local: str) -> str | None:

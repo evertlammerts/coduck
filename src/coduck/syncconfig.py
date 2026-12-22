@@ -9,18 +9,19 @@ value differently (`clash`), the key of a local issue store, and the paths of a 
 of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
 between issues that a sync config can turn on under `sync.relations` (rules 900 and 913), each without the other:
 `children` gives each pair one more sync attribute, `PART_OF`, and `blocked-by` one, `BLOCKED_BY`, neither of which
-a `fields` names. Rules 938 to 940: the format holds three more keys and stays 1. Two a sync run acts on:
+a `fields` names. Rules 938 to 940: the format holds three more keys and stays 1, and a sync run acts on each:
 `create_with` of a side, the labels that every issue the sync creates there gets and that no merge carries
-(`Config.create_with`), with what two sync configs of one store may not say of such a label (`label_clash`); and
+(`Config.create_with`), with what two sync configs of one store may not say of such a label (`label_clash`);
 `select` under `[sync]`, on which side issues are selected for the sync (`SELECTS`, `Config.select`), which the sets
-of a plan follow (`syncplan.sets`). One no module acts on yet: a parent issue that a project sync creates, which
-`create_parent_under`, `create_parent_in` or both name on its side of GitHub (`PARENT_TO_CREATE`,
-`Config.create_parent_under`, `Config.create_parent_in`, `Config.pairs_with_issue`). `folded` is what a value is
-compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in the modules
-after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as product.github.repo, with a
-row of a mapping and a value of a list by its number from 1. The module is pure, rule 582: it runs no git and reads
-no file, no clock and no setting, so the home folder that a path is expanded against is passed in, and of CoDuck's
-modules it imports common, without its names that run git or read outside, model and tasks alone."""
+of a plan follow (`syncplan.sets`); and a parent issue that a project sync creates, which `create_parent_under`,
+`create_parent_in` or both name on its side of GitHub (`PARENT_TO_CREATE`, `Config.create_parent_under`,
+`Config.create_parent_in`, `Config.pairs_with_issue`), and which a sync run creates (rules 941 to 949). `folded` is
+what a value is compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in
+the modules after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as
+product.github.repo, with a row of a mapping and a value of a list by its number from 1. The module is pure, rule
+582: it runs no git and reads no file, no clock and no setting, so the home folder that a path is expanded against is
+passed in, and of CoDuck's modules it imports common, without its names that run git or read outside, model and
+tasks alone."""
 
 from __future__ import annotations
 
@@ -113,8 +114,7 @@ class Config:
     filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rules
     900 and 913), none where the sync config names none.
 
-    Three more things came with rules 938 to 940, of which no module reads a parent issue to create yet.
-    `create_with` (rule 938) holds, for each side,
+    Three more things came with rules 938 to 940. `create_with` (rule 938) holds, for each side,
     `github` and `local`, the labels that every issue the sync creates on that side gets, in the order of the file:
     a new twin those of `github`, a new local issue or a new file those of `local`, and none for a side that names
     no `create_with`. `checked` has made sure that each is one line that an issue holds as written, that it stands
@@ -126,12 +126,16 @@ class Config:
     where a row carries that value to another label there, and the filter of a side can name any of them.
     `select` (rule 939) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
     sync config that names none has, `local`, or `github`, the side of GitHub; on the side that selects nothing
-    a sync set holds only issues that have a counterpart (`syncplan.sets`). For a project sync that creates its
-    parent issue (rule 940), `create_parent_in` is the repository in which that issue is created, the one the sync
-    config names or else the repository of `create_parent_under`, and `create_parent_under` is the issue under
-    which it is created, as a sub-issue of it, None where it is created under no issue. Both are None for every
-    other sync config. Such a sync config names neither `github_project` nor `parent`, and its `create_repo` is
-    `create_in`, or else `create_parent_in`."""
+    a sync set holds only issues that have a counterpart (`syncplan.sets`).
+
+    For a project sync that creates its parent issue (rule 940), `create_parent_in` is the repository in which that
+    issue is created, the one the sync config names or else the repository of `create_parent_under`, and
+    `create_parent_under` is the issue under which it is created, as a sub-issue of it, None where it is created
+    under no issue. Both are None for every other sync config. The file of such a sync config names neither
+    `github_project` nor `parent`, and its `create_repo` is `create_in`, or else `create_parent_in`. Its parent
+    issue is the issue that the twin field of its project names: what reads the sync config for a command gives it
+    that issue as `parent`, from where it is a project sync with a parent issue, and leaves `parent` None while the
+    field names no issue, which is while the sync has that issue still to create."""
 
     data: dict
     root: str
@@ -166,7 +170,9 @@ class Config:
         """Rule 873: what a project sync is rooted in on GitHub, as the sync config names it: its GitHub Project, or
         its parent issue. An issue on GitHub is in the project where this name stands among its `projects`, and the
         pairs cache, a failure and a step of the project name the side of GitHub by it. None for a product sync,
-        and for a project sync that creates its parent issue (rule 940), whose file names no issue."""
+        and for a project sync that creates its parent issue (rule 940) while it has none: its file names no issue,
+        and it is rooted in the issue that the twin field of its project names once it is read with that issue as
+        `parent`."""
         return self.github_project or self.parent
 
     @property

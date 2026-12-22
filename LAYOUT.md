@@ -190,7 +190,12 @@ page file or fixtures file an entry of its own.
   differently (`clash`), the key of a local issue store (`store_key`), and the paths of a config for files
   (`glob_root`, `selects`, `in_archive`, `new_path`). A project sync names a GitHub Project or a parent issue
   (`GITHUB_PROJECT`, `PARENT`, whose forms `PROJECT_FORM` and `ISSUE_FORM` are those of the twin of a project in
-  `issues.py`), and `Config.github_root` is the one it names. `ATTRIBUTES` are the sync attributes, `MAPPED` those a
+  `issues.py`), and `Config.github_root` is the one it names. Three keys are the format alone, which no module
+  acts on yet (rules 938 to 940): `create_with` of a side (`CREATE_WITH`, `labels_of_create_with`,
+  `Config.create_with`), `select` (`SELECTS`, `Config.select`), and a parent issue that a project sync creates
+  (`PARENT_TO_CREATE`, `one_thing_on_github`, `Config.create_parent_under`, `Config.create_parent_in`, and
+  `Config.pairs_with_issue`, whether a sync config pairs its project with an issue).
+  `ATTRIBUTES` are the sync attributes, `MAPPED` those a
   config can map the values of, and `BUILT` those this version syncs; `RELATIONS` are the relations between issues
   that `sync.relations` can name (`Config.relations`), `PART_OF` the sync attribute `parent` that `children`
   adds to each pair, and `BLOCKED_BY` the sync attribute `blocked-by` that the relation of that name adds.

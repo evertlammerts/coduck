@@ -1063,6 +1063,62 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   to the caller of `clash` alone, so `clash` does not compare it. The page `docs/sync.md` shows one whole sync
   config with each of the three filters written out (rule 845), which is `THREE_FILTERS` of
   `tests/syncconfigcases.py` byte for byte, a sync config the table holds as taken: change the two together.
+- The format of a sync config holds three keys that no module acts on yet, and stays 1 (rules 938 to 940), so that
+  a version before them refuses a file that holds one, by that key, when it is registered and each time it is read.
+  The schema, `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold
+  them, and `Config` holds what they read as; no function of the plan, of a sync run or of a command reads those
+  fields, so a sync config that names `create_with` or `select` is synced as the same one without them. `coduck gh
+  sync setup` asks for none of the three, and its test that builds every sync config of the tables expects to fail
+  for one that holds them (`NOT_ASKED_YET`).
+  Rule 938: each of the six sides, `github`, `coduck` and `files` of a product sync and of a project sync, can hold
+  `create_with`, a table with `labels` alone (`$defs/create-with`, `syncconfig.CREATE_WITH`), a list that `values`
+  checks; `[sync]` cannot. Beyond the schema, after the checks of the mappings and before those of the paths
+  (`syncconfig.labels_of_create_with`), a label is refused with its own key, as
+  `product.github.create_with.labels.2`: where it stands in its list in another case as well; where it is no line
+  that an issue holds as written, which is what `issues.line_value` refuses, and a blank at an end, which that
+  function would strip (the module is pure and may not import `issues`, so it holds the check itself, with
+  `common.CONTROL`); and where a row of `sync.value_mappings.labels` names it on its side, in any case, `github`
+  of a row for the side of GitHub and `local` for the local side, since such a label is to be out of the merge of
+  labels there and a row would give it a counterpart. A row may name it on the other side. A label of the filter
+  of both sides is refused with the key of that value, as `sync.filters.labels.any.1`, where `create_with` leaves
+  it without a counterpart: the label itself among those of the local side, or what `syncconfig.counterpart`
+  gives for it among those of GitHub. So the filter of both sides is not refused for every value that is spelled
+  as a label of `create_with`: one that a row carries to another label on GitHub stands for none of GitHub's side,
+  and is taken. The filter of one side may name such a label, which is how a sync config selects what the sync
+  created. Where a sync config is at fault twice, the side of GitHub is judged before the local side, a label in
+  all three ways before the next, every label of both sides before the filter of both sides, and the values of
+  that filter in the order of the file, each for the side of GitHub first; a case of `BEYOND` holds each of
+  these, and one each that the check comes after rule 622 and before the paths. `Config.create_with` holds the
+  labels by `github` and `local`, none for a side that names no `create_with`. They are no sync attribute:
+  `syncconfig.BUILT` does not judge them, and a sync config whose `fields` leave `labels` out names them all the
+  same.
+  Rule 939: `[sync]` can hold `select`, one of `syncconfig.SELECTS`: `both`, `local`, or `remote`, the side of
+  GitHub. Another value is refused with the key `sync.select`, in the form of `text_merge`. `Config.select` holds
+  it, `both` where the key is left out. `remote` is the one word by which the GitHub sync names the side of GitHub
+  so: every other key and every command names it `github`, and the documents keep "remote" for the remote of a
+  state repository.
+  Rule 940: the side of GitHub of a project sync names one thing: a GitHub Project, a parent issue (rule 873), or a
+  parent issue to create, which `create_parent_under`, an issue in the form of `parent`, `create_parent_in`, a
+  repository, or both name (`syncconfig.PARENT_TO_CREATE`). The schema says so with `oneOf` over `project`,
+  `parent` and an `anyOf` of those two keys, and the checks by hand with `syncconfig.one_thing_on_github`, which
+  `syncconfig.table` runs where it checks `one`, so that the two name the same key: a side that holds none of the
+  four keys, or `project` or `parent` beside another of them, is refused with the key `project.github`, in words
+  that list the keys it holds, where the words were `holds one of project and parent` before. `create_in` can be
+  left out beside a parent issue to create. `Config.create_parent_in` is the repository in which the issue is
+  created, the key of that name or else the repository of `create_parent_under`; `Config.create_parent_under` is
+  the issue under which it is created, None where the sync config names none; and `Config.create_repo` is
+  `create_in`, or else that repository. With `[project.files]` it is refused as `parent` is, with the first of
+  its keys (`syncconfig.a_parent_is_of_coduck`). `Config.pairs_with_issue` is the one property that says whether a
+  sync config pairs its project with an issue, true for `parent` and for a parent issue to create: what must know
+  that before a store is read is to ask it there. Nothing asks it yet, and `Config.github_root` of a sync config
+  that names a parent issue to create is None: it is registered with nothing on GitHub, and the line of its
+  registration and `coduck gh sync list` print `None` for that side. Such a sync config is not one that does
+  nothing: no issue on GitHub is in its sync set, since none is in a project named None
+  (`syncplan.selected_on_github`), while the board of its project is in the local one as for every project sync,
+  so its plan holds a create on GitHub for each of those issues, in `Config.create_repo`. A sync run makes the
+  first of them, writes its twin field and then fails in `Run.joined`, which puts a new twin into `github_root`:
+  `syncgithub.project` raises a `ValueError` for the name None, which no command catches, and each sync run after
+  it fails there too. No such sync config is to be registered while no module acts on the keys.
 - One sync attribute of one pair is merged by `syncvalues.merge`, a function of its own values alone (rules 643 to
   653): the local value, the value on GitHub and the sync base. The base keeps both halves (`Base`), the value each
   side held when the two were last equal, and each side is compared with its own half, so nothing is ever translated
@@ -1782,7 +1838,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   of one issue asks for as well, and was not run against GitHub with it.
 - A project sync names one of two things on GitHub (rule 873): a GitHub Project, `project.github.project`, or a
   parent issue, `project.github.parent`, an issue as `OWNER/NAME#N` (`syncconfig.PARENT`), whose direct sub-issues
-  are the board of the project. The schema and the checks by hand take exactly one of the two; with `project`,
+  are the board of the project. The schema and the checks by hand take exactly one of the two, or the parent issue
+  to create of rule 940, which no module acts on yet; with `project`,
   `create_in` stays required, which the schema says with `if` and `then` and `syncconfig.table` with `with_it`, so
   that the two name the same key, and with `parent` it may be left out and is the repository of the parent issue
   (`Config.create_repo`). A parent issue with `[project.files]` is refused beyond the schema, with the key
@@ -2285,7 +2342,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   schema takes are not built, since they do nothing: `username` of a sync config for files, where nothing stands
   for a login, so line 7 asks for the login for CoDuck alone; and a filter of CoDuck that names a project which
   CoDuck does not hold, which passes no issue, so the rule of a project is asked for its side first and takes on
-  the side of CoDuck a project that is there, by its name, its id or its words (`Setup.rule`). The row that setup
+  the side of CoDuck a project that is there, by its name, its id or its words (`Setup.rule`). Nor are the three
+  keys of rules 938 to 940, for which no line asks yet, so that the test of rule 809 expects to fail for a sync
+  config that holds one (`NOT_ASKED_YET`). The row that setup
   writes for an issue status that the owner of a repository made (`Setup.status_row`) changes how no other value is
   carried where a row can say so: the state the user chose keeps its row of the built-in table, with the issue
   status after its own, and `paused` alone, which stands behind `todo`, gets a row of its own; after every row

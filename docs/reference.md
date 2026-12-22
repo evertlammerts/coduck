@@ -2967,6 +2967,27 @@ config ships in the package as `stored/syncconfig/1/syncconfig.schema.json`. Eve
 carries, with the login you gave gh, and CoDuck holds no credential; the server has no part in the sync and no
 route for it.
 
+The format of a sync config, which stays 1, holds three more keys:
+
+- `create_with`, under each side, `[product.github]`, `[product.coduck]`, `[product.files]`, `[project.github]`,
+  `[project.coduck]` and `[project.files]`: a table with the one key `labels`, a list of at least one label, none
+  twice, the labels that every issue the sync creates on that side gets;
+- `select`, under `[sync]`: on which side issues are selected for the sync, `"both"`, `"local"` or `"remote"`, the
+  side of GitHub, and `"both"` where it is left out;
+- `create_parent_under`, an issue as `OWNER/NAME#N`, and `create_parent_in`, a repository as `OWNER/NAME`, under
+  `[project.github]`: a parent issue that the sync creates, under that issue and in that repository, which without
+  `create_parent_in` is the repository of `create_parent_under`. A sync config names one of the two or both, in the
+  place of `project` and `parent`, and `create_in` can be left out beside them, which is then the repository in
+  which the parent issue is created.
+
+This version reads and checks these keys, and nothing acts on them yet: `create_with` of a side gives no label to
+an issue that the sync creates; `select` selects issues on both sides, whatever it says; and a project sync that
+names a parent issue to create creates none and has nothing on GitHub to sync with, so that `new` prints `None` as
+its side of GitHub and no issue on GitHub is in its sync set, while its plan creates a twin for each local issue in
+its sync set, in `create_in` or else in the repository in which the parent issue would be created, with nothing on
+GitHub to put it into: a sync run creates the first of those twins, writes its twin field and stops with an error,
+as each sync run after it does, so register no such sync config with this version.
+
 What the sync keeps is in `gh-sync/` of CoDuck's [state folder](#where-the-state-folder-is), by default
 `~/.local/state/coduck/gh-sync/`, in no state repository, backup or migration: the database `sync.db`, each sync
 config as it was registered in `configs/NAME.toml`, `lock`, which one sync run holds at a time, and `open/NAME/`,
@@ -3234,7 +3255,8 @@ into the sync config also where it says what holds without it, and `none` takes 
   is written or waits (`text_merge`).
 
 Every key that a sync config of format 1 can hold is set through one of these lines, but for `username` of a sync
-config for files, where it does nothing, since for files nothing stands for a login.
+config for files, where it does nothing, since for files nothing stands for a login, and for `create_with`,
+`select`, `create_parent_under` and `create_parent_in`, for which no line asks yet.
 
 **After the yes** `setup` first gives a product and a project that it is about to make the names that are free
 then: where another one was made in CoDuck since the summary, the sync config holds the new name, nothing is
@@ -3327,10 +3349,32 @@ that ask GitHub nothing first:
 
 - NAME has the form of a name, and FILE can be read and is text in UTF-8;
 - FILE is a sync config: TOML that fits the schema; within one attribute value mapping a value stands in one row
-  only, on each side; for CoDuck every local value of a row of `state` is one of the seven states; a path that
-  `create_in` makes matches `glob`; a sync config for files does not name `comments` in `fields`; and it names no
-  sync attribute that this version does not sync. The refusal names the key, as `product.github.repo`, or the line
-  of an error in the TOML;
+  only, on each side; for CoDuck every local value of a row of `state` is one of the seven states; a label of
+  `create_with` stands in its list once in every case, is one line without control characters and without a blank
+  at its ends, and is named by no row of `sync.value_mappings.labels` on its side, and no label of `sync.filters`
+  stands for one on its side, where a label of `sync.filters` stands for itself locally and on GitHub for the
+  label that the rows write for it; a path that `create_in` makes matches `glob`; a sync config for files does not
+  name `comments` in `fields`, and neither a parent issue nor one to create; and it names no sync attribute that
+  this version does not sync. The refusal names the key, as `product.github.repo`, or the line of an error in the
+  TOML. The schema refuses `[project.github]` with the key `project.github` where it names none of `project`,
+  `parent`, `create_parent_under` and `create_parent_in`, and where it names `project` or `parent` beside another
+  of them: `project.github names one thing on GitHub, project, parent, or a parent issue to create with
+  create_parent_under or create_parent_in, and this one names none`, or `... names project and parent`. It
+  refuses a `sync.select` of another word as `sync.select must be "both", "local" or "remote": VALUE`. The checks
+  beyond it refuse a label of `create_with` with the key of that label, as
+  `product.github.create_with.labels.2`: `KEY: "python" stands in the list as "Python" as well, which is the same
+  value without regard to case`; `KEY must be one line without control characters and without a blank at its
+  ends: VALUE`; and `KEY: "Python" stands in row 1 of sync.value_mappings.labels as well, and a label of
+  create_with is out of the merge of labels, so no row gives it a counterpart`. A label of the filter of both
+  sides is refused with the key of that value of the filter, as `sync.filters.labels.any.1`, where it stands for a
+  label of `create_with` on that side: `KEY: "Python" is a label of product.github.create_with, which no merge
+  carries, so the filter of both sides passes no issue by it; name it under product.github.filters`. For the
+  local side it stands for the label itself, and for GitHub for the label that the sync writes there for it,
+  which is the label itself unless a row of `sync.value_mappings.labels` carries it to another: with such a row
+  the filter of both sides can hold a label spelled as one of `create_with` of `[product.github]`, and is taken.
+  Where a sync config is at fault in more than one of these, the labels of `create_with` are judged after the
+  rows of the mappings and before the paths of a sync config for files, those of GitHub before the local ones,
+  and every label before the filter of both sides;
 - no sync config has the name NAME, retired or not;
 - with `-r OLD`, OLD is a sync config that is not retired, and it has no open step that a sync run can finish, as
   for `coduck gh sync retire`, in the same words;
@@ -4286,8 +4330,9 @@ of the file or, where the system links none, a copy of its bytes, which gets the
 A project sync whose `[project.github]` holds `parent`, an issue as `OWNER/NAME#N`, in the place of `project`,
 syncs the board of a project in CoDuck with the direct sub-issues of that issue, and the project itself with the
 issue. [The GitHub sync](sync.md#a-project-synced-with-a-parent-issue) says what it is for. `[project.github]`
-holds exactly one of `project` and `parent`; with `parent`, `create_in` can be left out and is then the repository
-of the parent issue; and `parent` with `[project.files]` is refused, with the key `project.github.parent`. What the
+names exactly one thing, `project`, `parent` or a parent issue to create; with `parent`, `create_in` can be left
+out and is then the repository of the parent issue; and `parent` with `[project.files]` is refused, with the key
+`project.github.parent`, as a parent issue to create is, with the first of its keys. What the
 rules of a project sync say of an item of the GitHub Project hold for a direct sub-issue of the parent issue: the
 address of the parent issue stands where the name of a GitHub Project stands, in the steps `put-in` and `take-out`
 as `where`, in the first entry of a create, and in the name under which the pairs cache keeps the sync base of

@@ -65,10 +65,30 @@ reason. A value that the repository does not have is refused when the sync confi
 **What is synced, and how.** `[sync]` can hold `fields`, the sync attributes that are synced, and
 `excluded_fields`, those that are not; `value_mappings`, rows that say which local values and which values on
 GitHub mean the same, for `state`, `labels`, `assignees` and `milestone`; `filters`; `since`, a date as
-`"2026-01-01"`; `text_merge`, which is `"auto"` or `"confirm"`; and `relations`, the relations between issues that
+`"2026-01-01"`; `text_merge`, which is `"auto"` or `"confirm"`; `relations`, the relations between issues that
 are synced, of which this version takes `"children"`
 ([The children of an issue](#the-children-of-an-issue)) and `"blocked-by"`
-([What blocks an issue](#what-blocks-an-issue)).
+([What blocks an issue](#what-blocks-an-issue)); and `select`, on which side issues are selected for the sync:
+`"both"`, which it is where it is left out, `"local"`, or `"remote"`, the side of GitHub.
+
+**What a new issue gets.** Each side, `github`, `coduck` and `files`, can hold `create_with`, a table with the one
+key `labels`: the labels that every issue the sync creates on that side gets, as `create_with = { labels =
+["Python"] }` under `[product.github]` for every new twin. It names at least one label, and each stands in the
+list once, whatever the case of its letters, and is one line without a blank at its ends, as an issue holds a
+label. Such a label has no counterpart on the other side, so no row of `sync.value_mappings.labels` names it on
+that side, and no label of `[sync.filters]`, the filter of both sides, stands for it on that side: the filter of
+its own side can name it, as `[product.github.filters]`. A label of the filter of both sides is a local value: it
+stands for itself on the local side, and on GitHub for the label that means the same there, which is the label
+itself unless a row of `sync.value_mappings.labels` carries it to another. So with such a row the filter of both
+sides can hold a label that is spelled as one of `create_with` under `[product.github]`.
+
+This version reads and checks three keys that nothing acts on yet: `create_with` of a side gives no label to an
+issue that the sync creates; `select` selects issues on both sides, whatever it says; and a project sync whose
+`[project.github]` names a parent issue to create, with `create_parent_under` or `create_parent_in`
+([A project sync](#a-project-sync)), creates none and has nothing on GitHub to sync with, while its plan still
+creates a twin for each local issue in its sync set, with nothing on GitHub to put it into: a sync run creates the
+first of those twins, writes its twin field and stops with an error, as each sync run after it does, so register no
+such sync config with this version.
 
 The smallest sync config, a product sync for issues in CoDuck:
 
@@ -186,9 +206,13 @@ a to z, digits and single hyphens, at most 40 characters. The command writes not
 file and nothing on GitHub. It is refused, with exit 1 and nothing registered, where one of these does not hold:
 
 - the file is a sync config: TOML that fits the schema. In it a value stands in one row of a mapping only, on each
-  side; for CoDuck every local value of a `state` row is one of the seven states; a path that `create_in` makes
-  matches `glob`; a sync config for files does not name `comments` in `fields`; and it names no sync attribute that
-  this version does not sync. The refusal names the key at fault, as `product.github.repo`;
+  side; for CoDuck every local value of a `state` row is one of the seven states; a label of `create_with` stands
+  in its list once in every case, is one line without a blank at its ends, and is named by no row of
+  `sync.value_mappings.labels` on its side, and no label of the filter of both sides stands for one on its side,
+  where such a label stands for itself locally and on GitHub for the label that means the same there; a path that
+  `create_in` makes matches `glob`; a sync config for files does not name `comments` in `fields`, and neither a
+  parent issue nor one to create; and it names no sync attribute that this version does not sync. The refusal
+  names the key at fault, as `product.github.repo`;
 - no sync config has the name, retired or not. A name is used once;
 - the product it names, and the one a new local issue gets, are products of the current state repository, or the
   project it names is a project there. For files, the folder that the pattern starts from exists: the path of
@@ -969,10 +993,17 @@ project you can afford to mend by hand.
 
 **The sync config.**
 
-- `[project.github]` holds exactly one of `project` and `parent`. `project` is the GitHub Project, as
-  `orgs/NAME/projects/NUMBER` or `users/NAME/projects/NUMBER`, and with it `create_in`, the repository in which a
-  new twin is made, as `OWNER/NAME`. It must name one: GitHub makes no issue without a repository, and a GitHub
-  Project names none for new issues. `parent` is the parent issue of the other mode, as `OWNER/NAME#N`.
+- `[project.github]` names exactly one thing: `project`, `parent`, or a parent issue to create. `project` is the
+  GitHub Project, as `orgs/NAME/projects/NUMBER` or `users/NAME/projects/NUMBER`, and with it `create_in`, the
+  repository in which a new twin is made, as `OWNER/NAME`. It must name one: GitHub makes no issue without a
+  repository, and a GitHub Project names none for new issues. `parent` is the parent issue of the other mode, as
+  `OWNER/NAME#N`. A parent issue to create is named by `create_parent_under`, the issue under which it is created,
+  as `OWNER/NAME#N`, by `create_parent_in`, the repository in which it is created, as `OWNER/NAME`, or by both:
+  without `create_parent_in` it is created in the repository of `create_parent_under`. `create_in` can be left out
+  beside them and is then the repository in which the parent issue is created. Its local side is a project in
+  CoDuck, as for `parent`: with `[project.files]` it is refused, with the first of its two keys. A side that
+  names none of the four keys, or `project` or `parent` beside another of them, is refused with the key
+  `project.github`, in words that list the keys it names.
 - `[project.coduck]` holds `project`, the project in CoDuck, by its full name.
 - `[project.files]` holds `glob` and `create_in`, as a product sync for files has them, and `archive`, the folder
   to which the sync moves a file whose twin is taken out of the GitHub Project. A path that `create_in` makes

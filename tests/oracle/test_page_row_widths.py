@@ -513,3 +513,46 @@ def test_a_row_of_a_board_in_order_keeps_its_title_on_one_line_and_its_marks_fir
     if width < STEP:
         assert labels and all(mark["right"] <= label["left"] for label in labels), f"the threads that wait do not stand before the labels at {width}"
         assert mark["right"] <= one(worst, cd("blocked-mark"))["left"], "the threads that wait do not stand first"
+
+
+# ==== the inbox
+
+
+INBOX_PARTS = [cd("row-check"), ".inbox-t", cd("num"), cd("time"), cd("waiting-mark")]
+REPORT = "301-a-report-on-the-nightly-build"
+REPORT_TITLE = "A report that the nightly build of the release branch replaced the stable build of last week"
+INBOX_FILES = PRODUCTS | {
+    f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE, issues=[REPORT]),
+    f"issues/{REPORT}.md": sf.issue(REPORT_TITLE, labels=LABELS),
+    f"issues/{SHORT}.md": sf.issue("Update the guide"),
+}
+
+
+def inbox_page(coduck, note, server, isolated, tab, tmp_path) -> tuple[Locator, Locator]:
+    """The inbox with its worst row, a report by an agent that a project names, with five labels and two threads
+    that wait, and a plain row."""
+    sf.seed(isolated, INBOX_FILES, author=pf.AGENT)
+    waiting(coduck, note, tmp_path, REPORT, 2)
+    tab.set_viewport_size(WINDOW)
+    tab.goto(server.url("/inbox"))
+    worst, plain = (tab.locator(cd("inbox-row", name=name)) for name in (REPORT, SHORT))
+    expect(worst.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
+    expect(plain).to_be_visible()
+    return worst, plain
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_a_row_of_the_inbox_keeps_its_title_and_its_marks_before_its_labels(coduck, note, server, isolated, tab, tmp_path, width):
+    worst, plain = inbox_page(coduck, note, server, isolated, tab, tmp_path)
+
+    sized(tab, ".inbox-list", width)
+
+    for row, what in ((worst, "the worst row"), (plain, "the plain row")):
+        keeps_its_title(measured(row, ".inbox-list", ".inbox-t", INBOX_PARTS), width, 60, what)
+    mark, labels = one(worst, cd("waiting-mark")), boxes(worst, cd("label"))[0]
+    assert mark["text"] == "2 waiting for you"
+    assert labels and all(mark["right"] <= label["left"] for label in labels), f"the threads that wait do not stand before the labels at {width}"
+    author = one(worst, cd("person"))
+    assert pf.AGENT in author["text"] and author["right"] <= mark["left"], "the author does not stand first"
+    assert on_one_line(worst, cd("person"), cd("waiting-mark"), cd("threads-mark"), cd("project-ref"))
+    assert PROJECT_TITLE in one(worst, cd("project-ref"))["tip"]

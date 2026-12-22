@@ -442,6 +442,24 @@
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
+/* Who reported it stands first on the line, then the threads that wait on the reader and the other marks; what
+   only describes follows and fades at the line's end, and the chip of a project gives way before that. */
+.inbox-m > * {
+  flex: none;
+}
+
+.inbox-m > .inbox-by {
+  order: -3;
+}
+
+.inbox-m > .ck-mark {
+  order: -1;
+}
+
+.inbox-m > .ck-mark.comments-rwait {
+  order: -2;
+}
+
 .inbox-m .ck-labels {
   flex-wrap: nowrap;
 }
@@ -449,6 +467,12 @@
 .inbox-m .pchip {
   font-size: 11.5px;
   line-height: 17px;
+}
+
+.inbox-m > .pchip.cut {
+  flex: 0 1 auto;
+  min-width: 15ch;
+  overflow: hidden;
 }
 
 .inbox-by .ck-person {

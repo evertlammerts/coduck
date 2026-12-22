@@ -1714,16 +1714,22 @@ def summary_lines(document: Mapping) -> list[str]:
     how many messages it would post and how many comments it would bring in, the links to look at the issues it
     would create first, the files that are no issue files, the open items a sync run would leave, each in the line
     that the report of a sync run prints for it (rule 823), with the words of a failure that a sync run would make
-    after it (rule 905), and the creates that are left for a later sync run."""
+    after it (rule 905), and the creates that are left for a later sync run. Rule 923: where the plan holds a step
+    of a relation between issues, of the parent of a pair or of what blocks one, a line after the one of the
+    creates says how many relations a sync run would change on GitHub and how many locally, each such step being
+    one; a plan of such steps alone would else read as one that changes nothing."""
     steps, links = document["steps"], document["links"]
     twins = [step for step in steps if step["step"] == "create-github"]
     arriving = [step for step in steps if step["step"] == "create-local"]
     posts, comments = ([step for step in steps if step["step"] == word] for word in ("post", "receive"))
+    relations = [step["step"] in (*KIN_ON_GITHUB, *BLOCKING_ON_GITHUB) for step in steps if step["step"] in (*KIN, *BLOCKING)]
     lines = []
     if not any(step["step"] in WRITES for step in steps):
         lines.append("A sync run would write nothing to either side.")
     else:
         lines.append(f"A sync run would create {counted(len(twins), 'issue')} on GitHub and {counted(len(arriving), 'issue')} locally.")
+    if relations:
+        lines.append(f"It would change {counted(relations.count(True), 'relation')} on GitHub and {counted(relations.count(False), 'relation')} locally.")
     if posts or comments:
         lines.append(f"It would post {counted(len(posts), 'message')} to GitHub and bring in {counted(len(comments), 'comment')}.")
     if links["local"] or links["github"]:

@@ -601,7 +601,7 @@ def test_the_document_and_the_lines_of_a_plan_name_each_step_of_a_parent():
         f"  take out of the children of {B}  {D}  {K}",
         f"  add to the children of {A}  {D}  {K}",
     ]
-    assert "A sync run would create 0 issues on GitHub and 0 issues locally." in lines
+    assert lines[5:] == ["A sync run would create 0 issues on GitHub and 0 issues locally.", "It would change 2 relations on GitHub and 2 relations locally."]
     assert list(document) == ["format", "config", "sets", "steps", "links", "not_issue_files", "open_items", "creates_left"]
 
 

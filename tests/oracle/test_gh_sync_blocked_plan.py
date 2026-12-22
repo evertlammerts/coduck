@@ -370,8 +370,31 @@ def test_the_document_and_the_lines_of_a_plan_name_each_step_of_what_blocks_a_pa
         f"  block locally by {A}  {D}  {K}",
         f"  unblock locally from {B}  {D}  {K}",
     ]
-    assert "A sync run would create 0 issues on GitHub and 0 issues locally." in lines
+    assert lines[5:] == ["A sync run would create 0 issues on GitHub and 0 issues locally.", "It would change 2 relations on GitHub and 2 relations locally."]
     assert list(document) == ["format", "config", "sets", "steps", "links", "not_issue_files", "open_items", "creates_left"]
+
+
+def test_the_last_lines_of_a_plan_count_the_relations_that_a_sync_run_would_change():
+    """Rule 923: a plan whose steps hold steps of a relation between issues, of the parent of a pair or of what
+    blocks one, says in one line how many relations a sync run would change on GitHub and how many locally, each
+    such step being one: after the line that counts the issues it would create, which stays as it is, and before
+    the one of the comments. A plan with no such step holds no such line."""
+    def last_lines(*words: str) -> list[str]:
+        steps = [{"step": word, "local": A, "github": G, "attribute": None, "from": None, "to": None, "where": H} for word in words]
+        return syncplan.summary_lines({"steps": steps, "links": {"local": None, "github": None, "shown_too_many": 0}, "not_issue_files": [], "open_items": [], "creates_left": 0})
+
+    created = "A sync run would create {} on GitHub and {} locally."
+
+    assert last_lines("block") == [created.format("0 issues", "0 issues"), "It would change 1 relation on GitHub and 0 relations locally."]
+    assert last_lines("add-child") == [created.format("0 issues", "0 issues"), "It would change 0 relations on GitHub and 1 relation locally."]
+    assert last_lines(*syncplan.KIN, *syncplan.BLOCKING) == [created.format("0 issues", "0 issues"), "It would change 4 relations on GitHub and 4 relations locally."]
+    assert last_lines("create-github", "create-local", "create-local", "write-github", "unlink", "link", "remove-blocker", "post", "receive") == [
+        created.format("1 issue", "2 issues"),
+        "It would change 2 relations on GitHub and 1 relation locally.",
+        "It would post 1 message to GitHub and bring in 1 comment.",
+    ]
+    assert last_lines("create-github", "write-local", "put-in", "post") == [created.format("1 issue", "0 issues"), "It would post 1 message to GitHub and bring in 0 comments."]
+    assert last_lines() == ["A sync run would write nothing to either side."]
 
 
 def entry(step_id: int, word: str, local: str, github: str, before: object, after: object, result: str = "done", login: str | None = None, answer: str | None = None, attribute: str = "blocked-by") -> dict:

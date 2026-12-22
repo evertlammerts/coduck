@@ -363,6 +363,20 @@ def test_run_is_refused_while_another_sync_run_goes(sync, isolated, tmp_path):
     assert run(sync, tmp_path, "-y").status == 0
 
 
+def test_a_look_that_github_refuses_is_refused_in_the_words_of_that_refusal(sync, isolated, tmp_path):
+    """Rules 731 and 922: where GitHub refuses a request of a look after gh reached the repository, a plan and a
+    sync run are refused with what GitHub said, in the form of that refusal: with the status where GitHub gave
+    one, as for the list of the issues, and nothing is written to either side."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    before = kept(isolated)
+
+    sync.github.refuse("issues", 403, "Resource not accessible by integration", times=2)
+    refused = [sync.run(tmp_path, "gh", "sync", "plan", NAME), run(sync, tmp_path, "-y")]
+
+    assert [(one.status, one.out, one.err) for one in refused] == [(1, "", f"coduck: gh cannot read {REPO} on GitHub, which answered 403: Resource not accessible by integration\n")] * 2
+    assert (kept(isolated), text_of(store, "1-fold-accents"), writes(sync.github)) == (before, issue("Fold accents"), [])
+
+
 def test_run_is_refused_without_gh_and_where_gh_cannot_reach_the_repository(sync, isolated, tmp_path):
     """Without gh on the PATH a sync run is refused before anything else, as every command that runs gh. Where gh
     cannot read the repository, or reaches GitHub not at all, it is refused with what gh said, and nothing is

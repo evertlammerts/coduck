@@ -1402,6 +1402,20 @@ def test_diff_without_a_sync_attribute_names_the_relations_that_no_sync_run_has_
     assert asked_ == 0
 
 
+def test_a_look_whose_request_for_the_blockers_github_refuses_is_refused_with_no_status(sync, isolated, tmp_path):
+    """Rules 915 and 922: GitHub answers the request of a look for what blocks its twins, a request of its GraphQL
+    API, with 200 and an error where it refuses it. A plan is then refused with what GitHub said and no status,
+    since GitHub gave none, and nothing is written."""
+    family(sync, isolated, {P: [C]})
+    before = len(sync.github.requests())
+    sync.github.refuse(LOOK, 200, {"data": None, "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]})
+
+    refused = sync.run(tmp_path, "gh", "sync", "plan", NAME)
+
+    assert (refused.status, refused.out, refused.err) == (1, "", f"coduck: gh cannot read {WORK} on GitHub, which refused: Resource not accessible by integration\n")
+    assert writes_sent(sync, before) == []
+
+
 def test_diff_holds_no_blocked_by_for_a_sync_config_that_does_not_sync_it(sync, isolated, tmp_path):
     """Rule 915: a sync config that does not sync `blocked-by` keeps nothing of what blocks a twin, so coduck gh
     sync diff ISSUE blocked-by is refused for its pairs, in words that say that no sync config syncs it. Where one

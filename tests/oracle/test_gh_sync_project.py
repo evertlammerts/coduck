@@ -1619,6 +1619,19 @@ def test_a_sync_run_is_refused_where_a_project_it_names_is_gone_or_cannot_be_rea
     assert (local, sync.github.holds()["issues"], sf.file_at(store, "issues/1-fold-accents.md")) == (0, {}, issue("Fold accents"))
 
 
+def test_a_sync_run_is_refused_where_github_refuses_the_list_of_the_items(sync, isolated, tmp_path):
+    """Rules 731 and 922, for a project sync: where GitHub refuses the request for the items of the GitHub
+    Project, a request of its GraphQL API that it answers with 200 and an error, a plan and a sync run are refused
+    with what GitHub said and no status, since GitHub gave none, and nothing is written."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    sync.github.refuse("items", 200, {"data": None, "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]}, times=2)
+
+    refused = [sf.outcome(sync.run(tmp_path, "gh", "sync", "plan", NAME)), sf.outcome(run(sync, tmp_path, "-y"))]
+
+    assert refused == [(1, "", f"coduck: gh cannot read the GitHub Project {SPEC}, which refused: Resource not accessible by integration\n")] * 2
+    assert (sync.github.holds()["issues"], sf.file_at(store, "issues/1-fold-accents.md")) == ({}, issue("Fold accents"))
+
+
 @pytest.mark.parametrize("when", ["before", "after"])
 @pytest.mark.parametrize("inside", [True, False], ids=["onto the board", "off the board"])
 def test_a_change_of_the_board_that_was_cut_off_is_made_once(sync, isolated, tmp_path, inside, when):

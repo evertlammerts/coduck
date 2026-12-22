@@ -50,7 +50,7 @@ CODES = re.compile(r"\x1b\[[0-9;]*m")
 SEQUENCE = re.compile(r"\x1b\[([0-9]*)([AK])")
 RED, GREEN, YELLOW, CYAN, BOLD, DIM, OFF = (f"{ESC}[{code}m" for code in ("31", "32", "33", "36", "1", "2", "0"))
 UP, DOWN, ERASE, INTERRUPT, END = f"{ESC}[A", f"{ESC}[B", "\x7f", "\x03", "\x04"
-STOPPED = "coduck: coduck gh sync setup was stopped before your yes, so nothing was written\n"
+STOPPED = su.STOPPED
 VERSION = common.package_version()
 LEAVES = "Ctrl-C leaves at any moment, and nothing is written before your yes."
 BANNER = f"   _\n >(.)__   CoDuck {VERSION}   sync setup\n  (___/   {LEAVES}\n\n"
@@ -538,6 +538,30 @@ def test_a_summary_that_the_checks_refuse_has_no_part_for_the_first_sync_run(cap
 
 
 @BOTH
+def test_a_summary_that_no_question_follows_has_no_line_below_it(capsys, look):
+    """Where the yes was given beforehand, no question follows the summary, and the wizard hands it no line that
+    says how to answer one: the drawn summary ends with its last rule, the plain one with the last line of
+    what the first sync run would do, and neither with an empty line."""
+    lines = [(6, "Name", "the-split-view", False)]
+    run = ["The first sync run would create 12 issues in CoDuck and none on GitHub."]
+
+    drawn(look).summary(lines, run, "")
+    as_drawn = capsys.readouterr().out
+    syncsetup.Plain().summary(lines, run, "")
+    plain = capsys.readouterr().out
+
+    assert as_drawn == look.of(
+        "\n"
+        "┌─ What would be set up ──────────────────────────────────────────────────────\n"
+        "│ 6  Name          the-split-view\n"
+        "├─ The first sync run ────────────────────────────────────────────────────────\n"
+        "│ would create 12 issues in CoDuck and none on GitHub.\n"
+        "└─────────────────────────────────────────────────────────────────────────────\n"
+    )
+    assert plain == "  What would be set up:\n  6  Name          the-split-view\n  The first sync run would create 12 issues in CoDuck and none on GitHub.\n"
+
+
+@BOTH
 def test_the_line_of_progress_turns_and_becomes_the_line_that_follows(monkeypatch, look):
     """While GitHub is read the drawn form shows one line, a frame of the spinner before what is read, and draws
     the next frame over it ten times a second: ten frames in the characters of UTF-8, four in those of ASCII. A
@@ -757,7 +781,8 @@ def test_the_arrow_keys_move_the_mark_of_a_list_in_place_and_the_return_key_take
     mark on the last row and the down key on the first; past either end the mark stays where it is. The list
     is drawn once: each move draws the row that the mark left and the row it came to where they stand, also
     below a line of an answer that was not taken, and the cursor comes back to where the user types. The return
-    key takes the marked row, which is cyan."""
+    key takes the marked row, which is cyan, and its number then stands where the user types, so that no prompt
+    stays alone under the list."""
     su.design(isolated, sync)
     setup = terminal(EPIC)
     rows = WHERE.splitlines()[1:]
@@ -779,11 +804,11 @@ def test_the_arrow_keys_move_the_mark_of_a_list_in_place_and_the_return_key_take
     setup.type(END)
     ran = setup.ended()
 
-    listed = WHERE.replace("    2  a", "  › 2  a") + "›\n✗ Type a number from 1 to 6.\n›\n"
+    listed = WHERE.replace("    2  a", "  › 2  a") + "›\n✗ Type a number from 1 to 6.\n›"
     assert unmarked.endswith(f"✓ {READ}\n" + WHERE + "›")
     assert at_the_fifth.endswith(WHERE.replace("    5  the", "  › 5  the") + "›\n✗ Type a number from 1 to 6.\n›")
-    assert at_the_second.endswith(listed.removesuffix("\n"))
-    assert ran.screen.startswith(BANNER + f"✓ {READ}\n" + listed + f"✓ {PICKED}\n\n┌─ What would be set up ")
+    assert at_the_second.endswith(listed)
+    assert ran.screen.startswith(BANNER + f"✓ {READ}\n" + listed + f" 2\n✓ {PICKED}\n\n┌─ What would be set up ")
     assert (ran.status, unkeyed(ran.screen).endswith("? Set it up? [Y/n]\n" + STOPPED)) == (1, True)
     assert CODES.sub("", ran.written).count("Where does it go in CoDuck?") == 1
     assert f"{CYAN}{rows[1].replace('    2', '  › 2')}{OFF}" in ran.written
@@ -792,19 +817,20 @@ def test_the_arrow_keys_move_the_mark_of_a_list_in_place_and_the_return_key_take
 @pytest.mark.parametrize(
     ("keys", "mark", "typed", "then", "waits"),
     [
-        ("\n", 1, "", f"✓ the product {PRODUCT}\n", "? Set it up? [Y/n] "),
+        ("\n", 1, " 1", f"✓ the product {PRODUCT}\n", "? Set it up? [Y/n] "),
         (f"3{ERASE}2\n", 1, " 2", "? What is that software called? [work]", "] "),
         (f"{DOWN}{DOWN}{UP}7\x15{PRODUCT}\n", 2, f" {PRODUCT}", f"✓ the product {PRODUCT}\n", "? Set it up? [Y/n] "),
-        (f"{DOWN}{DOWN}\n", 3, "", "? Which folder? Type its path, or a pattern as ~/work/issues/*.md.\n›", "› "),
+        (f"{DOWN}{DOWN}\n", 3, " 3", "? Which folder? Type its path, or a pattern as ~/work/issues/*.md.\n›", "› "),
     ],
     ids=["the return key", "a number", "a name", "the keys"],
 )
 def test_a_list_takes_the_marked_row_or_the_number_or_the_name_that_is_typed(sync, isolated, terminal, keys, mark, typed, then, waits):
-    """A list with a default starts with the mark on that row, which the return key takes. A number or a name
-    that is typed where the user types is shown there, can be mended with the key that erases a character and
-    with the one that erases the line, and wins over the mark at the return key, wherever the keys moved the
-    mark to. The answer of a title is typed on the line of its question, and the path of a folder below its
-    question."""
+    """A list with a default starts with the mark on that row, which the return key takes. A row that the return
+    key takes, the default or the one that the arrow keys marked, is shown where the user types as its number,
+    as a number that was typed is, so no prompt stays alone under the list. A number or a name that is typed
+    where the user types is shown there, can be mended with the key that erases a character and with the one
+    that erases the line, and wins over the mark at the return key, wherever the keys moved the mark to. The
+    answer of a title is typed on the line of its question, and the path of a folder below its question."""
     gs.seeded(isolated)
     sync.github.repo(REPO)
     setup = terminal(REPO)

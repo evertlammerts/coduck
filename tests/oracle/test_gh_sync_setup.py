@@ -1,4 +1,4 @@
-"""Rules 805 to 809 and 919 to 924: coduck gh sync setup, the guided way to a sync config.
+"""Rules 805 to 809 and 927 to 932: coduck gh sync setup, the guided way to a sync config.
 
 setup asks what to sync as one address on GitHub, an issue, a repository or a GitHub Project, then where it lands in
 CoDuck, and shows one summary of seven numbered lines that ends with what the first sync run would create. A number
@@ -7,7 +7,7 @@ the yes, but for what GitHub answered about the assignees and the milestones it 
 the checks of new run once more, a product and a project that the user asked for are made, the sync config is
 saved, and the first sync run is offered. Nothing in the way ends setup: an answer that it cannot use gets one line
 and the prompt again, and setup ends only by a no, by an interrupt or by the end of its input. Input that is no
-terminal is read line by line, and an argument answers its question. Rule 923: before the yes nothing is read from
+terminal is read line by line, and an argument answers its question. Rule 931: before the yes nothing is read from
 GitHub twice. Rule 918: a question that nobody can read counts as answered with no.
 
 The tests drive the plain form, which setup takes wherever its output is no terminal; those of the drawn form are
@@ -1002,7 +1002,7 @@ def test_the_help_of_setup_is_a_few_lines_with_one_example_and_its_arguments(syn
     assert len(helped.out.partition("positional arguments:")[0].partition("\n\n")[2].strip().splitlines()) <= 9
 
 
-# Rule 924: an argument answers its question, and what is left is asked.
+# Rule 932: an argument answers its question, and what is left is asked.
 
 
 def test_an_address_a_product_and_the_yes_leave_no_question_at_all(sync, isolated, tmp_path):
@@ -1544,7 +1544,7 @@ def test_a_refusal_of_the_checks_names_the_line_that_holds_what_was_refused(sync
         words = f"the project {B_REWRITE} names acme/notes#9 as its twin, and the sync config parser-rewrite names {BOARD}"
     elif line == 3:
         answers = ["3", "8", "1", "orgs/acme/projects/99", ""]
-        words = "gh cannot read the GitHub Project orgs/acme/projects/99: GitHub answered 404"
+        words = "gh cannot read the GitHub Project orgs/acme/projects/99: GitHub refused: Could not resolve to a ProjectV2 with the number 99."
     elif line == 4:
         setup.type("4")
         setup.answers(("4 In which repository is a new issue on GitHub created?", DOCS), ("Which product does a new issue in CoDuck get?", ""))
@@ -1650,7 +1650,7 @@ def test_setup_goes_on_where_the_plan_of_a_first_sync_run_cannot_be_made(sync, s
     assert (ran.status, ran.err, sorted(registered())) == (0, "", ["work"])
 
 
-# Rule 919: the first sync run, and how setup ends after the yes.
+# Rule 927: the first sync run, and how setup ends after the yes.
 
 
 def test_the_first_sync_run_of_setup_is_the_sync_run_of_run_with_the_agreement_recorded(sync, isolated, tmp_path):
@@ -1958,7 +1958,7 @@ def test_setup_builds_every_sync_config_that_the_schema_takes(sync, started, iso
     assert built == built_by(started(every=True), Robot(tomllib.loads(built), "local" if way == "github" else "github"))
 
 
-# Rule 920: the forms of an address.
+# Rule 928: the forms of an address.
 
 ISSUE, A_REPOSITORY, CARRIES = ("issue", EPIC, (), False, ()), ("repository", REPO, (), False, ()), ("repository", PUBLIC, ("confirmed",), False, ())
 ADDRESSES = {
@@ -2157,7 +2157,7 @@ def test_setup_counts_the_issues_of_a_repository_and_reads_no_list_for_it(sync, 
 
 
 def test_the_lists_that_setup_reads_carry_the_rules(sync, started, isolated, tmp_path):
-    """Rules 853 and 923: on a repository of more issues than a page takes, the first question sends the search
+    """Rules 853 and 931: on a repository of more issues than a page takes, the first question sends the search
     for the number of its issues and no list of issues. The labels of the repository are read when the rule of a
     label is opened, of which setup shows ten and says how many more there are. The numbers of line 3 come from the
     plan of a first sync run, whose lists carry what the rules can pass: every list of issues that setup asks for
@@ -2538,7 +2538,7 @@ def test_setup_gives_the_prompt_again_for_a_value_that_a_sync_config_cannot_hold
     assert config_in(printed) == f'format = 1\n\n[product.coduck]\nproduct = "{PRODUCT}"\n\n[product.github]\nrepo = "{REPO}"\npoll_interval = 60\n\n[sync]\nfields = ["title", "text"]\nsince = "2026-01-31"\n'
 
 
-# Rule 921: a large selection, a second sync of the same thing, and the lines that open a side again.
+# Rule 929: a large selection, a second sync of the same thing, and the lines that open a side again.
 
 
 def test_above_a_thousand_selected_issues_setup_asks_which_before_it_reads_them(sync, started, isolated, tmp_path):
@@ -2791,7 +2791,7 @@ def test_lines_4_and_7_open_where_a_new_issue_is_created_and_the_other_settings(
     assert config_in(again) == config.replace("poll_interval = 300\n", "").replace('\n[sync]\ntext_merge = "confirm"\n', "")
 
 
-# Rule 923: what is read from GitHub, and when: nothing is read twice before the yes.
+# Rule 931: what is read from GitHub, and when: nothing is read twice before the yes.
 
 
 def asked_of_github(sync: gs.Sync, setup: Setup, script: Sequence[tuple[str, str]]) -> tuple[list[gh.Request], list[gh.Request]]:
@@ -2809,7 +2809,7 @@ def asked_of_github(sync: gs.Sync, setup: Setup, script: Sequence[tuple[str, str
 
 
 def test_setup_reads_each_thing_of_a_product_sync_once(sync, started, isolated, tmp_path):
-    """Rules 893 and 923: for a repository the first question reads the login, the repository, its issue statuses
+    """Rules 893 and 931: for a repository the first question reads the login, the repository, its issue statuses
     and the number of its issues, and with a label of the address the number of those that carry it. The checks of
     new, which ask for the first three again, send nothing, and the plan of a first sync run sends the list of the
     issues alone, with the label. After a change of line 7, which changes neither side, the summary is made anew
@@ -2830,7 +2830,7 @@ def test_setup_reads_each_thing_of_a_product_sync_once(sync, started, isolated, 
 
 
 def test_setup_reads_each_thing_of_a_project_sync_with_a_github_project_once(sync, started, isolated, tmp_path):
-    """Rules 893 and 923: for a GitHub Project the first question reads the login, the GitHub Project and its
+    """Rules 893 and 931: for a GitHub Project the first question reads the login, the GitHub Project and its
     items, and setup then reads the repository in which a new issue is created, the one that holds most of the
     items, with its issue statuses. The checks of new send nothing, and the plan of a first sync run sends what
     nothing asked for yet: each issue among the items by its number, and the issue statuses of the other
@@ -2845,7 +2845,7 @@ def test_setup_reads_each_thing_of_a_project_sync_with_a_github_project_once(syn
 
 
 def test_setup_reads_a_thing_anew_that_it_did_not_take_before(sync, started, isolated):
-    """Rule 922: where setup does not take what it read of GitHub, it forgets that answer, and no other: the user
+    """Rule 930: where setup does not take what it read of GitHub, it forgets that answer, and no other: the user
     may mend there what was in the way, and the return key reads the same address again. A repository in which
     the login could not write issues is taken once the login can, and a GitHub Project that the login could not
     change once it can; the login itself is asked for once."""
@@ -2874,7 +2874,7 @@ def test_setup_reads_a_thing_anew_that_it_did_not_take_before(sync, started, iso
 
 
 def test_an_answer_that_github_refused_sends_nothing_else_a_second_time(sync, started, isolated, tmp_path):
-    """Rules 922 and 923: where GitHub refuses a read, as for a repository that it does not know, setup keeps
+    """Rules 930 and 931: where GitHub refuses a read, as for a repository that it does not know, setup keeps
     every answer that it holds: the summary that follows asks for the login, the first repository, its issue
     statuses and the list of its issues again, and none of them is sent a second time. The repository that is
     typed next is read as any other."""
@@ -2899,7 +2899,7 @@ def test_an_answer_that_github_refused_sends_nothing_else_a_second_time(sync, st
 
 
 def test_the_return_key_reads_again_what_github_refused_at_any_question(sync, started, isolated, tmp_path):
-    """Rule 922: after a read that GitHub refused, the return key makes that read again, wherever it was made,
+    """Rule 930: after a read that GitHub refused, the return key makes that read again, wherever it was made,
     and takes nothing else: no line is kept as it stood and nothing is saved by it. At a line whose question
     asked for the repository, the return key reads the same repository again. Where the read was for the rows of
     a question, as the labels of the repository, the prompt comes alone: the return key reads them again, and
@@ -2948,7 +2948,7 @@ def test_the_return_key_reads_again_what_github_refused_at_any_question(sync, st
 
 @pytest.mark.parametrize("what", ["the repository of line 4", "the GitHub Project of line 1"])
 def test_the_return_key_reads_again_an_answer_that_setup_held_before_it_was_typed(sync, started, isolated, tmp_path, what):
-    """Rule 922: `Enter reads it again` is true also of an answer of GitHub that setup held before the user typed
+    """Rule 930: `Enter reads it again` is true also of an answer of GitHub that setup held before the user typed
     what asks for it. After a yes that the checks did not take, setup holds what GitHub answered then, as a
     repository in which the login may not write issues, or a GitHub Project that the login may not change. Once
     that is mended on GitHub, the same address typed at its line is not taken, from what setup holds and with no
@@ -3001,7 +3001,7 @@ def test_the_return_key_reads_again_an_answer_that_setup_held_before_it_was_type
 
 
 def test_which_issues_is_asked_again_where_its_rule_was_left_after_a_refused_read(sync, started, isolated, tmp_path):
-    """Rules 921 and 922: above the number of issues that setup reads without asking, which issues is asked until
+    """Rules 929 and 930: above the number of issues that setup reads without asking, which issues is asked until
     it is answered. Where GitHub refused the read of the labels for a rule, and the user left that rule, the
     question comes again, and setup read no list of issues by then; the list that it reads after the rule
     carries the rule."""
@@ -3029,7 +3029,7 @@ def test_which_issues_is_asked_again_where_its_rule_was_left_after_a_refused_rea
 
 
 def test_a_state_word_of_the_files_is_asked_about_once_the_statuses_are_read(sync, started, isolated, tmp_path):
-    """Rules 922 and 923: where GitHub refuses the read of the issue statuses of a repository, its address is not
+    """Rules 930 and 931: where GitHub refuses the read of the issue statuses of a repository, its address is not
     taken, and the return key reads it again: the repository, which was read, is not sent a second time, and the
     statuses are. Then the state word of the files that no status stands for is asked about, which has no
     default and cannot be passed over."""
@@ -3050,7 +3050,7 @@ def test_a_state_word_of_the_files_is_asked_about_once_the_statuses_are_read(syn
 
 
 def test_the_plan_of_an_issue_says_in_one_step_that_it_reads_github(sync, isolated, tmp_path):
-    """Rule 923: a read that sends a request says so in one step of progress. The sub-issues of an issue were read
+    """Rule 931: a read that sends a request says so in one step of progress. The sub-issues of an issue were read
     at its address, so the plan of a first sync run for it asks GitHub only for what else it needs, here whether
     the assignee of an issue on the board can be assigned, and says so before the summary, once."""
     assigned = {"1-fold-accents": sf.issue("Fold accents", product=CLIENT, state="todo", labels=["search"], assignees=["ada"])}

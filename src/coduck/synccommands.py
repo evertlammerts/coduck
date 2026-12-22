@@ -88,7 +88,7 @@ def new_arguments(sub: argparse.ArgumentParser) -> None:
         "One for CoDuck belongs to the state repository that is current now, and one for files reads and writes no state repository. "
         "It needs gh, GitHub's command line program, on the PATH, with a login for GitHub: without one it is refused in words that name gh auth login."
     )
-    sub.add_argument("-r", dest="replaces", metavar="OLD", help="the sync config that NAME takes the place of: OLD is retired, and NAME goes on from the time up to which OLD read GitHub, and where both sync the children of an issue from what OLD kept of the parent of each pair, and where both sync blocked-by from what OLD kept of the issues that block each pair")
+    sub.add_argument("-r", dest="replaces", metavar="OLD", help="the sync config that NAME takes the place of: OLD is retired, and NAME goes on from the time up to which OLD read GitHub, and where both sync the children of an issue from what OLD kept of the parent of each pair, where both sync blocked-by from what OLD kept of the issues that block each pair, and where NAME syncs the comments from the last read of the comments of each twin by a sync run of OLD")
     sub.add_argument("-y", dest="public", action="store_true", help="register it though the repository in which it creates twins is public, where anyone can read everything that is synced")
     sub.add_argument("name", metavar="NAME", help="the name of the sync config: a to z, digits and single hyphens, at most 40 characters")
     sub.add_argument("file", metavar="FILE", help="the sync config, a TOML file")
@@ -239,7 +239,8 @@ def plan_arguments(sub: argparse.ArgumentParser) -> None:
         "for a sync config that syncs the children of an issue, relations = [\"children\"] under [sync], each twin it would link under the twin of another pair or unlink from it, and each local issue it would add to the children of another or take out of them, with the sync attribute parent; "
         "for one that syncs what blocks an issue, relations = [\"blocked-by\"], each twin it would have blocked by the twin of another pair or not blocked by it any more, and each local issue it would do the same for, with the sync attribute blocked-by; "
         "and for issues in CoDuck each message of a mirrored thread it would post and each comment of a twin it would bring in. "
-        "After the steps it lists the open items a sync run would leave, as a conflict or a merged text that waits, each in the line the report of a sync run prints for it, and it ends with 0 also where it lists one. "
+        "After the steps it says how many issues a sync run would create on each side, where it holds a step of a relation between issues how many relations a sync run would change on GitHub and how many locally, and how many messages it would post and how many comments it would bring in. "
+        "Then it lists the open items a sync run would leave, as a conflict or a merged text that waits, each in the line the report of a sync run prints for it, a failure of blocked-by with a line for each blocker that GitHub refused, and it ends with 0 also where it lists one. "
         "A link that GitHub would refuse, since the twin is a sub-issue of an issue outside the pairs, is no step: it is listed there as the failure that a sync run would make of it, with the words of that failure after its line. "
         "Where it would create issues, it prints a link for each side to look at them first: for issues in CoDuck the Issues list of CoDuck's page at http://localhost:8090 with the product and the labels of the sync config, "
         "which can show more than a sync run would create, as proposed issues and issues that have a twin, and it says how many; for issues on GitHub the list of the repository's issues with a search text of the filters. For files there is no link, and the paths are printed. "
@@ -250,7 +251,7 @@ def plan_arguments(sub: argparse.ArgumentParser) -> None:
         dest="json",
         action="store_true",
         help="print JSON: format, config, sets, with gh, local, paired, missing_remote and missing_local, each a list of issues, a local issue as local and an issue on GitHub as github; steps, each with step, local, github, attribute, from, to and where, an issue status in from and to by its name; "
-        "links, with local and github, each an address or null, and shown_too_many; not_issue_files, each with path, problem and github; open_items, each with kind, local, github, attribute and since, which is null, and for a failure that a sync run would make and none made yet answer, its words; and creates_left",
+        "links, with local and github, each an address or null, and shown_too_many; not_issue_files, each with path, problem and github; open_items, each with kind, local, github, attribute and since, which is null, for a failure that a sync run would make and none made yet answer, its words, and for a failure of blocked-by blockers, a list with local and github for each blocker whose failure stays; and creates_left",
     )
     sub.add_argument("name", metavar="NAME", help="the sync config, by its name")
 
@@ -290,8 +291,9 @@ def run_arguments(sub: argparse.ArgumentParser) -> None:
         dest="json",
         action="store_true",
         help="print JSON, one document: where the sync run printed its plan and wrote nothing, that of coduck gh sync plan -j; else its report, with format, config, run, status, pushed and pulled, each with local, github, attribute, from and to, an issue status by its name, "
-        "created, with local and github, each a list with local, github and where, edited, the edits of comments taken into their messages, posted and received, each with local, github, comment and message, conflicts, stays_local, with local, github, attribute and value, left, local_parents, the local parents left alone, each with local, github and parent, edits, moved, renamed, dropped, skipped, not_issue_files, open_items, "
-        "failures, each with local, github, attribute, step and answer, and for a post that failed message, the id of its message, creates_left and folder. "
+        "created, with local and github, each a list with local, github and where, edited, the edits of comments taken into their messages, posted and received, each with local, github, comment and message, conflicts, stays_local, with local, github, attribute and value, left, local_parents, the local parents left alone, each with local, github and parent, edits, moved, renamed, dropped, skipped, not_issue_files, "
+        "open_items, that of a failure of blocked-by with blockers, a list with local and github for each blocker that GitHub refused, "
+        "failures, each with local, github, attribute, step and answer, for a post that failed message, the id of its message, and for a step of what blocks a pair or of the parent of a pair other, the blocker or the parent, with local and github, its local issue and its twin, creates_left and folder. "
         "At a terminal the plan and the question then go to standard error",
     )
     sub.add_argument("-y", dest="yes", action="store_true", help="write without asking, and go round until nothing is left to write")
@@ -364,7 +366,9 @@ ISSUE = (
 SETTLES = {
     "conflict": "a conflict. coduck gh sync diff ISSUE ATTRIBUTE prints both values and the sync base, and coduck gh sync take ISSUE ATTRIBUTE local, or github, takes one of them; for a text, a file of your own can take their place.",
     "waits": "a merged text that waits. coduck gh sync take ISSUE text merged takes the merge, and local, github or a file of your own takes another text.",
-    "failure": "a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, and for every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
+    "failure": "a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, "
+    "and a failure of blocked-by goes once its blocker is taken out of the local issue or GitHub takes it, which coduck gh sync retry ISSUE blocked-by has the next sync run ask again. "
+    "For every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
     "gone": "a twin that is gone. Empty the twin field of the local issue to get a new twin, or write another issue into it.",
     "not-issue-file": "a paired file that is no issue file any more, or an issue with a twin that CoDuck cannot read. Mend its header.",
     "named-twice": "a twin that is named twice. Change or empty the twin fields until one local issue names it.",
@@ -384,6 +388,7 @@ def attributes(valued: bool, settled: bool = False) -> list[str]:
 def status_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
         "Print what waits for you in the sync config NAME: each open item that its last sync run left, a line each, with its mark, the local issue, its twin, the sync attribute, or a hyphen, for a post that GitHub refused the id of its message, and since when it waits; "
+        "a failure of blocked-by is that of one blocker, so it is listed and counted once for each blocker that failed, with the local issue of that blocker and its twin after the sync attribute and the time at which that blocker failed, where coduck gh sync list and the report of a sync run count its pair once; "
         "then the folder of open items, which that sync run wrote, or that there is none where no sync run wrote one, and how each kind among them is settled. "
         "The marks: C, a conflict, a sync attribute that both sides changed to different values or that differs in a pair with no sync base; W, a text that merged by lines and waits, with text_merge = \"confirm\"; "
         "F, a failure that stays, a write that GitHub or the local issue store refused, a message of a mirrored thread that GitHub refused to take, or a twin that gh may not read; G, a twin that is gone; "
@@ -391,27 +396,30 @@ def status_arguments(sub: argparse.ArgumentParser) -> None:
         "The folder holds the file STATUS, a line for each open item and for each thing that sync run wrote or created, and for each pair whose text is open a folder with local.md, github.md, base.md and merged.md. "
         f"Exit 3 while an open item remains, and 0 otherwise. {READS_ONLY}"
     )
-    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, config, folder, the path of the folder of open items, or null where no sync run wrote one, and open_items, each with kind (conflict, waits, failure, gone, not-issue-file or named-twice), local, github, attribute and since, the time it arose, and for a post that GitHub refused message, the id of its message")
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, config, folder, the path of the folder of open items, or null where no sync run wrote one, and open_items, each with kind (conflict, waits, failure, gone, not-issue-file or named-twice), local, github, attribute and since, the time it arose, for a post that GitHub refused message, the id of its message, and for a failure of blocked-by, one for each blocker that failed, blocker, with local and github, the local issue of the blocker and its twin, and answer, the words it failed with")
     sub.add_argument("name", metavar="NAME", help="the sync config, by its name")
 
 
 def status_command(args: argparse.Namespace) -> int:
     """Rules 755, 757 and 833: prints the open items that the last sync run of the sync config NAME left, that of
     a post which GitHub refused with the id of its message, and ends with 3 while one remains. It names the folder of open items only where one is there: a sync run writes it once it
-    carried a plan out, so a sync config that never ran has none."""
+    carried a plan out, so a sync config that never ran has none. Rule 922: the open item of `blocked-by` of a pair
+    is listed and counted once for each blocker whose failure the database keeps, with that blocker, and with -j
+    also with the words it failed with (`syncrun.refused_blockers`, `syncplan.by_blocker`)."""
     db = syncdb.Db()
     row = next((row for row in db.configs() if row["name"] == args.name), None)
     if row is None:
         raise common.Refused(syncdb.unknown(args.name))
     refused = syncrun.refused_messages(db, row["store_key"])
     items = [item | ({"message": refused[item["local"]]} if (item["kind"], item["attribute"]) == ("failure", "comments") and item["local"] in refused else {}) for item in db.open_items(args.name)]
+    items = syncplan.by_blocker(items, syncrun.refused_blockers(db, args.name, row["store_key"]))
     written = syncdb.open_folder(args.name)
     folder = str(written) if written.is_dir() else None
     if args.json:
         printed(syncplan.status_json(args.name, folder, items))
         return 3 if items else 0
     print(f"sync config {args.name}: {'no open items' if not items else '1 open item' if len(items) == 1 else f'{len(items)} open items'}")
-    columns([(syncplan.MARKS[item["kind"]], item["local"] or "-", item["github"] or "-", (item["attribute"] or "-") + syncplan.message_words(item), f"since {item['since']}") for item in items])
+    columns([(syncplan.MARKS[item["kind"]], item["local"] or "-", item["github"] or "-", (item["attribute"] or "-") + syncplan.related_words(item.get("blocker")) + syncplan.message_words(item), f"since {item['since']}") for item in items])
     print(f"folder: {folder}" if folder is not None else f"folder: none: no sync run of {args.name} has written one")
     for kind, mark in syncplan.MARKS.items():
         if any(item["kind"] == kind for item in items):
@@ -431,9 +439,10 @@ def diff_arguments(sub: argparse.ArgumentParser) -> None:
         "For a sync config that syncs what blocks an issue, the sync attribute blocked-by is the set of issues that block the pair, among the issues that the sync config pairs: "
         "locally the local issues that the field blocked-by of the local issue names, and on GitHub the issues that blocked the twin when the GitHub sync last read it, by their addresses. "
         "With parent or blocked-by as ATTRIBUTE it is refused until a sync run of a sync config that syncs it has read it from GitHub for the pair, in words that name that sync config. "
+        "Without ATTRIBUTE such a relation is not compared, and the last line says so in those words, one line for the relations that the same sync configs sync: where it stands, no sync attribute differs says nothing of them. "
         f"{READS_ONLY}"
     )
-    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, local, github, and attributes, each with attribute, local, github and base, null or its local and its github, the values in full, a set as a sorted list, an issue status by its name, a parent as a local issue or an address, or null, and what blocks the pair as a sorted list of local issues or of addresses; a text also with merged, the merge by lines, and clashes")
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, local, github, and attributes, each with attribute, local, github and base, null or its local and its github, the values in full, a set as a sorted list, an issue status by its name, a parent as a local issue or an address, or null, and what blocks the pair as a sorted list of local issues or of addresses; a text also with merged, the merge by lines, and clashes; and where no ATTRIBUTE is named and a relation was not compared since no sync run has read it yet, not_read, the list of those relations, parent, blocked-by or both")
     sub.add_argument("issue", metavar="ISSUE", help=ISSUE)
     sub.add_argument("attribute", nargs="?", metavar="ATTRIBUTE", choices=attributes(True), help=f"the sync attribute to print, one of {', '.join(attributes(True))}")
 
@@ -461,8 +470,10 @@ def words(attribute: str, value: object, names: Mapping[str, str]) -> str:
 
 def diff_command(args: argparse.Namespace) -> int:
     """Rule 758: prints the two values and the sync base of the pair that ISSUE names, for each sync attribute that
-    differs or for the one named."""
-    local, twin, found = syncrun.differences(args.issue, args.attribute)
+    differs or for the one named. Rule 923: with no sync attribute named, it ends with a line for the relations
+    between issues that a sync config syncs and that no sync run has read from GitHub for the pair, which it
+    could not compare, and with -j it names them in `not_read`, which the document holds only then."""
+    local, twin, found, not_read = syncrun.differences(args.issue, args.attribute)
     names = syncrun.status_names()
     if args.json:
         document = []
@@ -471,12 +482,9 @@ def diff_command(args: argparse.Namespace) -> int:
             there = (twin, by_repository) if one.attribute == "state" else ()
             base = None if one.base is None else {"local": full(one.base.local), "github": full(one.base.github, *there)}
             document.append({"attribute": one.attribute, "local": full(one.local), "github": full(one.github, *there), "base": base} | ({} if one.merged is None else {"merged": one.merged, "clashes": one.clashes}))
-        printed({"format": FORMAT, "local": local, "github": twin, "attributes": document})
+        printed({"format": FORMAT, "local": local, "github": twin, "attributes": document} | ({"not_read": [relation for relations, _ in not_read for relation in relations]} if not_read else {}))
         return 0
-    if not found:
-        print(f"{local} and {twin}: no sync attribute differs")
-        return 0
-    print(f"{local} and {twin}")
+    print(f"{local} and {twin}" if found else f"{local} and {twin}: no sync attribute differs")
     for one in found:
         halves = None if one.base is None else (words(one.attribute, one.base.local, names), words(one.attribute, one.base.github, names))
         print(one.attribute)
@@ -487,6 +495,8 @@ def diff_command(args: argparse.Namespace) -> int:
             print(f"  merged  by lines, {'with the marks of git where the two sides clash' if one.clashes else 'and the two sides do not clash'}:")
             for line in one.merged.split("\n") if one.merged else []:
                 print(f"    {line}" if line else "")
+    for _, said in not_read:
+        print(said)
     return 0
 
 

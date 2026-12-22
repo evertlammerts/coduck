@@ -1,4 +1,4 @@
-"""Rules 925 to 929: the two forms of coduck gh sync setup, the plain form and the drawn form.
+"""Rules 933 to 937: the two forms of coduck gh sync setup, the plain form and the drawn form.
 
 Where its standard input and its standard output are both a terminal, TERM is not dumb and the terminal has 40
 columns or more, setup takes the drawn form: a banner, a marker in column 1 before a question, a result, a warning
@@ -341,7 +341,7 @@ def typing(monkeypatch, *answers: str) -> None:
     monkeypatch.setattr(sys, "stdin", io.StringIO("".join(f"{answer}\n" for answer in answers)))
 
 
-# Rule 926: the lines of each element, in both sets of characters.
+# Rule 934: the lines of each element, in both sets of characters.
 
 
 def test_the_banner_is_the_duck_the_version_and_the_line_about_ctrl_c(capsys):
@@ -587,7 +587,7 @@ def test_a_title_is_cut_with_the_cut_of_the_set(look):
     assert (syncsetup.Plain().cut(long), syncsetup.Plain().cut(TITLE)) == ("Fold accents and other marks when a note...", TITLE)
 
 
-# Rule 929: colour and weight.
+# Rule 937: colour and weight.
 
 
 def test_colour_and_weight_go_with_a_marker_or_a_word_and_stand_for_nothing_alone(capsys, monkeypatch):
@@ -641,7 +641,7 @@ def test_colour_and_weight_go_with_a_marker_or_a_word_and_stand_for_nothing_alon
     assert CODES.sub("", printed[0]) == printed[1] and ESC not in printed[1]
 
 
-# Rule 926: nothing is drawn wider than 80 columns, and a narrower terminal gives its width.
+# Rule 934: nothing is drawn wider than 80 columns, and a narrower terminal gives its width.
 
 
 def test_on_a_narrower_terminal_the_rules_and_the_texts_take_its_width(monkeypatch):
@@ -693,7 +693,7 @@ def test_on_a_narrower_terminal_the_rules_and_the_texts_take_its_width(monkeypat
     assert wide.startswith(BANNER) and max(len(line) for line in wide.splitlines()) == 78
 
 
-# Rules 925 to 929, at a terminal.
+# Rules 933 to 937, at a terminal.
 
 
 def dialogue_a(setup: Terminal, look: Look) -> Ended:

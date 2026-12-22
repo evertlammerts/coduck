@@ -1264,6 +1264,27 @@ def test_the_scope_to_read_github_projects_reads_one_and_changes_none(hub, githu
     assert hub.items_of(PROJECT) == []
 
 
+def test_an_issue_that_is_transferred_gets_a_new_node_id_and_keeps_what_it_was_related_to(hub, github):
+    """A check of a transfer on GitHub showed a new node id, and so the stand-in gives one: the issue at its new
+    place is known by it, and the node id it had names no issue any more. What GitHub does with the parent, the
+    sub-issues and the blockers of an issue that is transferred was not seen: in the stand-in they go with the
+    issue, under its new node id."""
+    hub.repo(OTHER)
+    parent, child, blocker = hub.issue(REPO, "Keep the split"), hub.issue(REPO, "Keep the height"), hub.issue(REPO, "Keep the width")
+    hub.sub_issue(parent, child)
+    hub.block(child, parent)
+    hub.block(parent, blocker)
+    was = hub.state_of(parent)["node_id"]
+
+    moved = hub.transfer(parent, OTHER)
+    now = hub.state_of(moved)["node_id"]
+
+    assert now != was and now not in {hub.state_of(one)["node_id"] for one in (child, blocker)}
+    assert github.update_times([was, now]) == {was: None, now: (moved, hub.state_of(moved)["updated_at"])}
+    assert (github.issue(moved, None).issue.node_id, github.issue(parent, None).issue.node_id) == (now, now)
+    assert (hub.parent_of(child), hub.blocked_by(child), hub.blocked_by(moved)) == (moved, [moved], [blocker])
+
+
 def test_a_deleted_issue_leaves_its_github_project_and_a_transferred_one_stays_in_it(hub, github):
     hub.repo(OTHER)
     project = hub.project(PROJECT, "Ducks")

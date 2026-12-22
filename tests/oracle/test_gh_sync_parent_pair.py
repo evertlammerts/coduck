@@ -839,7 +839,7 @@ def test_setup_takes_a_parent_issue_into_a_project_that_exists(sync, setup_of, i
 
 
 def test_setup_reads_each_thing_of_a_project_sync_with_a_parent_issue_once(sync, setup_of, isolated, tmp_path):
-    """Rules 893 and 923: for an issue the first question reads the login, the issue, the issue statuses of its
+    """Rules 893 and 931: for an issue the first question reads the login, the issue, the issue statuses of its
     repository, that repository, the list of the sub-issues, and the issue statuses of the other repository that
     the list brings. The checks of new and the plan of a first sync run, which ask for all of these again, send
     none of them, so the plan sends nothing here and says nothing. After the yes the checks send each of theirs
@@ -939,7 +939,7 @@ def test_setup_takes_a_parent_issue_from_this_machine_and_offers_it_no_folder_of
 
 
 def test_a_project_that_names_the_issue_already_settles_where_it_lands(sync, setup_of, isolated, tmp_path):
-    """Rule 921: a project whose twin field names the issue that was pasted settles where the issue lands, in one
+    """Rule 929: a project whose twin field names the issue that was pasted settles where the issue lands, in one
     line and with no list; and from this machine, a project whose twin field names an issue goes to that issue,
     which setup says and does not ask."""
     parent_hub(sync, isolated, twin=PARENT)

@@ -946,6 +946,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   are null is read by its state. A review
   whose state is none of `gh.REVIEWED`, as one that is pending, says how it stands and is left out as before
   (`tests/oracle/test_gh.py`, `tests/test_gh_built_more.py`).
+- A check of a pull request counts as failed where what it came to is a result that GitHub changes no more and that
+  is no success (`gh.FAILED`, rule 919), a run that GitHub marked stale among them: `STALE` is a conclusion, which
+  GitHub alone sets, on a check run that completed, and a new result comes only with a new run of the check, which
+  is then the one the check counts by (`gh.latest`). Such a check is named among the failed ones and does not count
+  as running, so that the checks of its pull request are finished once nothing else runs, and a watch that waits
+  for that ends. What is in neither `gh.FAILED` nor `gh.PASSED` counts as running: of the states of a status
+  context `PENDING` and `EXPECTED`, which GitHub still changes, and a value CoDuck does not know, until a rule says
+  how it counts (`tests/oracle/test_gh.py`).
 - `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of
   `discussions/` alone, runs neither git nor herdr, and its row runs no recovery of the log and reads no screen names
   (rule 550), so that it never takes the lock of the log. A round of the marks that cannot read the server's listing,
@@ -1233,7 +1241,23 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   as a colleague would goes by the same rule, so the stand-in never holds a label in two cases.
 - A request that fails is `Passing` where the failure goes away by itself, a gh that got no answer, a status of
   500 or more, 429, and a 403 or an error of GraphQL that names a rate limit, and a `Refusal` with the status and
-  GitHub's words for any other. An answer that a method reads is neither: the 304 of a tag (`changed`, `issue`),
+  GitHub's words for any other. What GitHub refused with 200 and an error is said without a status, which GitHub
+  never gave (rule 924). GitHub answers so a request of its GraphQL API that it refuses, and the status of such a
+  `Refusal` is the one that the type of its error stands for (`syncgithub.REFUSED`, 422 for any other), by which
+  the sync judges it as it judges every refusal: it is not `stated`, and its words are `GitHub refused:` and what
+  GitHub said, with no number. `GitHub.asked` alone makes it, for an answer that `sent` passed, so one below 300.
+  Every other refusal is `GitHub answered STATUS:` and its words. That is one that came with its status: every
+  one of the REST API, and a request of the GraphQL API that GitHub refused with a status of its own, as 401 or
+  403. And it is one that the sync makes itself, with the status by which it judges it and words of its own: of
+  an answer of 200 that does not hold what was asked for or what was sent (`GitHub.blocked`, `parent_of`,
+  `project`, `items`, `items_of`, and the read back after a step of a project or of a parent in `Run`), and of a
+  write that is never sent (`GitHub.set_status` for an issue status that no list names or that needs the issue
+  it duplicates, `Run.send` for a sync attribute that this version does not write, and a milestone that the
+  repository lacks). Those keep the words they had: GitHub refused nothing there, and gave no such status
+  either. `Refusal.said` gives either form, and every place that words a refusal takes it from there: the answer
+  of a step that failed, in the report and the sync log, and the refusal of a command that could not read or
+  reach what the sync config names. Which refusals stay, which pass and which are tried again is as it was. An
+  answer that a method reads is neither: the 304 of a tag (`changed`, `issue`),
   the 301, 403, 404 and 410 of a read by number, which `issue` answers as `moved`, `unreadable` and `gone` (rules
   688 to 690), and the 404 of a login that cannot be assigned. A transfer shows as a 301 or, since gh follows
   GitHub, as an issue of another repository than the one asked for; two addresses that differ in case alone are
@@ -1465,7 +1489,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   of an interrupted `coduck gh sync watch`, after one line on standard error, `syncrun.INTERRUPTED`, and with
   nothing of the plan written; a sync run that has a number by then, since it finished a step of an earlier one,
   keeps 130 as its status. `coduck gh sync setup` keeps its own end: 1 for an interrupt and for the end of its
-  input, at any question (rules 805 and 919).
+  input, at any question (rules 805 and 927).
   After a yes at a terminal a sync run makes one round and writes no more than the plan held: a local issue of the
   plan that changed since is skipped (`Run.held_to`), and so is a pair whose twin reads otherwise just before a
   step of the pair, a local write among them. With the agreement given beforehand it goes round until a round wrote
@@ -1544,8 +1568,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   is a twin that GitHub answers at another place when it is written, or when a message is posted to it
   (`Run.post`), a `Refusal` of 301: nothing was written, the step has failed, and no failure is kept to wait for a
   change or a try again, so that the next look reads the twin by its number and follows it, and the message is
-  posted where the twin is. An issue status is the one write that reaches a twin which moved, since it goes by the node id of
-  the issue, which GitHub takes wherever the issue is (`Run.send`): where its read back by the number answers the
+  posted where the twin is. An issue status is the one write that reaches a twin which moved: it goes by the
+  node id of the issue, where every other write goes by its number (`Run.send`, `Run.status_written`). GitHub
+  gives an issue that is transferred a new node id, as a check of a transfer on GitHub showed, so the node id
+  that the look read names no issue once the twin moved, and a write by it is refused as one of an id that
+  GitHub cannot resolve. The step then reads the address the twin left by its number, which GitHub answers with
+  the issue where it is now, and writes the issue status by the node id of that answer: one read more, and the
+  step is done in the sync run that began it. Where that read answers the twin at its place, the id that GitHub
+  could not resolve was another, as that of an issue status that is no more (rule 679), and the refusal stands;
+  where the twin cannot be read at its new place, nothing was written, and the step has failed with the 301 of
+  that read, with no failure kept. That GitHub refuses a write by the node id an issue had as it refuses a read
+  of one, with an error of the type NOT_FOUND (rule 852), is the stand-in's: it was not seen on GitHub. Where
+  the read back by the number answers the
   twin at another place, the twin is forgotten as well, and the value it holds there is compared as every answer
   is, so that the step is done where GitHub holds what was sent; the database is then not given the twin again at
   the place it left (`Paired.moved`). Where the twin cannot be read at its new place, nobody knows whether it holds
@@ -1559,7 +1593,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   user can settle: a `conflict`, a merged text that `waits`, a `failure` that stays, a twin that is `gone`, a paired
   file that is a `not-issue-file`, and a twin that is `named-twice`. A sync run finishes every pair before it asks
   anything, keeps the open items it leaves in the table `open_items`, replaced whole when it ends, and ends with 3
-  while one remains; `coduck gh sync status` reads that table alone and ends the same way. A file that is no issue
+  while one remains; `coduck gh sync status` reads that table and ends the same way, and takes from the failures
+  that stay only what names an open item further: the message of a post that GitHub refused (rule 833) and the
+  blocker of each failure of `blocked-by` (rule 922). A file that is no issue
   file and has no twin is named in the plan and the report and is no open item. The folder of open items,
   `open/NAME/`, is written whole at the end of every sync run that carried a plan out (`syncdb.write_open_folder`):
   built beside its place and renamed into it, so that a stop leaves the old folder or none and never a part of the new
@@ -1677,8 +1713,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   also where its local issue is in no sync set and no read by number asks for its twin: one function does that for the
   items of a GitHub Project and for the issues of a repository (`syncrun.known_again`). The address a twin left is taken
   out of the database once its field followed (`Run.follow`), and not by the look, which could not know the twin again
-  at a later look without it. That an issue keeps its node id and its item when it is transferred is the stand-in's.
-  Of the node id it is not what GitHub was seen to do: a check of a transfer on GitHub showed a new node id, so there
+  at a later look without it. That an issue keeps its item when it is transferred is the stand-in's. Its node id it
+  does not keep: a check of a transfer on GitHub showed a new node id, and the stand-in gives one, so
   the look knows no twin again by it, a transferred twin is followed only where a look reads its old address by its
   number, and one that no look reads so gets a second local issue. The two name one twin for the plan only once a
   read by its number found the old address moved (`syncplan.read_where`), so the sync reports that twin as named
@@ -1897,7 +1933,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   one project, which a version before 1.9.0 registered, so end: the first to make a sync run writes the field, and
   the other is refused. `registration` makes it, so `new` refuses, and the summary of `setup` holds the refusal,
   which `setup` meets only where the field came to name another thing after the pick, since it does not take such a
-  project where it is picked (`Setup.paired`, rule 922); `at_home` makes
+  project where it is picked (`Setup.paired`, rule 930); `at_home` makes
   it, before GitHub is asked anything, so a plan, a sync run and a turn of a watch refuse; and `looked` makes it
   again and tells the World (`World.record`), from which `syncplan.record_steps` makes the step `pair-project`
   (`syncplan.RECORD`), the first of the plan. That step is one of `syncplan.WRITES`, since it writes the local
@@ -1960,7 +1996,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   be sent again. Add a thing that is of one sync config alone by giving it to `paired_projects` and
   `another_project`, and never by a branch on the kind of a sync config in the plan.
 - `new` takes a sync config with a parent issue, and `setup` takes an issue as what to sync (rule 880), as
-  `OWNER/NAME#N` or as the address of its page (`syncsetup.named`, rule 920), which its first question says: an
+  `OWNER/NAME#N` or as the address of its page (`syncsetup.named`, rule 928), which its first question says: an
   issue becomes a project in CoDuck. It then goes the way of a project sync with a project of CoDuck, lists no
   folder of files, and does not take an issue for files or where CoDuck cannot be read. A project that it makes
   for an issue takes the title of that issue, its text as the brief and its state, written after the yes by the
@@ -1987,11 +2023,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   OLD, the look sends its conditional read, so that the parent issue is asked for twice, which a test of `new`
   with `-r` in `test_gh_sync_parent.py` holds. `setup` holds one call for its
   questions, for the checks of `new` that its summary runs and for the plan of a first sync run (`Setup.once`,
-  `syncrun.first_plan`, `sides_of`), and that call remembers more than the checks of `new` do (rule 923): every
+  `syncrun.first_plan`, `sides_of`), and that call remembers more than the checks of `new` do (rule 931): every
   request that reads, a list, a search and a count among them (`Remembered(every=True)`, `syncgithub.reads`), so
   that before the yes nothing is read twice. Where `setup` does not take an answer because of what a read said,
   it forgets that one answer and keeps every other (`Setup.read`, `Remembered.forget` with the keys of what that
-  read used, which `Remembered.noting` gives, rule 922): the user may mend that on GitHub, as a right that the
+  read used, which `Remembered.noting` gives, rule 930): the user may mend that on GitHub, as a right that the
   login lacks, and the return key reads the same thing again, while the login, a repository read before and a list
   of issues are not sent a second time. What a read used is what it asked the call for, sent or answered from what
   the call held: so an answer that setup held before the read is forgotten too, as that of a repository in which
@@ -2189,13 +2225,23 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - What the database adds to the comments is only when to read: under the source `syncrun.comments_of` of a twin,
   `reads` keeps for a sync config the update time of the twin at which its comments were read and every step they
   gave was done, and a look reads the comments of a twin whose update time is another (rule 698); so a sync run
-  that stopped before those steps reads them again, and a database that was lost costs one read of each twin. A
+  that stopped before those steps reads them again, and a database that was lost costs one read of each twin.
+  Only a sync run keeps that time (`Run.converse`), since a plan writes nothing but the answers of rule 895: so
+  every plan of a sync config that made no sync run yet reads the comments of each twin of its pairs. A sync
+  config that takes the place of another of the same local issue store, and that syncs the comments, is handed
+  the times that the old one kept, in the transaction of its registration (rule 926, `syncrun.handed_over`): a
+  mirrored thread is that of a local issue, whichever sync config carried it, so the new one goes on as a sync
+  run of the old one would, and the plan of its registration and each plan before its first sync run read the
+  comments of a twin only where it changed since. A sync config that takes the place of none and finds pairs, as
+  where another sync config of the store made them, still reads the comments of each twin at every plan until its
+  first sync run: sparing it would take a look that reads the time another sync config of the store kept, or a
+  plan that keeps the comments it read. A
   comment that arrives is written under the login of its author, as `common.Writer(login, common.AGENT)`, which is
   why `coduck watch` names it though the sync wrote it; an address and an edit are written as `syncstores.WRITER`.
 - `coduck gh sync setup` is the guided way to a sync config (rules 805 to 809): `syncsetup.py` holds it, and its
   row in `cli.py` names `syncsetup.arguments` and `syncsetup.command`. Rule 805: it asks at whatever its standard
   input is. Input that is no terminal is read line by line, each answer printed after its prompt, and an argument
-  answers its question (rule 924); it is refused only without gh. Rule 806: it reads both sides to show what is
+  answers its question (rule 932); it is refused only without gh. Rule 806: it reads both sides to show what is
   there and writes nothing, anywhere, before the yes to its last question, but for the answers of rule 895 in the
   database of the GitHub sync: no file, no product, no project, no sync config, and no request that writes to
   GitHub. For its summary it runs `syncrun.registration`, the checks of `new` and no others, on the text it built,
@@ -2208,7 +2254,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   its issues. A sync config that the checks refuse ends nothing: the refusal stands above the summary, in the
   words of `new`, with the number of the line that holds what was refused, which `syncrun.about` keeps on the
   refusal as the part of the sync config that the check is about, its `part`, a field of `common.Refused`
-  (`syncsetup.LINE_OF`, rule 921). After the yes, before anything is made, a product and a project that setup is
+  (`syncsetup.LINE_OF`, rule 929). After the yes, before anything is made, a product and a project that setup is
   about to make get the names that are free then (`Setup.named_anew`): the sync config names them by the next id
   of the moment their row was picked, which another command may have taken since, and the makers refuse a name
   whose id is taken. Where a name changed, setup goes back to the summary with nothing written and one line at
@@ -2256,10 +2302,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   actions as it starts: it reads the state repository as a registration does, when it asks where the address
   lands, and takes one that it cannot read as one that holds nothing, with a warning that says why, so that a
   machine without a state repository sets up a sync of files.
-- The plain form of setup, and how it ends (rule 919). The wizard hands its lines to one part that prints them and
+- The plain form of setup, and how it ends (rule 927). The wizard hands its lines to one part that prints them and
   reads the answers, `syncsetup.Plain`: a question, a list with its rows and its marked row, a result, a warning,
   a refusal, the summary and a step of progress. The wizard decides nothing by how they look, so the other form of
-  that part, the drawn form of rule 925, changes no question, no answer and nothing that is written. In the plain form a question starts in
+  that part, the drawn form of rule 933, changes no question, no answer and nothing that is written. In the plain form a question starts in
   column 1 and everything else is indented; an answer is a line at `> `; the markers are the words `ok:`,
   `warning:` and `not taken:`; a list names the row that the return key takes in its question, since it draws no
   mark; a text is broken between words so that no line of it is wider than `syncsetup.WIDTH`, a title is cut after
@@ -2276,7 +2322,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   agreement recorded as that command records it. Where it ended with 0, setup says in one line what it created;
   where it failed or left open items, setup prints its report as `coduck gh sync run` prints it and ends with its
   exit status. A no at that offer ends with 0.
-- The two forms of setup, and which one it takes (rule 925). `syncsetup.chosen` gives the form and `command` hands
+- The two forms of setup, and which one it takes (rule 933). `syncsetup.chosen` gives the form and `command` hands
   it to `Setup`: the drawn form, `syncsetup.Drawn`, where standard input and standard output are both a terminal,
   `TERM` is not `dumb` and the terminal has `syncsetup.NARROW` columns, 40, or more; the plain form,
   `syncsetup.Plain`, everywhere else, so that a pipe, an agent and every test that reads a pipe see the plain form.
@@ -2287,14 +2333,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that is written: the wizard calls on it what it calls on the plain form, and three things more that are of the
   look alone, `opened` before the first question, `cut` for a title and `left` where setup is stopped, while
   `command` calls `still` however setup ends; the plain form answers each with nothing or with what it did before.
-  `again` is the prompt alone of rule 922, a line in both forms: the drawn form reads no key for it, also below a
+  `again` is the prompt alone of rule 930, a line in both forms: the drawn form reads no key for it, also below a
   list whose row was taken, so that the return key there is no marked row.
   The drawn form adds no word and takes none away, but for four places where it has the words of the design: the
   question of a list names its keys, where the plain form names the row that the return key takes; `The first sync
   run` stands in a rule of the summary, so the first line below that rule starts with `would create`; the heading
   of the summary has no colon; and a step of progress has no ` ...`. No other module of CoDuck knows of the two
   forms, and the drawn form uses the standard library alone.
-- The lines of the drawn form (rule 926). It opens with a banner of three lines and an empty one (`Drawn.opened`):
+- The lines of the drawn form (rule 934). It opens with a banner of three lines and an empty one (`Drawn.opened`):
   a duck of ASCII, beside it `CoDuck VERSION   sync setup` with the version of the package, and `Ctrl-C leaves at
   any moment, and nothing is written before your yes.` A marker stands in column 1 and all else is indented: `?`
   before a question, `›` where the user types, `✓` before what was read or done, `!` before a warning and `✗`
@@ -2313,7 +2359,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   UTF-8 (`syncsetup.Signs`), `>`, `+` and `x` stand for `›`, `✓` and `✗`, the cut is three full stops, the spinner
   has the four frames `|`, `/`, `-` and `\`, the question of a list names its keys as `up, down`, and the rules are
   of `+`, `=` and `|`: a rule of ASCII is of `=`, since no source and no document holds a run of hyphens.
-- The line of progress (rule 927). In the drawn form a step of progress is one line, a frame of the spinner, a
+- The line of progress (rule 935). In the drawn form a step of progress is one line, a frame of the spinner, a
   blank and what is read (`Drawn.progress`), over which a thread draws the next frame from the start of the line
   every `syncsetup.TICK` seconds, a tenth (`Drawn.turn`): the ten frames `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`. Whatever the form prints or
   reads next first ends that line (`Drawn.still`): the thread is told to stop and has ended, and then the line is
@@ -2322,7 +2368,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   line goes the same way (`Drawn.left`), and `command` ends it however setup ends. What is read is cut where it
   would not fit the line, since a line that the terminal breaks cannot be drawn over; that is the one place where
   the form cuts an address, and the line that follows names it whole.
-- The keys of a list, the settings of the terminal and how the drawn form is left (rule 928). A text answer is a
+- The keys of a list, the settings of the terminal and how the drawn form is left (rule 936). A text answer is a
   line that the terminal itself reads, in the settings it has, so that paste and its own editing work as in a
   shell. The answer of a list alone is read key by key (`Drawn.keyed`, `syncsetup.pressed`): `↑` and `↓` move the
   mark and the return key takes the marked row; a number or a name that is typed is shown where the user types, is
@@ -2339,16 +2385,16 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   left on. These settings are changed in `Drawn.keyed` alone, without a loss of what was typed before, and before
   the prompt is printed; they are put back in its one `finally`, whatever ends the list: an answer, an interrupt,
   the end of the input or an error. Ctrl-C at any question, a list among them, and the end of the input leave
-  setup as rule 919 says, with 1 and one line; the form first ends the line of progress and the line that the
+  setup as rule 927 says, with 1 and one line; the form first ends the line of progress and the line that the
   cursor stood in (`Drawn.left`), so that this line starts at the start of a line of the terminal.
-- Colour and weight in the drawn form (rule 929, `Drawn.styled`). Yellow are the duck and `!`, green `✓`, red `✗`,
+- Colour and weight in the drawn form (rule 937, `Drawn.styled`). Yellow are the duck and `!`, green `✓`, red `✗`,
   and cyan `?`, `›` and the marked row; bold are the questions, the labels of the summary, the headings in its
   rules and the numbers of the first sync run (`syncsetup.COUNT`), which are those of its sentences and none of a
   name or an address; dim are the line of the banner on Ctrl-C, the keys in the question of a list, the rules,
   the gutter and the lines below the summary. Each code is closed where its text ends. None carries a meaning
   alone: without the codes the drawn form prints the same characters. All are left out where `NO_COLOR` is set
   and not empty.
-- What an address names (rule 920). `syncsetup.named` reads one answer as a thing on GitHub and asks GitHub
+- What an address names (rule 928). `syncsetup.named` reads one answer as a thing on GitHub and asks GitHub
   nothing: an issue as `OWNER/NAME#N` or by its page, with whatever a browser adds; a repository as `OWNER/NAME`,
   by its page, by the page of a label, by a search of its issues, or with `label:NAME` after it; a GitHub Project
   as `orgs/NAME/projects/N`, `users/NAME/projects/N` or by its page. An issue is a project sync, a repository a
@@ -2357,7 +2403,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the labels are taken and the other words are named and left out. The labels are written as the filter on
   GitHub. A pull request and an owner are read as what they are, which setup then says, and any other text is not
   taken in a line that says what it is. The host is that of `links.default_forge`.
-- The summary of setup (rule 921). It has seven numbered lines in the order of the user's concern, `Setup.lines`:
+- The summary of setup (rule 929). It has seven numbered lines in the order of the user's concern, `Setup.lines`:
   on GitHub, in CoDuck, which issues, new issues, kept equal, the name, and the other settings; below them what the
   first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). The numbers
   of GitHub are those of the plan, and those of CoDuck are counted on the local issues as a sync run reads them
@@ -2383,7 +2429,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   of the two runs first; a sync config of the same issue or GitHub Project is replaced. Until a sync config can
   say where the sync may create issues and what a new issue gets, line 4 reads created on both sides, and says of
   the labels of the GitHub filter that a new issue on GitHub gets none of them.
-- Nothing in the way ends setup (rule 922). An answer that it cannot use, one that a check of a sync config
+- Nothing in the way ends setup (rule 930). An answer that it cannot use, one that a check of a sync config
   refuses, an argument that it cannot use and a row that cannot be picked each get one line that starts with `not
   taken:`, in the words of the question and without the key of the file (`syncsetup.in_words`), and the prompt
   again, without the question (`Setup.asked`). A line that ends with `Enter reads it again` is true wherever it
@@ -2395,14 +2441,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the summary comes again, while the question of a large selection before the summary is asked until it is
   answered, and the read for a state word of the files, whose question has no default, is made again whatever
   the answer. So the return key after such a line is never the yes of the last question. Setup forgets only the
-  answer that it could not use (rule 923), whether that read added it or setup held it before, as after a yes
+  answer that it could not use (rule 931), whether that read added it or setup held it before, as after a yes
   that the checks did not take: there the summary was made with it, so its checks run anew on what the return key
   read (`Setup.unlearned`), and a refusal that was mended on GitHub no longer stands above it. A project whose twin
   field names another thing than what was pasted is not taken when it is picked, in a line that names the sync
   config that pairs it, where one does (`syncrun.pairing`), and the commands that free it; the project is read
   again at each pick. A yes while a refusal of the checks stands reads both sides again. Setup ends only by a no,
   by an interrupt, by the end of its input, or after its last line.
-- What setup reads from GitHub, and when (rule 923). At the address it reads the login and the thing: an issue
+- What setup reads from GitHub, and when (rule 931). At the address it reads the login and the thing: an issue
   with the issue statuses of its repository, that repository and the list of its sub-issues; a repository with its
   issue statuses, the number of its issues and, with labels, the number of those that carry them; a GitHub Project
   with its items. For the summary the plan reads the issues that are selected, with the rules that the list of
@@ -2416,7 +2462,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   whose sub-issues were read at its address, has a step in words of its own (`syncsetup.READING_THE_REST`), for
   what a look asks beside them, as whether an assignee can be assigned. After the yes the checks
   ask GitHub anew, each thing once.
-- The arguments of setup (rule 924). Each answers the question it is for, once, when that question comes
+- The arguments of setup (rule 932). Each answers the question it is for, once, when that question comes
   (`Setup.given`): ADDRESS with its `label:NAME` words the first question; `-p`, `-t`, `-i` and `-f`, of which the
   parser takes one, where it lands or what on this machine; `-a` the name; `-y` the last question, a public
   repository included, after which no first sync run is offered. An argument that cannot be used is not taken, in
@@ -2487,12 +2533,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   issue the look read which no field names, the look holds that issue under the address the field names too, as
   it holds a twin that a read by its number found moved, and the plan follows it. The address it left stays in
   the database until then, since it alone ties the field to the node id: `Run.follow` takes it out in the
-  transaction that commits the pair at its new place. The sync knows a twin again so where GitHub keeps the node
-  id of an issue that is transferred, as the stand-in for GitHub does, whose docstring says that this is not what
-  GitHub was seen to do: a check of a transfer on GitHub showed a new node id. There `known_again` finds nothing,
-  a transferred twin is followed only where a look reads its old address by its number, and one that no look
-  reads so does get a second local issue. The sync reports the two as naming one twin twice (rule 656) once a look
-  reads the old address by its number, as when the first local issue comes into a sync set, and not before.
+  transaction that commits the pair at its new place. The sync would know a twin again so if GitHub kept the
+  node id of an issue that is transferred. It does not: a check of a transfer on GitHub showed a new node id,
+  and the stand-in for GitHub gives one too. So `known_again` finds no such twin, and what holds for a twin that
+  was transferred is this. It is followed where a look reads the address its field names by its number, which
+  GitHub answers with the issue where it is now: the twin of a local issue in a sync set, and that of a pair in
+  no sync set which was in the project of a project sync (rule 881). It is written where it is: an update and a
+  post of a twin that moved since the look fail with 301 and are made by the next sync run, which follows the
+  twin, and an issue status reaches it in the same step (`Run.status_written`). A twin that no look reads by its
+  number, as that of a local issue in no sync set of a product sync, or of a pair that left the project of a
+  project sync, is not followed: the issue at its new place reads as one without a local issue, and gets a
+  second one where it passes the filters. The sync reports the two as naming one twin twice (rule 656) once a
+  look reads the old address by its number, as when the first local issue comes into a sync set, and not before.
   A gh that has no login for GitHub ends with 4, gh's own
   status for that, and sends nothing: `gh.api` tells it from a gh that printed no answer because it did not reach
   GitHub and raises `gh.NoLogin` (rule 827), a `common.Refused` whose words name `gh auth login` and no kind of
@@ -2809,8 +2861,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   another form is nothing kept. Where a sync config syncs the relation and its last look that was kept holds
   nothing of the twin, as before its first sync run, `diff ISSUE blocked-by` is refused in the words of
   `syncrun.NOT_READ_YET`, which name that sync config and say that a sync run of it reads it, and so is `diff ISSUE
-  parent` (rule 904); the words that no sync config syncs it are for the case where none does. Nothing is kept of
-  the blockers that a sync run itself wrote: a look takes what GitHub answers, where rule 904 takes a link as made
+  parent` (rule 904); the words that no sync config syncs it are for the case where none does. `diff ISSUE` with
+  no sync attribute is not refused there and does not compare such a relation, so it says so (rule 923): after
+  what it prints as ever, a line in those same words for the relations that were not read, one line for the
+  relations that the same sync configs sync, which names each (`syncrun.not_read_yet`, the last of what
+  `differences` answers), and with -j `not_read`, the list of those relations, which the document holds only
+  then. So `no sync attribute differs` never stands alone for a pair whose relations were not compared. Nothing
+  is kept of the blockers that a sync run itself wrote: a look takes what GitHub answers, where rule 904 takes a link as made
   for some seconds. GitHub was seen to answer this request with a blocker right after `addBlockedBy` answered, and
   without it right after `removeBlockedBy`. These requests are kept twice, built in `syncgithub.py` and answered
   in `tests/ghapi.py`. The request for the twins and the two writes of rule 916 were tried on GitHub by
@@ -2818,8 +2875,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `blocked-by` alone; not for a project sync, and not the request for one issue in pages. The update time of an
   issue stays where one of its blockers changes, so no list names it as changed; but GitHub was seen to answer the
   list of the issues of a repository anew after such a change, since each entry of that list holds a count of what
-  blocks its issue, so a look after it costs one request for that list. The stand-in holds no such count and
-  answers that list as not modified.
+  blocks its issue, so a look after it costs one request for that list. The JSON of an issue in the stand-in
+  holds that count, the issues that block the issue and those it blocks, so it answers that list anew as well.
 - The steps of what blocks a pair are `block` and `unblock`, which write GitHub, and `add-blocker` and
   `remove-blocker`, which write the local issue (rule 916, `syncplan.BLOCKING`, `BLOCKING_ON_GITHUB`,
   `blocking_steps`), each of one blocker: the step holds that blocker as its value after an addition or before a
@@ -2870,8 +2927,46 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   stand-in does the same; CoDuck lets both stand among the local issues. While a failure stays, `blocking` merges
   nothing for that one blocker, and the sync base keeps what it held of it; the other blockers of the pair are
   merged, and so is every other pair. The pair is one open item, however many of its blockers failed
-  (`syncplan.failures` over `World.failed`), and a report and the sync log name each blocker. A sync config that
+  (`syncplan.failures` over `World.failed`), and a report and the sync log name each blocker: the sync log in the
+  entry of its step, by the value that the step was to add or remove, and the report in the line of the step that
+  failed (rule 921). `coduck gh sync status` and the file `STATUS` list that open item once for each blocker whose
+  failure the database keeps (rule 922). A sync config that
   takes the place of another is handed these failures under its own name (`syncrun.renamed`, rule 914).
+- A failure of a step of a relation between issues names the other issue of that relation (rule 921). The report
+  of a sync run holds it in the failure under `other`, the blocker of a step of what blocks a pair and the parent
+  of a step of the parent of a pair, with `local` and `github`: the entry of the step holds one of the two in
+  `where`, the twin for a step that writes GitHub and the local issue for one that writes locally, and the plan
+  gives the other, null where it holds no local issue with that twin (`syncplan.named_beside`, by the addresses
+  as they are written). The key is one for both relations, which the sync attribute of the failure tells apart,
+  and it is not `parent`: the report holds that word in `local_parents` as the name of a local issue, and a key
+  has one form in a document. The line of the failure names the issue after the sync attribute, by its local
+  issue and its twin, each where there is one (`syncplan.related_words`), as `failed block LOCAL TWIN blocked-by
+  BLOCKER BLOCKERTWIN: WORDS`. No other failure holds the key.
+- The open item of a failure of `blocked-by` names its blocker wherever it is listed (rule 922). The table
+  `open_items` holds the pair once, and gains no column: `syncrun.refused_blockers` reads the failures that the
+  database keeps for the sync config, each that of one blocker, with the local issue of the blocker, the twin it
+  failed with, the words it failed with and the time it failed at. `coduck gh sync status` lists and counts the
+  open item once for each (`syncplan.by_blocker`), in the order of the names of the blockers, and as it is where
+  none is kept: a line names the blocker after the sync attribute, in the cell of that sync attribute, with the
+  time at which that blocker failed as `since`, and -j holds `blocker`, with `local` and `github`, and `answer`.
+  The file `STATUS` of the folder of open items holds the same lines (`Run.told`, `syncplan.status_lines`). The
+  report of a sync run, the plan and `coduck gh sync list` count the pair once. The documents of a plan and of a
+  report name the blockers in that one open item, as `blockers`, a list with `local` and `github` for each
+  (`syncplan.open_items_of`): for a report those whose failure the database keeps after the sync run, and for a
+  plan those whose failure stays by the merge of that plan (`Plan.refused`), since a plan drops no failure that
+  a side mended. Their lines hold a line for each blocker under the count of the pair (`syncplan.item_lines`).
+  The line that `coduck gh sync watch` prints for an open item that arose names the pair alone. A failure that
+  `coduck gh sync new -r OLD` hands over keeps the time at which it failed (`syncrun.renamed`), and OLD, which
+  keeps it no more, lists its pair once, with no blocker, while the file `STATUS` that its last sync run wrote
+  still names each: `status` of a retired sync config reads the open items that its last sync run left and the
+  failures that it keeps now. The line of `status` that says how a failure is settled says of one of
+  `blocked-by` what holds for it (rule 917): it goes once its blocker is taken out of the local issue or GitHub
+  takes it.
+- The last lines of a plan count the relations (rule 925). Where the steps of a plan hold a step of a relation
+  between issues, one of `syncplan.KIN` or `BLOCKING`, `syncplan.summary_lines` says in one line how many relations
+  a sync run would change on GitHub and how many locally, each such step being one, after the line that counts
+  the issues it would create and before the one of the comments. The line of the creates stays as it is, and a
+  plan with no such step holds no such line.
 
 ## `coduck upgrade`
 
@@ -2899,8 +2994,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   service is found by its file, never by the platform: the systemd user unit under the config folder first, else
   the one launch agent in `~/Library/LaunchAgents/` whose `ProgramArguments` run `coduck` with `server` and `run`,
   more than one being a refusal, its label the plist's own, so that the source, the help and the pages name no
-  label; the port from `-p`, else the last `-p` of the service's command line, else 8090. Whether the service runs is
-  its manager's word, systemd's `is-active` or launchd's `print`, read before the stop: a server that answers on the
+  label; the port from `-p`, else the last `-p` of the service's command line, read as the server's command reads
+  it, a word of its own, joined to its value or joined to it by `=`, else 8090 (`upgrade.port_in`). Whether the
+  service runs is its manager's word, systemd's `is-active` or launchd's `print`, read before the stop: a server
+  that answers on the
   port while the service does not run is refused with nothing stopped and nothing started, with what the manager
   answered; a service that runs is stopped, and after the stop command the manager is asked until it says the
   service runs no more, then the port until it falls silent, each for at most 10 seconds, a service still running
@@ -2937,6 +3034,24 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   and `coduck state migrate` (rules 566 and 572). The pages say only what the code does: a restore after going back
   is needed where the migration's own lines of that run said it brought anything to a newer format, never by the
   version (rule 575).
+- The question the upgrade asks the port, `GET /api/state` at 127.0.0.1 (`upgrade.served`), has one deadline for the
+  whole of it, `ASK_SECONDS`, from the connect to the end of the answer, and not a limit for each read alone (rule
+  920). It is asked as HTTP 1.0, so that the answer ends where the connection closes, and the answer is read in pieces
+  against that deadline: one that is not whole by then, and one that holds more than `ASK_BYTES`, 65,536 with its
+  status line and its headers, which is more than a server of CoDuck's ever gives, is read no further and is the
+  answer of something that is no server of CoDuck's, the empty text. So something on the port that sends its answer a
+  byte at a time holds a question no longer than `ASK_SECONDS`, and the waits after the stop and after the start,
+  rules 564 and 569, end within the seconds they say and one more question at most, with the pause before it. The
+  answer is judged only once it is whole, so that it reads the same wherever it was split, and a whole one gives its
+  release only as an answer of HTTP with the status 200: its first line, what stands before its first `\r\n`, is the
+  status line of HTTP 1.0 or 1.1 with the status 200, with any reason after a space or with none (`upgrade.ANSWERED`),
+  and its body, what follows its first empty line, is JSON. Every other whole answer is the empty text too, and none
+  ends the upgrade with an error: one under another first line, as the greeting of another protocol, or under another
+  status, though its body gives a release, one of no byte at all, and one whose JSON is nested deeper than Python's
+  reader goes, which raises `RecursionError` and no `ValueError`. Every released server of CoDuck's answers this
+  question as HTTP 1.0 with the status 200, and none answers it with another status and a release. A connection
+  refused stays the one answer that says nothing listens, None: something that accepts the connection and closes it
+  without a byte does listen (`tests/oracle/test_upgrade.py`).
 
 ## The page: structure
 

@@ -230,15 +230,28 @@ WHOLE = Selection()
 
 class Refusal(Exception):
     """A request that GitHub refused, with the HTTP status and the words of its answer: a failure that stays until
-    something changes."""
+    something changes. Rule 924: `stated` says whether its words name that status. GitHub answers a request of
+    its GraphQL API that it refuses with 200 and an error, and the status of such a refusal is the one its type
+    stands for (`REFUSED`), by which the sync judges it as it judges any other: GitHub never gave it, so the
+    words of that one refusal name no status, and `GitHub.asked` alone makes it. Every other names its status:
+    the one that GitHub gave, and for a refusal that the sync makes itself, of an answer that does not hold what
+    was asked for or what was sent, or of a write that it never sends, the one by which the sync judges it."""
 
     status: int
     answer: str
+    stated: bool
 
-    def __init__(self, status: int, answer: str) -> None:
-        super().__init__(f"GitHub answered {status}: {answer}")
+    def __init__(self, status: int, answer: str, stated: bool = True) -> None:
         self.status = status
         self.answer = answer
+        self.stated = stated
+        super().__init__(self.said())
+
+    def said(self, who: str = "GitHub", then: str = ":") -> str:
+        """Rule 924: the refusal in words, after who refused: `answered`, the status and what was answered, with
+        `then` between the two, and for the refusal of a request that GitHub answered with 200 and an error
+        `refused:` and what GitHub said."""
+        return f"{who} answered {self.status}{then} {self.answer}" if self.stated else f"{who} refused: {self.answer}"
 
 
 class Passing(Exception):
@@ -326,7 +339,7 @@ class Remembered:
     writes, a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held
     when it was asked, which may be another thing by now: so one is shared by the checks of a command that follow
     each other, checks that are there to find what changed take a new one, and `forget` empties it, or forgets the
-    answers that a caller names alone, as those that one read used (`noting`). Rule 923: with `every`, it answers
+    answers that a caller names alone, as those that one read used (`noting`). Rule 931: with `every`, it answers
     so every request that reads and carries no tag, a list, a search and a count among them, which is for coduck
     gh sync setup before its yes, where nothing is read twice."""
 
@@ -502,7 +515,8 @@ class GitHub:
 
     def asked(self, query: str, variables: Mapping[str, object], taken: Sequence[str] = ()) -> dict:
         """One operation of GitHub's GraphQL API: its data, or the failure its errors stand for, but for an error
-        of a type that the caller takes, beside which GitHub gives the data of the rest."""
+        of a type that the caller takes, beside which GitHub gives the data of the rest. Rule 924: such a refusal
+        came with 200, so it holds the status that its type stands for as one that GitHub did not give."""
         answer = self.sent("POST", "graphql", {"query": query, "variables": dict(variables)})
         body = held(answer)
         errors = [error for error in body.get("errors") or [] if isinstance(error, dict) and str(error.get("type")) not in taken]
@@ -511,7 +525,7 @@ class GitHub:
             kinds = [str(error.get("type")) for error in errors]
             if "RATE_LIMITED" in kinds:
                 raise Passing(f"GitHub answered: {said}")
-            raise Refusal(next((REFUSED[kind] for kind in kinds if kind in REFUSED), 422), said)
+            raise Refusal(next((REFUSED[kind] for kind in kinds if kind in REFUSED), 422), said, stated=False)
         if not isinstance(body.get("data"), dict):
             raise Refusal(answer.status, "the answer of GitHub cannot be read: it holds no data")
         return body["data"]
@@ -622,7 +636,7 @@ class GitHub:
 
     def count(self, repo: str, labels: Sequence[str] = (), every: bool = True) -> int:
         """Rule 853: how many issues a repository has, open and closed, without its pull requests: what GitHub's
-        search counts for it, asked for with one entry, so that no list of issues is read for the number. Rule 920:
+        search counts for it, asked for with one entry, so that no list of issues is read for the number. Rule 928:
         with labels, how many of them carry every one of the labels, or with `every` off any one of them."""
         named = [f'"{label}"' for label in labels]
         words = [f"label:{name}" for name in named] if every else [f"label:{','.join(named)}"] if named else []

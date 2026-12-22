@@ -609,15 +609,31 @@ def test_a_server_that_ends_after_its_stop_returned_is_waited_for(machine, coduc
 
 
 def test_the_port_of_a_unit_is_the_last_p_of_its_last_execstart():
-    """Rule 564: the -p of the unit's ExecStart, as a word of its own or joined to its value, the last of several as
-    the command reads them, and of the last ExecStart; none where it passes none."""
+    """Rule 564: the -p of the unit's ExecStart, as a word of its own, joined to its value or joined to it by =, the
+    last of several as the command reads them, and of the last ExecStart; none where it passes none, and none where
+    what follows the = is no number."""
     assert upgrade.unit_port("[Service]\nExecStart=%h/.local/bin/coduck server run -p 8091\n") == 8091
     assert upgrade.unit_port("[Service]\nExecStart = /opt/coduck server run -p8092\n") == 8092
+    assert upgrade.unit_port("[Service]\nExecStart=/opt/coduck server run -p=8095\n") == 8095
     assert upgrade.unit_port("[Service]\nExecStart=/opt/coduck server run -p 8091 -p 8092\n") == 8092
     assert upgrade.unit_port("[Service]\nExecStart=/opt/coduck server run -p8091 -p 8094\n") == 8094
+    assert upgrade.unit_port("[Service]\nExecStart=/opt/coduck server run -p 8091 -p=8096\n") == 8096
+    assert upgrade.unit_port("[Service]\nExecStart=/opt/coduck server run -p=8091 -p8097\n") == 8097
     assert upgrade.unit_port("ExecStart=/x/coduck server run -p 1\nExecStart=/x/coduck server run -p 8093\n") == 8093
     assert upgrade.unit_port("[Service]\nExecStart=%h/.local/bin/coduck server run\n") is None
     assert upgrade.unit_port("[Service]\nExecStart=/x/coduck 'server run -p 1\n") is None
+    assert [upgrade.unit_port(f"[Service]\nExecStart=/opt/coduck server run {word}\n") for word in ("-p=", "-p=x", "-p=8091x", "-p==8091")] == [None] * 4
+
+
+def test_the_port_of_a_launch_agent_is_the_last_p_of_its_arguments():
+    """Rule 564: the -p of the launch agent's ProgramArguments is read as the unit's: as a word of its own, joined
+    to its value or joined to it by =, the last of several; none where it passes none, and none where what follows
+    the = is no number."""
+    run = ["/opt/coduck", "server", "run"]
+
+    assert [upgrade.port_in([*run, *words]) for words in (["-p", "8091"], ["-p8092"], ["-p=8093"])] == [8091, 8092, 8093]
+    assert [upgrade.port_in([*run, *words]) for words in (["-p", "8091", "-p=8094"], ["-p=8091", "-p", "8095"])] == [8094, 8095]
+    assert [upgrade.port_in([*run, *words]) for words in ([], ["-p="], ["-p=x"], ["-p", "=8091"])] == [None] * 4
 
 
 # Rule 566: one upgrade at a time, and the backup.

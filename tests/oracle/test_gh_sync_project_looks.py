@@ -227,7 +227,8 @@ def test_the_update_times_and_the_items_of_issues_are_asked_by_their_node_ids_a_
 def test_an_id_that_names_no_issue_any_more_is_asked_about_as_none_beside_the_others(sync):
     """Rule 862: GitHub answers an id that it cannot resolve with null in its place and an error of the type
     NOT_FOUND beside the data of the others. Such an id is none here, as is one that names a pull request, and the
-    others are read: an issue that was transferred keeps its node id and its item, and is named where it is now."""
+    others are read. GitHub was seen to give an issue that is transferred a new node id: the one it had is none,
+    and under the new one the issue is named where it is now, with the item it keeps."""
     sync.github.repo(WORK)
     sync.github.repo(NOTES)
     project = sync.github.project(SPEC, "Parser rewrite")
@@ -236,16 +237,19 @@ def test_an_id_that_names_no_issue_any_more_is_asked_about_as_none_beside_the_ot
     ids = {address: sync.github.state_of(address)["node_id"] for address in (kept, deleted, moved, pull)}
     sync.github.delete(deleted)
     there = sync.github.transfer(moved, NOTES)
+    now = sync.github.state_of(there)["node_id"]
     asked = len(sync.github.requests())
 
-    found = syncgithub.GitHub().memberships([ids[deleted], ids[kept], "I_never", ids[moved], ids[pull]])
+    found = syncgithub.GitHub().memberships([ids[deleted], ids[kept], "I_never", ids[moved], ids[pull], now])
 
+    assert now not in ids.values()
     assert found == {
         ids[deleted]: None,
         ids[kept]: syncgithub.Membership(kept, sync.github.state_of(kept)["updated_at"], {}),
         "I_never": None,
-        ids[moved]: syncgithub.Membership(there, sync.github.state_of(there)["updated_at"], {project: syncgithub.Item(item, False, "issue", None, ids[moved], None)}),
+        ids[moved]: None,
         ids[pull]: None,
+        now: syncgithub.Membership(there, sync.github.state_of(there)["updated_at"], {project: syncgithub.Item(item, False, "issue", None, now, None)}),
     }
     assert [(one.op, one.status) for one in sync.github.requests()[asked:]] == [("memberships", 200)]
 

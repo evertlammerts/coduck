@@ -1295,7 +1295,7 @@ def test_a_failure_whose_step_got_no_parent_stays_until_the_answer_for_its_twin_
     before = len(sync.github.requests())
     mended = report(sync, tmp_path)
 
-    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("put-in", "GitHub answered 403: Resource not accessible by integration")]
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("put-in", "GitHub refused: Resource not accessible by integration")]
     assert kept == [("1-fold-accents", SLOT, True, False)]
     assert quiet == [("user", None, 200), ("issue", PARENT, 304), (LIST, PARENT, 304), ("issue", twin, 304)]
     assert (stays["failures"], [(one["kind"], one["attribute"]) for one in stays["open_items"]]) == ([], [("failure", "projects")])
@@ -1340,7 +1340,7 @@ def test_a_refusal_of_the_link_itself_is_a_failure_that_stays_in_the_words_of_gi
 
     made = f"{WORK}#2"
     assert first["created"]["github"] == [{"local": "1-fold-accents", "github": made, "where": WORK}]
-    assert [(one["local"], one["github"], one["attribute"], one["step"], one["answer"]) for one in first["failures"]] == [("1-fold-accents", made, "projects", "put-in", "GitHub answered 422: Parent issue may not have more than 100 sub-issues")]
+    assert [(one["local"], one["github"], one["attribute"], one["step"], one["answer"]) for one in first["failures"]] == [("1-fold-accents", made, "projects", "put-in", "GitHub refused: Parent issue may not have more than 100 sub-issues")]
     assert ([(one["kind"], one["attribute"]) for one in again["open_items"]], sent(sync, before, *LINKS), sync.github.sub_issues(PARENT)) == ([("failure", "projects")], [], [])
 
 

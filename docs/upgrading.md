@@ -23,11 +23,11 @@ uvx coduck@latest upgrade
 ```
 
 From 1.6.0, 1.6.1 or 1.7.0, installed from a tag of a clone: fetch in the clone as above, and type this line, with
-the clone's full path in place of `CLONE` and the newest tag in place of `v1.10.1`. uv names the source of the
+the clone's full path in place of `CLONE` and the newest tag in place of `v1.10.2`. uv names the source of the
 command it runs with a long option, which has no short form:
 
 ```sh
-uvx --from "git+file://CLONE@v1.10.1" coduck upgrade
+uvx --from "git+file://CLONE@v1.10.2" coduck upgrade
 ```
 
 From 1.6.0 on, installed from a wheel file or a folder: run the upgrade from the new file or folder, with its path in
@@ -45,7 +45,7 @@ coduck server run
 ```
 
 From 1.7.1 on, `coduck upgrade VERSION` upgrades to that version rather than to the newest, as
-`coduck upgrade 1.10.1`.
+`coduck upgrade 1.10.2`.
 
 ## What it does
 
@@ -107,8 +107,12 @@ GitHub sync needs gh, GitHub's command line program, on the path and logged in w
 CoDuck needs it but `coduck gh pr checkout` and `coduck gh pr watch`.
 
 A machine with no state repository yet has nothing to check, to back up or to migrate: the upgrade installs and
-restarts alone. The server's port is the last `-p` of the service's command line, else 8090; `coduck upgrade -p PORT`
-names another. The upgrade prints one line for each step as it is done, and last the versions it went from and to:
+restarts alone. The server's port is the last `-p` of the service's command line, written as `-p PORT`, `-pPORT` or
+`-p=PORT`, else 8090; `coduck upgrade -p PORT` names another. Each time the upgrade asks that port whether a server
+answers there, it waits at most 2 seconds for the whole answer, however slowly it comes: an answer that is not whole
+by then, or that holds more than 65,536 bytes, counts as the answer of something that is no server of CoDuck's, and
+so does one that is no answer of HTTP with the status 200 and JSON as its body. The upgrade prints one line for each
+step as it is done, and last the versions it went from and to:
 
 ```
 stopped the server

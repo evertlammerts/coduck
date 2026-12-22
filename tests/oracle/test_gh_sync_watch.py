@@ -891,7 +891,7 @@ def test_watch_ends_with_1_once_the_github_project_of_a_project_sync_is_gone(syn
     sync.run(tmp_path, "project", "add", BOARD, "issues", "1-fold-accents")
     stopped = running.ends()
 
-    assert (stopped.status, stopped.out, stopped.err) == (1, "", f"{NOT_AGREED}coduck: gh cannot reach {ON_GITHUB} on GitHub, which answered 404: Could not resolve to a ProjectV2 with the number 1.\n")
+    assert (stopped.status, stopped.out, stopped.err) == (1, "", f"{NOT_AGREED}coduck: gh cannot reach {ON_GITHUB} on GitHub, which refused: Could not resolve to a ProjectV2 with the number 1.\n")
     assert (runs(), lock_is_free()) == ([0], True)
 
 

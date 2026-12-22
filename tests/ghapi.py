@@ -81,7 +81,14 @@ itself blocks, each with one error of the type VALIDATION in the words GitHub wa
 to refuse that cycle of two issues and to take a blocker that closes a longer one, and so does the stand-in. It
 removes a blocker, with the same success for one that the issue does not have. GitHub was seen to answer the list of
 the issues of a repository anew after a blocker changed, since each entry of that list holds a count of what blocks
-its issue; the entries of the stand-in hold no such count, so it answers that list as not modified.
+its issue, `issue_dependencies_summary`; the JSON of an issue in the stand-in holds that count, of which it holds
+`blocked_by` and `blocking` alone, so the tag of an issue and of a list that holds it moves when it gains or loses
+a blocker, and when it comes to block an issue or blocks it no more.
+An issue that is transferred gets a new number and a new node id, as a check of a transfer on GitHub showed, and
+its old address answers with the issue at its new place, or with 301. The node id it had names no issue any more:
+what GitHub answers for it was not seen. Nor was what GitHub does with the parent, the sub-issues and the blockers
+of an issue that is transferred: the stand-in keeps each with the issue, under its new node id, as it keeps its
+comments and its items.
 A read with the tag of what it would answer is answered 304 with no body and
 is not counted against the requests left. The clock moves a second with every request and every change, and never
 runs behind the machine's.
@@ -440,16 +447,23 @@ def delete_comment(hub: dict, number: int) -> None:
 
 
 def transfer(hub: dict, address: str, repo: str, raw: bool) -> str:
-    """Moves the issue to the repository, where it gets a new number and keeps its node id, its comments and its
-    items; its old address answers with the issue at its new place, or raw with 301. That it keeps its node id is
-    not what GitHub was seen to do: a check of a transfer there showed a new node id. The stand-in keeps it, so
-    that the tests hold the sync to what it does where an issue is known again by its node id."""
+    """Moves the issue to the repository, where it gets a new number and a new node id, as a check of a transfer on
+    GitHub showed, and keeps its comments and its items; its old address answers with the issue at its new place,
+    or raw with 301, and the node id it had names no issue any more, which was not seen on GitHub. Neither was
+    what GitHub does with the parent, the sub-issues and the blockers of an issue that is transferred: the
+    stand-in keeps each with the issue, under its new node id."""
     issue = hub["issues"][address]
     held = hub["repos"][repo]
     number, held["next"] = held["next"], held["next"] + 1
     moved = f"{repo}#{number}"
-    hub["issues"][moved] = dict(issue, repo=repo, number=number, updated_at=tick(hub), labels=labels_of(held, issue["labels"], True))
+    was, now = issue["node_id"], f"I_{numbered(hub)}"
+    hub["issues"][moved] = dict(issue, repo=repo, number=number, node_id=now, updated_at=tick(hub), labels=labels_of(held, issue["labels"], True))
     issue.update(moved_to=moved, moved_raw=raw, comments=[])
+    for other in hub["issues"].values():
+        if other.get("parent") == was:
+            other["parent"] = now
+        if was in other.get("blocked_by", []):
+            other["blocked_by"] = [now if node == was else node for node in other["blocked_by"]]
     for project in hub["projects"].values():
         for item in project["items"]:
             if item["content"] == address:
@@ -491,6 +505,12 @@ def blockers(hub: dict, address: str) -> list[str]:
     """The addresses of the issues that block the issue, where each is now, in the order in which they were added."""
     found = [node_issue(hub, node) for node in hub["issues"][address].get("blocked_by", [])]
     return [one for one in found if one is not None]
+
+
+def blocking(hub: dict, address: str) -> list[str]:
+    """The addresses of the issues that the issue blocks, where each is now."""
+    node = hub["issues"][address]["node_id"]
+    return [other for other, issue in hub["issues"].items() if node in issue.get("blocked_by", []) and issue["moved_to"] is None and not issue["deleted"]]
 
 
 def ancestry(hub: dict, address: str) -> list[str]:
@@ -561,6 +581,7 @@ def issue_json(hub: dict, address: str) -> dict:
         "updated_at": issue["updated_at"],
         "body": issue["body"],
         "sub_issues_summary": {"total": len(sub_issues(hub, address))},
+        "issue_dependencies_summary": {"blocked_by": len(blockers(hub, address)), "blocking": len(blocking(hub, address))},
     }
     above = node_issue(hub, issue.get("parent")) if issue.get("parent") else None
     if above is not None:
@@ -752,7 +773,7 @@ def assigned(hub: dict, address: str, logins: list[str], add: bool) -> tuple[int
 def counted(hub: dict, name: str, labels: str = "") -> tuple[int, object, dict]:
     """Rule 853: what a search answers that asks for the issues of a repository and one entry: how many there are,
     open and closed, without the pull requests, and the first of them. A repository that is hidden or not there is
-    refused as GitHub refuses a search of one. Rule 920: with words that name labels, it counts the issues that
+    refused as GitHub refuses a search of one. Rule 928: with words that name labels, it counts the issues that
     carry a label of each word, in any case."""
     repo = hub["repos"].get(name)
     if repo is None or repo["hidden"]:

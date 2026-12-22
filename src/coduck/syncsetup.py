@@ -1,4 +1,4 @@
-"""coduck gh sync setup, the guided way to a sync config (rules 805 to 809 and 919 to 929): the function that adds
+"""coduck gh sync setup, the guided way to a sync config (rules 805 to 809 and 927 to 937): the function that adds
 its arguments and the one that runs it, the questions (`Setup`), the address on GitHub that an answer names
 (`named`), the summary of seven numbered lines with what the first sync run would create, what each line opens,
 what follows the yes, and the one part that prints the lines and reads the answers, in its two forms. `Plain` is
@@ -62,33 +62,33 @@ from coduck.syncconfig import Config
 STOPPED = "coduck gh sync setup was stopped before your yes, so nothing was written"
 NOTHING = "Nothing was set up, and nothing was written."
 PROMPT = "> "
-# Rule 919: no line of the plain form is wider than this, and the text of a line of the summary no wider than `TEXT`.
+# Rule 927: no line of the plain form is wider than this, and the text of a line of the summary no wider than `TEXT`.
 WIDTH = 78
 TEXT = 55
-# Rule 925: a terminal of fewer columns than this gets the plain form, and the drawn form draws nothing wider than
+# Rule 933: a terminal of fewer columns than this gets the plain form, and the drawn form draws nothing wider than
 # `WIDE` columns.
 NARROW = 40
 WIDE = 80
-# Rule 927: the seconds between two frames of the line of progress.
+# Rule 935: the seconds between two frames of the line of progress.
 TICK = 0.1
-# Rule 928: the seconds a list waits for the rest of a key that starts with an escape.
+# Rule 936: the seconds a list waits for the rest of a key that starts with an escape.
 ESCAPE = 0.05
 # The headings of the two parts of the summary.
 SUMMARY = "What would be set up"
 FIRST_RUN = "The first sync run"
-# Rule 926: the banner of the drawn form: the duck, and the line beside its foot.
+# Rule 934: the banner of the drawn form: the duck, and the line beside its foot.
 DUCK = ("   _", " >(.)__", "  (___/")
 LEAVES = "Ctrl-C leaves at any moment, and nothing is written before your yes."
-# Rule 929: the codes of the colours and the weights, and the sequence of a terminal that holds such codes.
+# Rule 937: the codes of the colours and the weights, and the sequence of a terminal that holds such codes.
 RED, GREEN, YELLOW, CYAN, BOLD, DIM = "31", "32", "33", "36", "1", "2"
 STYLE = re.compile(r"\x1b\[[0-9;]*m")
-# Rule 929: a number of the first sync run, as 12 and 2,140, which is no part of a name or an address.
+# Rule 937: a number of the first sync run, as 12 and 2,140, which is no part of a name or an address.
 COUNT = re.compile(r"(?<![^\s(])\d+(?:,\d{3})*(?=[\s.,;:)]|$)")
-# Rule 928: the keys of a list that are no character, and the two forms a terminal sends an arrow key in.
+# Rule 936: the keys of a list that are no character, and the two forms a terminal sends an arrow key in.
 UP, DOWN, ENTER, ERASE, KILL, END = "up", "down", "enter", "erase", "kill", "end"
 ARROWS = {b"[A": UP, b"OA": UP, b"[B": DOWN, b"OB": DOWN}
 NO_BREAK = "\xa0"
-# Rule 921: above this many selected issues of a repository, setup asks which issues before it reads them.
+# Rule 929: above this many selected issues of a repository, setup asks which issues before it reads them.
 LARGE = 1000
 # How many labels, milestones and files that are no issue files setup shows before it counts the rest.
 SHOWN = 10
@@ -113,7 +113,7 @@ NO_PRODUCT = "CoDuck holds no product yet. A product is one piece of software, w
 SOFTWARE = "What is that software called?"
 FILES = "a folder of Markdown files"
 FILES_OUTSIDE = f"{FILES}, outside CoDuck"
-# Rule 923: the step of progress of the plan of an issue, whose sub-issues were read at its address.
+# Rule 931: the step of progress of the plan of an issue, whose sub-issues were read at its address.
 READING_THE_REST = "Reading what the first sync run needs from GitHub"
 UNDER_THE_SUMMARY = "Nothing is written yet. A number changes that line (several: 3\xa05); file shows the sync config, the small file that holds all of this."
 PUBLIC = "Public: what you change in such an issue, a comment too, anyone can read."
@@ -125,7 +125,7 @@ SYNC_KEYS = ("fields", "excluded_fields", "relations", "since", "text_merge")
 FILTER_KEYS = ("state", "milestone", "labels", "assignees", "projects", "author")
 # The sync attributes a filter names with all or any of their values.
 CHOICES = ("labels", "assignees", "projects")
-# Rule 921: the rules of line 3, each one narrowing of which issues are synced, in the order of their list.
+# Rule 929: the rules of line 3, each one narrowing of which issues are synced, in the order of their list.
 RULES = (
     ("open", "only the open ones on GitHub"),
     ("labels", "only those with a label"),
@@ -146,14 +146,14 @@ NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight",
 NO_ISSUE_FILES = "none: files in this state are no issue files, and the sync leaves them out"
 # What an issue is in a repository without issue statuses, by the word of syncvalues.PLAIN that is written there.
 PLAINLY = {syncvalues.OPEN: "open", syncvalues.COMPLETED: "closed as completed", syncvalues.NOT_PLANNED: "closed as not planned"}
-# Rule 921: the line of the summary that holds what a check of a registration is about (`syncrun.about`).
+# Rule 929: the line of the summary that holds what a check of a registration is about (`syncrun.about`).
 LINE_OF = {"github": 1, "local": 2, "filter": 3, "new": 4, "values": 5, "name": 6, "login": 7}
-# Rule 924: the arguments that say where it lands, each with its option and with what it names.
+# Rule 932: the arguments that say where it lands, each with its option and with what it names.
 ARGUMENTS = (("product", "-p", "a product"), ("title", "-t", "a new product"), ("project", "-i", "a project in CoDuck"), ("folder", "-f", FILES))
 
 
 class Again(Exception):
-    """Rule 922: an answer that setup does not take: the words it says before it gives the prompt again. `reread`
+    """Rule 930: an answer that setup does not take: the words it says before it gives the prompt again. `reread`
     says that a read of GitHub was in the way, which the return key makes again."""
 
     def __init__(self, words: str, reread: bool = False) -> None:
@@ -162,7 +162,7 @@ class Again(Exception):
 
 
 class Left(Exception):
-    """Rule 922: the user left the question that a read of GitHub was for, after GitHub refused that read."""
+    """Rule 930: the user left the question that a read of GitHub was for, after GitHub refused that read."""
 
 
 class Unread(Exception):
@@ -183,7 +183,7 @@ def joined(names: Sequence[str], word: str = "and") -> str:
 
 
 def cut(title: str, sign: str = "...") -> str:
-    """Rules 919 and 926: a title as setup shows it, cut after `CUT` characters, with the sign of a cut behind
+    """Rules 927 and 934: a title as setup shows it, cut after `CUT` characters, with the sign of a cut behind
     it; an address is never cut."""
     return title if len(title) <= CUT else f"{title[:CUT].rstrip()}{sign}"
 
@@ -227,7 +227,7 @@ def listed_values(answer: str) -> list[str]:
 
 
 def in_words(refused: common.Refused) -> str:
-    """Rule 922: a refusal in the words of a question: one of a sync config without the key of its file, which a
+    """Rule 930: a refusal in the words of a question: one of a sync config without the key of its file, which a
     user of setup never saw."""
     words = str(refused)
     key = refused.key if isinstance(refused, syncconfig.Invalid) else ""
@@ -289,7 +289,7 @@ def folder_in(pattern: str) -> str:
 
 
 def rule_words(held: Mapping[str, Any], on_github: bool) -> list[str]:
-    """Rule 921: what the rules of one filter ask of an issue, in the words of line 3."""
+    """Rule 929: what the rules of one filter ask of an issue, in the words of line 3."""
     words = []
     for key in FILTER_KEYS:
         if key not in held:
@@ -318,7 +318,7 @@ def rule_words(held: Mapping[str, Any], on_github: bool) -> list[str]:
 
 @dataclass
 class Thing:
-    """Rule 920: what an address names on GitHub, and what setup read of it: its kind, an issue, a repository or a
+    """Rule 928: what an address names on GitHub, and what setup read of it: its kind, an issue, a repository or a
     GitHub Project, or a pull request or an owner, which setup takes neither; its address, as OWNER/NAME#N, OWNER/NAME
     or orgs/NAME/projects/N; the labels that the address carried, whether an issue must carry every one of them,
     and the other words of a search, which are left out; and once it was read its title, its text, whether it is
@@ -356,7 +356,7 @@ class Thing:
 
 
 def labels_of(words: Sequence[str]) -> tuple[tuple[str, ...], bool, tuple[str, ...]]:
-    """Rule 920: the labels that the words of a search name, whether an issue must carry every one of them, and the
+    """Rule 928: the labels that the words of a search name, whether an issue must carry every one of them, and the
     words that name no label, without is:issue, which every search of issues holds. Words that each name one label
     ask for all of them, as GitHub reads them, and one word that names several with commas for any one."""
     groups, others = [], []
@@ -373,7 +373,7 @@ def labels_of(words: Sequence[str]) -> tuple[tuple[str, ...], bool, tuple[str, .
 
 
 def named(answer: str) -> Thing:
-    """Rule 920: what an answer names on GitHub: an issue as OWNER/NAME#N or by its page, with whatever a browser
+    """Rule 928: what an answer names on GitHub: an issue as OWNER/NAME#N or by its page, with whatever a browser
     adds; a repository as OWNER/NAME, by its page, by the page of a label, by a search of its issues, of which the
     labels are taken, or with label:NAME after it; a GitHub Project as orgs/NAME/projects/N or by its page; and a
     pull request or an owner, which the caller says is none of these. Any other text is not taken, in a line that
@@ -465,7 +465,7 @@ def cells(text: str) -> int:
 
 
 def pressed(number: int, decoder: codecs.IncrementalDecoder) -> str:
-    """Rule 928: one key of a list, read from the terminal as it is typed: a character, `UP` or `DOWN` for an
+    """Rule 936: one key of a list, read from the terminal as it is typed: a character, `UP` or `DOWN` for an
     arrow key, and nothing for any other key that starts with an escape and for a character that is not whole
     yet. One byte is read at a time, so that what is typed after the list stays with the terminal. An input that
     ended is EOFError."""
@@ -488,7 +488,7 @@ def pressed(number: int, decoder: codecs.IncrementalDecoder) -> str:
 
 @dataclass(frozen=True)
 class Signs:
-    """Rule 926: one set of the characters of the drawn form: where the user types and the mark of a list, the
+    """Rule 934: one set of the characters of the drawn form: where the user types and the mark of a list, the
     markers of what was read or done and of what was not taken, the frames of the line of progress, the cut of a
     title, the three corners of the rules of the summary, the character a rule is made of and the gutter, and
     the arrow keys as the question of a list names them."""
@@ -509,7 +509,7 @@ ASCII = Signs(">", "+", "x", "|/-\\", "...", "+++", "=", "|", "up, down")
 
 
 class Plain:
-    """Rule 919: the plain form of setup, the one part that prints and that reads an answer. A question starts in
+    """Rule 927: the plain form of setup, the one part that prints and that reads an answer. A question starts in
     column 1, all else is indented, the answer is a line at the prompt, and the markers are words. It prints to
     standard output as it is at each line, and echoes an answer that came from an input that is no terminal, so
     that what it printed reads as a terminal shows it."""
@@ -563,7 +563,7 @@ class Plain:
         self.shown(numbered(rows))
 
     def summary(self, lines: Sequence[tuple[int, str, str, bool]], run: Sequence[str], below: str) -> None:
-        """Rule 921: the summary: its numbered lines, each with a star after its number where it was changed, then
+        """Rule 929: the summary: its numbered lines, each with a star after its number where it was changed, then
         what the first sync run would do, of which a line that is indented is printed as it is, and the line below."""
         print(f"  {SUMMARY}:")
         for at, label, text, changed in lines:
@@ -590,12 +590,12 @@ class Plain:
         return line.strip()
 
     def again(self) -> bool:
-        """Rule 922: the prompt alone, which belongs to no question: whether the return key was the answer."""
+        """Rule 930: the prompt alone, which belongs to no question: whether the return key was the answer."""
         return not self.answer()
 
 
 class Drawn(Plain):
-    """Rules 925 to 929: the drawn form of setup, which prints the lines that the wizard hands it as a terminal
+    """Rules 933 to 937: the drawn form of setup, which prints the lines that the wizard hands it as a terminal
     can show them: a banner, a marker in column 1 and all else indented, the summary between rules, one line of
     progress that a thread turns, and a list whose mark the arrow keys move in place. It asks and writes nothing
     that the plain form does not. `half` says that the cursor stands behind a question or a prompt, not at the
@@ -622,7 +622,7 @@ class Drawn(Plain):
         return found.columns, found.lines
 
     def width(self) -> int:
-        """Rule 926: how wide a rule and a text are: 78 columns on a terminal of 80 or more, and two fewer than
+        """Rule 934: how wide a rule and a text are: 78 columns on a terminal of 80 or more, and two fewer than
         a narrower terminal has."""
         return max(NARROW, min(WIDE, self.size()[0])) - 2
 
@@ -633,7 +633,7 @@ class Drawn(Plain):
         return sum(max(1, -(-cells(STYLE.sub("", line)) // columns)) for line in lines)
 
     def styled(self, text: str, *codes: str) -> str:
-        """Rule 929: a text in a colour or a weight, where the form has colour."""
+        """Rule 937: a text in a colour or a weight, where the form has colour."""
         return f"\x1b[{';'.join(codes)}m{text}\x1b[0m" if self.colour and text else text
 
     def put(self, text: str) -> None:
@@ -649,12 +649,12 @@ class Drawn(Plain):
         self.put(ended + "".join(f"{line}\n" for line in lines))
 
     def marked(self, sign: str, colour: str, text: str) -> None:
-        """Rule 926: a text behind its marker in column 1, the lines after its first indented."""
+        """Rule 934: a text behind its marker in column 1, the lines after its first indented."""
         first, *rest = wrapped(text, self.width() - 2)
         self.printed([f"{self.styled(sign, colour)} {first}", *(f"  {line}" for line in rest)])
 
     def opened(self) -> None:
-        """Rule 926: the banner: the duck, beside it CoDuck with the version that runs and what this is, and the
+        """Rule 934: the banner: the duck, beside it CoDuck with the version that runs and what this is, and the
         line that says how to leave."""
         version = common.package_version()
         texts = ["", f"CoDuck {version}   sync setup" if version else "CoDuck   sync setup", *wrapped(LEAVES, self.width() - 10)]
@@ -665,12 +665,12 @@ class Drawn(Plain):
         return cut(title, self.signs.cut)
 
     def left(self) -> None:
-        """Rule 928: where setup was stopped, the line of progress goes and the line that the cursor stood in
+        """Rule 936: where setup was stopped, the line of progress goes and the line that the cursor stood in
         ends, so that what follows starts at the start of a line."""
         self.printed([])
 
     def still(self) -> None:
-        """Rule 927: ends the line of progress: the thread that draws it ends first, and then the line is erased
+        """Rule 935: ends the line of progress: the thread that draws it ends first, and then the line is erased
         from its start, so that the next line stands in its place."""
         if not self.turns:
             return
@@ -697,7 +697,7 @@ class Drawn(Plain):
         self.marked(self.signs.refused, RED, text)
 
     def progress(self, text: str) -> None:
-        """Rule 927: one line of progress, a frame of the spinner before what is read, which a thread draws anew
+        """Rule 935: one line of progress, a frame of the spinner before what is read, which a thread draws anew
         every `TICK` seconds until anything else is printed. A text that would not fit the line is cut, since a
         line that the terminal breaks cannot be drawn over."""
         self.printed([])
@@ -709,7 +709,7 @@ class Drawn(Plain):
         self.turning.start()
 
     def turn(self, said: str, stop: threading.Event, out: Any) -> None:
-        """Rule 927: draws the next frame over the line of progress every `TICK` seconds until it is told to
+        """Rule 935: draws the next frame over the line of progress every `TICK` seconds until it is told to
         stop, or until the terminal went."""
         frames = self.signs.frames
         at = 0
@@ -722,7 +722,7 @@ class Drawn(Plain):
                 return
 
     def question(self, text: str, below: Sequence[str] = ()) -> None:
-        """Rule 926: a question behind its marker, with its rows below it. A short answer is typed on the line
+        """Rule 934: a question behind its marker, with its rows below it. A short answer is typed on the line
         of its question: the question takes one line, has no rows and ends with a question mark or with what
         the return key takes. Any other is typed below the question, where the user types."""
         first, *rest = wrapped(text, self.width() - 2)
@@ -736,12 +736,12 @@ class Drawn(Plain):
         self.half = True
 
     def row(self, at: int) -> str:
-        """Rule 926: a row of the list that is asked, with the mark in the place of a blank where it is the
+        """Rule 934: a row of the list that is asked, with the mark in the place of a blank where it is the
         marked row."""
         return self.styled(f"  {self.signs.prompt} {self.listed[at][4:]}", CYAN) if at == self.mark else self.listed[at]
 
     def listing(self, text: str, rows: Sequence[tuple[str, str]], marked: int | None) -> None:
-        """Rules 926 and 928: a question with its rows, the marked row with the mark. The question names the
+        """Rules 934 and 936: a question with its rows, the marked row with the mark. The question names the
         keys of a list, unless the terminal has too few lines to show the list whole above the line where the
         user types: the mark cannot move then, and the question says what the plain form says."""
         self.listed, self.mark = numbered(rows), marked
@@ -754,12 +754,12 @@ class Drawn(Plain):
         self.below = 0
 
     def ruled(self, at: int, heading: str) -> str:
-        """Rule 926: a rule of the summary that holds a heading, as wide as a text may be."""
+        """Rule 934: a rule of the summary that holds a heading, as wide as a text may be."""
         signs = self.signs
         return f"{self.styled(signs.corners[at] + signs.rule, DIM)} {self.styled(heading, BOLD)} {self.styled(signs.rule * (self.width() - len(heading) - 4), DIM)}"
 
     def summary(self, lines: Sequence[tuple[int, str, str, bool]], run: Sequence[str], below: str) -> None:
-        """Rules 921 and 926: the summary after an empty line, between rules and behind a gutter, with no border
+        """Rules 929 and 934: the summary after an empty line, between rules and behind a gutter, with no border
         on the right: its numbered lines, each with a star after its number where it was changed, then under a
         rule of its own what the first sync run would do, whose first line leaves out the words that the rule
         holds and of which a line that is indented is printed as it is, and below the last rule the line that
@@ -779,7 +779,7 @@ class Drawn(Plain):
         self.printed([*drawn, *(f"  {self.styled(line, DIM)}" for line in wrapped(below, width - 2))])
 
     def answer(self) -> str:
-        """Rules 926 and 928: the answer to the question that was printed last. That of a list is read key by
+        """Rules 934 and 936: the answer to the question that was printed last. That of a list is read key by
         key while the terminal shows the list whole above the cursor. Any other is a line that the terminal
         itself reads and shows, with its own editing, behind the question where the cursor waits there and
         else where the user types; of a list the return key alone then takes the marked row."""
@@ -798,12 +798,12 @@ class Drawn(Plain):
         return line.strip() or ("" if not self.listed or self.mark is None else str(self.mark + 1))
 
     def again(self) -> bool:
-        """Rule 922: the prompt alone is a line, also below a list, whose keys and whose marked row it has not."""
+        """Rule 930: the prompt alone is a line, also below a list, whose keys and whose marked row it has not."""
         self.listed = []
         return not self.answer()
 
     def keyed(self) -> str:
-        """Rule 928: the answer of a list, read key by key: an arrow key moves the mark, a character is typed
+        """Rule 936: the answer of a list, read key by key: an arrow key moves the mark, a character is typed
         where the user types, as far as the line has room, the keys of the terminal that erase a character and
         the line do so, and the return key takes what was typed, a number or a name, or else the marked row,
         by its number. The key that ends the input ends it where nothing is typed. The settings of the terminal
@@ -855,7 +855,7 @@ class Drawn(Plain):
         return typed.strip() or ("" if self.mark is None else str(self.mark + 1))
 
     def marks(self, key: str) -> None:
-        """Rule 928: moves the mark of the list one row up or down, from no row to the last or to the first, and
+        """Rule 936: moves the mark of the list one row up or down, from no row to the last or to the first, and
         leaves it where it is at either end. The row it left and the row it came to are drawn again where they
         stand, and the cursor comes back to where it was."""
         last = len(self.listed) - 1
@@ -870,7 +870,7 @@ class Drawn(Plain):
 
 
 def chosen() -> Plain:
-    """Rule 925: the form that setup takes: the drawn form where its standard input and its standard output are
+    """Rule 933: the form that setup takes: the drawn form where its standard input and its standard output are
     both a terminal, TERM is not dumb and the terminal has `NARROW` columns or more, in the characters of UTF-8
     where the locale is UTF-8 and in those of ASCII where it is not, with colour unless NO_COLOR is set and not
     empty; and the plain form everywhere else."""
@@ -891,7 +891,7 @@ def chosen() -> Plain:
 
 
 class Setup:
-    """Rules 805 to 809 and 919 to 924: the questions of coduck gh sync setup, the summary and what follows the
+    """Rules 805 to 809 and 927 to 932: the questions of coduck gh sync setup, the summary and what follows the
     yes. It reads both sides to show what is there and writes nothing before the yes: `local`, `remote` and `sync`
     grow into the three tables of the sync config, `new_product` and `new_project` hold the title of a product and
     of a project that are made only after the yes, and `given` holds the arguments, each of which answers its
@@ -901,7 +901,7 @@ class Setup:
         self.form = Plain() if form is None else form
         self.given = {key: value for key, value in (given or {}).items() if value}
         self.caller = caller
-        # Rule 923: what GitHub answered each read before the yes, so that nothing is read twice.
+        # Rule 931: what GitHub answered each read before the yes, so that nothing is read twice.
         self.once = syncgithub.Remembered(self.reaching, every=True)
         self.github = syncgithub.GitHub(self.once)
         self.announce: str | None = None
@@ -946,7 +946,7 @@ class Setup:
     # What both sides hold.
 
     def reaching(self, method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> gh.ApiAnswer:
-        """Rule 923: one request to GitHub, before which the step of progress that waits is said, once: a read
+        """Rule 931: one request to GitHub, before which the step of progress that waits is said, once: a read
         that is answered from what setup holds says nothing."""
         if self.announce is not None:
             self.form.progress(self.announce)
@@ -954,7 +954,7 @@ class Setup:
         return gh.api(method, path, body, headers)
 
     def forgotten(self) -> None:
-        """Rules 806 and 922: forgets what GitHub answered so far, the login and its scopes among it, after a yes
+        """Rules 806 and 930: forgets what GitHub answered so far, the login and its scopes among it, after a yes
         that the checks did not take, so that the summary is made anew from what GitHub holds then."""
         self.once.forget()
         self.github.account = None
@@ -1003,7 +1003,7 @@ class Setup:
         return self.read("the login of gh", self.github.login)
 
     def read[T](self, what: str, call: Callable[[], T], kind: str = "", unfit: Callable[[T], str | None] | None = None) -> T:
-        """Rules 922 and 923: what GitHub answered a read of setup. Where it refused the read or could not be
+        """Rules 930 and 931: what GitHub answered a read of setup. Where it refused the read or could not be
         reached, and where `unfit` says why setup cannot use what it answered, the answer is not taken, in a line
         that says what was read and what to do, and the return key reads it again. Setup then forgets the answers
         that this read used and that it could not use, and no other, so that nothing else is sent a second time:
@@ -1018,7 +1018,7 @@ class Setup:
                 who = self.github.account[0] if self.github.account is not None else "gh"
                 if refusal.status == 404 and kind:
                     raise Again(f"{who} cannot read {what}: GitHub knows no such {kind}. Check the name, or the login of gh with gh auth status; Enter reads it again.", True) from None
-                raise Again(f"{who} cannot read {what}: GitHub answered {refusal.status}, {refusal.answer}. Enter reads it again.", True) from None
+                raise Again(f"{who} cannot read {what}: {refusal.said(then=',')}. Enter reads it again.", True) from None
             except syncgithub.Passing as passing:
                 raise Again(f"gh cannot read {what} now: {passing.answer}. Enter reads it again.", True) from None
             why = None if unfit is None else unfit(found)
@@ -1028,7 +1028,7 @@ class Setup:
             return found
 
     def unlearned(self, used: set[str], held: set[str]) -> None:
-        """Rule 922: forgets the answers of GitHub that one read used and that setup cannot use, so that the return
+        """Rule 930: forgets the answers of GitHub that one read used and that setup cannot use, so that the return
         key sends their requests again. Where setup held one of them before that read, the checks of the summary
         read it, as after a yes that they did not take: the summary was made with it, so it is checked anew, on
         what is read next."""
@@ -1037,7 +1037,7 @@ class Setup:
             self.planned_for = None
 
     def reread[T](self, call: Callable[[], T], stays: bool = False) -> T:
-        """Rule 922: what a read of GitHub gives that no answer asked for, as one for the rows below a question.
+        """Rule 930: what a read of GitHub gives that no answer asked for, as one for the rows below a question.
         Where GitHub refused it, a line says so, and at the prompt alone the return key makes the read again.
         Any other answer leaves the question that the read was for (`Left`), unless that question must be
         answered (`stays`), where it makes the read again too."""
@@ -1070,7 +1070,7 @@ class Setup:
         return found
 
     def taken(self, thing: Thing) -> None:
-        """Rule 923: reads what an address names, at one step of progress, and says what is there in one line: an
+        """Rule 931: reads what an address names, at one step of progress, and says what is there in one line: an
         issue with its repository, its issue statuses and its sub-issues; a repository with its issue statuses,
         the number of its issues and how many of them carry the labels of the address; a GitHub Project with its
         items. Rule 843: a GitHub Project is not read where the answers of GitHub name the scopes of the login and
@@ -1169,7 +1169,7 @@ class Setup:
     # The questions.
 
     def asked[T](self, show: Callable[[], None], taken: Callable[[str], T], given: str | None = None) -> T:
-        """Rules 922 and 924: one question of setup and what `taken` makes of its answer. An argument answers it
+        """Rules 930 and 932: one question of setup and what `taken` makes of its answer. An argument answers it
         where one was given. An answer that setup does not take, or that a check of a sync config refuses, gets
         one line of why, and the prompt again. After an answer that a read of GitHub refused, the return key
         gives the same answer again, so that what was mended on GitHub meanwhile is read."""
@@ -1233,7 +1233,7 @@ class Setup:
         return self.question(f"{text} [{'Y/n' if default else 'y/N'}]", taken)
 
     def start(self) -> None:
-        """Rules 808 and 920: the first question, what to sync, as one address on GitHub, and then where it lands in
+        """Rules 808 and 928: the first question, what to sync, as one address on GitHub, and then where it lands in
         CoDuck; or, with the return key, what on this machine, and then where on GitHub it goes."""
 
         def taken(answer: str) -> bool:
@@ -1250,14 +1250,14 @@ class Setup:
         self.settled()
 
     def unused(self, why: str, *keys: str) -> None:
-        """Rule 924: an argument for where it lands whose question does not come answers nothing: it is not taken,
+        """Rule 932: an argument for where it lands whose question does not come answers nothing: it is not taken,
         in one line that says why: each of the arguments named, or of all four."""
         for key, option, what in ARGUMENTS:
             if key in self.given and (not keys or key in keys):
                 self.form.refusal(f"{option} names {what}, and {why}: {self.given.pop(key)} is not used.")
 
     def address(self, answer: str, kinds: Sequence[str], paste: str) -> None:
-        """Rules 920 and 922: takes the address of an answer as the side of GitHub: it is one of the kinds that the
+        """Rules 928 and 930: takes the address of an answer as the side of GitHub: it is one of the kinds that the
         question allows, and gh reads it."""
         if not answer:
             raise Again(paste)
@@ -1288,7 +1288,7 @@ class Setup:
         return [cat.things["issue"][name] for name in cat.things["project"][project].items("issues") if name in cat.things["issue"] and cat.things["issue"][name].usable]
 
     def synced_with(self, product: str) -> list[tuple[str, str]]:
-        """Rule 921: the sync configs that sync a product with a repository already, each with that repository."""
+        """Rule 929: the sync configs that sync a product with a repository already, each with that repository."""
         return [(name, str(other.repo)) for name, other in self.others() if other.root == "product" and other.product == product and other.repo is not None]
 
     def next_name(self, kind: str, title: str) -> str:
@@ -1297,7 +1297,7 @@ class Setup:
         return issues.name_for(issues.next_id(self.coduck().taken[kind], issues.instance_letter()), issues.words(title))
 
     def paired(self, project: str) -> None:
-        """Rule 922: a project that is paired with another thing on GitHub than the one pasted is refused when it
+        """Rule 930: a project that is paired with another thing on GitHub than the one pasted is refused when it
         is picked, in words that say what frees it, and the list stays."""
         thing = self.thing
         assert thing is not None
@@ -1397,7 +1397,7 @@ class Setup:
         return self.take_row(keys[self.picked(where, [row for _, row in rows], marked, name, check, given)])
 
     def settles(self, cat: issues.Catalog) -> bool:
-        """Rule 921: for an issue and a GitHub Project, the project that settles where it lands: the project of a
+        """Rule 929: for an issue and a GitHub Project, the project that settles where it lands: the project of a
         sync config that syncs the same thing, which setup goes on as the replacement of, and else a project whose
         twin field names the issue already."""
         thing = self.thing
@@ -1562,7 +1562,7 @@ class Setup:
         filter, and the keys that the sync config must hold get what the tool holds for them: for files the path
         of a new file and, for a GitHub Project, the folder that a file moves to; for a GitHub Project the
         repository of a new issue, the one that holds most of its issues, which is asked for where it holds none.
-        Rule 921: with another address the side of GitHub keeps what the user gave it at a line of the summary,
+        Rule 929: with another address the side of GitHub keeps what the user gave it at a line of the summary,
         the rules of line 3 and the repository of line 4: only the labels that the address before carried go,
         and a repository of a new issue that setup took from the board of a GitHub Project."""
         thing = self.thing
@@ -1615,7 +1615,7 @@ class Setup:
         self.local["create_in"] = answer
 
     def fitted(self) -> None:
-        """Rule 921: after a change of line 1 or of line 2 the other lines keep what still fits: what the sync
+        """Rule 929: after a change of line 1 or of line 2 the other lines keep what still fits: what the sync
         config cannot hold with the new side is taken out, the newest answers first."""
         for held, key in ((self.sync, "relations"), (self.local, "filters"), (self.sync, "filters"), (self.sync, "value_mappings"), (self.sync, "fields"), (self.sync, "excluded_fields"), (self.local, "create_in")):
             try:
@@ -1672,8 +1672,8 @@ class Setup:
                 self.told(before, names)
 
     def large(self) -> None:
-        """Rule 921: above `LARGE` selected issues of a repository, which issues is asked before they are read: the
-        rules of line 3, with all of them last. Rule 922: it is asked until it is answered, so a rule that the
+        """Rule 929: above `LARGE` selected issues of a repository, which issues is asked before they are read: the
+        rules of line 3, with all of them last. Rule 930: it is asked until it is answered, so a rule that the
         user left after a read that GitHub refused brings the question again."""
         thing = self.thing
         assert thing is not None
@@ -1698,7 +1698,7 @@ class Setup:
                 continue
 
     def default_name(self) -> str:
-        """Rule 921: the name of the sync config, which is no question: for a project the words of its title, cut at
+        """Rule 929: the name of the sync config, which is no question: for a project the words of its title, cut at
         the last whole word within 24 characters, and where its first word alone is longer, the first 24
         characters of that word; for a product the name of the repository, then the labels of the address; the
         word sync for a title that holds no word; and a number after it where a sync config has that name,
@@ -1818,7 +1818,7 @@ class Setup:
         return [local for local in self.read_locals[1] if (config.project in local.boards if self.root == "project" else local.product == config.product)]
 
     def summarized(self) -> None:
-        """Rules 806 and 923: runs the checks of new on the sync config of the answers and makes the plan of a first
+        """Rules 806 and 931: runs the checks of new on the sync config of the answers and makes the plan of a first
         sync run, where either changed since the summary before. A refusal of the checks stands above the summary
         with the number of its line, and nothing ends; what the checks after a yes refused, and the checks for
         this summary take, is said once above it."""
@@ -1852,7 +1852,7 @@ class Setup:
             self.form.warning(PUBLIC)
 
     def plan_of_a_new_project(self, found: syncrun.Registration) -> dict:
-        """Rule 921: what the first sync run would do for a project that is not made yet, whose board no look can
+        """Rule 929: what the first sync run would do for a project that is not made yet, whose board no look can
         read, in the form of the document of a plan: an issue in CoDuck for each sub-issue that was read at the
         address and that the rules of both sides and of GitHub pass, and none on GitHub. The items of a GitHub
         Project are read without their values, so no rule is counted on them: `each` then says that the number is
@@ -1879,7 +1879,7 @@ class Setup:
         }
 
     def lines(self) -> list[tuple[int, str, str, bool]]:
-        """Rule 921: the seven lines of the summary, in the order of the user's concern."""
+        """Rule 929: the seven lines of the summary, in the order of the user's concern."""
         config = self.config()
         texts = (
             ("On GitHub", self.on_github()),
@@ -2059,7 +2059,7 @@ class Setup:
         return f"The first sync run {verb} {counted(first, 'issue')} {where} and {number(second) if second else 'none'} {there}."
 
     def first_run_lines(self) -> list[str]:
-        """Rule 921: below the lines of the summary, what the first sync run would create and leave to settle, with
+        """Rule 929: below the lines of the summary, what the first sync run would create and leave to settle, with
         the links of a plan: the page on GitHub first, then the list of CoDuck's page. A line that starts with a
         blank is printed as it is."""
         thing = self.thing
@@ -2095,7 +2095,7 @@ class Setup:
         return lines
 
     def last_question(self) -> tuple[str, list[int]]:
-        """Rule 921: the last question, whose capital is a no where the repository in which the sync creates issues
+        """Rule 929: the last question, whose capital is a no where the repository in which the sync creates issues
         is public: a yes, a no, the numbers of the lines to change, or the word file, which prints the sync
         config."""
         capital = "y/N" if self.public() else "Y/n"
@@ -2116,7 +2116,7 @@ class Setup:
         return self.question(f"Set it up? [{capital}]", taken)
 
     def agreed_to(self) -> bool:
-        """Rules 806, 921 and 924: the summary and the last question, until a yes that the checks hold for, or a
+        """Rules 806, 929 and 932: the summary and the last question, until a yes that the checks hold for, or a
         no. With -y the yes is given, a public repository included, where the checks refuse nothing. A yes while
         a refusal of the checks stands writes nothing: both sides are read again, and the summary is made anew.
         After a yes the checks of new run once more, on what both sides hold then: a refusal there goes back to
@@ -2137,7 +2137,7 @@ class Setup:
             if answer == "file":
                 self.form.shown(["", *(f"  {line}" if line else "" for line in toml_of(self.data()).splitlines()), ""])
             elif answer == "yes" and self.refused is not None:
-                # Rule 922: what was in the way may be mended elsewhere by now, so a yes reads both sides again.
+                # Rule 930: what was in the way may be mended elsewhere by now, so a yes reads both sides again.
                 self.forgotten()
                 self.planned_for, self.catalog, self.read_locals = None, None, None
             elif answer == "lines":
@@ -2206,7 +2206,7 @@ class Setup:
     # What each line opens.
 
     def opened(self, at: int) -> None:
-        """Rule 921: the questions of one line, each with what the line holds as its default: the return key keeps
+        """Rule 929: the questions of one line, each with what the line holds as its default: the return key keeps
         a value, a typed value is written also where it says what holds without it, and none takes it out."""
         {1: self.line_1, 2: self.line_2, 3: self.line_3, 4: self.line_4, 5: self.line_5, 6: self.line_6, 7: self.line_7}[at]()
 
@@ -2260,7 +2260,7 @@ class Setup:
         return "; ".join(parts) or "every issue"
 
     def rules_offered(self) -> list[tuple[str, str]]:
-        """Rule 921: the rules of line 3 that this version can write, each with the words of its row. For issues
+        """Rule 929: the rules of line 3 that this version can write, each with the words of its row. For issues
         in CoDuck the rule of a project names both things it can be asked for: a project of CoDuck and a GitHub
         Project."""
         found = [(key, words) for key, words in RULES if key in ("open", "since") or key in syncconfig.BUILT or key == "author"]
@@ -2626,7 +2626,7 @@ class Setup:
     # What follows the yes.
 
     def left(self) -> str:
-        """Rule 919: what setup made by the time it stopped after the yes, and the command that finishes: the first
+        """Rule 927: what setup made by the time it stopped after the yes, and the command that finishes: the first
         sync run once the sync config is saved, and else setup again, with the address and its labels as they
         were given, with the project that was made, or the product where no project was, and with the name that
         the user gave the sync config."""
@@ -2691,7 +2691,7 @@ class Setup:
         self.form.shown(["", "  From here:", *(f"    {command.ljust(width)}   {words}" for command, words in rows)])
 
     def first_run(self) -> int:
-        """Rule 919: the offer of the first sync run, whose capital is a yes where it creates nothing on GitHub and
+        """Rule 927: the offer of the first sync run, whose capital is a yes where it creates nothing on GitHub and
         a no where it does, so that the return key never creates an issue there; with -y it is not offered. The
         run is the sync run of coduck gh sync run NAME -y, with the agreement recorded as that command records it.
         Where it left nothing to settle, setup says in one line what it created; where it failed or left open
@@ -2732,7 +2732,7 @@ class Setup:
         return f"created {', and '.join(parts)}" if parts else "the first sync run created no issue: both sides were equal already"
 
     def run(self) -> int:
-        """Rules 805, 806, 918 and 919: what the form opens with, the questions, the summary and what follows the
+        """Rules 805, 806, 918 and 927: what the form opens with, the questions, the summary and what follows the
         yes. A no at the last question ends setup with 0 and the line that nothing was written, and so does a
         question that nobody can read. An interrupt and the end of the input end it with 1 and one line, which
         the form lets start at the start of a line: before the yes that nothing was written, after it what was
@@ -2781,7 +2781,7 @@ def arguments(sub: argparse.ArgumentParser) -> None:
 
 
 def command(args: argparse.Namespace) -> int:
-    """Rules 805 to 809 and 919 to 929: coduck gh sync setup, in the form that its terminal can show, whose line
+    """Rules 805 to 809 and 927 to 937: coduck gh sync setup, in the form that its terminal can show, whose line
     of progress has gone however setup ends."""
     address = " ".join(shlex.quote(word) for word in ([args.address] if args.address else []) + list(args.labels))
     given = {"address": address, "product": args.product, "title": args.title, "project": args.project, "folder": args.folder, "name": args.name, "yes": args.yes}

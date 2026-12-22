@@ -13,6 +13,7 @@ from playwright.sync_api import Locator, Page, expect
 
 import gitfixtures as g
 import pagefixtures as pf
+import relationpage as rel
 import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
@@ -55,6 +56,7 @@ BLOCKED, BLOCKER, THIRD = "5-sign-the-build", "6-make-the-key", "7-upload-the-bu
 # What a row is measured by: its title's box, whether the title shows whole and on one line, its height, whether
 # the row or its card holds more than its width, and the parts that stand past the row's right edge.
 MEASURE = """(row, o) => {
+  if (!row.isConnected) return null;
   const box = (el) => el.getBoundingClientRect();
   const shown = (el) => el.getClientRects().length > 0;
   const title = row.querySelector(o.title);
@@ -75,11 +77,11 @@ MEASURE = """(row, o) => {
   };
 }"""
 # Where two parts of a row stand to each other, and what a part reads as a reader sees it.
-BOXES = """(row, selectors) => selectors.map((selector) => [...row.querySelectorAll(selector)].filter((el) => el.getClientRects().length > 0).map((el) => {
+BOXES = """(row, selectors) => row.isConnected ? selectors.map((selector) => [...row.querySelectorAll(selector)].filter((el) => el.getClientRects().length > 0).map((el) => {
   const box = el.getBoundingClientRect();
   return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, text: el.innerText.trim(), tip: el.getAttribute("title") || "", cut: el.scrollWidth > el.clientWidth };
-}))"""
-INNER_RIGHT = "(row) => row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight)"
+})) : null"""
+INNER_RIGHT = "(row) => (row.isConnected ? row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) : null)"
 SIZE = """([selector, width]) => {
   let rule = document.getElementById("list-width");
   if (!rule) {
@@ -96,13 +98,32 @@ def sized(page: Page, selector: str, width: int) -> None:
     page.evaluate(SIZE, [selector, width])
 
 
+def read(row: Locator, script: str, arg: object = None):
+    """What the script answers of the row as the page holds it: a redraw takes a row away for a moment, and the
+    script answers null of a row that is no longer in the page, which is no answer yet."""
+    found = None
+
+    def holds() -> bool:
+        nonlocal found
+        found = row.evaluate(script, arg)
+        return found is not None
+
+    pf.until(holds, what="the row in the page")
+    return found
+
+
 def measured(row: Locator, card: str, title: str, parts: Sequence[str]) -> dict:
-    return row.evaluate(MEASURE, {"card": card, "title": title, "parts": ", ".join(parts)})
+    return read(row, MEASURE, {"card": card, "title": title, "parts": ", ".join(parts)})
 
 
 def boxes(row: Locator, *selectors: str) -> list[list[dict]]:
     """The boxes of the parts of a row that show, for each selector those it finds, in the order of the row."""
-    return row.evaluate(BOXES, list(selectors))
+    return read(row, BOXES, list(selectors))
+
+
+def inner_right(row: Locator) -> float:
+    """Where the row's own room ends at the right, inside its padding."""
+    return read(row, INNER_RIGHT)
 
 
 def one(row: Locator, selector: str) -> dict:
@@ -140,7 +161,7 @@ def under(row: Locator, lower: str, upper: str) -> bool:
 
 ISSUE_PARTS = [cd(hook) for hook in ("row-check", "star", "issue-state", "row-title", "num", "waiting-mark", "problems-mark", "when")]
 ISSUE_HOOKS = ["row-check", "star", "issue-state", "row-title", "num", "product-pill", "project-ref", "label", "label", "waiting-mark", "when"]
-ORDER = "(row, hooks) => [...row.querySelectorAll(hooks)].filter((el) => el.getClientRects().length > 0).map((el) => [el.dataset.cd, el.getBoundingClientRect().left])"
+ORDER = "(row, hooks) => (row.isConnected ? [...row.querySelectorAll(hooks)].filter((el) => el.getClientRects().length > 0).map((el) => [el.dataset.cd, el.getBoundingClientRect().left]) : null)"
 ISSUE_FILES = PRODUCTS | {
     f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE, issues=[WORST]),
     f"issues/{WORST}.md": sf.issue(WORST_TITLE, state="paused", labels=LABELS),
@@ -190,7 +211,7 @@ def test_at_1400_the_worst_row_of_issues_is_one_line_and_an_id_follows_its_title
 
     sized(tab, ".ck-sec-card", 1400)
 
-    found = worst.evaluate(ORDER, ", ".join(cd(hook) for hook in dict.fromkeys(ISSUE_HOOKS)))
+    found = read(worst, ORDER, ", ".join(cd(hook) for hook in dict.fromkeys(ISSUE_HOOKS)))
     assert [hook for hook, _ in found] == ISSUE_HOOKS
     assert [left for _, left in found] == sorted(left for _, left in found), f"the parts of the worst row do not stand in their order: {found}"
     assert on_one_line(worst, *(cd(hook) for hook in dict.fromkeys(ISSUE_HOOKS)))
@@ -221,7 +242,7 @@ def test_in_a_wide_list_the_worst_row_of_issues_takes_a_second_line_and_says_eve
     project = one(worst, f"{cd('project-ref')} {cd('chip-title')}")
     assert project["text"] == PROJECT_TITLE and PROJECT_TITLE in one(worst, cd("project-ref"))["tip"]
     assert project["cut"] == (width < 1100), f"the title of the project is {'cut' if project['cut'] else 'whole'} at {width}"
-    assert abs(one(worst, cd("when"))["right"] - worst.evaluate(INNER_RIGHT)) <= 1, "the time does not end the second line"
+    assert abs(one(worst, cd("when"))["right"] - inner_right(worst)) <= 1, "the time does not end the second line"
     assert on_one_line(plain, cd("row-title"), cd("num"), cd("product-pill"), cd("when")), "the plain row takes a second line"
     assert issue_line(plain)["height"] <= 40
 
@@ -249,7 +270,7 @@ def test_a_narrow_list_of_issues_says_labels_as_their_number_and_a_mark_as_a_num
     chip = one(worst, cd("project-ref"))
     assert PROJECT_TITLE in chip["tip"]
     assert one(plain, cd("product-pill"))["text"] == PRODUCT_TITLE, "a product with no project beside it loses its title"
-    assert abs(one(worst, cd("when"))["right"] - worst.evaluate(INNER_RIGHT)) <= 1
+    assert abs(one(worst, cd("when"))["right"] - inner_right(worst)) <= 1
 
 
 # ==== Home
@@ -332,6 +353,64 @@ def test_a_row_of_a_cards_list_on_home_keeps_its_title_and_its_words(repo, coduc
     else:
         assert under(worst, cd("waiting-mark"), cd("row-title"))
         assert on_one_line(worst, cd("waiting-mark"), cd("when"))
-        assert abs(one(worst, cd("when"))["right"] - worst.evaluate(INNER_RIGHT)) <= 1
+        assert abs(one(worst, cd("when"))["right"] - inner_right(worst)) <= 1
 
 
+# ==== the Reviews list
+
+
+REVIEW_PARTS = [cd("star"), cd("review-state"), "a.r-t", cd("num"), cd("new-mark"), ".when"]
+REVIEW_FILES = PRODUCTS | {f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE), f"projects/{OTHER}.md": sf.project("The guide"), f"issues/{SHORT}.md": sf.issue("Update the guide", state="todo")}
+LINES = (".r-top", ".r-side", ".r-meta", ".rl-part")
+
+
+def reviews_page(repo, coduck, note, server, isolated, tab) -> tuple[Locator, Locator]:
+    """The Reviews list with its worst row, which an issue names too, and a plain one."""
+    rp.seeded(isolated, REVIEW_FILES)
+    review, _ = rp.branch_review(repo, coduck, note, BRANCH, REVIEW_TITLE, "-i", PROJECT, "-i", OTHER, "-c", SHORT, *(part for label in LABELS for part in ("-l", label)))
+    plain, _ = rp.branch_review(repo, coduck, note, "guide", "Update the guide")
+    tab.set_viewport_size(WINDOW)
+    tab.goto(server.url("/reviews"))
+    rows = rp.row(tab, review), rp.row(tab, plain)
+    for row in rows:
+        expect(row.locator(cd("new-mark"))).to_be_visible()
+    return rows
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_a_row_of_the_reviews_list_keeps_its_title_and_no_line_of_a_narrow_one_breaks(repo, coduck, note, server, isolated, tab, width):
+    worst, plain = reviews_page(repo, coduck, note, server, isolated, tab)
+
+    sized(tab, ".ck-sec-card", width)
+
+    for row, what in ((worst, "the worst row"), (plain, "the plain row")):
+        keeps_its_title(measured(row, ".ck-lcard", "a.r-t", REVIEW_PARTS), width, 400, what)
+        on_title_line = on_one_line(row, "a.r-t", cd("new-mark"))
+        assert on_title_line == (width >= STEP), f"what is new for you stands {'beside' if on_title_line else 'under'} the title of {what} at {width}"
+    expect(worst.locator(cd("branch"))).to_have_attribute("title", BRANCH)
+    if width >= STEP:
+        return
+    for row, what in ((worst, "the worst row"), (plain, "the plain row")):
+        assert under(row, cd("new-mark"), "a.r-t")
+        assert on_one_line(row, cd("new-mark"), ".when")
+        for line, found in zip(LINES, boxes(row, *LINES), strict=True):
+            assert all(box["height"] <= 26 for box in found), f"the line {line} of {what} is more than one line at {width}: {found}"
+    assert not one(plain, "a.r-t")["cut"], "the title of the plain row is cut"
+    assert measured(worst, ".ck-lcard", "a.r-t", REVIEW_PARTS)["height"] <= 125, "the four lines of the worst row take more than four lines"
+
+
+@pytest.mark.parametrize(("address", "card", "hook", "title"), [("/reviews", ".ck-sec-card", "row", "a.r-t"), ("/", ".home-segs", "review-line", cd("row-title"))])
+def test_a_review_behind_its_recorded_head_keeps_its_title_in_a_narrow_list(repo, coduck, note, server, isolated, tab, address, card, hook, title):
+    review = rel.arranged("behind", repo, coduck, note, server, isolated).name
+    tab.set_viewport_size(WINDOW)
+    tab.goto(server.url(address))
+    row = tab.locator(cd(hook, name=review))
+    expect(row.locator(cd("relation-mark"))).to_have_text("behind the recorded head")
+    assert not one(row, cd("relation-mark"))["cut"], "the words of the relation are cut in a wide list"
+
+    sized(tab, card, 480)
+
+    keeps_its_title(measured(row, ".ck-lcard", title, [cd("star"), cd("review-state"), title, cd("num")]), 480, 400, "the row of a review behind its recorded head")
+    words = one(row, cd("relation-mark"))
+    assert words["cut"] and words["tip"] == "Behind the recorded head", f"the words of the relation do not give way to the title: {words}"
+    assert one(row, title)["cut"], "the title of the review is too short to be cut"

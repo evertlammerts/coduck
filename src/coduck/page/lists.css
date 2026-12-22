@@ -473,6 +473,52 @@
   align-self: start;
 }
 
+/* In a narrow list the column at the right, what is new and when, is the row's second line, and every line under
+   it is one line that fades at its end, what waits on the reader first. */
+@container rows (width < 860px) {
+  .ck-sec-card > .cd-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .ck-sec-card > .cd-row > .r-side {
+    flex-direction: row;
+    grid-row: auto;
+    grid-column: 2;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .ck-sec-card > .cd-row > .r-meta,
+  .ck-sec-card > .cd-row > .rl-part {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+
+  .ck-sec-card > .cd-row > .r-meta > *,
+  .ck-sec-card > .cd-row > .rl-part > * {
+    flex: none;
+  }
+
+  .ck-sec-card > .cd-row > .r-meta > .chip {
+    order: -1;
+  }
+
+  .ck-sec-card > .cd-row > .r-meta > .ck-labels {
+    flex-wrap: nowrap;
+  }
+
+  .ck-sec-card > .cd-row > .r-meta > .ref[data-cd="branch"] {
+    max-width: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* Rule 180: an issue in one line: its tools and its state, each centred on the first line, then the title with its
    id, and the parts with the time, which stand beside the title while they fit there whole and under it otherwise. */
 .ck-line {
@@ -634,7 +680,9 @@
     min-width: 0;
   }
 
-  .ck-line .ck-rel {
+  /* The words of how the code here stands, beside the state, give way to the title. */
+  .ck-line .ck-rel,
+  .ck-sec-card > .cd-row .ck-rel {
     max-width: 12ch;
     overflow: hidden;
     text-overflow: ellipsis;

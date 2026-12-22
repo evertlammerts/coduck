@@ -1442,7 +1442,7 @@ all of it, in that order:
 
 ```
 $ coduck gh sync run -y epic
-sync run 1 of epic
+sync run 12 of epic
   created on GitHub  project:4-the-split-view  acme/work#57  in acme/work
   created on GitHub  12-fold-accents  acme/work#58  in acme/work
   created on GitHub  13-sort-by-date  acme/work#59  in acme/work

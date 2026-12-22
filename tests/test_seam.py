@@ -618,6 +618,7 @@ ORDER = (
     "common",
     "names",
     "model",
+    "filters",
     "tasks",
     "actions",
     "state",

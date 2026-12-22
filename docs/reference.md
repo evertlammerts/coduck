@@ -2640,7 +2640,10 @@ so. A VERSION that is no version, three numbers joined by dots, is refused. `-j`
   ```
 
   With PAGE, the page's name or its name with `.md` after it, as a link between the pages writes it, it prints that
-  page byte for byte. `-j` prints a list of `{"name", "title"}`, or for one page `{"name", "title", "text"}`. Any
+  page byte for byte. Two of the pages are specifications: `headers`, the
+  [Issue File Header Specification](headers.md), and `filters`, [The filter language](filters.md), the grammar of a
+  filter, which no command and no list takes yet.
+  `-j` prints a list of `{"name", "title"}`, or for one page `{"name", "title", "text"}`. Any
   other PAGE, one with a slash or a `#` among them, is refused with exit 1, `coduck: there is no page PAGE; coduck
   docs lists them`. A link between the pages names the other page's file, which `coduck docs` prints by its name; a
   link to this README or to the installation guide names its path in the repository, as `../README.md#quickstart`;

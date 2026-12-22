@@ -878,6 +878,145 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   its row in `cli.COMMANDS`: `docs/reference.md` and `deploy/install.md` name the commands that read none, and
   `tests/test_command_line_more.py` holds both lists and the commands themselves to the rows.
 
+## The filter language
+
+- A filter is one line of text that says which things of a kind a list shows, as `label:core no:twin is:open`, and
+  `filters.py` is the one place that reads one (rule 958). The module is pure, as `model.py` is: it runs no git and
+  reads no file, no clock and no setting, and of CoDuck's modules it imports `common` alone, of which it names
+  `Malformed` and `CONTROL` and nothing else. So every reader of a filter that comes after it, a command, the
+  server, or a backend that answers a filter with a query, starts from its tree, and the module holds nothing that
+  only one of them could use. No table of attributes is in the package yet, and no command, route or page takes a
+  filter. `filters.parsed` makes a tree of a text by the grammar that `docs/filters.md` gives line for line, and
+  knows no attribute. Terms side by side are "and", `OR` joins what "and" made, and a minus directly before a term,
+  or `NOT` before it, negates that one term: the negation binds first, then "and", then `OR`. `AND`, `OR` and `NOT`
+  are words of the language only in capitals. A bare term that starts with a letter and holds a colon is a
+  condition, and what stands before its first colon must be a name, a lowercase letter and then lowercase letters,
+  digits, hyphens and dots, so that `Label:core` and `blocked_by:1` are refused and never searched for as words;
+  any other bare term is a word, colons and all. `filters._names` is that one test of what is a condition, which
+  the parse and the writer share. A comma has its meaning after the colon of a condition alone: anywhere else it is
+  a character of a word, so that a title with a comma is searched for as it is written, `fix, the bar` being three
+  words, and `fold,x:y` is a condition whose name is none. `has:NAME` and `no:NAME` take one name, without quotes.
+  After the colon of any other name stand values with commas between, or one of `>=`, `<=`, `>` and `<` with one
+  value, or two values with `..` between, and nothing else: a bare value neither starts with `<` or `>` nor holds
+  two dots in a row, a comma has a value on each side of it, and three dots in a row are refused, since `a...b`
+  reads in two ways. Two terms stand apart by a blank: only a parenthesis that opens and a minus stand directly
+  before what follows them, and only a parenthesis that closes directly after what it follows. A term is negated
+  once. In quotes `\"` is a quote and `\\` a backslash, and a backslash before anything else is refused. Where a
+  text could be read in two ways the parse refuses it, on purpose: what is refused today can be given a meaning
+  later, and what is read today cannot be given another. The limits are `filters.LENGTH`, 1000 characters,
+  `filters.DEPTH`, parentheses 8 deep, and one line: a line feed or a carriage return is refused wherever it
+  stands, before the length is looked at, and so is every other character of `common.CONTROL` but the tab, in
+  quotes too, since no name, label or title of CoDuck holds one and a later backend may not take one as a value of
+  a query. The tab is a blank, and so is every white space that is no control character. An empty filter is the
+  `and` of no node and keeps all.
+- A tree is one of four kinds of node (rule 959): `And` and `Or` of two nodes or more, `Not` of one node, and a
+  `Condition` of an attribute, an operator and its values. The operators are `=`, which is true of one of its
+  values and holds one or more; `has`, which holds none; `holds`, the search of the text, with one value on the
+  attribute `text`, which no filter names; and `<`, `<=`, `>` and `>=`, with one value. Nothing of the text has a
+  node of its own: `no:x` is `Not` of `has`, `a..b` is the `And` of `>=` and `<=`, a word is a condition on `text`,
+  and `is:open` a condition on `is`. The `And` of no node is the whole tree of an empty filter and no part of
+  another tree. The nodes refuse what is none of this as they are made, with a `filters.Invalid` at the place 0, so
+  that every tree there is has a text: for the same reason `has` and `no` name no attribute in a tree, and a value
+  is not empty and holds no control character but the tab. `filters.all_of` and `filters.any_of` join any number of
+  nodes and give the node itself for one, which is how code makes a tree of a list. The JSON form is
+  `{"and": [...]}`, `{"or": [...]}`, `{"not": {...}}` and `{"attribute", "op", "values"}`, without `values` where
+  the operator is `has`: `as_json` writes it and `tree_of` reads it and refuses anything else, a key too many among
+  it. The limits of a filter hold for a tree as for a text: `tree_of` refuses a tree whose text would be longer
+  than `LENGTH` or hold parentheses deeper than `DEPTH`, as no tree, with the place 0, and so does the check of
+  every tree (rule 961), one that code joined of the trees of two texts among them, so that a tree that was read or
+  checked has a text that the parse reads back. `tree_of` reads no JSON nested deeper than `filters.NESTED`, 29,
+  the deepest that the nodes of a filter stand: an `Or`, an `And` and a `Not` stand inside each other with no
+  parenthesis, each parenthesis lets three more, and a range or a `no:` under the last `Not` is two; so no JSON
+  value makes it fail in another way than with a `filters.Invalid`. The nodes themselves do not look at the limits
+  as code makes them. A condition read from a text knows where the text names its attribute and where each of its
+  values starts (`at`, `places`), for the words of the check; the places are no part of the tree, so two trees are
+  equal whatever their places, and the JSON form holds none.
+- `filters.written` writes a tree back as text in one form (rule 960): one blank between the terms of an `And`,
+  ` OR ` between those of an `Or`, a minus for `Not` and `no:` for `Not` of `has`, `a..b` for the `And` of `>=` and
+  `<=` on one attribute, in that order, parentheses only where the tree has an `And` in an `And`, an `Or` in an
+  `Or` or an `And`, or more than one term under a `Not`, and quotes only around what the parse would read
+  otherwise: a blank, a parenthesis or a quote; a word that starts with a minus, is one of `AND`, `OR` and `NOT`,
+  or starts with a letter and holds a colon; a value that holds a comma, starts with `<` or `>` or holds two dots
+  in a row; the first value of a range that ends with a dot and the last that starts with one, which would make
+  three dots in a row; and a value that starts with `=` after `<` or `>`. The parse reads that text back as the
+  same tree, for every tree whose text keeps the limits, and the text of a tree that was parsed is never longer and
+  never deeper than the text it was parsed from, so text, tree, text and tree again agree for every filter that
+  parses. That last half is why the parse refuses two terms with no blank between and a lone backslash in quotes:
+  each would be written back longer than it was read. The parse and the writer are two halves of one rule: change
+  them together, with a case, and `tests/oracle/test_filters.py` holds them to each other on texts and trees made
+  from the pieces of the language.
+- The attributes are no part of the language. A `filters.Table` names, for one kind of thing, each attribute with
+  its type (rule 961): `CHOICE`, one value of a fixed list, as a state; `ONE`, one value; `SET`, several values in
+  no order; `THING`, one thing or several, each named in full or by its id; `DAY`, a time, which a filter compares
+  with a day; and `PROPERTIES`, the words that `is:` takes, each true or false of a thing. An attribute also says
+  whether a thing can be without it (`empty`), and the table names the kind with its article, as `an issue`, for
+  the words of a refusal. `text`, `has` and `no` are no names of a table, each name stands once, and a fixed list
+  of values belongs to a `CHOICE` and to the `PROPERTIES` and to nothing else; a table that is none is a mistake of
+  the code that made it and fails as a `ValueError`. `filters.checked` holds a tree to a table and answers the tree
+  as it was given. It refuses an attribute that the table lacks, `text` named as one among them, with the
+  attributes of the table in the order of their names; `has:` and `no:` of an attribute that is never empty; a
+  comparison or a range of an attribute that is no `DAY`; a value that a fixed list lacks, compared folded, with
+  the list, each of its values as a filter writes it, so that one with a blank stands in quotes and can be typed
+  as it is read; and a value of a `DAY` that is no day, `2026-12-01` being the one form. Of several things wrong
+  it refuses the first in the order of the text. Before it looks at a condition, the check refuses every tree
+  whose text written back would break a limit of a filter, as no tree, with the place 0, and no place of a text
+  that nobody typed: the tree of a text keeps the limits, and one that code built, or joined of the trees of two
+  texts that each keep them, may not. A tree of which a condition has no place is checked as its text written back,
+  and the refusal names the places of that text. A tree that code joined of the trees of two texts keeps the places
+  of each, so its refusal names the place in the text that was typed, and the tree does not say which text that
+  is: code that shows the place checks each text before it joins them.
+- Every refusal of a filter is a `filters.Invalid` (rule 962), which is a `common.Malformed`, so that the server
+  answers it with 400 and its words, and a command can refuse it as a usage error before it reads anything. It
+  holds the `place` of what is wrong, counted from 1 in the characters of the text, and the `words`, which name
+  that place and read as the refusal itself; the place is 0 where a tree is refused that is no text. Of several
+  things wrong in a text the parse refuses the one that a read from the left meets first, since it reads a token
+  only as it asks for it and refuses a token before it reads the one after it, so `OR "x` is refused for its `OR`
+  and not for its quote, and inside a term it refuses what stands first, so `has:Twin"x"` is refused for `Twin`,
+  which is no name, and not for the quote after it; that a parenthesis is never closed shows only at the end of
+  the text. Before that read, a line break or a control character is refused wherever it stands, and then a text
+  that is too long. The words of a refusal name what stands at its place: the second of two negations is named as
+  the minus or the `NOT` it is. A name that nothing holds, as a label no thing carries, is no error. The words of
+  each refusal of the parse are pinned twice, by the cases of the file and by the list `PARSE_REFUSALS` of the
+  test; those of the check by the list `CHECK_REFUSALS` and the table of the test, until a table of an issue is
+  there and the cases hold them under `refused` (rule 964). The page must show both lists: change the words in the
+  module, the cases and the page together.
+- `filters.matches` answers a checked tree for one thing (rule 963), given a function that reads one attribute of
+  that thing: one text, several, a time in seconds since the epoch, or None where the thing has none, and for
+  `text` the texts that a word is searched in, as a name and a title. It reads an attribute only as it reaches a
+  condition on it and stops where an `And` or an `Or` is decided. A condition is true or false, never unknown: on
+  a value that is not there it is false, so its negation is true, which a later translation to a query must keep,
+  since SQL does otherwise by default. Every value is compared by `filters.folded`, Python's `casefold`, the one
+  place of the module that changes the case of a letter. `=` is true where one of the thing's values is one of the
+  condition's; a `THING` also where the id of its name is, the id being what `filters.id_of` reads, by the form
+  `filters.ID`, which repeats `issues.LEADING_ID` since `issues` stands after this module. A word is held by one
+  of the texts, never by two of them joined, and words in quotes are held together. A day is a day in UTC
+  (`filters.day_start`): a day alone is true from its start to before the start of the next, `>=` from its start
+  on, `>` from the start of the next day on, `<` before its start, and `<=` before the start of the next day, so a
+  range runs from the start of its first day to the end of its last. The id of a name stands for it where the
+  attribute is a `THING` and for no other type. The walk answers a checked tree: where it reaches a condition that
+  the check refuses and that has no answer, on an attribute that the table lacks, a comparison of what is no `DAY`
+  or a day that is none, it fails with a `ValueError`, for each of the three alike, as a mistake of the code that
+  walked a tree it did not check.
+- The cases ship with the package as `src/coduck/stored/filter/1/cases.json` (rule 964), as the cases of a header
+  do: an object with `format`, the number 1, and `cases`, each a `name`, a `text` and either the `tree`, in its
+  JSON form, with `canonical`, the text it is written back as, or the `error` with its `place` and its `words`.
+  `error` means one thing to every reader, that the parse refuses the text. They hold the twenty examples of the
+  page under their numbers and at least one case of every refusal of the parse, and they name the attributes of an
+  issue alone. Three parts have their names and their places and are not in the file yet, since they need the table
+  of an issue; they come with the first list that takes a filter and change no case that is there: `world`, beside
+  `cases`, the things that the filters are answered for, in a form, a list or an object, that comes with it and
+  that no rule and no test fixes yet; in a case after its `canonical`, `issues`, the names of the things of the
+  world that the filter keeps, in the order of their names; and in the place of `issues`, `refused`, the `place`
+  and the `words` with which the check refuses a text that parses, so that such a case keeps its `tree` and its
+  `canonical`. The test holds every case to that shape (`shaped`) and reads every case with a `tree` through the
+  parse and the writer, whatever stands after its `canonical`. No case holds two hyphens in a row; the test makes
+  that one filter itself.
+- `docs/filters.md` is the specification of the language (rule 965), which `coduck docs filters` prints: what a
+  filter means in words, the grammar, the twenty examples, what is taken from GitHub and where it differs, the
+  words of every refusal, the limits, the tree with its JSON form, and the file of cases. The index of the pages,
+  the README and the reference lead to it. It says in its first paragraph that no command and no list takes a
+  filter yet: the change that makes one take a filter changes that sentence.
+
 ## The server, the network and runs
 
 - The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked for in

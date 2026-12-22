@@ -396,7 +396,7 @@ def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
         entry(6, "block", B, H, None, G, login="drake", answer=f"the twin was blocked by {G} already, so nothing was sent"),
         entry(7, "block", A, G, None, J, result="begun", login="drake"),
     ]
-    entries.append(entries[6] | {"result": "failed", "answer": "GitHub answered 422: Validation failed: a cycle"})
+    entries.append(entries[6] | {"result": "failed", "answer": "GitHub refused: Validation failed: a cycle"})
 
     report = syncplan.report_json(NAME, 7, 3, entries, plan, "/the/folder")
     lines = syncplan.report_lines(report, {})
@@ -407,7 +407,7 @@ def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
         {"local": C, "github": J, "attribute": "blocked-by", "from": G, "to": None},
     ]
     assert report["pulled"] == [{"local": D, "github": K, "attribute": "blocked-by", "from": None, "to": A}, {"local": D, "github": K, "attribute": "blocked-by", "from": B, "to": None}]
-    assert report["failures"] == [{"local": A, "github": G, "attribute": "blocked-by", "step": "block", "answer": "GitHub answered 422: Validation failed: a cycle"}]
+    assert report["failures"] == [{"local": A, "github": G, "attribute": "blocked-by", "step": "block", "answer": "GitHub refused: Validation failed: a cycle", "blocker": {"local": C, "github": J}}]
     assert lines[1:6] == [
         f"  pushed             {C}  {J}  parent: none to {G}",
         f"  pushed             {C}  {J}  blocked-by: none to {H}",
@@ -417,6 +417,48 @@ def test_a_report_lists_a_step_of_what_blocks_a_pair_among_what_was_written():
     ]
     assert syncplan.status_lines([], entries) == [f"> {C} {J} parent", f"> {C} {J} blocked-by", f"< {D} {K} blocked-by"]
     assert syncplan.status_lines([syncplan.item("failure", A, G, "blocked-by"), syncplan.item("conflict", A, G, "parent")], []) == [f"C {A} {G} parent", f"F {A} {G} blocked-by"]
+
+
+def test_the_report_names_the_blocker_of_a_step_of_what_blocks_a_pair_that_failed():
+    """Rule 919: a failure of a step of what blocks a pair is that of one blocker, so the report names it: in
+    `blocker` of the failure, with the local issue of the blocker and its twin, and in the line of the failure
+    after the sync attribute. The entry of the step holds one of the two, the twin for a step that writes GitHub
+    and the local issue for one that writes locally, and the plan gives the other; a blocker that the plan holds
+    no pair of is named by the one that the entry holds, and a step that stayed open is named as one that failed
+    is."""
+    locals_ = [issue(A, G), issue(B, H), issue(C, J, A), issue(D, K)]
+    plan = syncplan.plan(world(locals_, [pc.remote(G), pc.remote(H), pc.remote(J), pc.remote(K)], [synced(A, G), synced(B, H), synced(C, J), synced(D, K)]))
+    refused = "GitHub refused: Validation failed: a cycle"
+    begun = [
+        entry(1, "block", A, G, None, J, result="begun", login="drake"),
+        entry(2, "unblock", A, G, H, None, result="begun", login="drake"),
+        entry(3, "add-blocker", C, J, None, B, result="begun"),
+        entry(4, "remove-blocker", C, J, A, None, result="begun"),
+        entry(5, "block", B, H, None, OUTSIDE, result="begun", login="drake"),
+        entry(6, "write-github", D, K, "The width", "The widths", result="begun", login="drake", attribute="title"),
+    ]
+    answers = {1: refused, 2: "GitHub answered 403: Forbidden", 3: "the local issue is not blocked by it", 5: refused, 6: "GitHub answered 422: Validation Failed"}
+    entries = [*begun, *(one | {"result": "failed", "answer": answers[one["step_id"]]} for one in begun if one["step_id"] in answers)]
+
+    report = syncplan.report_json(NAME, 7, 3, entries, plan, "/the/folder")
+    lines = syncplan.report_lines(report, {})
+
+    assert report["failures"] == [
+        {"local": A, "github": G, "attribute": "blocked-by", "step": "block", "answer": refused, "blocker": {"local": C, "github": J}},
+        {"local": A, "github": G, "attribute": "blocked-by", "step": "unblock", "answer": "GitHub answered 403: Forbidden", "blocker": {"local": B, "github": H}},
+        {"local": C, "github": J, "attribute": "blocked-by", "step": "add-blocker", "answer": "the local issue is not blocked by it", "blocker": {"local": B, "github": H}},
+        {"local": C, "github": J, "attribute": "blocked-by", "step": "remove-blocker", "answer": None, "blocker": {"local": A, "github": G}},
+        {"local": B, "github": H, "attribute": "blocked-by", "step": "block", "answer": refused, "blocker": {"local": None, "github": OUTSIDE}},
+        {"local": D, "github": K, "attribute": "title", "step": "write-github", "answer": "GitHub answered 422: Validation Failed"},
+    ]
+    assert lines[1:7] == [
+        f"  failed             block  {A}  {G}  blocked-by  {C}  {J}: {refused}",
+        f"  failed             unblock  {A}  {G}  blocked-by  {B}  {H}: GitHub answered 403: Forbidden",
+        f"  failed             add-blocker  {C}  {J}  blocked-by  {B}  {H}: the local issue is not blocked by it",
+        f"  failed             remove-blocker  {C}  {J}  blocked-by  {A}  {G}: the step stayed open",
+        f"  failed             block  {B}  {H}  blocked-by  {OUTSIDE}: {refused}",
+        f"  failed             write-github  {D}  {K}  title: GitHub answered 422: Validation Failed",
+    ]
 
 
 def test_an_open_step_of_what_blocks_a_pair_is_merged_again_by_the_next_sync_run():

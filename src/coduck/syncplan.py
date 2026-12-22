@@ -1507,6 +1507,23 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
     }
 
 
+def named_beside(world: World, entry: Mapping[str, object]) -> dict:
+    """Rule 919: the other issue of the relation that an entry of a step of a relation between issues names, by
+    the word a report holds it under: the `blocker` of a step of what blocks a pair, or the `parent` of a step of
+    the parent of a pair, with its local issue and its twin. The entry holds one of the two in `where`, the twin
+    for a step that writes GitHub and the local issue for one that writes locally, and the World gives the other,
+    None where it holds no local issue with that twin. Nothing for an entry of any other step, and for one that
+    names no such issue."""
+    step, named = str(entry["step"]), entry.get("where")
+    word = "blocker" if step in BLOCKING else "parent" if step in KIN else None
+    if word is None or not isinstance(named, str):
+        return {}
+    twins = {local.key: place(world, local.twin) for local in world.locals if local.twin is not None}
+    if step not in (*KIN_ON_GITHUB, *BLOCKING_ON_GITHUB):
+        return {word: {"local": named, "github": twins.get(named)}}
+    return {word: {"local": next((key for key, twin in twins.items() if twin == named), None), "github": named}}
+
+
 def steps_logged(entries: Sequence[dict]) -> list[list[dict]]:
     """The entries of the sync log given, step by step in the order the steps began, each step as its entries in
     the order they were written."""
@@ -1532,6 +1549,10 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
     of the parent of a pair, with the sync attribute parent, a link and an unlink to GitHub and the two local steps
     locally. Rule 916: so is a step of what blocks a pair, with the sync attribute blocked-by, a `block` and an
     `unblock` to GitHub and the two local steps locally, after the steps of a parent, in the order they were taken.
+    Rule 919: a failure of a step of a relation between issues names the other issue of that relation beside its
+    pair, which the entry holds in `where`: `blocker` for a step of what blocks a pair and `parent` for one of the
+    parent of a pair, each with `local` and `github`, the local issue and its twin as the plan pairs them, null
+    for one that the plan holds no pair of (`named_beside`).
     Rule 903: `local_parents` holds the local parents that the sync leaves alone, as the plan gives them. A
     message posted and a comment brought in are each named with the local issue, its twin, the address of the
     comment and the id of the message. Rule 832: so is an edit of a comment that was taken into its message, in
@@ -1547,7 +1568,7 @@ def report_json(name: str, run: int, status: int, entries: Sequence[dict], plan:
         if last["result"] == "done":
             done.setdefault(last["step"], []).append(last)
         elif step[0]["result"] == "begun" or last["result"] != "failed":
-            failed.append({"local": last["local"], "github": last["github"], "attribute": last["attribute"], "step": last["step"], "answer": last["answer"]} | ({"message": last["before"]} if last["step"] == "post" else {}))
+            failed.append({"local": last["local"], "github": last["github"], "attribute": last["attribute"], "step": last["step"], "answer": last["answer"]} | named_beside(plan.world, last) | ({"message": last["before"]} if last["step"] == "post" else {}))
 
     def listed(word: str, **fields: str) -> list[dict]:
         return [{field: entry[column] for field, column in fields.items()} for entry in done.get(word, ())]
@@ -1732,6 +1753,14 @@ def message_words(named: Mapping) -> str:
     return f"  message {named['message']}" if named.get("message") else ""
 
 
+def related_words(named: Mapping) -> str:
+    """Rule 919: the other issue of a relation that a failure of one of its steps names, a blocker or a parent, as
+    a line holds it after the sync attribute: its local issue and its twin, each where there is one; nothing for
+    a failure that names none."""
+    other = named.get("blocker") or named.get("parent")
+    return "".join(f"  {one}" for one in (other["local"], other["github"]) if one is not None) if other else ""
+
+
 def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     """Rules 751, 756, 799 and 832: the report of a sync run as the lines coduck gh sync run prints: what it wrote
     to each side, what it created, the messages it posted, the comments it brought in and the edits of comments it
@@ -1739,7 +1768,9 @@ def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     alone (rule 903), the changes of the pairs cache, what it
     skipped, what failed, the open items it left under their count, and the folder of open items, which the sync
     run wrote, in a line of its own as status prints it: also where no open item is left, since the folder alone
-    holds the mark and the texts of a text that merged by lines and was written."""
+    holds the mark and the texts of a text that merged by lines and was written. Rule 919: the line of a step of a
+    relation that failed names the blocker or the parent of that step after the sync attribute, by its local issue
+    and its twin (`related_words`)."""
 
     def pair(entry: Mapping) -> str:
         return "  ".join(str(one) for one in (entry.get("local"), entry.get("github")) if one is not None)
@@ -1761,7 +1792,7 @@ def report_lines(report: Mapping, names: Mapping[str, str]) -> list[str]:
     lines += [f"  pair dropped       {pair(one)}  ({one['why']})" for one in report["dropped"]]
     lines += [f"  left its sync sets {pair(one)}" for one in report["left"]]
     lines += [f"  skipped            {one['local']}: {one['why']}" for one in report["skipped"]]
-    lines += [f"  failed             {one['step']}  {pair(one)}{'' if one['attribute'] is None else '  ' + str(one['attribute'])}{message_words(one)}: {one['answer'] or 'the step stayed open'}" for one in report["failures"]]
+    lines += [f"  failed             {one['step']}  {pair(one)}{'' if one['attribute'] is None else '  ' + str(one['attribute'])}{related_words(one)}{message_words(one)}: {one['answer'] or 'the step stayed open'}" for one in report["failures"]]
     lines += [f"not an issue file: {file['path']}: {file['problem']}" for file in report["not_issue_files"]]
     if len(lines) == 1:
         lines.append("  nothing to write")

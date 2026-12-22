@@ -827,7 +827,7 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
     handed = ({name: base_of(name, "blocked-by next") for name in (P, C, X)}, [SLOT in one.base for one in syncdb.Db().pairs(STORE)], kept_failures())
     found = report(sync, tmp_path, name="next", status=(3,))
 
-    failed = {"local": X, "github": x, "attribute": "blocked-by", "step": "block", "answer": f"GitHub refused: {CYCLE}"}
+    failed = {"local": X, "github": x, "attribute": "blocked-by", "step": "block", "answer": f"GitHub refused: {CYCLE}", "blocker": {"local": C, "github": c}}
     if synced:
         assert before == ([c], [refused(X, C, c)])
         assert handed == ({P: held((C,), (c,)), C: held((X,), (x,)), X: held()}, [False] * 3, [refused(X, C, c, "blocked-by next")])
@@ -863,7 +863,7 @@ def test_a_cycle_that_github_refuses_is_a_failure_that_stays_until_the_local_rel
     mended = report(sync, tmp_path)
 
     assert of_blockers(first) == ([written(P, p, None, c)], [])
-    assert first["failures"] == [{"local": C, "github": c, "attribute": "blocked-by", "step": "block", "answer": f"GitHub refused: {CYCLE}"}]
+    assert first["failures"] == [{"local": C, "github": c, "attribute": "blocked-by", "step": "block", "answer": f"GitHub refused: {CYCLE}", "blocker": {"local": P, "github": p}}]
     assert (kept, kept_failures()) == ([refused(C, P, p)], [])
     assert (sync.github.blocked_by(p), sync.github.blocked_by(c)) == ([c], [])
     assert (again["failures"], [(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], writes_sent(sync, before)) == ([], [("failure", C, "blocked-by")], [])
@@ -951,7 +951,7 @@ def test_a_refused_blocker_is_sent_once_in_a_sync_run_that_also_pulls_another_bl
     before = len(sync.github.requests())
     mended = report(sync, tmp_path)
 
-    assert (found.status, [line for line in found.out.splitlines() if "failed" in line]) == (3, [f"  failed             block  {P}  {p}  blocked-by: GitHub refused: {CYCLE}"])
+    assert (found.status, [line for line in found.out.splitlines() if "failed" in line]) == (3, [f"  failed             block  {P}  {p}  blocked-by  {Q}  {q}: GitHub refused: {CYCLE}"])
     assert during == ([blocks(sync, p, q)], [refused(P, Q, q)], [Q, C], held((C,), (c,)))
     assert (of_blockers(mended), writes_sent(sync, before), kept_failures(), mended["status"]) == (([], [written(Q, q, P, None)]), [], [], 0)
     assert (base_of(P), sync.github.blocked_by(p), blockers_of(store, Q)) == (held((C, Q), (c, q)), [c, q], [])

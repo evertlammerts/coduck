@@ -442,7 +442,10 @@ How the page is put together, its views, its controls, its keys and the order it
     none, a review's own place following the first of what names it (`firstEntry`), an origin of a shape this version
     does not read counted as none, `taken`, the return that the view at its address takes once, with the label of the
     line it left, to bring its row back in that list, and `here`, the thing the page shows), `ui.js` (every piece the
-    views share, as pills, chips, heads, rows, the problem box and the labels editor, the pill of a review's state with
+    views share, as pills, chips, heads, rows, the problem box and the labels editor, the row of one line of Issues
+    and Home (`issueLine`, and `lineMain`, the title with its id and then the parts and the time, which Home's row of
+    a review shares), whose chips and marks carry what a narrow list shows in their place and what a row cuts
+    (`cut` and `all` of the chips, the words of a mark in a span of their own), the pill of a review's state with
     the mark of how the code here stands to the recorded head (`pill.review` and `RELATION_WORDS`, the words the
     review's first line shares), an open review's small link `chip.reviewLink`, and every shared behaviour: menus, a
     menu under a rectangle of the window in the place of its control (`menu` with `o.at`), finders and pickers, the
@@ -536,6 +539,13 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   and move the caret only where nothing can.
 - `tests/listcases.py` is the table of the list bar on Issues, and `tests/boardcases.py` the table of a project's board
   in its two layouts.
+- `tests/oracle/test_page_row_widths.py` holds the rows of the page's lists to their rule, a row keeps its title: for
+  Issues, Home (the lists of the other open items and the two lists of a project's card), the Reviews list, the list
+  of projects, a board In order and the inbox it draws the worst row the list can hold and a plain one, gives the box
+  of the list each of 1400, 1100, 900, 700 and 480 px by a style rule, which a redraw of the list keeps (`sized`), in
+  a window that stays wide, and measures the title, the right edge, the height and what the list says under 860 px
+  (`keeps_its_title`, `boxes`). It reads a row through `read`, which waits out a redraw: a row that a redraw took
+  out of the page answers nothing.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by write,
   each with the state the review machine must read after each of its commits.

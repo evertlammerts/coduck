@@ -2939,11 +2939,34 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   address of a thread shows short by the review's short form (`CoDuck.idOf`). What the page keeps of a review in the
   browser is keyed by its opening version, `opening`, the action id of its first commit or, opened before 1.5.0,
   that commit's id, never by its name.
-- In a row of one line, `.ck-line` on Issues and Home and `.r-top` on the Reviews list, the title's column is as
-  wide as the title (`max-content`) and the chip of the name after it (`num`) takes the rest (`1fr`), down to the
-  least width of `ui.css`, so the chip is cut before the title is: the grid gives its room to columns of content
-  first and to a flexible one last, which no weights of flex do exactly. A new row of one line keeps the two columns
-  so, and `tests/test_page_home_more.py` holds them on a long branch.
+- A row of a list keeps its title: the title is one line, cut with an ellipsis, and in a list of 480 px or wider it is
+  never narrower than 200 px, or than its own text where that is shorter, and nothing of a row stands past the right
+  edge of its list. A row of one line, `.ck-line` on Issues and Home, holds its tools and its state and then
+  `.ck-line-main`, which wraps: `.ck-line-tl`, the title and the chip of its name (`num`) in two columns, the title's
+  as wide as the title (`max-content`) and the chip's taking the rest (`1fr`), down to the least width of `ui.css`, so
+  that the chip is cut before the title is, as in `.r-top` on the Reviews list: the grid gives its room to columns of
+  content first and to a flexible one last, which no weights of flex do exactly; and `.ck-line-rest`, the parts
+  (`.ck-line-where`) and the time. `.ck-line-tl` has a flex basis of 240 px, the least title and room for a short id,
+  so the rest stands beside the title while it fits beside that basis, whole, and under the title otherwise: no part
+  is cut to keep a row on one line, and the rest is one item that does not wrap, so a row is never three lines high.
+  On a line that is too short the chip of the project is cut first and then that of the product, by flex shrink
+  weights a million apart, since nearer weights cut both at once, and what still does not fit is clipped at the
+  line's end. The card of a list, `.ck-lcard`, is a size container (`container: rows / inline-size`), and what a row
+  says follows the width of that card, never of the window, in one step: under 860 px of the card, which a query
+  writes as 858 px, the width inside the card's two borders, a row of one line says its labels as their number
+  (`label-count`), its marks as an icon and a number, and its product beside a project as its icon; a row of the
+  Reviews list puts what is new and when on a line of its own under the title and keeps every line under it one line,
+  its counts first and its end fading; both cut the words beside a review's state of how the code here stands to 12
+  letters; a row of the list of projects is two lines, the title with the time and then its product and labels, the
+  bar and the blocked count; and a row of a board In order puts what waits on the reader first on the line under its
+  title. That line of a board's row, the line under the title of a row of the inbox, whose author and marks stand
+  first, and the line of a project's product and labels are one line that fades at its end at every width. The two lists of a project's card on Home stand in no such card and keep their words. What
+  leaves a row stays in the `title` of what stands there or on the page of the thing. Two rows have less than the
+  200 px, by what stands beside the title and does not give way: a row of a board under a parent, by its indent of
+  24 px a level, or with Accept at its right, and in a card's list on Home a review whose code here is not its
+  recorded head, since the words of that relation give way only in the card of a list. A new row and a new part keep
+  this; `tests/oracle/test_page_row_widths.py` holds every list at 1400, 1100, 900, 700 and 480 px, and
+  `tests/test_page_home_more.py` the two columns on a long branch.
 - `.ck-tl` is the line a title shares with the short form of a name after it (`num`): a short id stands beside the
   title and is never cut (`flex: none`). The short form of a review named by its branch, which `num` marks
   `by-branch`, can be as long as a title. In the two rows that show a review's title on such a line, the Reviews of an

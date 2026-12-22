@@ -93,7 +93,7 @@ reply and Resolve.](pictures/comments-on-passages.png)
   above. Open again shows a thread unfolded. A thread whose reply field is open offers no fold.
 - **Waiting for you.** An open thread whose last word is an agent's says "waiting for you". The rows of the inbox
   and the rows and cards of a board show "N open threads" and "N waiting for you", and a row of Issues and of Home
-  "N threads waiting".
+  "N threads waiting", in a narrow list as the icon and the number alone.
 - **The mirrored thread.** An issue that has a twin, the issue on GitHub that the GitHub sync keeps it equal to,
   can have one thread whose messages are also the comments of that twin: the mirrored thread. Every other thread
   stays local, so talk among agents never reaches GitHub. You start it on the page, in one of two ways: tick

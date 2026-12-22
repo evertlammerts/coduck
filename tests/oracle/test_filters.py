@@ -192,6 +192,16 @@ def test_a_filter_is_one_line(ending):
     assert filters.parsed("label:a\tlabel:b\u00a0label:c\u2003label:d\x0blabel:e") == And(tuple(Condition("label", "=", (value,)) for value in "abcde"))
 
 
+def test_the_parse_refuses_what_a_read_from_the_left_meets_first():
+    """Rule 954: of several things wrong the one refused is the one that a read from the left meets first, so a
+    quote that is never closed further on is not looked at; that a parenthesis is never closed shows only at the
+    end of the text."""
+    assert refused('label:a OR OR "x') == (9, "OR at 9 has no term after it")
+    assert refused('label:a ) "x') == (9, "the parenthesis at 9 closes nothing")
+    assert refused('(label:a "x') == (10, "the quote at 10 is never closed")
+    assert refused("(label:a OR") == (10, "OR at 10 has no term after it")
+
+
 def test_the_same_term_is_never_negated_twice():
     """Rule 950: two minus signs before one term are refused as NOT and a minus are."""
     assert refused(DOUBLE + "label:core") == (2, "the term at 2 is negated twice")

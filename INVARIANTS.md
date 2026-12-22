@@ -948,9 +948,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - Every refusal of a filter is a `filters.Invalid` (rule 954), which is a `common.Malformed`, so that the server
   answers it with 400 and its words, and a command can refuse it as a usage error before it reads anything. It
   holds the `place` of what is wrong, counted from 1 in the characters of the text, and the `words`, which name
-  that place and read as the refusal itself; the place is 0 where a tree is refused that is no text. Of two things
-  wrong in a text the first is refused, since the parse reads a token only as it asks for it. A name that nothing
-  holds, as a label no thing carries, is no error. The words of each refusal are pinned twice, by the cases of the
+  that place and read as the refusal itself; the place is 0 where a tree is refused that is no text. Of several
+  things wrong in a text the parse refuses the one that a read from the left meets first, since it reads a token
+  only as it asks for it; that a parenthesis is never closed shows only at the end of the text. A name that
+  nothing holds, as a label no thing carries, is no error. The words of each refusal are pinned twice, by the cases of the
   file and by the lists `PARSE_REFUSALS` and `CHECK_REFUSALS` of the test, which the page must show: change the
   words in the module, the cases and the page together.
 - `filters.matches` answers a checked tree for one thing (rule 955), given a function that reads one attribute of

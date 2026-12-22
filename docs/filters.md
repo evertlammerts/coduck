@@ -26,9 +26,9 @@ the tree and not from the text.
 - `AND`, `OR` and `NOT` are words of the language only in capitals. In any other case, and in quotes, they are
   words to search for.
 - **A word** alone, or **text in quotes**, searches the text of a thing: the thing is kept where one of its texts,
-  as its name or its title, holds the word. `fold list` holds both words, anywhere; `"list bar"` holds those words
-  together. The search is for the characters as they are, with no regard to case; it knows no word stems, no
-  wildcards and no regular expressions.
+  as its name or its title, holds the word. `fold list` keeps what holds both words, each anywhere; `"list bar"`
+  keeps what holds those words together. The search is for the characters as they are, with no regard to case; it
+  knows no word stems, no wildcards and no regular expressions.
 - **A condition** is the name of an attribute, a colon and a value: `label:core`. Several values with commas
   between are "one of these": `label:core,p1`. The same attribute twice is "both": `label:core label:p1`.
 - `has:ATTRIBUTE` keeps what has a value of that attribute, and `no:ATTRIBUTE` what has none: `has:twin`,
@@ -49,9 +49,9 @@ the tree and not from the text.
   directly after what it follows.
 - **Quotes.** A word or a value stands in double quotes where it holds a blank, a comma, a parenthesis or a quote,
   and where the language would read it otherwise: a word that starts with a minus, one of `AND`, `OR` and `NOT`,
-  a word that starts with a letter and holds a colon, a value that starts with `<` or `>`, and a value with two
-  dots in a row. Inside quotes, `\"` is a quote and `\\` is a backslash, and a backslash stands before nothing
-  else. Outside quotes a backslash is a character like any other.
+  a word that starts with a letter and holds a colon, a value that starts with `<` or `>`, a value with two dots in
+  a row, and, after `<` or `>`, a value that starts with `=`. Inside quotes, `\"` is a quote and `\\` is a
+  backslash, and a backslash stands before nothing else. Outside quotes a backslash is a character like any other.
 - **A colon.** A word that starts with a letter and holds a colon is a condition, and what stands before its
   first colon must be a name. Any other word may hold colons: `10:30`. After the first colon of a condition, a
   colon is a character of the value: `review:1-lantern:fold-the-list`.
@@ -139,8 +139,8 @@ Where it differs, and why:
 
 A filter is refused before any thing is read, since an error needs the text and the table of attributes alone.
 Every refusal is one class, `filters.Invalid`, with the place of what is wrong, counted from 1 in the characters
-of the text, and words that name that place. A command refuses such a filter as a usage error, and the server
-answers it as a malformed request, both with these words.
+of the text, and words that name that place. It is made so that a command can refuse such a filter as a usage
+error, and the server can answer it as a malformed request, both with these words.
 
 A text that does not parse is refused with one of these, where `N` stands for the place and `X` for what the
 filter holds there:
@@ -171,8 +171,9 @@ the name of an attribute is missing at N, after X
 ```
 
 `label:` is refused with `a value is missing at 7, after "label:"`, `label:core OR` with `OR at 12 has no term
-after it`, and `()` with `the parentheses at 1 hold nothing`. Of two things wrong, the first in the text is the
-one refused.
+after it`, and `()` with `the parentheses at 1 hold nothing`. The parse reads a text from the left and refuses the
+first thing it cannot read past, so a later mistake shows once the earlier one is mended; that a parenthesis is
+never closed shows only at the end of the text.
 
 A text that parses is then held to the table of attributes of its kind, and refused with one of these:
 
@@ -185,7 +186,7 @@ A text that parses is then held to the table of attributes of its kind, and refu
 ```
 
 The first names the kind of thing and lists its attributes; the fourth lists the values that the attribute takes,
-as the states, or the words that `is:` takes. Again the first in the text is the one refused.
+as the states, or the words that `is:` takes. Of several such mistakes, the first in the text is the one refused.
 
 A name that nothing holds, as a label that no thing carries, is no error: such a filter keeps nothing.
 

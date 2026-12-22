@@ -344,9 +344,9 @@ def _term(text: str, at: int) -> tuple[_Token, int]:
 
 def _tokens(text: str) -> Iterator[_Token]:
     """The tokens of a filter in their order, the end last. A token is read as the parse asks for it, so that of
-    two things wrong the first in the text is the one refused. Two terms stand apart by a blank: only a
-    parenthesis that opens and a minus stand directly before what follows them, and only a parenthesis that closes
-    directly after what it follows."""
+    several things wrong the one refused is the one that a read from the left meets first. Two terms stand apart
+    by a blank: only a parenthesis that opens and a minus stand directly before what follows them, and only a
+    parenthesis that closes directly after what it follows."""
     at = 0
     before = "("
     while True:

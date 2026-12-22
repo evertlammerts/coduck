@@ -370,14 +370,14 @@ class Thing:
         return self.address.rpartition("#")[0] if self.kind in ("issue", "pull") else self.address
 
     @property
-    def named(self) -> str:
+    def called(self) -> str:
         """What a sentence calls the thing: its address, and for an issue that the sync creates the new issue."""
         return "the new issue" if self.kind == "new" else self.address
 
     @property
     def short(self) -> str:
         """The issue of a project sync in a few words: its number, and the new issue for one that the sync creates."""
-        return self.named if self.kind == "new" else f"#{self.address.rpartition('#')[2]}"
+        return self.called if self.kind == "new" else f"#{self.address.rpartition('#')[2]}"
 
     @property
     def above(self) -> str:
@@ -1751,7 +1751,7 @@ class Setup:
         def above(answer: str) -> str | None:
             if not answer:
                 return None
-            if answer == "none" and was is not None:
+            if answer == "none":
                 return ""
             thing = named(answer)
             if thing.kind not in ("issue", "pull"):
@@ -2286,7 +2286,8 @@ class Setup:
     def new_issues(self, config: Config) -> str:
         """Line 4: where a new issue is created on each side, and what each gets there, the labels of `create_with`.
         Where issues are picked on one side alone, the line says that issues are created on the other side only,
-        for a public repository with that as the reason, and that those on both sides stay equal both ways. Where
+        for a public repository with that as the reason, and that those on both sides stay equal both ways; a new
+        issue that the sync creates from a project is created on GitHub all the same, which the line says. Where
         issues are created on both sides and a new issue on GitHub gets no label, the line says of the labels that
         the GitHub filter names what is true of a new issue there: it carries the labels that its issue has on this
         side, and those of the filter are not added to it; where the labels are not kept equal, it comes without
@@ -2304,7 +2305,8 @@ class Setup:
         if picked == "github":
             ours = f"as a file as {self.local['create_in']}" if files else "in CoDuck" + (f", in {config.create_product}" if "create_in" in self.local else "")
             since = f", since {thing.repo} is public" if thing.kind == "repository" and not self.seen[thing.repo].private else ""
-            return f"only {ours}{since}{here}: issues come in from GitHub and none is created there; {STAY_EQUAL}{moves}"
+            but = " but the new issue" if thing.kind == "new" else ""
+            return f"only {ours}{since}{here}: issues come in from GitHub and none is created there{but}; {STAY_EQUAL}{moves}"
         if picked == "local":
             return f"only on GitHub, in {config.create_repo}{under}{there}: issues go out from {'the files' if files else 'CoDuck'} and none is created here; {STAY_EQUAL}{moves}"
         named_labels = self.remote.get("filters", {}).get("labels")
@@ -2704,7 +2706,7 @@ class Setup:
         assert thing is not None
         ours = self.local.get(self.root) or self.local.get("glob")
         local = "in CoDuck alone: its issues" if self.store == "coduck" else "in the files alone: their issues"
-        rows = [("on both sides", ""), (f"on GitHub alone: its issues come in, and none of {ours} goes out", ""), (f"{local} go out, and none of {thing.named} comes in", "")]
+        rows = [("on both sides", ""), (f"on GitHub alone: its issues come in, and none of {ours} goes out", ""), (f"{local} go out, and none of {thing.called} comes in", "")]
         now = PICKS.index(self.sync.get("select", PICKS[0]))
         at = self.picked(f"3 {PICKED}", rows, now)
         if at == now:
@@ -2762,7 +2764,7 @@ class Setup:
         assert thing is not None
         if key == "open":
             self.rule_kept("github", "state", self.open_statuses(), False)
-            self.form.result(f"on GitHub: of {thing.named} only the open ones come in")
+            self.form.result(f"on GitHub: of {thing.called} only the open ones come in")
             return
         if key == "since":
 
@@ -2832,7 +2834,7 @@ class Setup:
         assert thing is not None
         local = self.local.get(self.root) or self.local.get("glob")
         where = "CoDuck" if self.store == "coduck" else "the files"
-        return {"sync": "on both sides", "github": f"on GitHub: of {thing.named} only those come in", "local": f"in {where}: of {local} only those go out"}
+        return {"sync": "on both sides", "github": f"on GitHub: of {thing.called} only those come in", "local": f"in {where}: of {local} only those go out"}
 
     def side_asked(self, sides: Sequence[str], keep: Callable[[str], None] | None = None) -> str:
         """Where an issue must carry what a rule names: the side, which says which of the three filters the rule is
@@ -2875,7 +2877,7 @@ class Setup:
         does = f"{'carries' if one_passes else 'carry'} {listed}" if key == "labels" else f"{'is' if one_passes else 'are'} {words}"
         here = f"{number(len(passing)) if passing else 'none'} of the {counted(len(found), 'issue')}{'' if side == 'local' else f' {where}'} {does}" if found else ""
         if side == "github":
-            self.form.result(f"on GitHub: of {thing.named} only those {words} come in")
+            self.form.result(f"on GitHub: of {thing.called} only those {words} come in")
         elif side == "local":
             self.form.result(f"{where}: {here}, and only those go out" if here else f"{where}: only those {words} go out")
         else:

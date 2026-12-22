@@ -3058,8 +3058,7 @@ version that runs, and `Ctrl-C leaves at any moment, and nothing is written befo
 - A list names its keys in its question, `(↑ ↓ and Enter, or a number)`, and has `›` before the number of its
   marked row. One that takes an address beside a row, as the list of where a project goes on GitHub, says `(↑ ↓ and
   Enter, a number, or an address)`. `↑` and `↓` move the mark, and the return key takes the marked row, whose number is
-  then shown at
-  `›`, so that no `›` stays alone under the list; a number, a name or an address that you type
+  then shown at `›`, so that no `›` stays alone under the list; a number, a name or an address that you type
   is shown at `›` and wins over the mark at the return key. What is wider than the line, as an address that was pasted,
   is shown cut, with `…`, and taken whole. With no default the mark starts on no row: the return
   key alone asks again, `↓` puts the mark on the first row and `↑` on the last. At either end of the list the mark
@@ -3199,7 +3198,8 @@ of the pattern would not match the pattern. And above 1000 issues of a repositor
 4. `New issues`, where a new issue is created on each side and what each gets, the labels of `create_with`, as `created
    on both sides: in CoDuck in PRODUCT; on GitHub in OWNER/NAME, each with the label Python`. With `select = "github"`
    it reads `only in CoDuck: issues come in from GitHub and none is created there; those on both sides stay equal both
-   ways`, for a public repository with `, since OWNER/NAME is public` after its first words; with `select = "local"`,
+   ways`, for a public repository with `, since OWNER/NAME is public` after its first words, and for a project whose
+   issue the sync creates with `but the new issue` after `none is created there`; with `select = "local"`,
    `only on GitHub, in OWNER/NAME: issues go out from CoDuck and none is created here; those on both sides stay equal
    both ways`. Where issues are created on both sides, a new issue on GitHub gets no label and the filter on GitHub
    names labels, the line says `with the labels it has in CoDuck; NAME is not added`, since a new issue on GitHub then
@@ -3252,8 +3252,7 @@ change in such an issue, a comment too, anyone can read.` where a repository is 
 for: the one in which the sync creates issues; with `select = "github"`, where it creates none there, the one whose
 issues it syncs; and for a new issue that the sync creates from a project, the repository in which it is created and
 that of the issue above it. The return key takes the capital. A number from 1 to 7 opens the questions of that line, and
-several
-numbers those of several lines, in the order typed; the summary is then printed again, with `*` after the number
+several numbers those of several lines, in the order typed; the summary is then printed again, with `*` after the number
 of each line that changed. `file` prints the sync config, each line after two blanks, between two empty lines, and
 the question again. In the questions of a line the return key keeps what the line holds, a typed value is written
 into the sync config also where it says what holds without it, and `none` takes it out.
@@ -3369,8 +3368,7 @@ FOLDER is not used.`: `-f` with an issue; any of the four where a project that n
 lands; `-p` and `-i` for an issue where CoDuck holds no product; and what names a thing of CoDuck where CoDuck
 cannot be read or holds nothing to start from. `-u` is not taken where no new issue is asked for, as with an ADDRESS,
 for a product, or for a project whose twin field names an issue. `setup` then goes on, and a `-y` that was given still
-holds. What
-no argument answers is asked on standard input.
+holds. What no argument answers is asked on standard input.
 
 **How it ends.** A no at `Set it up?` prints `Nothing was set up, and nothing was written.` and ends with 0. An
 interrupt or the end of the input before the yes ends with 1 and `coduck: gh sync setup was stopped before your

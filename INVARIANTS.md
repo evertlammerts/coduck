@@ -1069,8 +1069,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `Config` holds what they read as. A sync run acts on all three: on `create_with` and on `select` as rules 938 and
   939 say below, and on a parent issue to create by creating it (rules 941 to 949, under "A project sync can
   create its parent issue" below). `coduck gh sync setup` asks for all three, at lines 1, 3 and 4 of its summary (rule
-  929), and its test that builds
-  every sync config of the tables builds those that hold them (rule 809).
+  929), and its test that builds every sync config of the tables builds those that hold them (rule 809).
   Rule 938: each of the six sides, `github`, `coduck` and `files` of a product sync and of a project sync, can hold
   `create_with`, a table with `labels` alone (`$defs/create-with`, `syncconfig.CREATE_WITH`), a list that `values`
   checks; `[sync]` cannot. Beyond the schema, after the checks of the mappings and before those of the paths
@@ -2712,8 +2711,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   shell. The answer of a list alone is read key by key (`Drawn.keyed`, `syncsetup.pressed`): `↑` and `↓` move the
   mark and the return key takes the marked row, whose number is then shown where the user types, as a number
   that was typed is, so that no prompt stays alone under a list whose row was taken; a number, a name or an address that
-  is
-  typed is shown where the user types, is
+  is typed is shown where the user types, is
   mended with the keys of the terminal that erase a character and the line, and wins over the mark at the return
   key. What was typed is drawn anew at each key, which a line that the terminal breaks cannot be, so a text that is
   wider than the line, as an address that was pasted, is shown cut, with the cut of the set, and taken whole

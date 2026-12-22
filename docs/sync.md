@@ -2308,8 +2308,7 @@ where it lands in CoDuck, and read one summary. Nothing is written before your y
 
 Anything else, as a pull request or the page of an organization, gets one line that says what it is, and the prompt
 again; a text that is no address, as `hello` or `hello world`, gets the forms that can be pasted. The return key at the
-first
-question starts from this machine instead: `setup` lists the products, the open
+first question starts from this machine instead: `setup` lists the products, the open
 projects and a folder of Markdown files, and then asks where on GitHub it goes, as an address.
 
 **A project that has no issue on GitHub yet** can get one from the sync. From this machine, for a project whose
@@ -2444,13 +2443,11 @@ question that nobody can read, since the reader of what `setup` prints went befo
 
 **Arguments** answer the questions beforehand, each its own: `coduck gh sync setup [-p PRODUCT | -t TITLE |
 -i PROJECT | -f FOLDER] [-u ISSUE] [-a NAME] [-y] [ADDRESS] [label:NAME ...]`. The address is the paste, with
-`label:NAME`
-after a repository; `-p` is the product,
+`label:NAME` after a repository; `-p` is the product,
 for an issue the one that a new project is about; `-t` the title of a new product; `-i` a project that exists; `-f`
 a folder of files; `-u` the issue under which the sync creates a new issue for the project of `-i`, with no address,
 since none names a new issue; `-a` the name; and `-y` the yes, also for a public repository, after which no first sync
-run is
-offered and the summary ends without the two lines that say how to answer its question. What is left is asked,
+run is offered and the summary ends without the two lines that say how to answer its question. What is left is asked,
 and an argument that cannot be used gets its line and its question. One whose
 question does not come, as `-f` with an issue, `-p` where a project that names the issue already settles where
 it lands, or `-u` where no new issue is asked for, gets a line that says why it is not used, and `setup` goes on. Input

@@ -688,6 +688,11 @@
     display: none;
   }
 
+  /* A box of the parts in which nothing shows would keep the gap that stands before the marks and the time. */
+  .ck-line-where:not(:has(> :not(.nochip, .home-quiet))) {
+    display: none;
+  }
+
   .ck-line .ck-more.all {
     display: inline-flex;
   }

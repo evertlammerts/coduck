@@ -3391,7 +3391,9 @@ issues, a request for each hundred at every look.
   no steps, so without these lines a plan would say of them only that a sync run writes nothing. An open item `F`
   that is a failure which no sync run made yet, that of a link which the plan does not hold since the twin is a
   sub-issue of an issue outside the pairs, has the words of that failure after it, `MARK LOCAL GITHUB ATTRIBUTE:
-  WORDS`;
+  WORDS`. A failure of `blocked-by` is one open item of its pair, which N holds once, and has a line for each
+  blocker whose failure stays, with that blocker after the sync attribute, `F LOCAL GITHUB blocked-by BLOCKER
+  BLOCKERTWIN`;
 - how many creates on GitHub are left for a later sync run, where the limit of an hour leaves any.
 
 With `-j`: `format`; `config`; `sets`, with `gh`, `local`, `paired`, `missing_remote` and `missing_local`, each a

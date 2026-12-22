@@ -1,22 +1,27 @@
-"""Rules 560 to 573, 576, 578 and 910: coduck upgrade brings a machine to T, the version of the command that runs it,
-from every version from 1.6.0 on. The candidate's driver, run by uvx from the session's wheel, stops the service it
+"""Rules 560 to 573, 576, 578, 910 and 920: coduck upgrade brings a machine to T, the version of the command that runs
+it, from every version from 1.6.0 on. The candidate's driver, run by uvx from the session's wheel, stops the service it
 finds by its file, backs the state repository up, installs T, migrates, starts the service and confirms that the server
 answers as T, and writes the skill where coduck.skillpath says, one line per step, also where nobody reads the lines;
 the installed command hands over to the driver of the version asked for. Each test runs in a machine of its own
 (tests/upgradefixtures.py), whose service manager, uv and uvx are stand-ins that note every call, and whose older
-versions are installed from their tags of the repository the tests run in."""
+versions are installed from their tags of the repository the tests run in. The tests of the question the upgrade asks
+a port, rule 920, ask it of the tree's own module, of a stand-in that sends its answer as each test says."""
 
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import os
 import re
 import shutil
+import socket
+import socketserver
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 
 import pytest
@@ -26,6 +31,7 @@ import logfixtures as lf
 import repositoryfixtures as rp
 import statefixtures as sf
 import upgradefixtures as uf
+from coduck import upgrade
 from conftest import CLIUSER, VERSION, WEBUSER, Server, git_config
 from upgradefixtures import FROM, ISOLATED_RUN, USER, Call, Candidate, Machine
 
@@ -1052,6 +1058,163 @@ def test_the_server_says_which_release_it_is(coduck, isolated, tmp_path):
 
     assert set(answer) == {"version", "name", "path", "format", "problems", "release"}
     assert (answer["release"], printed) == (VERSION, f"coduck {VERSION}\n")
+
+
+# Rule 920: the question the upgrade asks a port.
+
+# The seconds one question may take, from its connect to the end of the answer, and the most bytes an answer may
+# hold, its status line and its headers among them.
+ASKED_SECONDS = 2
+ASKED_BYTES = 65536
+# What a test allows a question on top of its time, on a machine that runs many tests at once.
+MARGIN = 4
+RELEASE = "9.9.9"
+
+
+def answer_with(pad: int = 0, status: str = "HTTP/1.0 200 OK") -> bytes:
+    """An answer framed as CoDuck's server frames its own, under the status line given, whose JSON gives a release,
+    and so many letters beside it."""
+    body = json.dumps({"release": RELEASE} | ({"pad": "a" * pad} if pad else {})).encode()
+    return f"{status}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+
+
+def answer_of(size: int) -> bytes:
+    """Such an answer of exactly so many bytes."""
+    pad = size
+    while len(found := answer_with(pad)) > size:
+        pad -= len(found) - size
+    assert len(found) == size
+    return found
+
+
+@contextlib.contextmanager
+def answering(answer: bytes, piece: int, pause: float = 0, hold: float = 0) -> Generator[int]:
+    """Something on a port of 127.0.0.1 that is no server of CoDuck's: it reads each question, sends the answer so
+    many bytes at a time, each piece at once and alone, pausing after each, and closes after it held the connection
+    open for so long. Gives the port."""
+
+    class Sends(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            with contextlib.suppress(OSError):
+                # Without it the system holds a small piece back until the one before is confirmed, and sends them joined.
+                self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                self.request.recv(65536)
+                for at in range(0, len(answer), piece):
+                    self.request.sendall(answer[at : at + piece])
+                    time.sleep(pause)
+                time.sleep(hold)
+
+    class Listens(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+
+    with Listens(("127.0.0.1", 0), Sends) as listening:
+        thread = threading.Thread(target=listening.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        try:
+            yield listening.server_address[1]
+        finally:
+            listening.shutdown()
+            thread.join(timeout=10)
+
+
+def asked(port: int) -> tuple[str | None, float]:
+    """What the question gives on the port, and the seconds it took."""
+    started = time.monotonic()
+    found = upgrade.served(port)
+    return found, time.monotonic() - started
+
+
+def test_a_port_that_answers_a_byte_at_a_time_ends_the_question_at_its_deadline():
+    """Rule 920: one deadline of 2 seconds holds for the whole question, from the connect to the end of the answer,
+    however short the wait for each byte is: an answer that is not whole by then is one of no server of CoDuck's,
+    the empty text, though it would give a release, and the question takes those 2 seconds and no longer. The time
+    taken holds the deadline from below, since a machine under load only adds to it; from above the margin leaves
+    room, so the module's own number is held to the 2 seconds too."""
+    answer = answer_with()
+    assert len(answer) * 0.1 > ASKED_SECONDS + MARGIN + 2
+
+    with answering(answer, 1, pause=0.1) as port:
+        found, took = asked(port)
+
+    assert (found, ASKED_SECONDS <= took < ASKED_SECONDS + MARGIN) == ("", True), took
+    assert upgrade.ASK_SECONDS == ASKED_SECONDS
+
+
+def test_an_answer_split_after_every_byte_gives_its_release(monkeypatch):
+    """Rule 920: the answer is read in pieces and judged once it is whole: one that comes a byte at a time, and so is
+    split inside its status line and inside the empty line before its body, gives its release as one that comes
+    whole. The length of the deadline is no part of this, so it is set far off here, and a machine under load makes
+    no piece late."""
+    monkeypatch.setattr(upgrade, "ASK_SECONDS", 60)
+
+    with answering(answer_with(), 1, pause=0.002) as port:
+        assert upgrade.served(port) == RELEASE
+
+
+@pytest.mark.parametrize(("size", "release"), [(ASKED_BYTES, RELEASE), (ASKED_BYTES + 1, "")], ids=["as large as the bound", "one byte larger"])
+def test_an_answer_larger_than_any_of_coducks_is_one_of_no_server_of_coducks(size: int, release: str):
+    """Rule 920: an answer of at most 65536 bytes, its status line and its headers among them, is read whole and
+    gives its release; one byte more and it is one of no server of CoDuck's, the empty text."""
+    with answering(answer_of(size), 65536) as port:
+        assert upgrade.served(port) == release
+
+
+def test_an_answer_larger_than_the_bound_is_read_no_further():
+    """Rule 920: the question ends once the answer is larger than the bound, with the empty text, though the port
+    holds the connection open past the deadline."""
+    with answering(answer_of(4 * ASKED_BYTES), 65536, hold=ASKED_SECONDS + MARGIN) as port:
+        found, took = asked(port)
+
+    assert (found, took < ASKED_SECONDS) == ("", True), took
+
+
+# Answers within the bound that are none of a server of CoDuck's, though all but the last two hold JSON that gives a
+# release: by their status line, by holding no byte, and by JSON nested deeper than Python's reader goes.
+NO_ANSWERS = {
+    "a first line that is no status line of HTTP": answer_with(status="SSH-2.0-other"),
+    "an empty first line": answer_with(status=""),
+    "the status 404": answer_with(status="HTTP/1.0 404 Not Found"),
+    "the status 500": answer_with(status="HTTP/1.0 500 Internal Server Error"),
+    "a status that only starts as 200": answer_with(status="HTTP/1.0 2000 OK"),
+    "a version of HTTP that is neither 1.0 nor 1.1": answer_with(status="HTTP/2 200 OK"),
+    "no byte at all": b"",
+    "JSON nested deeper than is read": b"HTTP/1.0 200 OK\r\n\r\n" + b"[" * 60_000,
+}
+
+
+@pytest.mark.parametrize("answer", NO_ANSWERS.values(), ids=NO_ANSWERS.keys())
+def test_an_answer_that_is_no_answer_of_http_with_the_status_200_and_json_is_one_of_no_server_of_coducks(answer: bytes):
+    """Rules 570 and 920: only an answer whose first line is a status line of HTTP 1.0 or 1.1 with the status 200,
+    and whose body is JSON that Python reads, gives its release. Any other is one of no server of CoDuck's, the empty
+    text, and none ends the question with an error: one under another first line or another status, one of no byte
+    at all, since something that accepts a connection and closes it does listen, and one whose JSON is nested deeper
+    than Python's reader goes."""
+    assert len(answer) <= ASKED_BYTES
+
+    with answering(answer, 65536) as port:
+        assert upgrade.served(port) == ""
+
+
+@pytest.mark.parametrize("status", ["HTTP/1.1 200 OK", "HTTP/1.0 200"], ids=["HTTP 1.1", "no reason"])
+def test_an_answer_of_http_1_0_or_1_1_with_the_status_200_gives_its_release_whatever_its_reason(status: str):
+    """Rule 920: the status line that gives a release names HTTP 1.0 or 1.1 and the status 200, with any reason after
+    a space or with none, so that a server that answers as HTTP 1.1 is read as one that answers as HTTP 1.0."""
+    with answering(answer_with(status=status), 65536) as port:
+        assert upgrade.served(port) == RELEASE
+
+
+def test_the_question_gives_the_release_of_coducks_own_server_and_nothing_where_none_answers(isolated, tmp_path):
+    """Rules 570 and 920: asked on its port, CoDuck's own server gives its release, and a port that nothing listens
+    on gives nothing, which is no text."""
+    sf.seed(isolated, sf.PRODUCTS)
+    server = Server(tmp_path / "served")
+    try:
+        server.start()
+        answered = upgrade.served(server.port)
+    finally:
+        server.stop()
+
+    assert (answered, upgrade.served(server.port)) == (VERSION, None)
 
 
 # Rule 571.

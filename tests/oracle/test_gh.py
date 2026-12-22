@@ -1,8 +1,9 @@
-"""Rules 527 to 529, 911 and 912: coduck gh pr link prints the address that opens GitHub's form for a new pull
+"""Rules 527 to 529, 911, 912 and 919: coduck gh pr link prints the address that opens GitHub's form for a new pull
 request, filled in, and needs no gh; coduck gh pr watch says how the pull request of a branch stands, and with a state
 it knew first waits for news on it, reading it with plain gh twice a look, in the user's own environment; JSON of gh
 nested deeper than Python's reader goes, a review that names no state and a check that names no status, no conclusion
-and no state fail a look as an answer that is no JSON does. The cases of rules 527 to 529 come one by one from
+and no state fail a look as an answer that is no JSON does; and a check whose run GitHub marked stale counts as
+failed, since GitHub changes that run no more. The cases of rules 527 to 529 come one by one from
 the tests of the tools that the two commands take over. The gh of every test is the stand-in of tests/ghfixtures.py,
 whose pr list and pr view of a number answer from files that a test changes while a watch waits, and a test of the
 wait runs the command in the child Python that ghfixtures.watching gives, which looks every second."""
@@ -275,10 +276,25 @@ def test_watch_now_describes_the_pull_request(forge):
     assert out.split("\n")[:5] == [
         f"pull request {REPO}#412 is open: https://github.com/{REPO}/pull/412",
         "head: 0123456789ab",
-        "checks: 3 failed (Unit 3.12, Windows, ci/extra), 4 running, 3 passed",
+        "checks: 4 failed (Former, Unit 3.12, Windows, ci/extra), 3 running, 3 passed",
         "reviews: mallard approved, teal asked for changes",
         "comments: 3",
     ]
+
+
+def test_watch_counts_a_stale_check_as_failed_and_no_longer_as_running(forge):
+    """Rule 919: STALE is a conclusion, so GitHub changes that check run no more and a new result comes only with a
+    new run: the check counts as failed, by name, and the checks are all finished once nothing else runs, which is
+    news to a watch that waits for it."""
+    forge.pull(412, checks=(("Former", "COMPLETED", "STALE"), ("Unit", "IN_PROGRESS", "")))
+    while_one_runs = forge.watch().out
+    forge.pull(412, checks=(("Former", "COMPLETED", "STALE"), ("Unit", "COMPLETED", "SUCCESS")))
+    finished = forge.watch("-s", state_of(while_one_runs), "-t", "0")
+    same = forge.watch("-s", state_of(finished.out), "-t", "0")
+
+    assert while_one_runs.split("\n")[2] == "checks: 1 failed (Former), 1 running, 0 passed"
+    assert (finished.status, finished.out.split("\n")[2]) == (0, "checks: 1 failed (Former), 0 running, 1 passed"), finished.err
+    assert (same.status, same.out) == (1, "")
 
 
 def run(workflow: str, name: str, conclusion: str, started: str, status: str = "COMPLETED") -> dict:

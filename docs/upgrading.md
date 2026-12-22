@@ -107,8 +107,12 @@ GitHub sync needs gh, GitHub's command line program, on the path and logged in w
 CoDuck needs it but `coduck gh pr checkout` and `coduck gh pr watch`.
 
 A machine with no state repository yet has nothing to check, to back up or to migrate: the upgrade installs and
-restarts alone. The server's port is the last `-p` of the service's command line, else 8090; `coduck upgrade -p PORT`
-names another. The upgrade prints one line for each step as it is done, and last the versions it went from and to:
+restarts alone. The server's port is the last `-p` of the service's command line, written as `-p PORT`, `-pPORT` or
+`-p=PORT`, else 8090; `coduck upgrade -p PORT` names another. Each time the upgrade asks that port whether a server
+answers there, it waits at most 2 seconds for the whole answer, however slowly it comes: an answer that is not whole
+by then, or that holds more than 65,536 bytes, counts as the answer of something that is no server of CoDuck's, and
+so does one that is no answer of HTTP with the status 200 and JSON as its body. The upgrade prints one line for each
+step as it is done, and last the versions it went from and to:
 
 ```
 stopped the server

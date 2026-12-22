@@ -74,7 +74,9 @@ NOT_BY_TAKE = "take its cause away, and coduck gh sync retry ISSUE makes the nex
 SETTLES = {
     "C": "C: a conflict. coduck gh sync diff ISSUE ATTRIBUTE prints both values and the sync base, and coduck gh sync take ISSUE ATTRIBUTE local, or github, takes one of them; for a text, a file of your own can take their place.",
     "W": "W: a merged text that waits. coduck gh sync take ISSUE text merged takes the merge, and local, github or a file of your own takes another text.",
-    "F": "F: a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, and for every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
+    "F": "F: a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, "
+    "and a failure of blocked-by goes once its blocker is taken out of the local issue or GitHub takes it, which coduck gh sync retry ISSUE blocked-by has the next sync run ask again. "
+    "For every other failure coduck gh sync retry ISSUE makes the next sync run try again.",
     "G": "G: a twin that is gone. Empty the twin field of the local issue to get a new twin, or write another issue into it.",
     "H": "H: a paired file that is no issue file any more, or an issue with a twin that CoDuck cannot read. Mend its header.",
     "T": "T: a twin that is named twice. Change or empty the twin fields until one local issue names it.",

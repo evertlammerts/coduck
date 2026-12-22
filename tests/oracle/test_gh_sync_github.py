@@ -597,17 +597,20 @@ def test_the_update_times_of_issues_are_asked_by_their_node_ids_a_hundred_in_a_r
 def test_an_id_that_names_no_issue_any_more_is_answered_as_none_beside_the_others(hub, github):
     """Rule 852: GitHub answers an id that it cannot resolve with null in its place and an error of the type
     NOT_FOUND beside the data of the others, for which gh ends with 1 and prints the answer all the same. Such an
-    id is none here, as is one that names a pull request, and the others are read: an issue that was transferred
-    keeps its node id and is named where it is now."""
+    id is none here, as is one that names a pull request, and the others are read. GitHub was seen to give an
+    issue that is transferred a new node id: the one it had is none, and the new one is named where the issue is
+    now."""
     hub.repo(OTHER)
     kept, deleted, moved, pull = hub.issue(REPO, "Keep the split"), hub.issue(REPO, "Told long ago"), hub.issue(REPO, "Keep the height"), hub.pull_request(REPO)
     ids = {address: hub.state_of(address)["node_id"] for address in (kept, deleted, moved, pull)}
     hub.delete(deleted)
     there = hub.transfer(moved, OTHER)
+    now = hub.state_of(there)["node_id"]
 
-    found = github.update_times([ids[deleted], ids[kept], "I_never", ids[moved], ids[pull]])
+    found = github.update_times([ids[deleted], ids[kept], "I_never", ids[moved], ids[pull], now])
 
-    assert found == {ids[deleted]: None, ids[kept]: (kept, hub.state_of(kept)["updated_at"]), "I_never": None, ids[moved]: (there, hub.state_of(there)["updated_at"]), ids[pull]: None}
+    assert now not in ids.values()
+    assert found == {ids[deleted]: None, ids[kept]: (kept, hub.state_of(kept)["updated_at"]), "I_never": None, ids[moved]: None, ids[pull]: None, now: (there, hub.state_of(there)["updated_at"])}
     assert [(one.op, one.status) for one in hub.requests()] == [("update-times", 200)]
 
 
@@ -751,6 +754,39 @@ def test_a_call_that_remembers_keeps_no_answer_of_graphql_that_holds_an_error(hu
 
     assert found is not None and found == again
     assert [(one.op, one.status) for one in hub.requests()] == [("statuses", 200), ("statuses", 200)]
+
+
+def test_a_refusal_of_graphql_is_said_without_a_status_and_one_of_the_rest_api_with_the_status_github_gave(hub, github):
+    """Rule 924: GitHub answers a request of its GraphQL API that it refuses with 200 and an error, so the status
+    by which the sync judges such a refusal, 422 or the one its type stands for, is none that GitHub gave: its
+    words are `GitHub refused:` and what GitHub said, with no number. A refusal that came with its status names
+    it: one of the REST API, and a request of the GraphQL API that GitHub refused with a status of its own.
+    Either is judged by its status as before. A refusal that the sync makes itself names the status by which the
+    sync judges it."""
+    twin = hub.issue(REPO, "Keep the split")
+    hub.refuse("statuses", 200, {"data": None, "errors": [{"type": "VALIDATION", "message": "Validation failed: this would create a cycle"}]})
+    hub.refuse("statuses", 200, {"data": None, "errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository."}]})
+    hub.refuse("update", 422, "Validation Failed")
+    hub.refuse("statuses", 403, "Resource protected by organization SAML enforcement.")
+    refusals = []
+
+    for call in (lambda: github.statuses(REPO), lambda: github.statuses(REPO), lambda: github.update(twin, {"title": "Keep the height"}), lambda: github.statuses(REPO)):
+        with pytest.raises(syncgithub.Refusal) as refusal:
+            call()
+        refusals.append(refusal.value)
+
+    assert [(one.status, one.stated, str(one)) for one in refusals] == [
+        (422, False, "GitHub refused: Validation failed: this would create a cycle"),
+        (404, False, "GitHub refused: Could not resolve to a Repository."),
+        (422, True, "GitHub answered 422: Validation Failed"),
+        (403, True, "GitHub answered 403: Resource protected by organization SAML enforcement."),
+    ]
+    assert [one.said("which", ",") for one in refusals[:3]] == ["which refused: Validation failed: this would create a cycle", "which refused: Could not resolve to a Repository.", "which answered 422, Validation Failed"]
+    assert str(syncgithub.Refusal(301, "the issue moved")) == "GitHub answered 301: the issue moved"
+    with pytest.raises(syncgithub.Refusal) as never_sent:
+        github.set_status("I_1", "S_never")
+    assert (never_sent.value.status, never_sent.value.stated, str(never_sent.value).startswith("GitHub answered 422: the issue status S_never is none of a repository")) == (422, True, True)
+    assert [one.op for one in hub.requests() if one.op == "set-status"] == []
 
 
 def test_requests_go_one_at_a_time_and_the_next_one_starts_no_sooner_than_the_pause_after_a_write(hub):

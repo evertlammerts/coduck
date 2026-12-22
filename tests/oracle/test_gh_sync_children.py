@@ -621,7 +621,7 @@ def test_a_child_that_moved_while_its_parent_was_no_pair_is_moved_on_github_once
     again = report(sync, tmp_path)
 
     assert first == (0, Base(P, p))
-    assert (of_parent(away), away["failures"]) == (([], []), [{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(p, C, Q)}])
+    assert (of_parent(away), away["failures"]) == (([], []), [{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(p, C, Q), "other": {"local": Q, "github": q}}])
     assert kept == ([(C, SLOT, Q, stopped_by(p))], Base(P, p))
     assert ([(one["kind"], one["local"], one["attribute"]) for one in still["open_items"]], still["failures"], quiet) == ([("failure", C, "parent")], [], [])
     assert of_parent(back) == ([pushed(C, c, p, None), pushed(C, c, None, q)], [])
@@ -655,7 +655,7 @@ def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_what_it_kept
     handed = ({name: one.base.get("parent next") for one in syncdb.Db().pairs(STORE) for name in [one.local]}, [SLOT in one.base for one in syncdb.Db().pairs(STORE)], kept_failures())
     found = report(sync, tmp_path, name="next", status=(3,))
 
-    words = {"local": X, "github": x, "attribute": "parent", "step": "link", "answer": under_another(away, X)}
+    words = {"local": X, "github": x, "attribute": "parent", "step": "link", "answer": under_another(away, X), "other": {"local": P, "github": p}}
     if synced:
         assert before == (p, [(X, SLOT, P, stopped_by(away))])
         assert handed == ({P: Base(None, None), C: Base(P, p), X: None}, [False] * 3, [(X, "parent next", P, stopped_by(away))])
@@ -750,11 +750,11 @@ def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_
 
     assert ([one["step"] for one in plan["steps"]], plan["open_items"]) == (["found"] * 3, [{"kind": "failure", "local": C, "github": c, "attribute": "parent", "since": None, "answer": under_another(away)}])
     assert (lines.status, lines.out.splitlines()[-2:]) == (0, ["A sync run would leave 1 open item:", f"  F {C} {c} parent: {under_another(away)}"])
-    assert (first["failures"], unasked) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}], [])
+    assert (first["failures"], unasked) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away), "other": {"local": P, "github": p}}], [])
     assert kept == [(C, SLOT, P, stopped_by(away))]
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], ([], [LOOK]))
     assert (status.status, status.out.splitlines()[1].split()[:4]) == (3, ["F", C, c, "parent"])
-    assert (moved["failures"], tried) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(third)}], ([], [(C, SLOT, P, stopped_by(third))]))
+    assert (moved["failures"], tried) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(third), "other": {"local": P, "github": p}}], ([], [(C, SLOT, P, stopped_by(third))]))
     assert (of_parent(mended), steps_sent(sync, before)) == (([pushed(C, c, None, p)], []), [asks(sync, c), links(sync, p, c)])
     assert (sync.github.parent_of(c), base_of(C), kept_failures(), mended["status"], mended["open_items"]) == (p, Base(P, p), [], 0, [])
     assert [one.op for one in sent(sync, 0, LINK, UNLINK)] == [LINK]
@@ -845,7 +845,7 @@ def test_the_failure_of_a_link_that_a_choice_asks_for_stays_while_an_issue_outsi
 
     assert first == (0, Base(P, p))
     assert ([(one["kind"], one["local"], one["attribute"]) for one in conflict["open_items"]], conflict["failures"], taken.status) == ([("conflict", C, "parent")], [], 0)
-    assert (stopped["failures"], kept) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away, C, Q)}], [(C, SLOT, Q, stopped_by(away))])
+    assert (stopped["failures"], kept) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away, C, Q), "other": {"local": Q, "github": twins[Q]}}], [(C, SLOT, Q, stopped_by(away))])
     assert [([(one["kind"], one["local"], one["attribute"]) for one in found["open_items"]], found["failures"]) for found in later] == [([("failure", C, "parent")], [])] * 2
     assert [(entry["run"], entry["result"]) for entry in syncdb.Db().log(NAME) if entry["step"] == "link"] == [(stopped["run"], "begun"), (stopped["run"], "failed")]
     assert (steps_sent(sync, before), kept_failures(), base_of(C), sync.github.parent_of(c)) == ([], kept, Base(P, p), away)
@@ -872,7 +872,7 @@ def test_a_failure_whose_step_learnt_no_parent_stays_only_while_the_twin_has_the
     sync.github.sub_issue(p, c)
     mended = report(sync, tmp_path)
 
-    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("link", "GitHub answered 403: Resource not accessible by integration")]
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("link", "GitHub refused: Resource not accessible by integration")]
     assert kept == [(C, SLOT, P, {"parent": None})]
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], [])
     assert (mended["status"], mended["open_items"], mended["failures"], of_parent(mended), kept_failures(), base_of(C)) == (0, [], [], ([], []), [], Base(P, p))
@@ -901,7 +901,7 @@ def test_a_move_whose_unlink_github_refused_is_a_failure_that_stays_and_is_not_s
     before = len(sync.github.requests())
     mended = report(sync, tmp_path)
 
-    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("unlink", "GitHub answered 403: Resource not accessible by integration")]
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("unlink", "GitHub refused: Resource not accessible by integration")]
     assert kept == ([(C, SLOT, Q, {"parent": p})], Base(P, p), p)
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], [])
     assert (retried.status, steps_sent(sync, before)) == (0, [asks(sync, c), unlinks(sync, p, c), asks(sync, c), links(sync, q, c)])
@@ -923,9 +923,9 @@ def test_a_loop_is_carried_to_github_link_by_link_until_github_refuses_the_link_
     edited(store, twins, {P: []})
     mended = report(sync, tmp_path)
 
-    refused = f"GitHub answered 422: Failed to add sub-issue #{c.rpartition('#')[2]} to parent #{p.rpartition('#')[2]}. Sub issue may not create a circular dependency"
+    refused = f"GitHub refused: Failed to add sub-issue #{c.rpartition('#')[2]} to parent #{p.rpartition('#')[2]}. Sub issue may not create a circular dependency"
     assert of_parent(first) == ([pushed(P, p, None, q), pushed(Q, q, None, c)], [])
-    assert first["failures"] == [{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": refused}]
+    assert first["failures"] == [{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": refused, "other": {"local": P, "github": p}}]
     assert (kept, kept_failures()) == ([(C, SLOT, P, {"parent": None})], [])
     assert (sync.github.parent_of(p), sync.github.parent_of(q), sync.github.parent_of(c)) == (q, c, None)
     assert (again["failures"], [(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], steps_sent(sync, before)) == ([], [("failure", C, "parent")], [])
@@ -1097,7 +1097,7 @@ def test_a_link_whose_twin_came_under_another_issue_since_the_look_is_refused_by
     found = json.loads(out.getvalue())
     assert [(one.step, one.after) for one in plan.steps if one.step in syncplan.KIN] == [("link", p)] and plan.answers == {}
     assert (status, asked, last_entry("link")) == (3, [asks(sync, c)], ("failed", under_another(away)))
-    assert (found["failures"], kept_failures()) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away)}], [(C, SLOT, P, stopped_by(away))])
+    assert (found["failures"], kept_failures()) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away), "other": {"local": P, "github": p}}], [(C, SLOT, P, stopped_by(away))])
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], steps_sent(sync, before)) == ([("failure", C, "parent")], [], [])
     assert (sync.github.parent_of(c), never_replaces(sync), sync.github.unsent()) == (away, True, [])
 

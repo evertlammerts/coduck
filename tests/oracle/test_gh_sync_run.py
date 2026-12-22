@@ -363,6 +363,20 @@ def test_run_is_refused_while_another_sync_run_goes(sync, isolated, tmp_path):
     assert run(sync, tmp_path, "-y").status == 0
 
 
+def test_a_look_that_github_refuses_is_refused_in_the_words_of_that_refusal(sync, isolated, tmp_path):
+    """Rules 731 and 924: where GitHub refuses a request of a look after gh reached the repository, a plan and a
+    sync run are refused with what GitHub said, in the form of that refusal: with the status where GitHub gave
+    one, as for the list of the issues, and nothing is written to either side."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    before = kept(isolated)
+
+    sync.github.refuse("issues", 403, "Resource not accessible by integration", times=2)
+    refused = [sync.run(tmp_path, "gh", "sync", "plan", NAME), run(sync, tmp_path, "-y")]
+
+    assert [(one.status, one.out, one.err) for one in refused] == [(1, "", f"coduck: gh cannot read {REPO} on GitHub, which answered 403: Resource not accessible by integration\n")] * 2
+    assert (kept(isolated), text_of(store, "1-fold-accents"), writes(sync.github)) == (before, issue("Fold accents"), [])
+
+
 def test_run_is_refused_without_gh_and_where_gh_cannot_reach_the_repository(sync, isolated, tmp_path):
     """Without gh on the PATH a sync run is refused before anything else, as every command that runs gh. Where gh
     cannot read the repository, or reaches GitHub not at all, it is refused with what gh said, and nothing is
@@ -1248,19 +1262,22 @@ def test_a_write_that_finds_its_twin_moved_is_no_failure_that_stays_and_the_twin
 def moving_at_the_status(sync: gs.Sync, monkeypatch: pytest.MonkeyPatch, twin: str, then: Callable[[str], object] | None = None) -> list[str]:
     """Has the twin transferred to the other repository just before the sync run of this process writes an issue
     status, with what `then` does to the new place after GitHub took that write; answers the list that will hold
-    the new place."""
+    the new place. GitHub gives an issue that is transferred a new node id, so it refuses the write by the node
+    id that the sync run read, and takes the one that the sync run sends by the node id the twin has now: `then`
+    comes after that one."""
     for name, value in sync.stand_in.env().items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(syncrun, "WRITE_PAUSE", 0)
     set_status = syncgithub.GitHub.set_status
     places: list[str] = []
+    taken: list[str] = []
 
     def moved_first(self: syncgithub.GitHub, node_id: str, status_id: str) -> None:
-        first = not places
-        if first:
+        if not places:
             places.append(sync.github.transfer(twin, OTHER, raw=then is not None))
         set_status(self, node_id, status_id)
-        if first and then is not None:
+        taken.append(node_id)
+        if len(taken) == 1 and then is not None:
             then(places[0])
 
     monkeypatch.setattr(syncgithub.GitHub, "set_status", moved_first)
@@ -1268,8 +1285,11 @@ def moving_at_the_status(sync: gs.Sync, monkeypatch: pytest.MonkeyPatch, twin: s
 
 
 def test_an_issue_status_that_reaches_a_twin_which_moved_is_done_and_the_twin_is_followed(sync, isolated, tmp_path, monkeypatch, capsys):
-    """An issue status is written by the node id of the issue, which GitHub takes wherever the issue is. Here the
-    twin is transferred after the sync run read it again and before it writes the issue status: GitHub writes it at
+    """An issue status is written by the node id of the issue, and reaches the issue wherever it is. Here the
+    twin is transferred after the sync run read it again and before it writes the issue status. GitHub gives an
+    issue that is transferred a new node id, so it refuses the write by the node id that the sync run read: the
+    sync run reads the address the twin left, which GitHub answers with the issue where it is now, and writes the
+    issue status by the node id of that answer. GitHub writes it at
     the new place, and the read back by the number answers the twin there, with what was sent. So the step is done
     and the sync base moves, as rule 745 has it for any value read back, and the twin is taken out of what the
     database holds of GitHub at its old address. The next round therefore reads it by its number and follows it,
@@ -1324,6 +1344,74 @@ def test_an_issue_status_whose_twin_moved_out_of_reach_has_failed_and_no_failure
     assert (pair.twin, pair.base["state"]) == (twin, syncvalues.Base("todo", STATUS_IDS["Todo"]))
     assert [(one["kind"], one["local"], one["github"], one["attribute"]) for one in later["open_items"]] == [("failure", "1-fold-accents", twin, None)]
     assert (later["pushed"], later["moved"], text_of(store, "1-fold-accents")) == ([], [], issue("Fold accents", "in progress", twin=twin))
+
+
+def test_an_issue_status_is_not_written_where_its_twin_moved_out_of_reach_before_the_write(sync, isolated, tmp_path, monkeypatch, capsys):
+    """GitHub gives an issue that is transferred a new node id, so it refuses the write of an issue status by the
+    node id that the sync run read, and the sync run reads the address the twin left. Where the twin cannot be
+    read at its new place, here since it was deleted there before the write, nothing was written: the step has
+    failed with the 301 of that read, in words that say so, with one request that writes, nothing is kept as a
+    failure that stays, and the twin is taken out of what the database holds of GitHub, so that the next sync
+    run reads it by its number and names it as a twin that cannot be read."""
+    sync.github.repo(REPO)
+    sync.github.repo(OTHER)
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    report(sync, tmp_path, status=(0,))
+    twin = f"{REPO}#1"
+    edited(store, "1-fold-accents", issue("Fold accents", "in progress", twin=twin))
+    for name, value in sync.stand_in.env().items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(syncrun, "WRITE_PAUSE", 0)
+    set_status = syncgithub.GitHub.set_status
+    places: list[str] = []
+
+    def gone_first(self: syncgithub.GitHub, node_id: str, status_id: str) -> None:
+        if not places:
+            places.append(sync.github.transfer(twin, OTHER, raw=True))
+            sync.github.delete(places[0])
+        set_status(self, node_id, status_id)
+
+    monkeypatch.setattr(syncgithub.GitHub, "set_status", gone_first)
+    before = len(sync.github.requests())
+
+    status = cli.main(["gh", "sync", "run", "-j", "-y", NAME])
+
+    found = json.loads(capsys.readouterr().out)
+    kept_twin, (pair,) = syncdb.Db().remote(twin), syncdb.Db().pairs("coduck:default")
+    sent = writes(sync.github, before)
+    later = report(sync, tmp_path, status=(3,))
+    (moved,) = places
+    said = f"GitHub answered 301: the twin moved to {moved}, where it cannot be read, so its issue status was not written"
+    assert (status, [(one["step"], one["attribute"], one["answer"]) for one in found["failures"]]) == (3, [("write-github", "state", said)])
+    assert (found["pushed"], found["open_items"], syncdb.Db().failures("coduck:default"), kept_twin, sent) == ([], [], [], None, ["set-status None"])
+    assert (pair.twin, pair.base["state"]) == (twin, syncvalues.Base("todo", STATUS_IDS["Todo"]))
+    assert [(one["kind"], one["local"], one["github"], one["attribute"]) for one in later["open_items"]] == [("failure", "1-fold-accents", twin, None)]
+    assert (later["pushed"], later["moved"], text_of(store, "1-fold-accents")) == ([], [], issue("Fold accents", "in progress", twin=twin))
+
+
+def test_an_issue_status_that_github_cannot_resolve_is_a_failure_that_stays_where_the_twin_is_at_its_place(sync, isolated, tmp_path):
+    """GitHub refuses a write of an issue status as one of an id that it cannot resolve where the twin moved, and
+    where the repository lost that issue status (rule 679). The sync run reads the twin by its number to tell the
+    two apart: where GitHub answers it at its place, the id was no id of the twin, so the issue status is sent
+    once, the refusal stands in GitHub's words as a failure that stays, and the issue statuses of the repository
+    are read again."""
+    sync.github.repo(REPO)
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")})
+    report(sync, tmp_path, status=(0,))
+    twin = f"{REPO}#1"
+    with sync.github.changing() as hub:
+        hub["repos"][REPO]["statuses"] = [one for one in hub["repos"][REPO]["statuses"] if one["name"] != "In progress"]
+    edited(store, "1-fold-accents", issue("Fold accents", "in progress", twin=twin))
+    before = len(sync.github.requests())
+
+    found = report(sync, tmp_path, status=(3,))
+
+    asked = [(one.op, one.address) for one in sync.github.requests()[before:] if one.op in ("set-status", "issue", "statuses")]
+    said = f"GitHub refused: Could not resolve to a node with the global id of '{STATUS_IDS['In progress']}'"
+    assert [(one["step"], one["attribute"], one["answer"]) for one in found["failures"]] == [("write-github", "state", said)]
+    assert asked[-3:] == [("set-status", twin), ("issue", twin), ("statuses", None)]
+    assert ([(one["local"], one["attribute"]) for one in syncdb.Db().failures("coduck:default")], syncdb.Db().remote(twin) is not None) == ([("1-fold-accents", "state")], True)
+    assert (sync.github.state_of(twin)["status"], found["moved"], [status.name for status in syncdb.Db().statuses(REPO) or ()].count("In progress")) == ("Todo", [], 0)
 
 
 def test_a_local_issue_that_the_store_refuses_to_create_is_planned_again_by_the_next_sync_run(sync, isolated, tmp_path):
@@ -2054,13 +2142,14 @@ def test_a_sync_config_that_replaces_one_with_a_later_since_plans_the_issue_from
     assert (plan.sets.gh, [(step.step, step.github) for step in plan.steps]) == ({early, new}, [("create-local", early), ("create-local", new)])
 
 
-def test_a_twin_that_was_transferred_into_the_repository_is_known_again_from_the_database(sync, isolated, tmp_path, monkeypatch):
+def test_a_twin_that_was_transferred_into_the_repository_is_followed_once_a_look_reads_the_address_it_left(sync, isolated, tmp_path, monkeypatch):
     """Rules 826 and 852: a twin of another repository was transferred into the repository of the sync config
     while its local issue was in no sync set, as one in inbox is, and it passes no filter there, so no plan followed
-    it: the database holds it under the address it has now, and the twin field names the address it left. That
-    issue is the twin that the local issue names, so a look takes it from the database, by the node id that the
-    database keeps for the address of the field. Once the local issue is in the sync set, the plan follows the
-    twin with no request for the address it left, which GitHub may not answer any more."""
+    it: the database holds it under the address it has now, and the twin field names the address it left. GitHub
+    was seen to give an issue that is transferred a new node id, so the look does not know that issue as the twin
+    by the node id that the database keeps for the address of the field. Once the local issue is in the sync
+    set, the look reads the address that its field names by its number, which GitHub answers with the issue where
+    it is now, and the plan follows the twin."""
     sync.github.repo(REPO)
     sync.github.repo(OTHER)
     far = sync.github.issue(OTHER, "Fold accents", status="Todo")
@@ -2078,7 +2167,7 @@ def test_a_twin_that_was_transferred_into_the_repository_is_known_again_from_the
 
     sent = sync.github.requests()[before:]
     assert (text_of(store, "1-fold-accents"), sorted(syncrun.last_read(syncdb.Db()))) == (issue("Fold accents", twin=far), sorted([far, moved]))
-    assert (looked(sent), [one.op for one in sent if one.address == far]) == ([("issues", None)], [])
+    assert (looked(sent), [one.op for one in sent if one.address == far]) == ([("issues", None), ("issue", far)], ["issue"])
     assert (plan.sets.gh, plan.sets.paired) == (set(), {"1-fold-accents": far})
     assert [(step.step, step.local, step.github, step.after) for step in plan.steps] == [("follow", "1-fold-accents", far, moved)]
 

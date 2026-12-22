@@ -305,7 +305,7 @@ def answered[T](what: str, call: Callable[[], T], then: str = "") -> T:
     try:
         return call()
     except syncgithub.Refusal as refusal:
-        raise common.Refused(f"gh cannot read {what}: GitHub answered {refusal.status}, {refusal.answer}{then}") from None
+        raise common.Refused(f"gh cannot read {what}: {refusal.said(then=',')}{then}") from None
     except syncgithub.Passing as passing:
         raise common.Refused(f"gh cannot read {what} now: {passing.answer}") from None
 
@@ -548,10 +548,6 @@ def kept(found: Registration, out: TextIO) -> None:
         db.register(name, found.raw, found.config, found.store_key, found.repository, replaces, found.ids)
         if replaces is not None:
             db.retire(replaces)
-            # Rule 851: a time belongs to what its lists were asked with, so each is handed over under that.
-            for read in db.connection.execute("SELECT source, since, etag FROM reads WHERE config = ?", (replaces,)).fetchall():
-                if read["source"] == found.repo or read["source"].startswith(f"{found.repo} "):
-                    db.keep_read(name, read["source"], read["since"], read["etag"])
             handed_over(db, replaces, found)
     print(f"registered sync config {name}: {local_side(found.config, found.repository)} with {github_side(found.config)}", file=out)
     if replaces is not None:
@@ -559,7 +555,9 @@ def kept(found: Registration, out: TextIO) -> None:
 
 
 def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
-    """Rule 902: hands what the sync config `replaces` kept of the parents of its pairs to the one that takes its
+    """Rules 716 and 851: hands the sync config that takes the place of `replaces` the time up to which that one
+    read the repository, each time under what its lists were asked with, since a time belongs to those lists.
+    Rule 902: it hands what the sync config `replaces` kept of the parents of its pairs to the one that takes its
     place, where both sync the children of an issue of the same local issue store: the sync base of `parent` of
     each pair and each failure of it, which are kept under the name of a sync config (`syncplan.parent_key`), now
     under the new name and no more under the old one. Without them the new sync config would merge every relation
@@ -569,9 +567,21 @@ def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
     Rule 914: what the old one kept of the issues that block its pairs, the sync base of `blocked-by` of each
     (`syncplan.blocked_key`) and each failure of one of its blockers (`syncplan.refused_key`), is handed over in
     the same way where the new one syncs `blocked-by`: without it a blocker that one side removed while the old one
-    synced it would come back from the other side."""
-    store_key = next(row["store_key"] for row in db.configs() if row["name"] == replaces)
-    if store_key != found.store_key:
+    synced it would come back from the other side.
+    Rule 926: where the new one syncs the comments of the same local issue store, it is handed the update time at
+    which the old one last read the comments of each twin and carried out every step they gave (`comments_of`).
+    A mirrored thread is that of a local issue, whichever sync config carried it, so the new one goes on as a
+    sync run of the old one would: its looks read the comments of a twin only where it changed since. Only a
+    sync run keeps such a time, and a plan keeps nothing, so without it every plan before the first sync run of
+    the new one would read the comments of every twin. Only a sync config for CoDuck names the comments (rule
+    800)."""
+    same_store = next(row["store_key"] for row in db.configs() if row["name"] == replaces) == found.store_key
+    comments = same_store and "comments" in found.config.fields
+    for read in db.connection.execute("SELECT source, since, etag FROM reads WHERE config = ?", (replaces,)).fetchall():
+        source = read["source"]
+        if source == found.repo or source.startswith(f"{found.repo} ") or (comments and source.startswith(comments_of(""))):
+            db.keep_read(found.name, source, read["since"], read["etag"])
+    if not same_store:
         return
     if syncplan.syncs_children(found.config):
         renamed(db, found.store_key, syncplan.parent_key(replaces), syncplan.parent_key(found.name))
@@ -582,14 +592,15 @@ def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
 def renamed(db: syncdb.Db, store_key: str, was: str, now: str) -> None:
     """Rules 902 and 914: moves the sync base and the failures that the pairs of a local issue store keep under the
     name `was` to the name `now`, in the pairs cache and in the database: the failure kept under that very name,
-    and each kept under it and a further word, as that of one blocker is (rule 917)."""
+    and each kept under it and a further word, as that of one blocker is (rule 917). A failure keeps the time at
+    which it failed, which coduck gh sync status gives for a blocker (rule 922)."""
     for pair in db.pairs(store_key):
         if was in pair.base:
             db.keep_pair(store_key, replace(pair, base={**{name: base for name, base in pair.base.items() if name != was}, now: pair.base[was]}))
     for failure in db.failures(store_key):
         kept_under = str(failure["attribute"])
         if kept_under == was or kept_under.startswith(f"{was} "):
-            db.fail(store_key, failure["local"], f"{now}{kept_under[len(was) :]}", failure["answer"], failure["local_form"], failure["github_form"])
+            db.fail(store_key, failure["local"], f"{now}{kept_under[len(was) :]}", failure["answer"], failure["local_form"], failure["github_form"], failure["at"])
             db.drop_failure(store_key, failure["local"], kept_under)
 
 
@@ -795,7 +806,7 @@ FOUND_BLOCKED = "the twin was blocked by {blocker} already, so nothing was sent"
 KEYED = ("projects", PART_OF, BLOCKED_BY)
 # Rules 904 and 915: what coduck gh sync diff is refused with for a relation between issues that a sync config
 # syncs and that no sync run of it has read from GitHub for the pair, as before its first sync run.
-NOT_READ_YET = "the GitHub sync holds no {attribute} of both {local} and {twin} yet: {syncing}, and no sync run of {those} has read it from GitHub for the two; a sync run of {name} reads it, where the two are a pair that it merges"
+NOT_READ_YET = "the GitHub sync holds no {attribute} of both {local} and {twin} yet: {syncing} {what}, and no sync run of {those} has read {what} from GitHub for the two; a sync run of {name} reads {what}, where the two are a pair that it merges"
 # What the last entry of a post says where GitHub answered it with another text than the message has.
 OTHER_TEXT = "GitHub keeps another text of this comment than was sent; the message takes it as an edit once the comments of the twin are read"
 
@@ -1029,7 +1040,7 @@ def reached(config: Config, github: GitHub, projects: dict[str, str]) -> str:
     except Passing as passing:
         raise Away(f"gh cannot reach GitHub: {passing.answer}") from None
     except Refusal as refusal:
-        raise Unreachable(f"gh cannot reach {github_side(config)} on GitHub, which answered {refusal.status}: {refusal.answer}") from None
+        raise Unreachable(f"gh cannot reach {github_side(config)} on GitHub, {refusal.said('which')}") from None
     return login
 
 
@@ -1218,7 +1229,7 @@ def known_again(db: Db, locals_: Sequence[Local], remotes: dict[str, Remote]) ->
     only where a look reads its old address by its number, and one that no look reads so gets a second local
     issue. The two name one twin, which the sync reports as a twin that is named twice, once a look reads the old
     address by its number, as when the first local issue comes into a sync set, and not before. The stand-in for
-    GitHub keeps the node id."""
+    GitHub gives a new node id as well."""
     named = {local.twin for local in locals_ if local.twin is not None}
     unnamed = {remote.node_id: address for address, remote in remotes.items() if address not in named and remote.node_id}
     for twin in sorted(named - set(remotes)) if unnamed else ():
@@ -2011,7 +2022,7 @@ def read_items(sides: Sides, look: Look, remotes: dict[str, Remote], queries: Se
             project = project_id(sides, spec)
             lists = [attempt(lambda project=project, query=query: github.items(project, query)) for query in (queries if spec == config.github_project else (None,))]
         except Refusal as refusal:
-            raise Unreachable(f"gh cannot read the GitHub Project {spec}, which answered {refusal.status}: {refusal.answer}") from None
+            raise Unreachable(f"gh cannot read the GitHub Project {spec}, {refusal.said('which')}") from None
         found = {str(item.address): item for items in lists for item in items if item.kind == "issue" and item.address is not None}
         members[spec] = frozenset(found)
         if spec != config.github_project:
@@ -2263,7 +2274,7 @@ def planned(sides: Sides, sending: bool = False) -> tuple[Look, Plan, dict]:
     except Passing as passing:
         raise Away(f"gh cannot reach GitHub: {passing.answer}") from None
     except Refusal as refusal:
-        raise Unreachable(f"gh cannot read {github_side(sides.config)} on GitHub, which answered {refusal.status}: {refusal.answer}") from None
+        raise Unreachable(f"gh cannot read {github_side(sides.config)} on GitHub, {refusal.said('which')}") from None
     return look, plan, links_of(sides.config, plan)
 
 
@@ -2902,7 +2913,7 @@ class Run:
                 milestone = None if "milestone" not in given else self.sides.checks.milestones(self.github, repo).get(str(given["milestone"]))
                 remote = self.github.create(repo, str(given["title"]), str(given["text"]), sorted(syncvalues.set_form(given["labels"])), sorted(syncvalues.set_form(given.get("assignees"))), milestone)
             except Refusal as refusal:
-                self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", shapes(given), None)
+                self.fail(step_id, step, str(refusal), shapes(given), None)
                 self.sides.checks.drop(repo, [attribute for attribute in ("assignees", "milestone") if given.get(attribute)])
                 return
             except Passing as passing:
@@ -3145,11 +3156,11 @@ class Run:
         state as the plain state of the issue, closed as completed or open, with no issue status set; the answer is
         kept whole (`Paired.whole`), for the database, and read as the twin of a project.
 
-        An issue status is written by the node id of the issue, which GitHub takes wherever the issue is. So where
-        the read back answers the twin at another place, the twin moved before that write: it is taken out of what
-        the database holds of GitHub, and the value it holds at its new place is the answer. Where it cannot be
-        read there, whether it holds the issue status is not known, and the write is refused with the 301 of that
-        read."""
+        An issue status is written by the node id of the issue, and reaches a twin that moved since the look read
+        it (`status_written`). So where the read back answers the twin at another place, the twin moved before
+        that write: it is taken out of what the database holds of GitHub, and the value it holds at its new place
+        is the answer. Where it cannot be read there, whether it holds the issue status is not known, and the
+        write is refused with the 301 of that read."""
         address, attribute, after = str(step.github), step.attribute, step.after
         if syncplan.is_project(pair.local.key):
             # Rule 877: the state of a project is written as the plain state of the issue, and no issue status is set.
@@ -3185,11 +3196,12 @@ class Run:
             word, _, reason = str(after).partition(":")
             return self.github.update(address, {"state": word} | ({"state_reason": reason} if reason else {})).values["state"]
         try:
-            self.github.set_status(pair.remote.node_id, str(after))
-        except Refusal:
-            # Rule 679: a write by an id that GitHub refuses may name an issue status that is no more.
-            repo = syncplan.repository(address)
-            self.db.keep_statuses(repo, attempt(lambda: self.github.statuses(repo)))
+            self.status_written(address, pair.remote.node_id, str(after))
+        except Refusal as refusal:
+            if refusal.status != 301:
+                # Rule 679: a write by an id that GitHub refuses may name an issue status that is no more.
+                repo = syncplan.repository(address)
+                self.db.keep_statuses(repo, attempt(lambda: self.github.statuses(repo)))
             raise
         read = self.github.issue(address, None)
         if read.kind == "moved":
@@ -3201,6 +3213,26 @@ class Run:
             raise Refusal(read.status or 410, read.answer or f"the twin is {read.kind} after its issue status was written")
         return read.issue.values["state"]
 
+    def status_written(self, address: str, node_id: str, status_id: str) -> None:
+        """Rules 688 and 696: gives the twin at the address the issue status, by the node id that the look read
+        for it. GitHub gives an issue that is transferred a new node id, so the one that was read names no issue
+        where the twin moved since, and GitHub refuses a write by it as one of an id that it cannot resolve. The
+        address the twin left is then read by its number, which GitHub answers with the issue where it is now,
+        and the issue status is written by the node id of that answer: one read more, and the write reaches the
+        twin. Where that read answers the twin at its place, the id that GitHub could not resolve was another, as
+        that of an issue status that is no more, and the refusal stands. Where the twin cannot be read at its new
+        place, nothing was written, and the refusal is the 301 of that read, as that of an update of a twin that
+        moved."""
+        try:
+            self.github.set_status(node_id, status_id)
+        except Refusal as refusal:
+            there = self.github.issue(address, None) if refusal.status == 404 else None
+            if there is None or there.kind != "moved":
+                raise
+            if there.issue is None:
+                raise Refusal(301, f"{unread(there)}, so its issue status was not written") from None
+            self.github.set_status(there.issue.node_id, status_id)
+
     def write(self, pair: Paired, step: Step) -> bool:
         """Rules 741, 744, 745 and 747: one write of a sync attribute, to GitHub or to the local issue. The first
         entry of the step is committed before the write. The value read back, from GitHub's answer or from the local
@@ -3211,7 +3243,8 @@ class Run:
         of its own, and the next sync run ends the one that stayed open. A twin that GitHub answers at another place
         moved after it was read, and is taken out of what the database holds of GitHub, so that the next look reads
         it by its number and follows it. An update of such a twin wrote nothing: its step has failed, which is no
-        failure that stays. An issue status reached it, since it goes by the node id of the issue: its step is done
+        failure that stays. An issue status reached it, since it goes by the node id of the issue, the one that the
+        address it left answers with where the twin moved (`status_written`): its step is done
         where the twin holds that issue status at its new place, as any value read back, and the database is not
         given the twin again at the place it left. The sync base of the sync attribute moves once every write of it
         in this sync run is done, in the transaction of the entry that says so; a text that was merged by lines is
@@ -3235,7 +3268,7 @@ class Run:
             self.unanswered[(key, step.step, attribute)] = (step_id, *said)
             return False
         except Refusal as refusal:
-            answer = f"GitHub answered {refusal.status}: {refusal.answer}"
+            answer = str(refusal)
             if refusal.status == 301:
                 forget(self.db, pair.remote.address)
                 self.db.note(step_id, "failed", answer)
@@ -3408,7 +3441,7 @@ class Run:
             self.db.note(step_id, "answered", f"the twin is not in the GitHub Project yet: {passing.answer}", github=twin, run=self.numbered())
             return None
         except Refusal as refusal:
-            return {}, f"GitHub answered {refusal.status}: {refusal.answer}"
+            return {}, str(refusal)
         except gh.NoLogin:
             raise
         except common.Refused as refused:
@@ -3479,7 +3512,7 @@ class Run:
             self.unanswered[(key, step.step, "projects")] = (step_id, *said)
             return
         except Refusal as refusal:
-            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms())
+            self.fail(step_id, step, str(refusal), *forms())
             return
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped), run=run)
@@ -3612,7 +3645,7 @@ class Run:
             self.unanswered[(key, step.step, PART_OF)] = (step_id, *said)
             return False
         except Refusal as refusal:
-            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms())
+            self.fail(step_id, step, str(refusal), *forms())
             return False
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped), run=run)
@@ -3715,7 +3748,7 @@ class Run:
             self.unanswered[open_as] = (step_id, *said)
             return
         except Refusal as refusal:
-            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms, kept_under)
+            self.fail(step_id, step, str(refusal), *forms, kept_under)
             return
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped), run=run)
@@ -3868,7 +3901,7 @@ class Run:
             self.db.note(step_id, "begun", passing.answer)
             return False
         except Refusal as refusal:
-            answer = f"GitHub answered {refusal.status}: {refusal.answer}"
+            answer = str(refusal)
             if refusal.status == 301:
                 forget(self.db, str(step.github))
                 self.db.note(step_id, "failed", answer)
@@ -3937,8 +3970,10 @@ class Run:
         by the last entry of the step where this sync run added none (`unfinished`)."""
         run = self.numbered()
         entries = [entry for entry in self.db.log(self.name, self.began) if entry["run"] == run]
-        folder = folder_written(self, plan, items, entries)
-        left = replace(plan, open_items=tuple(self.db.open_items(self.name)))
+        refused = refused_blockers(self.db, self.name, self.store.key)
+        folder = folder_written(self, plan, syncplan.by_blocker(items, refused), entries)
+        # Rule 922: the report names, in each open item of blocked-by, the blockers whose failure this sync run left.
+        left = replace(plan, open_items=tuple(self.db.open_items(self.name)), refused={local: tuple(one["blocker"] for one in syncplan.by_name(found)) for local, found in refused.items()})
         # Rule 824: a step that could not be finished for the cause its last entry names got no entry of this sync run.
         noted = {entry["step_id"] for entry in entries}
         still = {int(step[0]["step_id"]) for step in self.db.open_steps(self.name)}.intersection(self.stuck)
@@ -4630,7 +4665,15 @@ def found(issue: str) -> tuple[str, str, str]:
     return store_key, local, twin
 
 
-def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Difference]]:
+def not_read_yet(relations: Sequence[str], local: str, twin: str, names: Sequence[str]) -> str:
+    """Rules 915 and 923: the words of `NOT_READ_YET` for the relations between issues that the sync configs named
+    sync and that no sync run of them has read from GitHub for the pair: one relation or several, each by its
+    sync attribute, and a sync run of the first of those sync configs as the one that reads them."""
+    syncing, those = (f"the sync config {names[0]} syncs", "it") if len(names) == 1 else (f"the sync configs {', '.join(names)} sync", "them")
+    return NOT_READ_YET.format(attribute=" and no ".join(relations), local=local, twin=twin, syncing=syncing, what="it" if len(relations) == 1 else "them", those=those, name=names[0])
+
+
+def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Difference], list[tuple[list[str], str]]]:
     """Rule 758: the local issue and the twin of the pair that ISSUE names, with each sync attribute in which the
     two differ, or the one named, in the order of the sync attributes. The local side is read as it is and GitHub as
     the database holds it since the GitHub sync last read it, so no request is sent and no lock taken. Two values
@@ -4640,7 +4683,9 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
     as the twin of a project, and by no attribute value mapping. A sync attribute that is named and that the sync
     holds nothing of for the pair is refused: in the words of `NOT_READ_YET` for a relation between issues that a
     sync config of the store syncs and whose last look that was kept holds nothing of the twin, as before its
-    first sync run, and else as one that no sync config syncs."""
+    first sync run, and else as one that no sync config syncs. Rule 923: where no sync attribute is named, such a
+    relation is not compared, and the last of what is answered says so: the relations that were not read, with
+    those words, the relations that the same sync configs sync together, in the order of the sync attributes."""
     store_key, local, twin = found(issue)
     db = syncdb.Db()
     names = syncing(db, store_key)
@@ -4676,17 +4721,21 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
             differing.append(Difference(one, ours, theirs, base.get(one), texts["merged"], clashes))
         else:
             differing.append(Difference(one, ours, theirs, base.get(one)))
-    if attribute in (None, PART_OF) and not paired:
-        differing += kin_differences(db, configs, local, twin, base, attribute is None)
-    if attribute in (None, BLOCKED_BY) and not paired:
-        differing += blocker_differences(db, configs, local, twin, base, attribute is None)
+    unread: dict[tuple[str, ...], list[str]] = {}
+    for relation, syncs, read in ((PART_OF, syncplan.syncs_children, kin_differences), (BLOCKED_BY, syncplan.syncs_blockers, blocker_differences)):
+        if attribute not in (None, relation) or paired:
+            continue
+        shown = read(db, configs, local, twin, base, attribute is None)
+        differing += shown
+        of_it = tuple(row["name"] for row, held in configs if syncs(held))
+        if of_it and not shown and (attribute is not None or not read(db, configs, local, twin, base, False)):
+            unread.setdefault(of_it, []).append(relation)
+    not_read = [(relations, not_read_yet(relations, local, twin, names)) for names, relations in unread.items()]
     if attribute is not None and not differing:
-        of_it = [] if paired else [row["name"] for row, held in configs if (attribute == PART_OF and syncplan.syncs_children(held)) or (attribute == BLOCKED_BY and syncplan.syncs_blockers(held))]
-        if of_it:
-            said, those = (f"the sync config {of_it[0]} syncs it", "it") if len(of_it) == 1 else (f"the sync configs {', '.join(of_it)} sync it", "them")
-            raise common.Refused(NOT_READ_YET.format(attribute=attribute, local=local, twin=twin, syncing=said, those=those, name=of_it[0]))
+        if not_read:
+            raise common.Refused(not_read[0][1])
         raise common.Refused(f"the GitHub sync holds no {attribute} of both {local} and {twin}: no sync config that is not retired syncs it for them")
-    return local, twin, differing
+    return local, twin, differing, not_read
 
 
 def kin_differences(db: syncdb.Db, configs: Sequence[tuple[dict, Config]], local: str, twin: str, base: Mapping[str, Base], differing: bool) -> list[Difference]:
@@ -4800,6 +4849,21 @@ def refused_messages(db: syncdb.Db, store_key: str) -> dict[str, str]:
     return {failure["local"]: failure["local_form"] for failure in db.failures(store_key) if failure["attribute"] == "comments" and isinstance(failure["local_form"], str)}
 
 
+def refused_blockers(db: syncdb.Db, name: str, store_key: str) -> dict[str, list[dict]]:
+    """Rule 922: the failures of `blocked-by` that the database keeps for the sync config NAME, each that of one
+    blocker (rule 917), by the local issue of its pair, in the order they were kept: `blocker`, the local issue of
+    the blocker and the twin that it was kept with, None where it was kept in another form, `answer`, the words it
+    failed with, and `since`, the time it failed at. coduck gh sync status and the file STATUS list the open item
+    of a pair once for each (`syncplan.by_blocker`)."""
+    found: dict[str, list[dict]] = {}
+    for failure in db.failures(store_key):
+        blocker, there = refused_blocker(name, failure["attribute"]), failure["github_form"]
+        if blocker is not None:
+            twin = there.get("blocker") if isinstance(there, dict) else None
+            found.setdefault(failure["local"], []).append({"blocker": {"local": blocker, "github": twin if isinstance(twin, str) else None}, "answer": failure["answer"], "since": failure["at"]})
+    return found
+
+
 def retry(issue: str, attribute: str | None) -> None:
     """Rule 760: records that the next sync run tries again what failed for good for the pair that ISSUE names, or
     for one sync attribute of it. It writes neither side, sends no request and takes no lock, and the failure stays
@@ -4880,7 +4944,9 @@ def choices_dropped(run: Run, plan: Plan) -> None:
 def folder_written(run: Run, plan: Plan, items: Sequence[Mapping], entries: Sequence[Mapping]) -> str:
     """Rule 756: writes the folder of open items of the sync config after a sync run, and answers its path: STATUS,
     made from the open items the sync run left and the entries of the sync log it wrote, and the four texts of each
-    pair whose text has a conflict, waits, or merged by lines and was written."""
+    pair whose text has a conflict, waits, or merged by lines and was written. Rule 922: STATUS lists the open item
+    of `blocked-by` of a pair once for each blocker whose failure the database keeps, as status does, and the
+    items are given so (`syncplan.by_blocker`)."""
     locals_ = {local.key: local for local in plan.world.locals}
     bases = {pair.local: pair.base for pair in run.db.pairs(run.store.key)}
     texts: dict[str, dict[str, str]] = {}

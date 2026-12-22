@@ -1063,11 +1063,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   to the caller of `clash` alone, so `clash` does not compare it. The page `docs/sync.md` shows one whole sync
   config with each of the three filters written out (rule 845), which is `THREE_FILTERS` of
   `tests/syncconfigcases.py` byte for byte, a sync config the table holds as taken: change the two together.
-- The format of a sync config holds three keys that no module acts on yet, and stays 1 (rules 938 to 940), so that
+- The format of a sync config holds three more keys, and stays 1 (rules 938 to 940), so that
   a version before them refuses a file that holds one, by that key, when it is registered and each time it is read.
   The schema, `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold
-  them, and `Config` holds what they read as; no function of the plan, of a sync run or of a command reads those
-  fields, so a sync config that names `create_with` or `select` is synced as the same one without them. `coduck gh
+  them, and `Config` holds what they read as. A sync run acts on `create_with`, as rule 938 says below. Of the
+  other two no function of the plan, of a sync run or of a command reads the fields yet, so a sync config that
+  names `select` is synced as the same one without it. `coduck gh
   sync setup` asks for none of the three, and its test that builds every sync config of the tables expects to fail
   for one that holds them (`NOT_ASKED_YET`).
   Rule 938: each of the six sides, `github`, `coduck` and `files` of a product sync and of a project sync, can hold
@@ -1092,6 +1093,53 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   labels by `github` and `local`, none for a side that names no `create_with`. They are no sync attribute:
   `syncconfig.BUILT` does not judge them, and a sync config whose `fields` leave `labels` out names them all the
   same.
+  What the sync does with them is the same rule, and `tests/oracle/test_gh_sync_create_with.py` holds it. The
+  labels are given at a create and nowhere else: `syncrun.sending` adds those of `github` to what a new twin is
+  created with, in the one request of its create, and `syncrun.arriving` those of `local` to what a new local
+  issue is made with, in CoDuck and for files, both also where the sync config does not sync `labels`. The first
+  entry of the create in the sync log holds them, and the failure of a create stays by the form that holds them.
+  A pair that the sync found gets none, and `Run.adopt`, which finishes a create that an earlier sync run began,
+  sends nothing. Such a label has no counterpart: the attribute value mapping of labels holds a row of that label
+  alone, with nothing on the other side, before every other row (`syncrun.without_counterparts`, as
+  `syncrun.without` makes one for an assignee that GitHub cannot take), so that by rules 637, 638 and 641 a label
+  of that name, in any case, is carried in neither direction, removed from neither side and no difference
+  between two sets of labels; `syncvalues.py` knows nothing of the key. The sync base of labels so holds the
+  label in the half of its own side while its issue holds it, and never in the other half: a new pair has that
+  sync base from the transaction of its create, since two sets that differ only in values without a counterpart
+  are equal; where a person takes the label off, that half moves and nothing is written, so no sync run puts it
+  back; and it is no conflict, no open item and no line `stays local`, also in a pair with no sync base. Nor does
+  it keep the other labels of its issue from being merged: where a sync run finishes a create that an earlier one
+  began and the twin holds another label since, the sync base of what the twin was made with (`syncrun.as_made`)
+  holds the label of `create_with` in the half of GitHub alone and the counterparts of the other labels in the
+  local half, so that the local labels read as changed and are written, as they are without the key.
+  The labels that are out of the merge are those of the local issue store, not of one sync config, since every
+  sync config of a store merges the same pairs by one sync base (rule 626): `syncrun.out_of_merge` gives, for
+  each side, the labels that the sync config itself and every registered sync config of its store name under
+  `create_with`, but for one that is retired and one whose file does not read as registered, for which no sync
+  run is made. A local issue store has that one mapping of labels, whatever reads it for one of its sync configs:
+  `Sides.maps`, by which a sync run and its plan merge a pair and create an issue; the lists of a look
+  (`asked_of`, `item_queries`) and what a look takes from the database (`kept_issues`, `kept_items`), which read
+  the labels once for a command (`Sides.out_of_merge`); the sets of `coduck gh sync list` (`sets_as_last_read`),
+  for which `holding` reads them once for each store; and `syncrun.differences`, by which `coduck gh sync diff`
+  compares a pair. So a label reaches the other side or not by no order in which sync configs run, and a look
+  and `list` select as the plan does. `syncrun.maps_of` given no labels holds out those of its own sync config,
+  which is for a sync config that is not registered: setup counts by it what the first sync run of a project
+  that is not made yet would bring in. `syncrun.registration` checks two sync configs of a store against each
+  other with `syncconfig.label_clash`, through `alike`, after `syncconfig.clash` and before GitHub is asked: of
+  two sync configs of a store that are not retired, neither gives a counterpart to a label that the other names
+  under `create_with`, by a row of its labels that names the label on that side, in any case, or by a value of
+  its filter of both sides that stands for it there, which is what `labels_of_create_with` holds one sync config
+  to; the words name the label with its side and are the same whichever of the two names it, and two that name
+  one label are not at odds. A sync config that takes the place
+  of another is handed nothing for the key (`handed_over`): the sync base of labels is the store's, and a retired
+  sync config gives no label. A plan says what a new issue gets: `syncplan.plan_json` holds `create_with`, the
+  labels of each side as lists in the order of the file, only where the sync config names labels, so that the
+  document of every other sync config has the keys it had, and `syncplan.summary_lines` prints, after the line
+  of the creates and before that of the relations, one line for each side on which the plan creates an issue and
+  for which the document holds labels, GitHub first. The filter of a side compares a label as it is written
+  (`syncplan.plainly`), so one by such a label selects what the sync created there, and a twin that lost the
+  label leaves that sync set as any twin does. Nothing asks GitHub whether a repository has the label, as for any
+  label that the sync sends.
   Rule 939: `[sync]` can hold `select`, one of `syncconfig.SELECTS`: `both`, `local`, or `remote`, the side of
   GitHub. Another value is refused with the key `sync.select`, in the form of `text_merge`. `Config.select` holds
   it, `both` where the key is left out. `remote` is the one word by which the GitHub sync names the side of GitHub
@@ -1616,7 +1664,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   value that is None. A new pair has the sync base of each sync attribute in which the twin holds what the local
   issue holds; where a new twin holds another value, as the state of a twin that GitHub made open, its sync base
   is what the twin was made with (`syncrun.as_made`), so that the local value reads as changed and is written by a
-  step of its own, also by the next sync run where this one stops first, and never reads as a conflict. Just
+  step of its own, also by the next sync run where this one stops first, and never reads as a conflict. Of
+  labels and assignees that sync base holds what the twin holds in the half of GitHub, and in the local half the
+  counterpart of each of those values that has one: a value with no local counterpart stays in the half of its
+  own side (rule 638), and the others are merged all the same. Just
   before a write to a twin the sync run reads the twin by its number, with the tag of its last read
   (`Run.read_again`, rule 746), and merges the pair again where it changed. A twin that moved, was deleted or
   cannot be read is taken out of what the database holds of GitHub (`syncrun.forget`), since a look takes the
@@ -3066,7 +3117,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - The last lines of a plan count the relations (rule 925). Where the steps of a plan hold a step of a relation
   between issues, one of `syncplan.KIN` or `BLOCKING`, `syncplan.summary_lines` says in one line how many relations
   a sync run would change on GitHub and how many locally, each such step being one, after the line that counts
-  the issues it would create and before the one of the comments. The line of the creates stays as it is, and a
+  the issues it would create, and the lines of `create_with` where there are any (rule 938), and before the one
+  of the comments. The line of the creates stays as it is, and a
   plan with no such step holds no such line.
 
 ## `coduck upgrade`

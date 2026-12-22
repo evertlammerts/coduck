@@ -1494,8 +1494,11 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
     waits are no steps, and a plan of the steps alone would say of them that a sync run writes nothing. Rule 905:
     the open item of a failure that no sync run made yet, as that of a link which an issue outside the pairs stops,
     holds the words of that failure too, in `answer`, since no report and no sync log holds them yet. Rule 922:
-    the open item of a failure of `blocked-by` names the blockers whose failure stays (`open_items_of`)."""
-    found = plan.sets
+    the open item of a failure of `blocked-by` names the blockers whose failure stays (`open_items_of`). Rule 938:
+    where the sync config names labels under create_with, the document holds `create_with`, the labels of each
+    side, `github` and `local`, as lists in the order of the file; that of any other sync config has no such
+    key."""
+    found, labels = plan.sets, plan.world.config.create_with
     return {
         "format": DOCUMENT,
         "config": plan.world.name,
@@ -1511,7 +1514,7 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
         "not_issue_files": [dict(file) for file in plan.not_issue_files],
         "open_items": [one | ({"answer": plan.answers[(one["local"], one["attribute"])]} if one["kind"] == "failure" and (one["local"], one["attribute"]) in plan.answers else {}) for one in open_items_of(plan)],
         "creates_left": plan.creates_left,
-    }
+    } | ({"create_with": {where: list(labels[where]) for where in ("github", "local")}} if any(labels.values()) else {})
 
 
 def open_items_of(plan: Plan) -> list[dict]:
@@ -1731,10 +1734,12 @@ def summary_lines(document: Mapping) -> list[str]:
     would create first, the files that are no issue files, the open items a sync run would leave, each in the line
     that the report of a sync run prints for it (rule 823), with the words of a failure that a sync run would make
     after it (rule 905), that of `blocked-by` once for each blocker it names (rule 922, `item_lines`), and the
-    creates that are left for a later sync run. Rule 925: where the plan holds a step
+    creates that are left for a later sync run. Rule 938: where the plan creates an issue on a side for which its
+    document holds labels of create_with, a line after the one of the creates says which labels each new issue
+    gets there, for GitHub and then for the local side. Rule 925: where the plan holds a step
     of a relation between issues, of the parent of a pair or of what blocks one, a line after the one of the
     creates says how many relations a sync run would change on GitHub and how many locally, each such step being
-    one; a plan of such steps alone would else read as one that changes nothing."""
+    one, after the lines of create_with; a plan of such steps alone would else read as one that changes nothing."""
     steps, links = document["steps"], document["links"]
     twins = [step for step in steps if step["step"] == "create-github"]
     arriving = [step for step in steps if step["step"] == "create-local"]
@@ -1745,6 +1750,10 @@ def summary_lines(document: Mapping) -> list[str]:
         lines.append("A sync run would write nothing to either side.")
     else:
         lines.append(f"A sync run would create {counted(len(twins), 'issue')} on GitHub and {counted(len(arriving), 'issue')} locally.")
+    for where, created, said in (("github", twins, "on GitHub"), ("local", arriving, "locally")):
+        labels = document.get("create_with", {}).get(where)
+        if created and labels:
+            lines.append(f"Each issue created {said} gets the label{' ' + labels[0] if len(labels) == 1 else 's ' + syncconfig.listed(labels)}.")
     if relations:
         lines.append(f"It would change {counted(relations.count(True), 'relation')} on GitHub and {counted(relations.count(False), 'relation')} locally.")
     if posts or comments:

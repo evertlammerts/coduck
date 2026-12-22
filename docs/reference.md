@@ -2971,7 +2971,9 @@ The format of a sync config, which stays 1, holds three more keys:
 
 - `create_with`, under each side, `[product.github]`, `[product.coduck]`, `[product.files]`, `[project.github]`,
   `[project.coduck]` and `[project.files]`: a table with the one key `labels`, a list of at least one label, none
-  twice, the labels that every issue the sync creates on that side gets;
+  twice, the labels that every issue the sync creates on that side gets, as `create_with = { labels = ["Python"]
+  }` under `[product.github]` for every new twin. They are given at a create and nowhere else, and are out of the
+  merge of labels ([`coduck gh sync run`](#coduck-gh-sync-run));
 - `select`, under `[sync]`: on which side issues are selected for the sync, `"both"`, `"local"` or `"remote"`, the
   side of GitHub, and `"both"` where it is left out;
 - `create_parent_under`, an issue as `OWNER/NAME#N`, and `create_parent_in`, a repository as `OWNER/NAME`, under
@@ -2980,8 +2982,8 @@ The format of a sync config, which stays 1, holds three more keys:
   place of `project` and `parent`, and `create_in` can be left out beside them, which is then the repository in
   which the parent issue is created.
 
-This version reads and checks these keys, and nothing acts on them yet: `create_with` of a side gives no label to
-an issue that the sync creates; `select` selects issues on both sides, whatever it says; and a project sync that
+A sync run acts on `create_with`. The other two this version reads and checks, and nothing acts on them yet:
+`select` selects issues on both sides, whatever it says; and a project sync that
 names a parent issue to create creates none and has nothing on GitHub to sync with, so that `new` prints `None` as
 its side of GitHub and no issue on GitHub is in its sync set, while its plan creates a twin for each local issue in
 its sync set, in `create_in` or else in the repository in which the parent issue would be created, with nothing on
@@ -3386,6 +3388,18 @@ that ask GitHub nothing first:
   attribute to another value. In that check the built-in table of states, and the same string for a label, an
   assignee and a milestone, count as a part of the attribute value mapping of every sync config: what one leaves to
   them clashes with a row of the other that maps the value otherwise;
+- of this sync config and each other one of the same local issue store, not retired and not OLD, neither gives a
+  counterpart to a label that the other names under `create_with`, since such a label is out of the merge of
+  labels for every sync config of the store: no row of its `sync.value_mappings.labels` names the label on that
+  side, in any case, and no label of its `sync.filters` stands for it there, the label itself locally and on
+  GitHub the label that its rows write for it. The refusal names the other sync config, the label and its side:
+  `the sync config OTHER is of the same local issue store and maps a value differently: labels: "Python" on GitHub
+  is a label of create_with in one of the two, which no merge carries, and a row of sync.value_mappings.labels of
+  the other names it; two sync configs of one local issue store map every value alike`, with `"from-github"
+  locally` for a label of the local side and `the filter of both sides of the other names it` for the filter. The
+  labels of this sync config are judged before those of the other, those of GitHub before the local ones, and
+  the rows before the filter. Two sync configs that name the same label under `create_with` are taken, and so is
+  one whose filter of one side, or whose row on the other side, names the label;
 - gh reads the login it runs as. For a project sync with a GitHub Project that login has the scope `project`, where
   the answers of GitHub name its scopes, gh reads the GitHub Project, and GitHub says that the login may change it;
   for one with a parent issue, gh reads that issue, which is there, in the repository the sync config names and no
@@ -3425,7 +3439,10 @@ same way, the sync base of `blocked-by` and the failure of each blocker that Git
 comments of the same local issue store, it is given the update time at which a sync run of OLD last read the
 comments of each twin: only a sync run keeps such a time, so without it the plan of the registration and every
 plan before the first sync run of NAME would read the comments of every twin of its pairs. A sync config that
-takes the place of none reads them so until its first sync run.
+takes the place of none reads them so until its first sync run. Nothing is handed over for `create_with`: the sync
+base of labels is that of the local issue store, so a label that OLD carried to both sides stays on both and is
+synced no more once NAME names it, and one that NAME names no more, held in one half of the sync base, is carried
+nowhere until it changes.
 
 A sync config for CoDuck belongs to the state repository that is current when it is registered. A sync config for
 files reads and writes no state repository, whichever one is current, and none need exist.
@@ -3567,7 +3584,11 @@ issues, a request for each hundred at every look.
   and for the comments `post to GitHub` with the id of the message, `bring in` with the address of the comment,
   and `take the edit` with both;
 - `A sync run would create N issues on GitHub and M issues locally.`, or `A sync run would write nothing to either
-  side.`; where it holds a step of a relation between issues, of the parent of a pair or of what blocks one, `It
+  side.`; where it would create an issue on a side for which the sync config names labels under `create_with`,
+  `Each issue created on GitHub gets the label Python.`, or `Each issue created locally gets the labels
+  from-github and triage.`, a line for GitHub and then one for the local side, with `and` before the last of
+  several labels;
+  where it holds a step of a relation between issues, of the parent of a pair or of what blocks one, `It
   would change N relations on GitHub and M relations locally.`, each such step being one, so that a plan of such
   steps alone does not read as one that changes nothing; and where it holds a step of the comments, `It would
   post N messages to GitHub and bring in M comments.`;
@@ -3600,7 +3621,9 @@ a list with for each step its `step` (`found`, `renamed`, `drop`, `follow`, `cre
 `shown_too_many`; `not_issue_files`, each with `path`, `problem` and `github`; `open_items`, each with `kind`,
 `local`, `github`, `attribute` and `since`, as in the report of a sync run, with `since` null, for a failure
 that a sync run would make and none made yet also `answer`, its words, and for a failure of `blocked-by` also
-`blockers`, a list with `local` and `github` for each blocker whose failure stays; and `creates_left`.
+`blockers`, a list with `local` and `github` for each blocker whose failure stays; `creates_left`; and, only
+where the sync config names labels under `create_with`, `create_with`, with `github` and `local`, each the list
+of the labels of that side in the order of the file, as `{"github": ["Python"], "local": []}`.
 A text in `from` and `to` is `{"lines": N, "digest": SHA-256}`, and a set a sorted list. An issue status is its
 name, as `Todo`, as the lines print it, and not the id by which the sync knows it.
 
@@ -3646,7 +3669,19 @@ ends it. Each entry that finishes a step holds this sync run. Then it reads both
 
 Carrying a plan out, it sends one request at a time, with a second after each write to GitHub. It creates a twin
 in the repository the sync config creates in, open, and then writes its issue status by a request of its own; it
-writes a twin that exists where it is, by its number. Labels and assignees go as additions and removals, and a
+writes a twin that exists where it is, by its number. A twin is created with the labels that its local issue
+carries to GitHub and those that the sync config names under `create_with` of the side of GitHub, in the one
+request of its create, and a local issue, in CoDuck or as a file, is made with the labels that arrive and those
+of `create_with` of its side; both get them also where the sync config does not sync `labels`, and the first
+entry of the create in the sync log holds them. They are given at a create and nowhere else: a pair that the sync
+found gets none, and a create that an earlier sync run began is finished with what its request held. A label of
+`create_with` has no counterpart on the other side, for every sync config of the local issue store that is not
+retired: it is carried in neither direction, a label of that name on the other issue of a pair, in any case, is
+not carried either, it is removed from neither side and not put back where a person took it off, and it is no
+conflict, no open item and no line `stays local`, also in a pair with no sync base. The sync base of labels holds
+it in the half of its own side while its issue holds it, for a new pair from the transaction of its create, and
+`coduck gh sync diff` lists no difference for it. The sync asks no repository whether it has the label.
+Labels and assignees go as additions and removals, and a
 milestone by its number; a login that GitHub cannot assign and a milestone that the repository lacks are never sent
 (see "Assignees and milestone"). Before a write to a twin it reads the twin again by its number, with the tag of its
 last read, and merges the pair again where the twin changed; after a yes at a terminal it reads the twin of every
@@ -3894,7 +3929,10 @@ its values, and no value as `none`; a sync base whose two halves read differentl
 GitHub`, and a sync attribute that has no sync base says so. For a text the three lines hold the number of lines
 of each, and a line `merged` follows with the merge by lines of the two over the sync base, indented, with the
 marks of git where the two sides clash. Where nothing differs it prints `LOCAL and GITHUB: no sync attribute
-differs`. Without ATTRIBUTE it compares `parent` and `blocked-by` only where a sync run has read them from GitHub
+differs`. A label that a sync config of the local issue store, not retired, names under `create_with` has no
+counterpart, so two sets of labels that differ in such labels alone do not differ; with `labels` as ATTRIBUTE
+both sets are printed as they are.
+Without ATTRIBUTE it compares `parent` and `blocked-by` only where a sync run has read them from GitHub
 for the pair. Where a sync config syncs one of the two and none has, as before its first sync run, the command
 ends as ever, with 0, and its last line says so, in the words that ATTRIBUTE is refused with there: one line for
 the relations that the same sync configs sync, as `the GitHub sync holds no parent and no blocked-by of both

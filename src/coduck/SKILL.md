@@ -646,6 +646,13 @@ program, where that is installed, and the rest of CoDuck works without it.
   milestone that the repository lacks, stays local: the sync creates no milestone, and the sync run that first
   finds such a value names it once, in a line `stays local` of its report, with `-j` in `stays_local`, and in an
   entry `stays-local` that `coduck gh sync log NAME` prints.
+- A sync config can name labels that every issue the sync creates on a side gets: `create_with = { labels =
+  ["Python"] }` under that side, as `[product.github]` for every new twin. They are given at a create and nowhere
+  else, and a plan says so in a line after the count of its creates, as `Each issue created on GitHub gets the
+  label Python.` Such a label is out of the merge, for every sync config of the same local issue store: the sync
+  never carries it to the other side, never puts it back where it was taken off, and lists no difference for it.
+  So do not copy it to the other issue of a pair to make the two equal, and do not put it back on an issue that
+  the user took it off: taking it off is how the user takes a twin out of a filter by that label.
 - A sync config can be rooted in a project: a project sync pairs the issues on the board of one project with the
   issues in one GitHub Project, and keeps the two equal. Change such a board only as you would without the sync,
   with `coduck project add PROJECT issues ISSUE` and `coduck project remove PROJECT issues ISSUE`, and know that

@@ -623,7 +623,7 @@ def test_colour_and_weight_go_with_a_marker_or_a_word_and_stand_for_nothing_alon
 # Rule 926: nothing is drawn wider than 80 columns, and a narrower terminal gives its width.
 
 
-def test_on_a_narrower_terminal_the_rules_and_the_texts_take_its_width(capsys, monkeypatch):
+def test_on_a_narrower_terminal_the_rules_and_the_texts_take_its_width(monkeypatch):
     """On a terminal of 60 columns the rules are 58 wide, as they are 78 on one of 80, and a text is broken
     between words within 58: the line of the banner, a result, the text of a line of the summary, which stays
     under its first word, and the lines below the summary. The line of progress is cut where it would not fit

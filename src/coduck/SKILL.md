@@ -685,7 +685,9 @@ program, where that is installed, and the rest of CoDuck works without it.
   GitHub was seen to refuse a blocker of an issue that the blocker is itself blocked by, two issues that block
   each other, and to take a longer cycle: that is a failure of `blocked-by` for that one blocker, which `coduck
   gh sync status NAME` lists in a line of its own, with the blocker after `blocked-by`, by its local issue and its
-  twin, and with `-j` with GitHub's words as `answer`; it stays while the local issue is blocked by that blocker
+  twin, and with `-j` with GitHub's words as `answer`; a plan and the report of a sync run count the pair once and
+  name each such blocker under that count, with `-j` in `blockers` of the open item. The failure stays while the
+  local issue is blocked by that blocker
   and the twin is not, and the other blockers of the pair are synced as ever. Tell the user, who takes that
   blocker out of the local issue, or says `coduck gh sync retry ISSUE blocked-by` once the two block each other no
   more on GitHub. `coduck gh sync diff ISSUE blocked-by` prints the two sets and the sync base, once a sync run of

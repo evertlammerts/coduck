@@ -227,8 +227,9 @@ page file or fixtures file an entry of its own.
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
   a plan and a report are printed as (`plan_lines`, `report_lines`, and `summary_lines` for the last lines of a
   plan), the blocker or the parent that a failed step of a relation names (`named_beside`, `related_words`), the
-  open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`),
-  whether a report says that something is
+  open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`), and
+  as the documents of a plan and of a report hold them, that one with its blockers (`open_items_of`), with the
+  lines of one (`item_lines`), whether a report says that something is
   left (`left_over`), the lines of the file `STATUS` of the folder of open items (`status_lines`) and the four
   texts of a pair whose text is open (`text_sides`). It is pure as the two before it are, which it may import.
 - `src/coduck/syncdb.py`: what the GitHub sync keeps on a machine, in `gh-sync/` of the state folder (`home`),

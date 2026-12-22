@@ -597,17 +597,20 @@ def test_the_update_times_of_issues_are_asked_by_their_node_ids_a_hundred_in_a_r
 def test_an_id_that_names_no_issue_any_more_is_answered_as_none_beside_the_others(hub, github):
     """Rule 852: GitHub answers an id that it cannot resolve with null in its place and an error of the type
     NOT_FOUND beside the data of the others, for which gh ends with 1 and prints the answer all the same. Such an
-    id is none here, as is one that names a pull request, and the others are read: an issue that was transferred
-    keeps its node id and is named where it is now."""
+    id is none here, as is one that names a pull request, and the others are read. GitHub was seen to give an
+    issue that is transferred a new node id: the one it had is none, and the new one is named where the issue is
+    now."""
     hub.repo(OTHER)
     kept, deleted, moved, pull = hub.issue(REPO, "Keep the split"), hub.issue(REPO, "Told long ago"), hub.issue(REPO, "Keep the height"), hub.pull_request(REPO)
     ids = {address: hub.state_of(address)["node_id"] for address in (kept, deleted, moved, pull)}
     hub.delete(deleted)
     there = hub.transfer(moved, OTHER)
+    now = hub.state_of(there)["node_id"]
 
-    found = github.update_times([ids[deleted], ids[kept], "I_never", ids[moved], ids[pull]])
+    found = github.update_times([ids[deleted], ids[kept], "I_never", ids[moved], ids[pull], now])
 
-    assert found == {ids[deleted]: None, ids[kept]: (kept, hub.state_of(kept)["updated_at"]), "I_never": None, ids[moved]: (there, hub.state_of(there)["updated_at"]), ids[pull]: None}
+    assert now not in ids.values()
+    assert found == {ids[deleted]: None, ids[kept]: (kept, hub.state_of(kept)["updated_at"]), "I_never": None, ids[moved]: None, ids[pull]: None, now: (there, hub.state_of(there)["updated_at"])}
     assert [(one.op, one.status) for one in hub.requests()] == [("update-times", 200)]
 
 

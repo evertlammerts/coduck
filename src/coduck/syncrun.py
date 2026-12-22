@@ -1228,7 +1228,7 @@ def known_again(db: Db, locals_: Sequence[Local], remotes: dict[str, Remote]) ->
     only where a look reads its old address by its number, and one that no look reads so gets a second local
     issue. The two name one twin, which the sync reports as a twin that is named twice, once a look reads the old
     address by its number, as when the first local issue comes into a sync set, and not before. The stand-in for
-    GitHub keeps the node id."""
+    GitHub gives a new node id as well."""
     named = {local.twin for local in locals_ if local.twin is not None}
     unnamed = {remote.node_id: address for address, remote in remotes.items() if address not in named and remote.node_id}
     for twin in sorted(named - set(remotes)) if unnamed else ():

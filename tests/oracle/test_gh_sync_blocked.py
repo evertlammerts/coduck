@@ -363,6 +363,37 @@ def test_the_stand_in_takes_a_blocker_that_closes_a_cycle_of_three_issues(sync):
     assert (back.value.status, back.value.answer) == (422, CYCLE)
 
 
+def test_the_stand_in_answers_the_list_of_issues_anew_after_a_blocker_of_one_of_them_changed(sync):
+    """Rule 915: adding and removing a blocker move the update time of neither issue, and GitHub was seen to
+    answer the list of the issues of a repository anew after it all the same, and not as not modified: each entry
+    of that list holds a count of the issues that block its issue and of those it blocks. The stand-in holds
+    those two counts, so the tag of that list moves with a blocker that is added and with one that is removed,
+    and a list with nothing changed is answered as not modified."""
+    sync.github.repo(WORK)
+    a, b = (sync.github.issue(WORK, title) for title in ("The list", "The rows"))
+    github = syncgithub.GitHub()
+    times = [sync.github.state_of(one)["updated_at"] for one in (a, b)]
+
+    def counts() -> list[dict]:
+        listed = coduck_gh.api("GET", f"repos/{WORK}/issues?state=all&per_page=100&sort=updated&direction=asc").body
+        assert isinstance(listed, list)
+        return [one["issue_dependencies_summary"] for one in listed]
+
+    first = github.changed(WORK, None, None)
+    same = github.changed(WORK, None, first.etag)
+    github.add_blocker(node(sync, a), node(sync, b))
+    blocked = github.changed(WORK, None, first.etag)
+    held = counts()
+    again = github.changed(WORK, None, blocked.etag)
+    sync.github.unblock(a, b)
+    freed = github.changed(WORK, None, blocked.etag)
+
+    assert [(one.same, len(one.issues)) for one in (first, same, blocked, again, freed)] == [(False, 2), (True, 0), (False, 2), (True, 0), (False, 2)]
+    assert (held, counts()) == ([{"blocked_by": 1, "blocking": 0}, {"blocked_by": 0, "blocking": 1}], [{"blocked_by": 0, "blocking": 0}] * 2)
+    assert (len({first.etag, blocked.etag}), freed.etag) == (2, first.etag)
+    assert [sync.github.state_of(one)["updated_at"] for one in (a, b)] == times and sync.github.unsent() == []
+
+
 def answering(changed) -> syncgithub.GitHub:
     """A side of GitHub that reads each answer to an operation of GraphQL as `changed` gives it, from the body of
     the request and the body of the answer."""

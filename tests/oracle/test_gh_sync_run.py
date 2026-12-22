@@ -1267,6 +1267,11 @@ def moving_at_the_status(sync: gs.Sync, monkeypatch: pytest.MonkeyPatch, twin: s
     return places
 
 
+# What the two tests of an issue status written to a twin that moved are expected to fail for.
+NO_NODE_ID = "GitHub gives an issue that is transferred a new node id, so an issue status that is written by the node id which the sync run read does not reach the twin where it moved to"
+
+
+@pytest.mark.xfail(reason=NO_NODE_ID)
 def test_an_issue_status_that_reaches_a_twin_which_moved_is_done_and_the_twin_is_followed(sync, isolated, tmp_path, monkeypatch, capsys):
     """An issue status is written by the node id of the issue, which GitHub takes wherever the issue is. Here the
     twin is transferred after the sync run read it again and before it writes the issue status: GitHub writes it at
@@ -1298,6 +1303,7 @@ def test_an_issue_status_that_reaches_a_twin_which_moved_is_done_and_the_twin_is
     assert (later["pushed"], later["pulled"], later["moved"], writes(sync.github, before)) == ([], [], [], [])
 
 
+@pytest.mark.xfail(reason=NO_NODE_ID)
 def test_an_issue_status_whose_twin_moved_out_of_reach_has_failed_and_no_failure_stays(sync, isolated, tmp_path, monkeypatch, capsys):
     """Where the twin moved as its issue status was written and cannot be read at its new place, here since it was
     deleted there, nobody knows whether it holds the issue status: GitHub answers the read back by the number with
@@ -2054,13 +2060,14 @@ def test_a_sync_config_that_replaces_one_with_a_later_since_plans_the_issue_from
     assert (plan.sets.gh, [(step.step, step.github) for step in plan.steps]) == ({early, new}, [("create-local", early), ("create-local", new)])
 
 
-def test_a_twin_that_was_transferred_into_the_repository_is_known_again_from_the_database(sync, isolated, tmp_path, monkeypatch):
+def test_a_twin_that_was_transferred_into_the_repository_is_followed_once_a_look_reads_the_address_it_left(sync, isolated, tmp_path, monkeypatch):
     """Rules 826 and 852: a twin of another repository was transferred into the repository of the sync config
     while its local issue was in no sync set, as one in inbox is, and it passes no filter there, so no plan followed
-    it: the database holds it under the address it has now, and the twin field names the address it left. That
-    issue is the twin that the local issue names, so a look takes it from the database, by the node id that the
-    database keeps for the address of the field. Once the local issue is in the sync set, the plan follows the
-    twin with no request for the address it left, which GitHub may not answer any more."""
+    it: the database holds it under the address it has now, and the twin field names the address it left. GitHub
+    was seen to give an issue that is transferred a new node id, so the look does not know that issue as the twin
+    by the node id that the database keeps for the address of the field. Once the local issue is in the sync
+    set, the look reads the address that its field names by its number, which GitHub answers with the issue where
+    it is now, and the plan follows the twin."""
     sync.github.repo(REPO)
     sync.github.repo(OTHER)
     far = sync.github.issue(OTHER, "Fold accents", status="Todo")
@@ -2078,7 +2085,7 @@ def test_a_twin_that_was_transferred_into_the_repository_is_known_again_from_the
 
     sent = sync.github.requests()[before:]
     assert (text_of(store, "1-fold-accents"), sorted(syncrun.last_read(syncdb.Db()))) == (issue("Fold accents", twin=far), sorted([far, moved]))
-    assert (looked(sent), [one.op for one in sent if one.address == far]) == ([("issues", None)], [])
+    assert (looked(sent), [one.op for one in sent if one.address == far]) == ([("issues", None), ("issue", far)], ["issue"])
     assert (plan.sets.gh, plan.sets.paired) == (set(), {"1-fold-accents": far})
     assert [(step.step, step.local, step.github, step.after) for step in plan.steps] == [("follow", "1-fold-accents", far, moved)]
 

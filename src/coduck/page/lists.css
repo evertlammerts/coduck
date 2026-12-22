@@ -690,15 +690,24 @@
     display: inline-flex;
   }
 
-  .ck-line-where:has(> .pchip) > .ck-product {
-    min-width: 0;
-    padding: 0 5px;
+  /* A line of 480px with two marks and a time in words has room for no more than the icon of a chip, a letter and
+     the ellipsis: here the words of a chip give way that far, the project's before the product's and whether the
+     builder marked the chip cut or not, so that the short forms beside it show whole. */
+  .ck-line-where > .pchip,
+  .ck-line-where > .pchip.cut {
+    flex: 0 1000000000000 auto;
+    min-width: calc(3ch + 37px);
   }
 
-  /* The project gives way further than in a wide list, down to six letters: a row of 480px with two marks has no
-     room for twelve, and the short forms beside it must show whole. */
-  .ck-line-where > .pchip.cut {
-    min-width: calc(7.5ch + 37px);
+  .ck-line-where > .ck-product.cut {
+    min-width: calc(3ch + 28px);
+  }
+
+  /* The icon has no shorter form: where the line is too short even so, the end of the box is clipped. */
+  .ck-line-where:has(> .pchip) > .ck-product {
+    flex: none;
+    min-width: 0;
+    padding: 0 5px;
   }
 
   .ck-line-when {

@@ -6,6 +6,7 @@ of one line takes at most a second line; what a narrow list cuts or leaves out s
 what its rows say under 860 px. A width is set on the box of the list by a style rule, which a redraw keeps, in a
 window that stays wide. Driven through the page's data-cd hooks."""
 
+import re
 from collections.abc import Sequence
 
 import pytest
@@ -227,6 +228,8 @@ ISSUE_FILES = PRODUCTS | {
     f"issues/{FULL}.md": sf.issue(FULL_TITLE, state="in progress", labels=LONG_LABELS, children=[MISSING]),
 }
 MARKS = [cd("waiting-mark"), cd("problems-mark")]
+# The words of the chip of a project, which a short line cuts.
+PROJECT_WORDS = f"{cd('project-ref')} {cd('chip-title')}"
 
 
 def waiting(coduck, note, tmp_path, name: str, count: int) -> None:
@@ -264,7 +267,8 @@ def says_every_mark(full: Locator, width: int, what: str) -> None:
         count, pill = one(full, cd("label-count")), one(full, cd("product-pill"))
         assert count["text"] == "10" and hidden(full, cd("label-count")) == [0], f"the number of the labels of {what} is clipped at {width}"
         assert 20 <= pill["width"] <= 24 and hidden(full, cd("product-pill")) == [0], f"the icon of the product of {what} is squeezed at {width}: {pill}"
-        assert hidden(full, cd("project-ref")) == [0] and one(full, cd("project-ref"))["width"] >= 80, f"the project of {what} is clipped at {width}"
+        words = first_letters(full, PROJECT_WORDS, 1)
+        assert hidden(full, cd("project-ref")) == [0] and words["room"] >= words["letters"], f"the project of {what} is clipped at {width}, or keeps no letter: {words}"
         return
     assert (waits["text"], problem["text"]) == ("2 threads waiting", "1 problem")
     labels = boxes(full, cd("label"))[0]
@@ -407,6 +411,81 @@ def test_a_chip_that_gives_way_keeps_eight_letters_of_a_product_and_twelve_of_a_
         assert found["cut"], f"the {what} of the row with every part is whole at {STEP}, so the row does not test its least"
         assert found["room"] >= found["letters"], f"the {what} has room for {found['room']} px of its title, less than its first {count} letters take: {found}"
     assert PRODUCT_TITLE in one(full, cd("product-pill"))["tip"] and PROJECT_TITLE in one(full, cd("project-ref"))["tip"]
+
+
+# The rows that leave the parts of a narrow line the least room, beside the widest words of a time: the row with every
+# part; one like it in a project whose title is twelve letters, which the builder does not mark as cut; and one with
+# a product alone and twelve problems, twelve children that no file holds.
+TWELVE = "3-release-work"
+TWELVE_TITLE = "Release work"
+IN_TWELVE = "285-every-part-in-a-project-of-twelve-letters"
+ALONE = "286-a-product-alone-and-twelve-problems"
+NEVER = [f"{900 + n}-never-written" for n in range(12)]
+TIGHT_FILES = ISSUE_FILES | {
+    f"projects/{TWELVE}.md": sf.project(TWELVE_TITLE, issues=[IN_TWELVE]),
+    f"issues/{IN_TWELVE}.md": sf.issue("Every part a row can hold at once stands in a project of twelve letters", state="in progress", labels=LONG_LABELS, children=[MISSING]),
+    f"issues/{ALONE}.md": sf.issue("A product alone stands before ten labels, two threads that wait and twelve problems", state="in progress", labels=LONG_LABELS, children=NEVER),
+}
+TIGHT = ((FULL, "the row with every part"), (IN_TWELVE, "the row in a project of twelve letters"), (ALONE, "the row with a product alone"))
+# The page's clock is 23 minutes ahead, so that what was written a moment ago reads "23 minutes ago": no words of a
+# time are wider than two digits and "minutes ago".
+LATER = "(() => { const real = Date.now; Date.now = () => real() + 23 * 60000; })();"
+
+
+def tight_page(coduck, note, server, isolated, tab, tmp_path) -> list[Locator]:
+    """Issues on a page whose clock is 23 minutes ahead, with the three rows that leave their parts the least room,
+    each with two threads that wait."""
+    tab.add_init_script(LATER)
+    sf.seed(isolated, TIGHT_FILES)
+    for name, _ in TIGHT:
+        waiting(coduck, note, tmp_path, name, 2)
+    tab.set_viewport_size(WINDOW)
+    tab.goto(server.url("/issues"))
+    rows = [tab.locator(cd("issue-row", name=name)) for name, _ in TIGHT]
+    for row in rows:
+        expect(row.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
+        expect(row.locator(cd("when"))).to_have_text(re.compile(r"^\d\d minutes ago$"))
+    return rows
+
+
+@pytest.mark.parametrize("width", NARROW)
+def test_beside_the_widest_time_a_narrow_row_of_issues_cuts_the_words_of_a_chip_and_nothing_else(coduck, note, server, isolated, tab, tmp_path, width):
+    full, in_twelve, alone = tight_page(coduck, note, server, isolated, tab, tmp_path)
+
+    sized(tab, ".ck-sec-card", width)
+
+    for row, (_, what) in zip((full, in_twelve, alone), TIGHT, strict=True):
+        keeps_its_title(issue_line(row), width, 64, what)
+    says_every_mark(full, width, TIGHT[0][1])
+    says_every_mark(in_twelve, width, TIGHT[1][1])
+    assert TWELVE_TITLE in one(in_twelve, cd("project-ref"))["tip"]
+    pill, count = one(alone, cd("product-pill")), one(alone, cd("label-count"))
+    assert hidden(alone, cd("product-pill")) == [0] and PRODUCT_TITLE in pill["tip"], f"the product of {TIGHT[2][1]} is clipped at {width}: {pill}"
+    assert count["text"] == "10" and hidden(alone, cd("label-count")) == [0], f"the number of the labels of {TIGHT[2][1]} is clipped at {width}"
+    assert [one(alone, mark)["text"] for mark in MARKS] == ["2", "12"] and [hidden(alone, mark) for mark in MARKS] == [[0], [0]]
+    if width == 480:
+        assert one(in_twelve, PROJECT_WORDS)["cut"], "a project of twelve letters is whole at 480, so the row does not test that it gives way"
+        eight = first_letters(alone, ".ck-product-t", 8)
+        assert eight["room"] < eight["letters"], f"the product alone keeps eight letters at 480, so the row does not test that it gives way further: {eight}"
+        one_letter = first_letters(alone, ".ck-product-t", 1)
+        assert one_letter["room"] >= one_letter["letters"], f"the product alone keeps no letter at 480: {one_letter}"
+
+
+def test_at_its_least_a_chip_of_a_narrow_row_keeps_its_icon_a_letter_and_the_ellipsis(coduck, note, server, isolated, tab, tmp_path):
+    full, _, alone = tight_page(coduck, note, server, isolated, tab, tmp_path)
+
+    # Narrower than the 480 px from which a row keeps its rule: the line has no room for the chips, so each stands at
+    # its least, and what does not fit is clipped at the end of the box of the parts.
+    sized(tab, ".ck-sec-card", 430)
+
+    for row, selector, what in ((full, PROJECT_WORDS, "project"), (alone, ".ck-product-t", "product")):
+        least, more = first_letters(row, selector, 1), first_letters(row, selector, 3)
+        assert more["room"] < more["letters"], f"the {what} keeps three letters at 430, so it does not stand at its least: {more}"
+        assert least["room"] >= least["letters"], f"at its least the {what} has room for {least['room']} px of its title, less than its first letter and the ellipsis take: {least}"
+    pill = one(full, cd("product-pill"))
+    assert 20 <= pill["width"] <= 24, f"the icon of the product is squeezed where the line is too short for the parts: {pill}"
+    for row in (full, alone):
+        assert [hidden(row, mark) for mark in MARKS] == [[0], [0]], "a mark is cut where the line is too short for the parts"
 
 
 # ==== Home

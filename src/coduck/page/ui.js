@@ -197,7 +197,7 @@ const chip = {
   // that leads to no product, which a row shows as no product and only the page of the thing itself, with o.full,
   // by its name. Inside another link, o.link false makes it a span the dispatcher opens. o.cut gives the title a span
   // of its own, for the stylesheet of a row to cut with an ellipsis or to leave out, and marks the chip cut where the
-  // title is longer than the eight letters that the stylesheet keeps of a cut chip, before its ellipsis.
+  // title is longer than the eight letters that a wide list keeps of a cut chip, before its ellipsis.
   product(p, o) {
     const opts = o || {};
     if (!p || (p.title == null && !opts.full)) return `<span class="nochip" title="${p ? `product names ${esc(p.name)}, which is the name of no product` : "It names no product CoDuck can read"}">no product</span>`;
@@ -210,9 +210,9 @@ const chip = {
   },
   // p is {name, title}; a title of null is a name that leads to no project. o.cut gives the title a span of its own,
   // whole or with o.max at most that many letters, which the stylesheet of its place cuts with an ellipsis, and marks
-  // the chip cut where the title is longer than the twelve letters that the stylesheet keeps of a cut chip, before
-  // its ellipsis; o.title is its tooltip; o.of names the issue whose board the chip shows, so that two chips of one
-  // project beside two issues are told apart.
+  // the chip cut where the title is longer than the twelve letters that a wide list keeps of a cut chip, before its
+  // ellipsis: a narrow list cuts that span in every chip of a row, marked or not; o.title is its tooltip; o.of names
+  // the issue whose board the chip shows, so that two chips of one project beside two issues are told apart.
   project(p, o) {
     const opts = o || {};
     if (p.title == null) return `<span class="nochip ck-bad" data-cd="project-ref" data-name="${esc(p.name)}">${esc(p.name)}: no such project</span>`;

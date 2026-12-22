@@ -27,6 +27,7 @@ import test_gh_sync_children as ch
 import test_gh_sync_comments as tc
 import test_gh_sync_new as tn
 import test_gh_sync_parent as tp
+import test_gh_sync_project as tj
 
 import ghfixtures as gh
 import ghsyncfixtures as gs
@@ -250,6 +251,27 @@ def test_the_filters_of_the_side_that_selects_nothing_say_which_pairs_stay():
     assert found_sets(local) == ({G, H, J, f"{WORK}#44"}, set(), {A: G, B: H, C: J, D: f"{WORK}#44"}, (), (), ())
 
 
+def test_what_the_filters_do_not_pass_is_not_counted_and_the_filter_of_both_sides_narrows_the_pairs():
+    """The issues that are not selected are among those that the filters pass. With `github` a local issue without
+    a twin that the local filter does not pass, or the filter of both sides, is not counted, and with `local`
+    neither is an issue on GitHub that no local issue names and that the GitHub filter does not pass, or the filter
+    of both sides, which reads an issue on GitHub by the attribute value mapping of its repository. The filter of
+    both sides narrows both sync sets under every value, so a pair of which neither issue passes it is merged no
+    more, while the filter of the side that selects nothing leaves a pair whose other issue is in its sync set."""
+    started, further = Filter(state=("in progress",)), f"{WORK}#44"
+    locals = [pc.local(A, state="in progress"), pc.local(B), pc.local(C, G, state="in progress"), pc.local(D, H)]
+    remotes = [pc.remote(G, state="In progress"), pc.remote(H), pc.remote(J, state="In progress"), pc.remote(further)]
+    cached = [pc.based(locals[2], remotes[0]), pc.based(locals[3], remotes[1])]
+
+    def found(select: str, **filters: Filter) -> tuple:
+        return found_sets(plan_of(pc.coduck_config(select=select, **filters), locals, remotes, cached))
+
+    assert found("github", local=started) == ({G, H, J, further}, {C}, {C: G, D: H}, (), (J, further), (A,))
+    assert found("github", both=started) == ({G, J}, {C}, {C: G}, (), (J,), (A,))
+    assert found("local", github=Filter(state=("In progress",))) == ({G}, {A, B, C, D}, {C: G, D: H}, (A, B), (), (J,))
+    assert found("local", both=started) == ({G}, {A, C}, {C: G}, (A,), (), (J,))
+
+
 def test_a_plan_counts_the_issues_that_stay_unpaired_in_a_line_of_its_own():
     """A plan counts the issues that are not selected in a line of its own, after the line of the creates and
     before the line of the relations: the local issues that stay without a twin, or the issues on GitHub that stay
@@ -294,21 +316,32 @@ def test_a_plan_counts_the_issues_that_stay_unpaired_in_a_line_of_its_own():
     assert syncplan.summary_lines(related)[1:] == [WITHOUT_A_TWIN.format("2 local issues stay"), "It would change 1 relation on GitHub and 0 relations locally."]
 
 
-def test_in_a_project_sync_select_holds_for_the_issues_without_a_counterpart_alone():
-    """In a project sync the two sync sets are the board and the sub-issues of the parent issue, and `select` holds
-    for them as for a product sync. With `github` an issue that was put onto the board and has no twin stays there
-    and gets none, and one that has a twin is a pair, whose twin is linked under the parent issue. With `local` a
-    sub-issue that no local issue names stays as it is, and the twin of a local issue brings that issue onto the
-    board. The other side gets its counterparts as ever."""
-    on_board, with_twin, beside = tp.on_board(A), tp.on_board(B, H), pc.local(C, J)
-    remotes = [pc.remote(H), tp.sub_issue(J), tp.sub_issue(G)]
-    cached = [tp.pair(with_twin, remotes[0], None), tp.pair(beside, remotes[1], None)]
+# What a project sync is rooted in on GitHub, each with the sync config of such a World made by hand, an issue on
+# its board, an issue on GitHub that is in the project there, the pair of the two as the pairs cache holds it, and
+# the names of the project on the two sides.
+ROOTED = {
+    "a parent issue": (tp.parent_sync, tp.on_board, tp.sub_issue, tp.pair, tp.BOARD, tp.P),
+    "a GitHub Project": (tj.project_sync, tj.on_board, tj.item, tj.pair, tj.BOARD, tj.GITHUB_PROJECT),
+}
 
-    github, local = (plan_of(tp.parent_sync(select=select), [on_board, with_twin, beside], remotes, cached) for select in ("github", "local"))
 
-    linked, put = step("put-in", B, H, "projects", False, True, tp.P), step("put-in", C, J, "projects", False, True, tp.BOARD)
-    assert shown(github.steps) == [step("create-local", github=G, where=pc.PRODUCT), linked, put]
-    assert shown(local.steps) == [step("create-github", A, where=pc.REPO), linked, put]
+@pytest.mark.parametrize(("config", "standing", "member", "pair", "board", "there"), list(ROOTED.values()), ids=list(ROOTED))
+def test_in_a_project_sync_select_holds_for_the_issues_without_a_counterpart_alone(config, standing, member, pair, board, there):
+    """In a project sync the two sync sets are the board and the sub-issues of the parent issue, or the items of the
+    GitHub Project, and `select` holds for them as for a product sync. With `github` an issue that was put onto the
+    board and has no twin stays there and gets none, and one that has a twin is a pair, whose twin is linked under
+    the parent issue, or put into the GitHub Project. With `local` a sub-issue, or an item, that no local issue
+    names stays as it is, and the twin of a local issue brings that issue onto the board. The other side gets its
+    counterparts as ever."""
+    on_board, with_twin, beside = standing(A), standing(B, H), pc.local(C, J)
+    remotes = [pc.remote(H), member(J), member(G)]
+    cached = [pair(with_twin, remotes[0], None), pair(beside, remotes[1], None)]
+
+    github, local = (plan_of(config(select=select), [on_board, with_twin, beside], remotes, cached) for select in ("github", "local"))
+
+    taken_in, put = step("put-in", B, H, "projects", False, True, there), step("put-in", C, J, "projects", False, True, board)
+    assert shown(github.steps) == [step("create-local", github=G, where=pc.PRODUCT), taken_in, put]
+    assert shown(local.steps) == [step("create-github", A, where=pc.REPO), taken_in, put]
     assert (github.sets.unselected, local.sets.unselected, github.sets.paired, local.sets.paired) == ((A,), (G,), {B: H, C: J}, {B: H, C: J})
 
 

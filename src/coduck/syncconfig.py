@@ -9,8 +9,10 @@ value differently (`clash`), the key of a local issue store, and the paths of a 
 of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
 between issues that a sync config can turn on under `sync.relations` (rules 900 and 913), each without the other:
 `children` gives each pair one more sync attribute, `PART_OF`, and `blocked-by` one, `BLOCKED_BY`, neither of which
-a `fields` names. Rules 938 to 940: the format holds three keys that no module acts on yet, and stays 1:
-`create_with` of a side, the labels that every issue the sync creates there gets (`Config.create_with`); `select`
+a `fields` names. Rules 938 to 940: the format holds three more keys and stays 1. One a sync run acts on:
+`create_with` of a side, the labels that every issue the sync creates there gets and that no merge carries
+(`Config.create_with`), with what two sync configs of one store may not say of such a label (`label_clash`). Two
+no module acts on yet: `select`
 under `[sync]`, on which side issues are selected for the sync (`SELECTS`, `Config.select`); and a parent issue that
 a project sync creates, which `create_parent_under`, `create_parent_in` or both name on its side of GitHub
 (`PARENT_TO_CREATE`, `Config.create_parent_under`, `Config.create_parent_in`, `Config.pairs_with_issue`). `folded` is
@@ -112,15 +114,17 @@ class Config:
     filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rules
     900 and 913), none where the sync config names none.
 
-    Three things are the format alone, which no module reads yet. `create_with` (rule 938) holds, for each side,
+    `create_with` (rule 938) holds, for each side,
     `github` and `local`, the labels that every issue the sync creates on that side gets, in the order of the file:
     a new twin those of `github`, a new local issue or a new file those of `local`, and none for a side that names
     no `create_with`. `checked` has made sure that each is one line that an issue holds as written, that it stands
     in its list once in every case, that no row of `rows["labels"]` names it on that side, and that no value of the
     filter of both sides stands for it on that side: the value itself locally, and on GitHub what `counterpart`
-    gives for the value. So a reader can take such a label as one with no counterpart on the other side. The
+    gives for the value. So a sync run takes such a label as one with no counterpart on the other side, out of the
+    merge of labels, and it is so for every sync config of the local issue store (`label_clash`). The
     filter of both sides can still hold a value that is spelled as a label of `create_with` of the side of GitHub,
     where a row carries that value to another label there, and the filter of a side can name any of them.
+    Two things are the format alone, which no module reads yet.
     `select` (rule 939) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
     sync config that names none has, `local`, or `remote`, the side of GitHub. For a project sync that creates its
     parent issue (rule 940), `create_parent_in` is the repository in which that issue is created, the one the sync
@@ -723,6 +727,32 @@ def clash(new: Config, other: Config) -> str | None:
                 if len({None if one is None else folded(attribute, one) for one in found}) > 1:
                     mapped = ["no value" if one is None else shown(one) for one in found]
                     return f"{attribute}: {written.format(shown(value), mapped[0])}, and to {mapped[1]} in the other sync config"
+    return None
+
+
+def label_clash(new: Config, other: Config) -> str | None:
+    """Rule 938: the words of the first label that one of two sync configs of one local issue store names under
+    `create_with` and that the other gives a counterpart, None where there is none. Such a label is out of the
+    merge of labels on its side for every sync config of the store, since they share the pairs and the sync base, so
+    the two are at odds where the other says otherwise, as one sync config is with itself
+    (`labels_of_create_with`): a row of its labels names the label on that side, in any case, or a value of its
+    filter of both sides stands for the label there, the value itself locally and on GitHub what its rows write for
+    the value (`counterpart`). The labels of the new sync config are judged first, the side of GitHub before the
+    local one, each label by the rows and then by the filter, and the words are the same whichever of the two names
+    the label. A row that names it on the other side, the filter of one side and a second `create_with` that names
+    it are no such thing."""
+    for naming, carrying in ((new, other), (other, new)):
+        mapping = carrying.rows.get("labels", ())
+        both = () if carrying.both.labels is None else carrying.both.labels.values
+        for where, said in (("github", "on GitHub"), ("local", "locally")):
+            for label in naming.create_with[where]:
+                held = folded("labels", label)
+                words = f"labels: {shown(label)} {said} is a label of create_with in one of the two, which no merge carries, and"
+                if any(held == folded("labels", name) for row in mapping for name in getattr(row, where)):
+                    return f"{words} a row of sync.value_mappings.labels of the other names it"
+                written = (counterpart(mapping, "labels", "local", value) if where == "github" else value for value in both)
+                if any(one is not None and held == folded("labels", one) for one in written):
+                    return f"{words} the filter of both sides of the other names it"
     return None
 
 

@@ -446,7 +446,9 @@ def registration(name: str, raw: bytes, replaces: str | None, making: Collection
     NAME from the bytes of its file, in the place of the sync config that replaces names. It writes nothing
     anywhere. The checks that ask GitHub nothing come first: the name, the file as syncconfig reads it, no sync
     config of the name, the sync config it replaces, the local side, and no other sync config of the same local
-    issue store that maps a value differently. Then gh reads the repository and the one twins are created in, each
+    issue store that maps a value differently, or that gives a counterpart to a label which one of the two names
+    under create_with (rule 938, `syncconfig.label_clash`). Then gh reads the repository and the one twins are
+    created in, each
     with a login that may write issues there, and the issue statuses that the GitHub filter and the rows name, which
     for a project sync are those of the repository it creates twins in. The login gh runs as is read first of
     these, since the reviewer's name stands for it where a sync config for CoDuck names no other: no other sync
@@ -495,6 +497,7 @@ def registration(name: str, raw: bytes, replaces: str | None, making: Collection
     others = {other["name"]: db.config(other["name"])[1] for other in rows.values() if other["retired"] is None and other["store_key"] == key and other["name"] != replaces}
     with about("values"):
         alike(others, lambda other: syncconfig.clash(config, other))
+        alike(others, lambda other: syncconfig.label_clash(config, other))
     github = syncgithub.GitHub(syncgithub.Remembered() if call is None else call)
     with about("login"):
         login = answered("the login of gh", github.login)
@@ -654,11 +657,59 @@ def last_read(db: syncdb.Db) -> dict[str, Remote]:
     return found
 
 
-def maps_of(config: Config, statuses: Sequence[Status] | None, ids: Mapping[str, str] | None, me: tuple[str, str] | None) -> dict[str, ValueMap]:
+def labels_of(configs: Iterable[Config]) -> dict[str, tuple[str, ...]]:
+    """Rule 938: the labels that the sync configs given name under create_with, by the side that holds them,
+    `github` and `local`: each once in any case (rule 810), in the spelling of the first sync config that names
+    it."""
+    found: dict[str, dict[str, str]] = {"github": {}, "local": {}}
+    for config in configs:
+        for where, labels in config.create_with.items():
+            for label in labels:
+                found[where].setdefault(syncconfig.folded("labels", label), label)
+    return {where: tuple(held.values()) for where, held in found.items()}
+
+
+def out_of_merge(db: syncdb.Db, store_key: str, config: Config) -> dict[str, tuple[str, ...]]:
+    """Rule 938: the labels that are out of the merge of labels for every sync config of a local issue store, by
+    the side that holds them (`labels_of`): those that the sync config given names under create_with, which may not
+    be registered yet, and those that each sync config of the store names there. The sync configs of a store merge
+    the same pairs by one sync base (rule 626), so a label that one of them gives to what it creates and that
+    another carried would reach the other side or not by which of the two ran first. A sync config that is retired
+    gives none, nor does one whose file cannot be read as it was registered: no sync run is made for either, so
+    neither creates an issue."""
+    found = [config]
+    for row in db.configs():
+        if row["store_key"] == store_key and row["retired"] is None:
+            try:
+                found.append(db.config(row["name"])[1])
+            except common.Refused:
+                continue
+    return labels_of(found)
+
+
+def without_counterparts(vmap: ValueMap, labels: Mapping[str, Sequence[str]]) -> ValueMap:
+    """Rule 938: the attribute value mapping of labels in which each label given for a side, `github` or `local`,
+    has no counterpart on the other: a row of that label alone, with nothing on the other side, stands before every
+    other row, as `without` makes one for an assignee that GitHub cannot take. A label of that name is then written
+    to neither side, removed from neither and no difference between the two issues of a pair, in any case of its
+    letters (rules 637, 638 and 641), also where both issues hold it."""
+    alone = (*(Row((), (label,)) for label in labels["github"]), *(Row((label,), ()) for label in labels["local"]))
+    return replace(vmap, rows=(*alone, *vmap.rows)) if alone else vmap
+
+
+def maps_of(config: Config, statuses: Sequence[Status] | None, ids: Mapping[str, str] | None, me: tuple[str, str] | None, out: Mapping[str, Sequence[str]] | None = None) -> dict[str, ValueMap]:
     """The attribute value mappings of a sync config for the issues of one repository, by sync attribute, of those
     it syncs: with the issue statuses of that repository, the ids its status names were bound to, and for CoDuck the
-    reviewer's name with the login it stands for."""
-    return {attribute: syncvalues.value_map(attribute, config.rows.get(attribute, ()), statuses=statuses, registered=ids, me=me) for attribute in syncconfig.MAPPED if attribute in config.fields}
+    reviewer's name with the login it stands for. Rule 938: `out` holds the labels that are out of the merge of
+    labels, by side, which have no counterpart in the mapping of labels (`without_counterparts`). What merges a
+    pair gives those of every sync config of the local issue store (`out_of_merge`). With none given, those of the
+    sync config itself are out, which is enough where a mapping reads the filter of both sides alone, as for the
+    lists of a look and the sets of coduck gh sync list: no sync config is registered whose filter of both sides
+    names such a label of its store (`syncconfig.label_clash`), so the two mappings answer the same there."""
+    found = {attribute: syncvalues.value_map(attribute, config.rows.get(attribute, ()), statuses=statuses, registered=ids, me=me) for attribute in syncconfig.MAPPED if attribute in config.fields}
+    if "labels" in found:
+        found["labels"] = without_counterparts(found["labels"], config.create_with if out is None else out)
+    return found
 
 
 def as_github_holds(config: Config, statuses: Sequence[Status] | None, ids: Mapping[str, str] | None) -> Config:
@@ -952,9 +1003,20 @@ class Sides:
     # Rule 904: the issues on GitHub that the sync run that goes linked or unlinked for the parent of a pair, by
     # their addresses, each with the address of the parent it has after, None for none.
     placed: dict[str, str | None] = field(default_factory=dict)
+    # Rule 938: the labels that are out of the merge of labels for the local issue store, by side, as the command
+    # read them of the registered sync configs; None before it did.
+    unmerged: Mapping[str, tuple[str, ...]] | None = None
 
     def __post_init__(self) -> None:
         self.checks = Checks(self.db, self.name, self.afresh)
+
+    def out_of_merge(self) -> Mapping[str, tuple[str, ...]]:
+        """Rule 938: the labels that are out of the merge of labels for every sync config of the local issue store,
+        by side (`out_of_merge`), read once for the command, so that each look and each merge of one sync run goes
+        by the same labels."""
+        if self.unmerged is None:
+            self.unmerged = out_of_merge(self.db, self.store.key, self.config)
+        return self.unmerged
 
     def link(self, address: str, inside: bool) -> None:
         """Rule 875: keeps that the sync run that goes put the issue into the project on GitHub, or took it out:
@@ -991,9 +1053,10 @@ class Sides:
         repository, and until a sync run has bound them it maps by the list as it is. Rule 780: the reviewer's name
         stands for a login. Rule 781: a local assignee that GitHub cannot assign in the repository has no counterpart
         there. Rule 782: which local milestones the repository lacks is asked here as well, and a milestone keeps its
-        counterpart."""
+        counterpart. Rule 938: a label that a sync config of the local issue store names under create_with has no
+        counterpart on the other side."""
         if repo not in self.found:
-            found = maps_of(self.config, self.statuses(repo), self.db.bound(self.name, repo), stands_for(self.config, self.reviewer, self.login))
+            found = maps_of(self.config, self.statuses(repo), self.db.bound(self.name, repo), stands_for(self.config, self.reviewer, self.login), self.out_of_merge())
             self.found[repo] = self.checks.fitted(self.github, repo, found, may_send(self.config, self.store.read()) if self.sent is None else self.sent)
         return self.found[repo]
 
@@ -1165,13 +1228,15 @@ def sending(config: Config, values: Mapping[str, object], maps: Mapping[str, Val
     """What a new twin is created with, in the values of GitHub: the title, the text where the sync config syncs
     it, each label that has a counterpart on GitHub, and, where the local issue holds one that has a counterpart,
     its assignees and its milestone by its title (rules 781 and 782). A twin is created open: its state is written
-    by a step of its own (rule 696)."""
+    by a step of its own (rule 696). Rule 938: it is created with the labels that the sync config names under
+    create_with of the side of GitHub as well, in the one request of its create, also where the sync config does
+    not sync labels, since those are no sync attribute."""
     labels = maps.get("labels")
     named = (label if labels is None else labels.github_of(label) for label in sorted(syncvalues.set_form(values.get("labels")))) if "labels" in config.fields else ()
     return {
         "title": syncvalues.form("title", values.get("title")),
         "text": syncvalues.form("text", values.get("text")) if "text" in config.fields else "",
-        "labels": frozenset(label for label in named if label is not None),
+        "labels": frozenset(label for label in named if label is not None) | frozenset(config.create_with["github"]),
     } | {attribute: value for attribute, value in carried(config, values, maps, True).items() if value}
 
 
@@ -1191,11 +1256,12 @@ def local_state(vmap: ValueMap | None, statuses: Sequence[Status] | None, value:
 def arriving(config: Config, remote: Remote, maps: Mapping[str, ValueMap], statuses: Sequence[Status] | None) -> dict[str, object]:
     """What a new local issue is created with, in local values: the title, the text, the labels, the assignees and
     the milestone that have a counterpart, where the sync config syncs them, and the state its issue status maps
-    to."""
+    to. Rule 938: it is made with the labels that the sync config names under create_with of the local side as
+    well, an issue in CoDuck and a file alike, also where the sync config does not sync labels."""
     labels = maps.get("labels")
     named = (label if labels is None else labels.local_of(label) for label in sorted(syncvalues.set_form(remote.values.get("labels")))) if "labels" in config.fields else ()
     values: dict[str, object] = {"title": syncvalues.form("title", remote.values.get("title")), "text": syncvalues.form("text", remote.values.get("text")) if "text" in config.fields else ""}
-    values["labels"] = frozenset(label for label in named if label is not None)
+    values["labels"] = frozenset(label for label in named if label is not None) | frozenset(config.create_with["local"])
     values["state"] = (local_state(maps.get("state"), statuses, remote.values.get("state")) if "state" in config.fields else None) or syncvalues.STATES[0]
     return values | carried(config, remote.values, maps, False)
 
@@ -4712,7 +4778,8 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
     two differ, or the one named, in the order of the sync attributes. The local side is read as it is and GitHub as
     the database holds it since the GitHub sync last read it, so no request is sent and no lock taken. Two values
     differ where they do not mean the same by the attribute value mappings of the sync configs of the store, which
-    map alike; the sync attributes are those that one of them syncs. Rule 877: the pair of a project is read by the
+    map alike; the sync attributes are those that one of them syncs. Rule 938: a label that one of them names under
+    create_with has no counterpart, so it is no difference. Rule 877: the pair of a project is read by the
     sync config that pairs that project with a parent issue, in its title, its text and its state, the parent issue
     as the twin of a project, and by no attribute value mapping. A sync attribute that is named and that the sync
     holds nothing of for the pair is refused: in the words of `NOT_READ_YET` for a relation between issues that a
@@ -4724,6 +4791,7 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
     db = syncdb.Db()
     names = syncing(db, store_key)
     configs = [db.config(name) for name in names]
+    out = labels_of(config for _, config in configs)
     paired = syncplan.is_project(local)
     if paired:
         configs = [(row, config) for row, config in configs if config.parent is not None and syncplan.project_key(str(config.project)) == local]
@@ -4748,6 +4816,8 @@ def differences(issue: str, attribute: str | None) -> tuple[str, str, list[Diffe
             continue
         ours, theirs = syncvalues.form(one, here.values[one]), syncvalues.form(one, there["values"][one])
         vmap = syncvalues.value_map(one, config.rows.get(one, ()), statuses=statuses, registered=ids) if one in syncconfig.MAPPED and not paired else None
+        if one == "labels" and vmap is not None:
+            vmap = without_counterparts(vmap, out)
         if attribute is None and syncvalues.merge(one, ours, theirs, None, vmap, confirm=False, merger=syncstores.merge_texts).outcome != "conflict":
             continue
         if one == "text":

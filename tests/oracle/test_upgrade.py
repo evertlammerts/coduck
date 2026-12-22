@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import socketserver
 import subprocess
 import sys
@@ -1088,12 +1089,14 @@ def answer_of(size: int) -> bytes:
 @contextlib.contextmanager
 def answering(answer: bytes, piece: int, pause: float = 0, hold: float = 0) -> Generator[int]:
     """Something on a port of 127.0.0.1 that is no server of CoDuck's: it reads each question, sends the answer so
-    many bytes at a time, pausing after each piece, and closes after it held the connection open for so long. Gives
-    the port."""
+    many bytes at a time, each piece at once and alone, pausing after each, and closes after it held the connection
+    open for so long. Gives the port."""
 
     class Sends(socketserver.BaseRequestHandler):
         def handle(self) -> None:
             with contextlib.suppress(OSError):
+                # Without it the system holds a small piece back until the one before is confirmed, and sends them joined.
+                self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 self.request.recv(65536)
                 for at in range(0, len(answer), piece):
                     self.request.sendall(answer[at : at + piece])
@@ -1121,24 +1124,30 @@ def asked(port: int) -> tuple[str | None, float]:
 
 
 def test_a_port_that_answers_a_byte_at_a_time_ends_the_question_at_its_deadline():
-    """Rule 920: one deadline holds for the whole question, from the connect to the end of the answer, however short
-    the wait for each byte is: an answer that is not whole by then is one of no server of CoDuck's, the empty text,
-    though it would give a release, and the question takes no longer."""
+    """Rule 920: one deadline of 2 seconds holds for the whole question, from the connect to the end of the answer,
+    however short the wait for each byte is: an answer that is not whole by then is one of no server of CoDuck's,
+    the empty text, though it would give a release, and the question takes those 2 seconds and no longer. The time
+    taken holds the deadline from below, since a machine under load only adds to it; from above the margin leaves
+    room, so the module's own number is held to the 2 seconds too."""
     answer = answer_with()
     assert len(answer) * 0.1 > ASKED_SECONDS + MARGIN + 2
 
     with answering(answer, 1, pause=0.1) as port:
         found, took = asked(port)
 
-    assert (found, took < ASKED_SECONDS + MARGIN) == ("", True), took
+    assert (found, ASKED_SECONDS <= took < ASKED_SECONDS + MARGIN) == ("", True), took
+    assert upgrade.ASK_SECONDS == ASKED_SECONDS
 
 
-def test_an_answer_that_comes_in_pieces_within_the_deadline_gives_its_release():
-    """Rule 920: the answer is read in pieces, and one that is whole before the deadline gives its release."""
-    with answering(answer_with(), 8, pause=0.005) as port:
-        found, took = asked(port)
+def test_an_answer_split_after_every_byte_gives_its_release(monkeypatch):
+    """Rule 920: the answer is read in pieces and judged once it is whole: one that comes a byte at a time, and so is
+    split inside its status line and inside the empty line before its body, gives its release as one that comes
+    whole. The length of the deadline is no part of this, so it is set far off here, and a machine under load makes
+    no piece late."""
+    monkeypatch.setattr(upgrade, "ASK_SECONDS", 60)
 
-    assert (found, took < ASKED_SECONDS) == (RELEASE, True), took
+    with answering(answer_with(), 1, pause=0.002) as port:
+        assert upgrade.served(port) == RELEASE
 
 
 @pytest.mark.parametrize(("size", "release"), [(ASKED_BYTES, RELEASE), (ASKED_BYTES + 1, "")], ids=["as large as the bound", "one byte larger"])

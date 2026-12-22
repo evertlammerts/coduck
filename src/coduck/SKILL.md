@@ -640,6 +640,15 @@ program, where that is installed, and the rest of CoDuck works without it.
   `coduck gh sync list`, which counts those of each sync config, to tell whether one waits.
 - An issue names its twin on GitHub in the field `twin` of its header, and the GitHub sync pairs issues by that
   field alone, so leave it as it is unless the user asks.
+- A sync config can say on which side issues are selected for the sync, with `select` under `[sync]`. With
+  `select = "remote"` the issues of the repository come in and no local issue gets a new twin, with `select =
+  "local"` the local issues go out and no issue comes in new, and with `both`, the default, both happen. A pair
+  is synced both ways under every value. An issue that such a sync config does not select is no failure and no
+  open item: `coduck gh sync plan NAME` counts it in a line of its own, as `3 local issues stay without a twin:
+  this sync config selects issues on GitHub alone.`, with `-j` under `not_selected`, and `coduck gh sync list
+  ISSUE` names no set of that sync config for it. So where a local issue gets no twin, read that line before you
+  look for a failure, and tell the user, who registers a sync config that selects local issues where the issue is
+  to go out.
 - The sync carries the `assignees` and the `milestone` of an issue. The user's own name in CoDuck stands for their
   login on GitHub, and that login written as an assignee is the user too, sent once; any other assignee is the
   login of the same text. An assignee that GitHub cannot assign, and a

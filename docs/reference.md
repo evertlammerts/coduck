@@ -2973,15 +2973,19 @@ The format of a sync config, which stays 1, holds three more keys:
   `[project.coduck]` and `[project.files]`: a table with the one key `labels`, a list of at least one label, none
   twice, the labels that every issue the sync creates on that side gets;
 - `select`, under `[sync]`: on which side issues are selected for the sync, `"both"`, `"local"` or `"remote"`, the
-  side of GitHub, and `"both"` where it is left out;
+  side of GitHub, and `"both"` where it is left out. On the side that selects nothing, the local side with `select
+  = "remote"` and the side of GitHub with `select = "local"`, the sync set holds only issues that have a
+  counterpart, so no issue of that side gets one, while every pair is merged as with `both`, in both directions.
+  An issue of that side that passes the filters and has no counterpart is not selected: it is in no set and no
+  step, leaves no open item and changes no exit status, and `coduck gh sync plan` counts it;
 - `create_parent_under`, an issue as `OWNER/NAME#N`, and `create_parent_in`, a repository as `OWNER/NAME`, under
   `[project.github]`: a parent issue that the sync creates, under that issue and in that repository, which without
   `create_parent_in` is the repository of `create_parent_under`. A sync config names one of the two or both, in the
   place of `project` and `parent`, and `create_in` can be left out beside them, which is then the repository in
   which the parent issue is created.
 
-This version reads and checks these keys, and nothing acts on them yet: `create_with` of a side gives no label to
-an issue that the sync creates; `select` selects issues on both sides, whatever it says; and a project sync that
+This version reads and checks these keys, and nothing acts yet on the first and the last: `create_with` of a side
+gives no label to an issue that the sync creates; and a project sync that
 names a parent issue to create creates none and has nothing on GitHub to sync with, so that `new` prints `None` as
 its side of GitHub and no issue on GitHub is in its sync set, while its plan creates a twin for each local issue in
 its sync set, in `create_in` or else in the repository in which the parent issue would be created, with nothing on
@@ -3408,7 +3412,17 @@ that ask GitHub nothing first:
   say so;
 - every issue status that a row of `sync.value_mappings.state` names is one of the repository the sync config
   names, for a project sync the one it creates twins in, where that repository has issue statuses;
-- the repository in which it creates twins is private, or `-y` was given.
+- the repository in which it creates twins is private, or `-y` was given: `the repository REPOSITORY, in which the
+  sync config creates twins, is public, so anyone can read everything that is synced there; agree to that with
+  -y`. A sync config with `select = "remote"` creates no twin there and writes the issues of its pairs, so its
+  refusal says `whose issues the sync config writes` in the place of `in which the sync config creates twins`. The
+  repository is the one of `create_in` under every value of `select`, which is taken and not used on a side on
+  which nothing is created.
+
+`select` is checked against no other sync config of the local issue store: sync configs have no order, and two
+that select on different sides give no issue two counterparts. A local issue without a twin is in the local sync
+set of the one that selects it alone, and an issue that came in through one of them holds its `twin` from the
+commit that made it, so the other finds a pair.
 
 Once all hold, it keeps the issue statuses of the repository in the database, with the id of each one that a row
 or the built-in table of states names, by which the sync knows that issue status from then on, and registers the
@@ -3425,7 +3439,9 @@ same way, the sync base of `blocked-by` and the failure of each blocker that Git
 comments of the same local issue store, it is given the update time at which a sync run of OLD last read the
 comments of each twin: only a sync run keeps such a time, so without it the plan of the registration and every
 plan before the first sync run of NAME would read the comments of every twin of its pairs. A sync config that
-takes the place of none reads them so until its first sync run.
+takes the place of none reads them so until its first sync run. For `select` nothing is handed over: the pairs
+are those of the local issue store and stay as they are, and an issue that OLD would have given a counterpart and
+that NAME does not select is counted in the plan of NAME.
 
 A sync config for CoDuck belongs to the state repository that is current when it is registered. A sync config for
 files reads and writes no state repository, whichever one is current, and none need exist.
@@ -3457,7 +3473,11 @@ sets are the five that a sync run works with: `gh` and `local`, the two sync set
 local issues that pass the filters of the sync config; `paired`, the local issues that have a twin of which one of
 the two is in a sync set, which a sync run merges; `missing_remote`, the issues of `local` without a twin, which
 get one; and `missing_local`, the issues of `gh` that no local issue of the local issue store names as its twin,
-which get a local issue. They are named in that order.
+which get a local issue. They are named in that order. On the side on which a sync config selects nothing its
+sync set holds only issues that have a counterpart: `local` holds the local issues that pass and name a twin with
+`select = "remote"`, and `gh` the issues that pass and that a `twin` field names with `select = "local"`. An issue
+that the sync config does not select is in none of its sets, so the command names no set of that sync config for
+it, and prints no line where no other set holds it.
 
 - ISSUE written as `OWNER/NAME#N` is an issue on GitHub, which can be in `gh` and in `missing_local`. Anything else
   is a local issue, which can be in `local`, `paired` and `missing_remote`, and which each sync config reads in the
@@ -3542,10 +3562,11 @@ The database of the sync holds every issue that a look of any sync config read, 
 that a sync config without a filter read whole. Of those, a look takes the issues of its repository that its
 sync can act on, and asks about no other, whatever list it reads: the twins that the local issues of the local
 issue store name in `twin`, the twins of the pairs of its pairs cache, whatever sync config made the pair, and
-the issues that the database holds with values that pass the filters, which wait for their local issue. Any
-other issue is no twin and did not pass the filters when it was last read, so no plan names it; once it changes
-on GitHub so that it passes them, a list holds it. So what a look asks about follows the sync set and the pairs,
-whatever the database holds.
+the issues that the database holds with values that pass the filters, which wait for their local issue; a sync
+config with `select = "local"` gives them none and takes them all the same, so that its plan counts every one of
+them at each look. Any other issue is no twin and did not pass the filters when it was last read, so no plan
+names it; once it changes on GitHub so that it passes them, a list holds it. So what a look asks about follows
+the sync set and the pairs, whatever the database holds.
 
 A sync config that names `since` is the exception. Its lists are asked from the start of that day, so they lack
 an issue that came to pass the filters before it; such an issue gets no local issue, and it counts among the
@@ -3570,7 +3591,12 @@ issues, a request for each hundred at every look.
   side.`; where it holds a step of a relation between issues, of the parent of a pair or of what blocks one, `It
   would change N relations on GitHub and M relations locally.`, each such step being one, so that a plan of such
   steps alone does not read as one that changes nothing; and where it holds a step of the comments, `It would
-  post N messages to GitHub and bring in M comments.`;
+  post N messages to GitHub and bring in M comments.`. For a sync config whose `select` is not `both`, a line
+  after the first of these counts the issues that it does not select, where there are any: those of the side that
+  selects nothing that pass the filters, have no counterpart and were last changed on or after `since`. With
+  `select = "remote"` it is `3 local issues stay without a twin: this sync config selects issues on GitHub
+  alone.`, and with `select = "local"` `1 issue on GitHub stays without a local issue: this sync config selects
+  local issues alone.` The report of a sync run has no such line;
 - where it would create issues, `To look at them first:` and a link for each side that they would be created from.
   For issues in CoDuck that is the Issues list of the page at `http://localhost:8090`, with `product=` or
   `project=`, a `label=` for each label that the filters ask all of, and `state=all`; the list leaves out the inbox
@@ -3600,7 +3626,9 @@ a list with for each step its `step` (`found`, `renamed`, `drop`, `follow`, `cre
 `shown_too_many`; `not_issue_files`, each with `path`, `problem` and `github`; `open_items`, each with `kind`,
 `local`, `github`, `attribute` and `since`, as in the report of a sync run, with `since` null, for a failure
 that a sync run would make and none made yet also `answer`, its words, and for a failure of `blocked-by` also
-`blockers`, a list with `local` and `github` for each blocker whose failure stays; and `creates_left`.
+`blockers`, a list with `local` and `github` for each blocker whose failure stays; `creates_left`; and, for a
+sync config whose `select` is not `both` and for no other, `not_selected`, a list of the issues that it does not
+select, each with `local` for a local issue or with `github` for an issue on GitHub, empty where there is none.
 A text in `from` and `to` is `{"lines": N, "digest": SHA-256}`, and a set a sorted list. An issue status is its
 name, as `Todo`, as the lines print it, and not the id by which the sync knows it.
 
@@ -3692,6 +3720,16 @@ is read by its number no more: the issue in the list reads as one without a loca
 issue where it passes the filters. Once a look does read the old address by its number, as when that local issue
 comes into a sync set, the two local issues name one twin, which the sync reports as a twin that is named twice.
 
+A sync config whose `select` is not `both` creates nothing on the side on which it selects nothing, whatever
+`since`, the limit of an hour and a `retry` say: its plan holds no create for an issue of that side. An issue
+that it does not select is in no step, is not skipped and leaves no open item and no failure, so the exit status
+is what it is without it. A look asks GitHub nothing for the sake of such a local issue: with `select = "remote"`
+it asks what GitHub can take of the assignees and the milestone of the local issues that have a twin alone. A
+twin that GitHub refused to create is a failure that the local issue store keeps for the local issue, and every
+sync config of the store reads it. One with `select = "remote"` does not select an issue without a twin, so that
+failure is none of its open items and a `retry` of it is none that its sync run takes: both are left to a sync
+config that selects the issue, as a failure of the pair of a project is left to the sync config that pairs it.
+
 It then prints its report, made from the sync log: `sync run N of NAME`, a line for each issue created, each sync
 attribute written to GitHub (`pushed`) and locally (`pulled`), each message posted and each comment brought in,
 each edit of a comment taken into its message, each conflict that arose, each value that stays local because
@@ -3772,8 +3810,9 @@ A sync run starts:
   sync writes under: an issue that the last plan of the watch had in the sync set of the sync config or among the
   pairs it merges, or one that is in the sync set of the sync config after the change. A comment on such an issue
   is a change of it. A change of any other issue starts none, also where that issue has a twin, as one that only
-  another sync config of the state repository syncs. The watch reads the changes as `coduck watch` does, within a
-  quarter of a second of one that CoDuck made and within three seconds of one made by hand;
+  another sync config of the state repository syncs, and so does a change of a local issue without a twin for a
+  sync config with `select = "remote"`, which has it in no sync set. The watch reads the changes as `coduck
+  watch` does, within a quarter of a second of one that CoDuck made and within three seconds of one made by hand;
 - for a project sync, for a change of the file of its project, as putting an issue onto its board or taking one off
   it is;
 - at a poll: `poll_interval` seconds of the sync config after the last sync run of the watch ended;
@@ -4201,6 +4240,14 @@ the items are no part of it, and no plan or report names them. Each side then pa
 sync. So an issue on the board gets its twin once the local filter passes it: with no state in the local filter, an
 issue in `inbox` or `proposed` is not taken on, as in every sync config, and a plan has no line for it. `coduck
 issue new -i PROJECT` makes an issue in `proposed`, and `coduck issue set ISSUE state todo` takes it on.
+
+`select` holds for these two sync sets as for those of a product sync, so it governs the issues without a
+counterpart alone. With `select = "remote"` an issue on the board that has no twin stays on the board, gets none
+and is counted by `plan`, and one that has a twin is a pair, whose twin is put into the GitHub Project, or linked
+under the parent issue, as for every pair that is merged for the first time with one issue in. With `select =
+"local"` an item of the GitHub Project, or a sub-issue of the parent issue, that no local issue names gets no
+local issue and is counted, and the twin of a local issue brings that issue onto the board. The pair of a
+project and its parent issue is in no sync set, so `select` says nothing of it.
 
 **What a look reads.** Every look reads the list of the items of the GitHub Project, 100 at a request, with the
 node id, the repository, the number and the update time of each issue, and then reads by its number each issue of

@@ -82,14 +82,15 @@ def new_arguments(sub: argparse.ArgumentParser) -> None:
         "gh reads the repository it names and the one in which it creates twins, each has issues, and the login of gh may push there or triage its issues; "
         "for a sync config rooted in a project, gh has the scope project, reads the GitHub Project, and its login may change it, or, where it names a parent issue, gh reads that issue, which is there and is no pull request; "
         "the twin field of the project it names is empty or names that GitHub Project or that parent issue; gh reads each GitHub Project that the GitHub filter names; "
-        "and every issue status that a row names is one of the repository, and so is every state that the GitHub filter names, which is open or closed where the repository has no issue statuses. Where the repository in which it creates twins is public, it is refused without -y. "
+        "and every issue status that a row names is one of the repository, and so is every state that the GitHub filter names, which is open or closed where the repository has no issue statuses. Where the repository in which it creates twins is public, it is refused without -y; for a sync config that selects issues on GitHub alone, select = \"remote\" under [sync], which creates no twin, the refusal names it as the repository whose issues it writes. "
+        "It checks select against no other sync config: two of one product can select on different sides. "
         "The sync of a project with a GitHub Project has not been run against GitHub yet. "
         "A sync config never changes once it is registered: to change one, register a new one with -r OLD, which is refused while OLD has an open step, as coduck gh sync retire OLD is. "
         "One for CoDuck belongs to the state repository that is current now, and one for files reads and writes no state repository. "
         "It needs gh, GitHub's command line program, on the PATH, with a login for GitHub: without one it is refused in words that name gh auth login."
     )
     sub.add_argument("-r", dest="replaces", metavar="OLD", help="the sync config that NAME takes the place of: OLD is retired, and NAME goes on from the time up to which OLD read GitHub, and where both sync the children of an issue from what OLD kept of the parent of each pair, where both sync blocked-by from what OLD kept of the issues that block each pair, and where NAME syncs the comments from the last read of the comments of each twin by a sync run of OLD")
-    sub.add_argument("-y", dest="public", action="store_true", help="register it though the repository in which it creates twins is public, where anyone can read everything that is synced")
+    sub.add_argument("-y", dest="public", action="store_true", help="register it though the repository in which it creates twins, or whose issues it writes where it selects issues on GitHub alone, is public, where anyone can read everything that is synced")
     sub.add_argument("name", metavar="NAME", help="the name of the sync config: a to z, digits and single hyphens, at most 40 characters")
     sub.add_argument("file", metavar="FILE", help="the sync config, a TOML file")
 
@@ -106,6 +107,7 @@ def list_arguments(sub: argparse.ArgumentParser) -> None:
         "its side of GitHub, the time its last sync run ended, how many open items it has, and whether it is retired. "
         "A sync config whose file beside the database is gone or changed since it was registered is listed too, with what is wrong in the place of its two sides. "
         "With ISSUE, print only the sync configs that have that issue in one of their sets, each with the names of those sets: local, paired or missing_remote for a local issue, and gh or missing_local for an issue on GitHub. "
+        "An issue that a sync config does not select, since it selects issues on the other side alone and the issue has no counterpart, is in none of its sets. "
         "The local side is read as it is and GitHub as a sync run last read it. A sync config that is retired, or whose file cannot be read, has no sets, "
         "and a sync config for CoDuck is asked only where it belongs to the current state repository. An ISSUE that names no issue is refused. "
         f"{READS_ONLY} Without ISSUE it reads no screen name and no state repository; with ISSUE it reads both where a sync config is for the current state repository."
@@ -240,6 +242,8 @@ def plan_arguments(sub: argparse.ArgumentParser) -> None:
         "for one that syncs what blocks an issue, relations = [\"blocked-by\"], each twin it would have blocked by the twin of another pair or not blocked by it any more, and each local issue it would do the same for, with the sync attribute blocked-by; "
         "and for issues in CoDuck each message of a mirrored thread it would post and each comment of a twin it would bring in. "
         "After the steps it says how many issues a sync run would create on each side, where it holds a step of a relation between issues how many relations a sync run would change on GitHub and how many locally, and how many messages it would post and how many comments it would bring in. "
+        "For a sync config that selects issues on one side alone, select under [sync], a line after the one of the creates counts the issues of the other side that it does not select, those that pass the filters and have no counterpart: "
+        "how many local issues stay without a twin, or how many issues on GitHub stay without a local issue. Such an issue is in no step and is no open item. "
         "Then it lists the open items a sync run would leave, as a conflict or a merged text that waits, each in the line the report of a sync run prints for it, a failure of blocked-by with a line for each blocker that GitHub refused, and it ends with 0 also where it lists one. "
         "A link that GitHub would refuse, since the twin is a sub-issue of an issue outside the pairs, is no step: it is listed there as the failure that a sync run would make of it, with the words of that failure after its line. "
         "Where it would create issues, it prints a link for each side to look at them first: for issues in CoDuck the Issues list of CoDuck's page at http://localhost:8090 with the product and the labels of the sync config, "
@@ -251,7 +255,7 @@ def plan_arguments(sub: argparse.ArgumentParser) -> None:
         dest="json",
         action="store_true",
         help="print JSON: format, config, sets, with gh, local, paired, missing_remote and missing_local, each a list of issues, a local issue as local and an issue on GitHub as github; steps, each with step, local, github, attribute, from, to and where, an issue status in from and to by its name; "
-        "links, with local and github, each an address or null, and shown_too_many; not_issue_files, each with path, problem and github; open_items, each with kind, local, github, attribute and since, which is null, for a failure that a sync run would make and none made yet answer, its words, and for a failure of blocked-by blockers, a list with local and github for each blocker whose failure stays; and creates_left",
+        "links, with local and github, each an address or null, and shown_too_many; not_issue_files, each with path, problem and github; open_items, each with kind, local, github, attribute and since, which is null, for a failure that a sync run would make and none made yet answer, its words, and for a failure of blocked-by blockers, a list with local and github for each blocker whose failure stays; creates_left; and for a sync config whose select is not both, not_selected, the issues that it does not select, each with local or with github",
     )
     sub.add_argument("name", metavar="NAME", help="the sync config, by its name")
 

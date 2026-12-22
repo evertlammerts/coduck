@@ -34,7 +34,7 @@ import statefixtures as sf
 import syncpaircases as pc
 from coduck import syncconfig, syncdb, syncplan, syncrun
 from coduck.syncconfig import Choice, Filter
-from conftest import REVIEWER
+from conftest import REVIEWER, Result
 from syncpaircases import (
     ELSEWHERE,
     FILE,
@@ -65,6 +65,7 @@ QUERIES = ("statuses", "project", "items", "items-of", "update-times", "parents"
 # The two lines by which a plan counts the issues that are not selected.
 WITHOUT_A_TWIN = "{} without a twin: this sync config selects issues on GitHub alone."
 WITHOUT_A_LOCAL_ISSUE = "{} without a local issue: this sync config selects local issues alone."
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
@@ -628,3 +629,28 @@ def test_a_change_of_an_issue_that_is_not_selected_starts_no_sync_run_of_a_watch
 
     assert heard == [False, True, True, True]
 
+
+# ==== the documents
+
+
+def said(path: Path) -> str:
+    """A text as one line of its words."""
+    return " ".join(path.read_text().split())
+
+
+def test_the_documents_and_the_help_say_what_select_does(sync, tmp_path):
+    """The page on the GitHub sync and the reference show the key with a value, the two lines by which a plan
+    counts the issues that are not selected, as the plan prints them, and the key of its document; the skill names
+    the key and that line; the help of coduck gh sync plan names the line and the key, and that of coduck gh sync
+    new what the refusal of a public repository says. No document says any more that nothing acts on the key."""
+    pages = {name: said(ROOT / "docs" / name) for name in ("sync.md", "reference.md")}
+    skill = said(ROOT / "src" / "coduck" / "SKILL.md")
+    helped: dict[str, Result] = {verb: sync.run(tmp_path, "gh", "sync", verb, "-h") for verb in ("plan", "new")}
+    help_of = {verb: " ".join(ran.out.split()) for verb, ran in helped.items()}
+    lines = [WITHOUT_A_TWIN.format("3 local issues stay"), WITHOUT_A_LOCAL_ISSUE.format("1 issue on GitHub stays")]
+
+    assert [(name, wanted) for name, page in pages.items() for wanted in ('select = "remote"', *lines, "`not_selected`") if wanted not in page] == []
+    assert [name for name, page in pages.items() if "`select` selects issues on both sides, whatever it says" in page] == []
+    assert [wanted for wanted in ('select = "remote"', "without a twin: this sync config selects issues on GitHub alone") if wanted not in skill] == []
+    assert [wanted for wanted in ("stay without a twin", "stay without a local issue", "not_selected") if wanted not in help_of["plan"]] == []
+    assert "whose issues it writes" in help_of["new"]

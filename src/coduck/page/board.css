@@ -122,7 +122,7 @@
 
 /* In a narrow list what waits on the reader stands first on that line, then the other marks, and what only
    describes, the labels among it, fades last. */
-@container rows (width < 860px) {
+@container rows (width < 858px) {
   .board-irow .ck-row-meta > .ck-mark {
     order: -1;
   }

@@ -294,9 +294,9 @@ function issueRow(r, o) {
 const lineMain = (to, title, name, where, when) =>
   `<div class="ck-line-main"><span class="ck-line-tl"><a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(title)}">${esc(title)}</a>${num(name)}</span><span class="ck-line-rest"><span class="ck-line-where">${where.join("")}</span>${when}</span></div>`;
 
-// A mark of a row of one line: its icon, its number, and its words in a span of their own, which a narrow list leaves
-// out; the tooltip starts with the number and the words, and says after them what the mark means.
-const lineMark = (cls, hook, icon, n, words, means) => `<span class="ck-mark ${cls}" data-cd="${hook}" data-n="${n}" title="${esc(`${n} ${words}: ${means}`)}">${icon}<span>${n}<span class="ck-mark-w"> ${esc(words)}</span></span></span>`;
+// A mark that counts: its icon, its number, and its words in a span of their own, which a row of one line leaves out
+// in a narrow list; the tooltip starts with the number and the words, and says after them what the mark means.
+const countMark = (cls, hook, icon, n, words, means) => `<span class="ck-mark ${cls}" data-cd="${hook}" data-n="${n}" title="${esc(`${n} ${words}: ${means}`)}">${icon}<span>${n}<span class="ck-mark-w"> ${esc(words)}</span></span></span>`;
 
 // Rule 180: an issue in one line, as Issues lists it: o.lead (its box), its star (o.star), its state with its menu,
 // its title cut to the line, its id, its product, its first project (o.titles names the projects), at most two
@@ -313,7 +313,7 @@ function issueLine(r, o) {
   if (opts.where !== false) where.push(chip.product(r.product, { cut: true }));
   if (opts.where !== false && first) where.push(chip.project({ name: first, title: titles.has(first) ? titles.get(first) : first }, { cut: true, max: 40 }));
   if (opts.labels !== false && r.labels.length) where.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 2, all: true, offered: opts.offered, hrefOf: opts.labelHref, filter: !!opts.labelHref })}</span>`);
-  if (opts.waiting) where.push(lineMark("blocked", "waiting-mark", IC.comment, opts.waiting, `${opts.waiting === 1 ? "thread" : "threads"} waiting`, "threads of its comments whose last word is not yours"));
+  if (opts.waiting) where.push(countMark("blocked", "waiting-mark", IC.comment, opts.waiting, `${opts.waiting === 1 ? "thread" : "threads"} waiting`, "threads of its comments whose last word is not yours"));
   where.push(problemsMark(r));
   const stamp = r.activity ? r.activity.at : null;
   const cls = ["ck-line", isOpen(r.state) ? "" : "closed", opts.cls || ""].filter(Boolean).join(" ");
@@ -337,7 +337,7 @@ const starClicked = (b, e) => (e.type === "click" ? starWrite(b.dataset.kind, b.
 // The mark of what does not fit in a thing's file, on its row and on its card; none for a file that fits.
 function problemsMark(r) {
   const n = Array.isArray(r.problems) ? r.problems.length : r.problems || 0;
-  return n ? lineMark("bad", "problems-mark", IC.alert, n, n === 1 ? "problem" : "problems", "what does not fit in its file") : "";
+  return n ? countMark("bad", "problems-mark", IC.alert, n, n === 1 ? "problem" : "problems", "what does not fit in its file") : "";
 }
 
 const empty = (text, hint) => `<p class="lsec-empty ck-empty" data-cd="empty">${esc(text)}${hint ? ` <span class="muted-sm">${esc(hint)}</span>` : ""}</p>`;

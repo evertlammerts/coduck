@@ -184,9 +184,9 @@ const REASONS = { unreviewed: "Not reviewed yet", messages: "New messages", comm
 // list leaves out, and first in the tooltip.
 function waits(r) {
   if (r.state !== "open") return `<span class="home-quiet" data-cd="waits">${esc(r.state)} ${time(r.finished)}</span>`;
+  if (!r.new.length) return '<span class="home-quiet" data-cd="waits" title="Nothing is new for you in it: the last word is yours">waits on the author</span>';
   const words = REASONS[r.new[0]] || r.new[0];
-  if (r.new.length) return `<span class="wait" data-cd="new-mark" data-reason="${esc(r.new[0])}" title="${esc(words)}: new for you since ${esc(fmtDate(r.newSince))}">${I.clock}<span class="wait-t"><span class="ck-mark-w">${esc(words)}, </span>${esc(shortAge(r.newSince))}</span></span>`;
-  return '<span class="home-quiet" data-cd="waits" title="Nothing is new for you in it: the last word is yours">waits on the author</span>';
+  return `<span class="wait" data-cd="new-mark" data-reason="${esc(r.new[0])}" title="${esc(words)}: new for you since ${esc(fmtDate(r.newSince))}">${I.clock}<span class="wait-t"><span class="ck-mark-w">${esc(words)}, </span>${esc(shortAge(r.newSince))}</span></span>`;
 }
 
 // A row in a project's card leaves out what the card says: its product and its projects.

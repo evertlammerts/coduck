@@ -13,7 +13,9 @@
 }
 
 /* The card of a list is the box its rows measure themselves by: what a row says follows the width of its card,
-   never of the window, since the filters fold, Home sets lists side by side and a window holds more than a list. */
+   never of the window, since the filters fold, Home sets lists side by side and a window holds more than a list.
+   A query reads the width inside the card's two borders, so the one step of the rows, a card of 860px, is written
+   as 858px. */
 .ck-lcard {
   container: rows / inline-size;
   border: 1px solid #d0d7de;
@@ -475,7 +477,7 @@
 
 /* In a narrow list the column at the right, what is new and when, is the row's second line, and every line under
    it is one line that fades at its end, what waits on the reader first. */
-@container rows (width < 860px) {
+@container rows (width < 858px) {
   .ck-sec-card > .cd-row {
     grid-template-columns: 24px minmax(0, 1fr);
   }
@@ -659,7 +661,7 @@
 
 /* A narrow list says its rows shorter: the labels as their number, a mark as its icon and its number, the product
    beside a project as its icon, and nothing of what only says that nothing is there. */
-@container rows (width < 860px) {
+@container rows (width < 858px) {
   .ck-line .ck-labels > :not(.all),
   .ck-line .ck-mark-w,
   .ck-line .home-quiet,

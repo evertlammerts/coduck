@@ -273,6 +273,20 @@ def test_a_narrow_list_of_issues_says_labels_as_their_number_and_a_mark_as_a_num
     assert abs(one(worst, cd("when"))["right"] - inner_right(worst)) <= 1
 
 
+def test_a_list_says_its_rows_short_under_860_px_of_its_card_and_whole_from_there(coduck, note, server, isolated, tab, tmp_path):
+    worst, _, _ = issues_page(coduck, note, server, isolated, tab, tmp_path)
+
+    sized(tab, ".ck-sec-card", STEP)
+
+    assert len(boxes(worst, cd("label"))[0]) == 2 and boxes(worst, cd("label-count"))[0] == []
+    assert one(worst, cd("waiting-mark"))["text"] == "4 threads waiting"
+
+    sized(tab, ".ck-sec-card", STEP - 1)
+
+    assert boxes(worst, cd("label"))[0] == [] and one(worst, cd("label-count"))["text"] == "5"
+    assert one(worst, cd("waiting-mark"))["text"] == "4"
+
+
 # ==== Home
 
 

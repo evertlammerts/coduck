@@ -200,7 +200,7 @@ a.projects-tile-t:hover {
 
 .projects-row {
   display: grid;
-  grid-template-columns: minmax(330px, 1fr) minmax(120px, 320px) 110px 150px;
+  grid-template-columns: minmax(340px, 1fr) minmax(120px, 320px) 110px 150px;
   gap: 4px 18px;
   align-items: center;
   padding: 10px 14px;
@@ -350,12 +350,13 @@ a.projects-t:hover {
 /* In a narrow list a row is two lines: the title with its id, its pin and the time, then its product and labels,
    the bar and the blocked count. What only describes leaves the row: the counts under the bar, who was active last
    and the words that none is blocked. */
-@container rows (width < 860px) {
+@container rows (width < 858px) {
   .projects-row:not(.problem) {
     grid-template-columns: minmax(0, 1fr) minmax(48px, 96px) auto;
     grid-template-areas:
       "top top when"
       "meta prog marks";
+    column-gap: 10px;
   }
 
   .projects-row:not(.problem) > .projects-main {

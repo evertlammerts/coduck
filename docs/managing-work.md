@@ -199,7 +199,9 @@ coduck issue list -p lantern
 
 - **Labels** sort such a list. A product offers the labels you use most, `coduck product add lantern labels defect
   search`, and the page's Issues tab narrows its list by label, by product and by project, among them "In no
-  project", to the open or the closed issues. `coduck issue list -s STATE` lists one state.
+  project", to the open or the closed issues. `coduck issue list -s STATE` lists one state, and
+  `coduck issue list -q FILTER` what [a filter](filters.md) keeps, as `-q "label:defect no:assignee is:open"` for
+  the open defects that nobody is assigned to.
 - **Reviews** need no issue and no project either. A review opened in a clone of the product is a review of that
   product, and the Reviews tab lists the open ones.
 - **Pull requests.** A pull request lives on GitHub and a review in CoDuck, and an issue can name both: its pull

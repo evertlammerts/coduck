@@ -80,7 +80,7 @@ TREE = tuple(
             "coduck review head [-r REVIEW]",
             "coduck review ready [-r REVIEW] [-o REMOTE]",
             "coduck review done [-r REVIEW]",
-            "coduck issue list [-j] [-p PRODUCT] [-s STATE] [-l LABEL] [-a]",
+            "coduck issue list [-j] [-q FILTER] [-p PRODUCT] [-s STATE] [-l LABEL] [-a]",
             "coduck issue inbox [-j] [-p PRODUCT]",
             "coduck issue show [-u] [-j] ISSUE",
             "coduck issue new [-p PRODUCT] [-s STATE] [-l LABEL] [-i PROJECT] [-c ISSUE] (-t TITLE [FILE] | FILE)",

@@ -25,6 +25,7 @@ from coduck import (
     assets,
     comments,
     common,
+    filters,
     gh,
     git,
     herdr,
@@ -52,6 +53,7 @@ LOOK_SECONDS = 0.25
 KEPT = "Products, projects and issues are Markdown files in CoDuck's state repository, state.git in its state folder, which the first change makes."
 AS_JSON = "print JSON, as the server answers it"
 ORDERED_ONLY = "-b places an item among children, issues or reviews, whose order a board shows"
+FILTER_ALONE = "-q takes no -p, -s, -l or -a beside it, since the filter says all of it: product:PRODUCT, state:STATE and label:LABEL name what they name, and a filter lists the issues of every state unless it says is:open"
 NEW_USAGE = "(-t TITLE [FILE] | FILE)"
 # How the command line gives right what a change refused, by the case of the refusal, after the model's words.
 ENDINGS = {
@@ -315,6 +317,13 @@ def named_thing(kind: str, sub: argparse.ArgumentParser) -> None:
 def thing_list_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
     sub.description = list_description(kind)
     sub.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+    if kind == "issue":
+        sub.add_argument(
+            "-q",
+            dest="filter",
+            metavar="FILTER",
+            help='exactly those that FILTER keeps, of every state, as -q "label:core no:twin is:open"; coduck docs filters gives the language; it takes no -p, -s, -l or -a beside it, and stands after an equals sign where it starts with a minus, as -q=-label:core',
+        )
     if kind != "product":
         sub.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
     if kind == "issue":
@@ -713,7 +722,10 @@ def list_description(kind: str) -> str:
         return "List every product: its name, its origin or no origin, and its title."
     if kind == "project":
         return "List the open projects, and with -a the closed ones too: the name, the state, the product, how many issues of the board are open and closed, and the title, newest first. A project that cannot be read is listed last."
-    return "List the open issues, and with -a or -s closed ones too: the name, the state, followed by blocked while an issue that blocks it is open, the product and the title, by state, then newest first. An issue that cannot be read is listed last."
+    return (
+        "List the open issues, and with -a or -s closed ones too: the name, the state, followed by blocked while an issue that blocks it is open, the product and the title, by state, then newest first. "
+        "An issue that cannot be read is listed last. With -q, list exactly the issues that a filter keeps, of every state and none that cannot be read; a filter that is refused is a usage error that says what is wrong and where."
+    )
 
 
 def show_description(kind: str) -> str:
@@ -1762,15 +1774,35 @@ def kept(kind: str, row: dict, args: argparse.Namespace, products: set[str], sta
     return all(label in row["labels"] for label in getattr(args, "labels", None) or ())
 
 
+def filter_usage(args: argparse.Namespace) -> None:
+    """Rule 968: -q beside an option that narrows the list, and a filter that the parse or the table of an issue
+    refuses, in its words after -q, each refused before anything is read; the tree of a filter that is taken is kept
+    for the run."""
+    if args.filter is None:
+        return
+    if args.products or args.states or args.labels or args.all:
+        args.parser.error(FILTER_ALONE)
+    try:
+        args.tree = issues.issue_filter(args.filter)
+    except filters.Invalid as invalid:
+        args.parser.error(f"-q: {invalid}")
+
+
 def state_list(kind: str, args: argparse.Namespace, inbox: bool = False) -> int:
     """Rule 95: the rows of a kind that the filters keep, in the listing's order, as columns or as the server's JSON;
-    of the inbox, the issues in the state inbox alone."""
+    of the inbox, the issues in the state inbox alone. Rule 968: with -q, the rows of the issues that the filter
+    keeps, of every state, in the same order and form."""
     cat = issues.catalog(state.read())
     products = {issues.lookup(cat, "product", given) for given in getattr(args, "products", None) or ()}
     states = ["inbox"] if inbox else [issues.state_value("issue", given) for given in getattr(args, "states", None) or ()]
     found = issues.listing(kind, cat)
     plural = issues.FOLDERS[kind]
-    rows = found[plural] if kind == "product" else [row for row in found[plural] if kept(kind, row, args, products, states)]
+    tree = getattr(args, "tree", None)
+    if tree is not None:
+        names = set(issues.matching(cat, tree))
+        rows = [row for row in found[plural] if row["name"] in names]
+    else:
+        rows = found[plural] if kind == "product" else [row for row in found[plural] if kept(kind, row, args, products, states)]
     if args.json:
         print_json({"version": found["version"], plural: rows})
     elif kind == "issue":
@@ -2439,7 +2471,7 @@ COMMANDS = (
     Command(("review", "head"), "record the head of the branch", review_head_arguments, review_head, caller=True),
     Command(("review", "ready"), "say that nothing more is in flight", review_ready_arguments, review_ready, caller=True),
     Command(("review", "done"), "end the review", review_done_arguments, review_done, caller=True),
-    Command(("issue", "list"), "list the open issues", partial(thing_list_arguments, "issue"), partial(state_list, "issue"), names=False),
+    Command(("issue", "list"), "list the open issues, or those a filter keeps", partial(thing_list_arguments, "issue"), partial(state_list, "issue"), names=False, usage=filter_usage),
     Command(("issue", "inbox"), "list the inbox, across products", inbox_arguments, partial(state_list, "issue", inbox=True), names=False),
     Command(("issue", "show"), "show an issue, or what waits on the caller", partial(thing_show_arguments, "issue"), partial(thing_show, "issue"), names=False),
     Command(("issue", "new"), "report or write an issue", partial(thing_new_arguments, "issue"), partial(thing_new, "issue"), usage=new_usage),

@@ -527,6 +527,37 @@ def test_a_failure_of_a_create_that_no_sync_config_selects_waits_for_one_that_do
     assert ([(one["kind"], one["local"]) for one in tried["open_items"]], failures(), syncdb.Db().waiting(STORE)) == ([("failure", "2-sort-by-date")], kept[1:], [])
 
 
+# The sync config whose sync run comes first after the local issue of a create that GitHub refused stopped being
+# one that CoDuck can read.
+RUNS_NEXT = {"the one that tried the create": "team", "one that selects issues on GitHub alone": "client"}
+
+
+@pytest.mark.parametrize("name", list(RUNS_NEXT.values()), ids=list(RUNS_NEXT))
+def test_the_failure_of_a_create_goes_once_its_local_issue_cannot_be_read(sync, isolated, tmp_path, name):
+    """An issue that CoDuck cannot read is in the local sync set of no sync config, and none can select it as it
+    is, so the failure of its create is left to none: the next sync run of any sync config of the store drops it,
+    as it did before the key, holds no open item for it and ends with 0. Once the issue is mended, the sync config
+    that selects it creates the twin, with no try again asked for."""
+    store = gs.seeded(isolated, {FOLD: issue("Fold accents")})
+    sync.github.repo(WORK)
+    sync.github.repo(CLIENT)
+    sync.registered("team", gs.coduck_config())
+    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("github")))
+    sync.github.refuse("create", 422, "Validation Failed")
+    report(sync, tmp_path, name="team", status=(3,))
+    kept = failures()
+    sf.hand_commit(store, {f"issues/{FOLD}.md": issue("Fold accents", state="doing")}, when=None)
+
+    found = report(sync, tmp_path, name=name)
+    dropped = failures()
+    sf.hand_commit(store, {f"issues/{FOLD}.md": issue("Fold accents")}, when=None)
+    mended = report(sync, tmp_path, name="team")
+
+    assert kept == [(FOLD, None, "GitHub answered 422: Validation Failed")]
+    assert (found["status"], found["open_items"], found["failures"], found["created"], dropped) == (0, [], [], {"local": [], "github": []}, [])
+    assert (mended["created"], issues_of(sync.github, CLIENT)) == ({"local": [], "github": [{"local": FOLD, "github": f"{WORK}#1", "where": WORK}]}, [])
+
+
 def test_a_look_asks_for_no_assignee_of_such_an_issue(sync, isolated, tmp_path):
     """A look asks GitHub what it can take of the assignees and the milestones of the local issues that a sync run
     may write. With `github` those are the local issues that have a twin: of one that is not selected it asks for

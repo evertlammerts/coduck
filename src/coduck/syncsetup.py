@@ -788,8 +788,12 @@ class Drawn(Plain):
         typed = ""
         number = sys.stdin.fileno()
         before = termios.tcgetattr(number)
-        keys = {held.decode("latin-1"): key for at, key in ((termios.VERASE, ERASE), (termios.VKILL, KILL), (termios.VEOF, END)) if isinstance(held := before[6][at], bytes)}
-        keys |= {"\b": ERASE, "\x7f": ERASE, "\n": ENTER, "\r": ENTER}
+        keys = {"\b": ERASE, "\x7f": ERASE, "\n": ENTER, "\r": ENTER}
+        for at, key in ((termios.VERASE, ERASE), (termios.VKILL, KILL), (termios.VEOF, END)):
+            held = before[6][at]
+            # A key that the terminal has turned off is held as the byte 0 or 255, which no key sends.
+            if isinstance(held, bytes) and b"\x00" < held < b" ":
+                keys[held.decode("latin-1")] = key
         decoder = codecs.getincrementaldecoder(sys.stdin.encoding or "utf-8")("replace")
         try:
             tty.setcbreak(number, termios.TCSADRAIN)

@@ -1819,10 +1819,25 @@ MARK_ORDER = (*MARKS.values(), "M", ">", "<", "+")
 ITEM = ("kind", "local", "github", "attribute", "since")
 
 
-def status_line(mark: str, local: str | None, github: str | None, attribute: str | None) -> str:
+def status_line(mark: str, local: str | None, github: str | None, attribute: str | None, *more: str) -> str:
     """Rule 756: one line of the file STATUS: the mark, the local issue, its twin and the sync attribute, each
-    after a blank, with a hyphen where there is none."""
-    return " ".join((mark, local or "-", github or "-", attribute or "-"))
+    after a blank, with a hyphen where there is none. Rule 920: after them the blocker of a failure of `blocked-by`
+    that names one, its local issue and its twin."""
+    return " ".join((mark, local or "-", github or "-", attribute or "-", *more))
+
+
+def by_blocker(items: Sequence[Mapping], refused: Mapping[str, Sequence[Mapping]]) -> list[dict]:
+    """Rule 920: the open items as coduck gh sync status and the file STATUS list them. The pair is one open item
+    of `blocked-by`, however many of its blockers failed (rule 917), and it is listed once for each blocker whose
+    failure is kept: `refused` holds those, by local issue, each with `blocker`, the local issue of the blocker and
+    the twin it failed with, `answer`, the words it failed with, and `since`, the time it failed at, and each is
+    the open item with those three, in the order of the names of the blockers. Every other open item, and one of
+    `blocked-by` of which no failure is kept, stands as it is."""
+    listed: list[dict] = []
+    for item in items:
+        kept = refused.get(str(item["local"]), ()) if (item["kind"], item["attribute"]) == ("failure", BLOCKED_BY) else ()
+        listed += [dict(item) | dict(one) for one in sorted(kept, key=lambda one: order(str(one["blocker"]["local"])))] or [dict(item)]
+    return listed
 
 
 def did_mark(entry: Mapping) -> str | None:
@@ -1846,14 +1861,16 @@ def status_lines(items: Sequence[Mapping], entries: Sequence[Mapping]) -> list[s
     one that held another text, which has no line of its writes, > for a sync attribute written to GitHub, < for one
     written locally, a step of the project of a project sync among them (`did_mark`), and + for an issue created.
     The lines stand pair by pair in the order of the local issues, and those of one pair by sync attribute and then
-    by mark."""
+    by mark. Rule 920: an open item that names a blocker, as `by_blocker` gives the failure of one, has a line for
+    that blocker, which names it after the sync attribute, and those of one pair stand in the order of the names
+    of their blockers."""
     last = {entry["step_id"]: entry for entry in entries}
-    did = [(mark, entry["local"], entry["github"], entry["attribute"]) for entry in last.values() if entry["result"] == "done" and (mark := did_mark(entry)) is not None]
-    merged = {(local, attribute) for mark, local, _, attribute in did if mark == "M"}
-    found = {(MARKS[item["kind"]], item["local"], item["github"], item["attribute"]) for item in items}
+    did = [(mark, entry["local"], entry["github"], entry["attribute"], ()) for entry in last.values() if entry["result"] == "done" and (mark := did_mark(entry)) is not None]
+    merged = {(local, attribute) for mark, local, _, attribute, _ in did if mark == "M"}
+    found = {(MARKS[item["kind"]], item["local"], item["github"], item["attribute"], tuple(related_words(item).split())) for item in items}
     found |= {one for one in did if one[0] == "M" or (one[1], one[3]) not in merged}
     places = {attribute: at for at, attribute in enumerate((None, *ATTRIBUTES, PART_OF, BLOCKED_BY))}
-    return [status_line(*one) for one in sorted(found, key=lambda one: (order(one[1] or ""), places.get(one[3], len(places)), MARK_ORDER.index(one[0]), one[2] or ""))]
+    return [status_line(*one[:4], *one[4]) for one in sorted(found, key=lambda one: (order(one[1] or ""), places.get(one[3], len(places)), MARK_ORDER.index(one[0]), one[2] or "", tuple(order(name) for name in one[4])))]
 
 
 def text_sides(local: object, github: object, base: Base | None, merger: Merger) -> tuple[dict[str, str], bool]:
@@ -1871,5 +1888,12 @@ def status_json(name: str, folder: str | None, items: Sequence[Mapping]) -> dict
     """Rule 757: the document of coduck gh sync status -j: the sync config, its folder of open items, None where no
     sync run wrote one, and the open items that its last sync run left, each with its kind, its local issue, its
     twin, its sync attribute and since when it waits. Rule 833: the open item of a post that GitHub refused also
-    holds the id of its message, where the item given holds one."""
-    return {"format": DOCUMENT, "config": name, "folder": folder, "open_items": [{key: item[key] for key in ITEM} | ({"message": item["message"]} if item.get("message") else {}) for item in items]}
+    holds the id of its message, where the item given holds one. Rule 920: the failure of one blocker, as
+    `by_blocker` gives it, also holds that blocker, with its local issue and its twin, and the words it failed
+    with, as `answer`."""
+
+
+    def more(item: Mapping) -> dict:
+        return ({"message": item["message"]} if item.get("message") else {}) | ({"blocker": dict(item["blocker"]), "answer": item.get("answer")} if item.get("blocker") else {})
+
+    return {"format": DOCUMENT, "config": name, "folder": folder, "open_items": [{key: item[key] for key in ITEM} | more(item) for item in items]}

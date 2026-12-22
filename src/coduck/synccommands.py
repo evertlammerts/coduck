@@ -1507,20 +1507,23 @@ def status_arguments(sub: argparse.ArgumentParser) -> None:
 def status_command(args: argparse.Namespace) -> int:
     """Rules 755, 757 and 833: prints the open items that the last sync run of the sync config NAME left, that of
     a post which GitHub refused with the id of its message, and ends with 3 while one remains. It names the folder of open items only where one is there: a sync run writes it once it
-    carried a plan out, so a sync config that never ran has none."""
+    carried a plan out, so a sync config that never ran has none. Rule 920: the open item of `blocked-by` of a pair
+    is listed and counted once for each blocker whose failure the database keeps, with that blocker, and with -j
+    also with the words it failed with (`syncrun.refused_blockers`, `syncplan.by_blocker`)."""
     db = syncdb.Db()
     row = next((row for row in db.configs() if row["name"] == args.name), None)
     if row is None:
         raise common.Refused(syncdb.unknown(args.name))
     refused = syncrun.refused_messages(db, row["store_key"])
     items = [item | ({"message": refused[item["local"]]} if (item["kind"], item["attribute"]) == ("failure", "comments") and item["local"] in refused else {}) for item in db.open_items(args.name)]
+    items = syncplan.by_blocker(items, syncrun.refused_blockers(db, args.name, row["store_key"]))
     written = syncdb.open_folder(args.name)
     folder = str(written) if written.is_dir() else None
     if args.json:
         printed(syncplan.status_json(args.name, folder, items))
         return 3 if items else 0
     print(f"sync config {args.name}: {'no open items' if not items else '1 open item' if len(items) == 1 else f'{len(items)} open items'}")
-    columns([(syncplan.MARKS[item["kind"]], item["local"] or "-", item["github"] or "-", (item["attribute"] or "-") + syncplan.message_words(item), f"since {item['since']}") for item in items])
+    columns([(syncplan.MARKS[item["kind"]], item["local"] or "-", item["github"] or "-", (item["attribute"] or "-") + syncplan.related_words(item) + syncplan.message_words(item), f"since {item['since']}") for item in items])
     print(f"folder: {folder}" if folder is not None else f"folder: none: no sync run of {args.name} has written one")
     for kind, mark in syncplan.MARKS.items():
         if any(item["kind"] == kind for item in items):

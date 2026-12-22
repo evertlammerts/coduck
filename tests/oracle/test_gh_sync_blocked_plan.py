@@ -461,6 +461,44 @@ def test_the_report_names_the_blocker_of_a_step_of_what_blocks_a_pair_that_faile
     ]
 
 
+def test_the_open_item_of_blocked_by_is_listed_once_for_each_blocker_whose_failure_is_kept():
+    """Rule 920: the pair is one open item of `blocked-by`, however many of its blockers failed, and status and
+    the file STATUS list it once for each blocker whose failure is kept: `by_blocker` gives the open item with
+    that blocker, the words it failed with and the time it failed at, in the order of the names of the blockers.
+    An open item of another kind or of another sync attribute, and one of `blocked-by` of which no failure is
+    kept, stands as it is. The document of status holds the blocker and those words, and a line of the file STATUS
+    the blocker after the sync attribute."""
+    since = "2026-11-01T12:00:00+00:00"
+    items = [item | {"since": since} for item in (syncplan.item("conflict", A, G, "title"), syncplan.item("failure", A, G, "blocked-by"), syncplan.item("failure", B, H, "blocked-by"), syncplan.item("failure", C, J, "labels"))]
+    kept = {
+        A: [
+            {"blocker": {"local": C, "github": J}, "answer": "GitHub refused: a cycle", "since": "2026-11-02T08:00:00+00:00"},
+            {"blocker": {"local": B, "github": H}, "answer": "GitHub answered 403: Forbidden", "since": "2026-11-03T08:00:00+00:00"},
+        ],
+        C: [{"blocker": {"local": A, "github": G}, "answer": "GitHub refused: no", "since": since}],
+    }
+
+    listed = syncplan.by_blocker(items, kept)
+    document = syncplan.status_json(NAME, None, listed)
+
+    assert listed == [
+        items[0],
+        items[1] | {"blocker": {"local": B, "github": H}, "answer": "GitHub answered 403: Forbidden", "since": "2026-11-03T08:00:00+00:00"},
+        items[1] | {"blocker": {"local": C, "github": J}, "answer": "GitHub refused: a cycle", "since": "2026-11-02T08:00:00+00:00"},
+        items[2],
+        items[3],
+    ]
+    assert document["open_items"] == [
+        {"kind": "conflict", "local": A, "github": G, "attribute": "title", "since": since},
+        {"kind": "failure", "local": A, "github": G, "attribute": "blocked-by", "since": "2026-11-03T08:00:00+00:00", "blocker": {"local": B, "github": H}, "answer": "GitHub answered 403: Forbidden"},
+        {"kind": "failure", "local": A, "github": G, "attribute": "blocked-by", "since": "2026-11-02T08:00:00+00:00", "blocker": {"local": C, "github": J}, "answer": "GitHub refused: a cycle"},
+        {"kind": "failure", "local": B, "github": H, "attribute": "blocked-by", "since": since},
+        {"kind": "failure", "local": C, "github": J, "attribute": "labels", "since": since},
+    ]
+    assert syncplan.status_lines(listed, []) == [f"C {A} {G} title", f"F {A} {G} blocked-by {B} {H}", f"F {A} {G} blocked-by {C} {J}", f"F {B} {H} blocked-by", f"F {C} {J} labels"]
+    assert syncplan.by_blocker(items, {}) == items
+
+
 def test_an_open_step_of_what_blocks_a_pair_is_merged_again_by_the_next_sync_run():
     """Rule 916: a step of `blocked-by` that an earlier sync run left open is neither made again nor taken as made
     by what its entries say: both sides are read and the set is merged again, as an open write of a sync attribute

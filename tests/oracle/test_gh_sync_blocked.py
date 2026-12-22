@@ -867,7 +867,7 @@ def test_a_cycle_that_github_refuses_is_a_failure_that_stays_until_the_local_rel
     assert (kept, kept_failures()) == ([refused(C, P, p)], [])
     assert (sync.github.blocked_by(p), sync.github.blocked_by(c)) == ([c], [])
     assert (again["failures"], [(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], writes_sent(sync, before)) == ([], [("failure", C, "blocked-by")], [])
-    assert (status.status, status.out.splitlines()[1].split()[:4]) == (3, ["F", C, c, "blocked-by"])
+    assert (status.status, status.out.splitlines()[1].split()[:6]) == (3, ["F", C, c, "blocked-by", P, p])
     assert (mended["status"], mended["open_items"], of_blockers(mended), [base_of(name) for name in (P, C)]) == (0, [], ([], []), [held((C,), (c,)), held()])
     assert [one.op for one in sent(sync, 0, *WRITES)] == [BLOCK, BLOCK] and sync.github.unsent() == []
 
@@ -980,6 +980,34 @@ def test_two_blockers_of_one_pair_that_github_refuses_are_two_failures_and_one_o
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", P, "blocked-by")], [], [])
     assert (retried.status, writes_sent(sync, before), len(anew["failures"])) == (0, [blocks(sync, p, q), blocks(sync, p, c)], 2)
     assert kept_failures() == kept
+
+
+def test_status_and_the_file_of_open_items_name_each_blocker_that_github_refused(sync, isolated, tmp_path):
+    """Rule 920: of three blockers that a local issue got, GitHub refuses two and takes the third. coduck gh sync
+    status lists the failure of each of the two in a line of its own, which names the blocker after the sync
+    attribute, by its local issue and its twin, and counts each; with -j each holds `blocker`, with `local` and
+    `github`, and `answer`, the words GitHub refused it with, and `since` the time at which that blocker failed.
+    The file STATUS of the folder of open items holds the same two, beside the marks of the blockers that were
+    written. The report of the sync run holds the pair as one open item."""
+    twins = family(sync, isolated, {P: [Q, C, X]}, names=(P, Q, C, X))[1]
+    p, q, c, x = (twins[name] for name in (P, Q, C, X))
+    sync.github.block(q, p)
+    sync.github.block(c, p)
+
+    first = report(sync, tmp_path, status=(3,))
+    status = sync.run(tmp_path, "gh", "sync", "status", NAME)
+    document = json.loads(sync.run(tmp_path, "gh", "sync", "status", "-j", NAME).out)
+    at = {str(one["attribute"]).rpartition(" ")[2]: one["at"] for one in syncdb.Db().failures(STORE)}
+    lines = (Path(first["folder"]) / "STATUS").read_text().splitlines()
+
+    assert of_blockers(first) == ([written(P, p, None, x)], [written(Q, q, None, P), written(C, c, None, P)])
+    assert [(one["kind"], one["local"], one["attribute"]) for one in first["open_items"]] == [("failure", P, "blocked-by")]
+    assert (status.status, status.out.splitlines()[0], [line.split() for line in status.out.splitlines()[1:3]]) == (3, f"sync config {NAME}: 2 open items", [["F", P, p, "blocked-by", Q, q, "since", at[Q]], ["F", P, p, "blocked-by", C, c, "since", at[C]]])
+    assert document["open_items"] == [
+        {"kind": "failure", "local": P, "github": p, "attribute": "blocked-by", "since": at[Q], "blocker": {"local": Q, "github": q}, "answer": f"GitHub refused: {CYCLE}"},
+        {"kind": "failure", "local": P, "github": p, "attribute": "blocked-by", "since": at[C], "blocker": {"local": C, "github": c}, "answer": f"GitHub refused: {CYCLE}"},
+    ]
+    assert lines == [f"F {P} {p} blocked-by {Q} {q}", f"F {P} {p} blocked-by {C} {c}", f"> {P} {p} blocked-by", f"< {Q} {q} blocked-by", f"< {C} {c} blocked-by"]
 
 
 # ==== rule 916: a step whose answer was lost, and one that was cut off

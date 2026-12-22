@@ -4800,6 +4800,21 @@ def refused_messages(db: syncdb.Db, store_key: str) -> dict[str, str]:
     return {failure["local"]: failure["local_form"] for failure in db.failures(store_key) if failure["attribute"] == "comments" and isinstance(failure["local_form"], str)}
 
 
+def refused_blockers(db: syncdb.Db, name: str, store_key: str) -> dict[str, list[dict]]:
+    """Rule 920: the failures of `blocked-by` that the database keeps for the sync config NAME, each that of one
+    blocker (rule 917), by the local issue of its pair, in the order they were kept: `blocker`, the local issue of
+    the blocker and the twin that it was kept with, None where it was kept in another form, `answer`, the words it
+    failed with, and `since`, the time it failed at. coduck gh sync status and the file STATUS list the open item
+    of a pair once for each (`syncplan.by_blocker`)."""
+    found: dict[str, list[dict]] = {}
+    for failure in db.failures(store_key):
+        blocker, there = refused_blocker(name, failure["attribute"]), failure["github_form"]
+        if blocker is not None:
+            twin = there.get("blocker") if isinstance(there, dict) else None
+            found.setdefault(failure["local"], []).append({"blocker": {"local": blocker, "github": twin if isinstance(twin, str) else None}, "answer": failure["answer"], "since": failure["at"]})
+    return found
+
+
 def retry(issue: str, attribute: str | None) -> None:
     """Rule 760: records that the next sync run tries again what failed for good for the pair that ISSUE names, or
     for one sync attribute of it. It writes neither side, sends no request and takes no lock, and the failure stays
@@ -4880,7 +4895,8 @@ def choices_dropped(run: Run, plan: Plan) -> None:
 def folder_written(run: Run, plan: Plan, items: Sequence[Mapping], entries: Sequence[Mapping]) -> str:
     """Rule 756: writes the folder of open items of the sync config after a sync run, and answers its path: STATUS,
     made from the open items the sync run left and the entries of the sync log it wrote, and the four texts of each
-    pair whose text has a conflict, waits, or merged by lines and was written."""
+    pair whose text has a conflict, waits, or merged by lines and was written. Rule 920: STATUS lists the open item
+    of `blocked-by` of a pair once for each blocker whose failure the database keeps, as status does."""
     locals_ = {local.key: local for local in plan.world.locals}
     bases = {pair.local: pair.base for pair in run.db.pairs(run.store.key)}
     texts: dict[str, dict[str, str]] = {}
@@ -4892,4 +4908,5 @@ def folder_written(run: Run, plan: Plan, items: Sequence[Mapping], entries: Sequ
     for entry in entries:
         if entry["step"] == "merged" and entry["result"] == "done" and entry["local"] in run.merging:
             texts[entry["local"]] = syncplan.text_sides(*run.merging[entry["local"]], syncstores.merge_texts)[0]
-    return str(syncdb.write_open_folder(run.name, syncplan.status_lines(items, entries), texts))
+    listed = syncplan.by_blocker(items, refused_blockers(run.db, run.name, run.store.key))
+    return str(syncdb.write_open_folder(run.name, syncplan.status_lines(listed, entries), texts))

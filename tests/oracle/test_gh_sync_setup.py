@@ -280,8 +280,19 @@ def question(block: str) -> str:
 
 
 def rows(block: str) -> list[str]:
-    """The rows of the list a block ends with, each without its number, with one blank for each run."""
-    return [" ".join(line.split()[1:]) for line in block.splitlines() if re.match(r" +\d+  ", line)]
+    """The rows of the list a block ends with, each without its number, with one blank for each run; a row that
+    setup broke at a blank is given whole, with the lines that follow its first one under its words."""
+    found: list[str] = []
+    whole = False
+    for line in block.splitlines():
+        if re.match(r" +\d+  ", line):
+            found.append(" ".join(line.split()[1:]))
+            whole = True
+        elif whole and line.startswith(" " * 7):
+            found[-1] += " " + " ".join(line.split())
+        else:
+            whole = False
+    return found
 
 
 def numbered(block: str, words: str) -> str:
@@ -807,7 +818,7 @@ def test_two_numbers_change_two_lines_of_the_summary(sync, isolated, tmp_path):
         + "3 Where are issues picked for the sync?  (a number, or Enter for 1)\n"
         + "    1  on both sides\n"
         + f"    2  on GitHub alone: its issues come in, and none of {CLIENT} goes out\n"
-        + f"    3  in CoDuck alone: its issues go out, and none of {TEAM} comes in\n"
+        + f"    3  in CoDuck alone: its issues go out, and none of {TEAM}\n       comes in\n"
         + "> \n"
         + "Which issues? Now: every issue.  (a number, or Enter for 1)\n"
         + "    1  leave it so\n    2  only the open ones on GitHub\n    3  only those with a label\n    4  only those in a milestone\n    5  only those assigned to someone\n"
@@ -1175,7 +1186,7 @@ def test_an_argument_that_cannot_be_used_gets_one_line_and_its_question(sync, is
         + f"  Reading {TEAM} as {LOGIN} ...\n"
         + f"  ok: {TEAM}, private, no issues yet\n"
         + "  not taken: there is no product 9-nowhere\n"
-        + PRODUCTS.replace("4 issues", "4 issues, synced with " + TEAM).replace("(a number)", "(a number, or Enter for 2)")
+        + PRODUCTS.replace("4 issues", f"4 issues, synced with\n{' ' * 38}{TEAM}").replace("(a number)", "(a number, or Enter for 2)")
         + "> 2\n"
         + f"  ok: the product {CLIENT}, which team syncs with\n  {TEAM}\n"
         + f"  warning: team and this sync both create issues on GitHub: a new issue of\n  {CLIENT} goes to whichever of them runs first.\n"
@@ -2647,7 +2658,7 @@ def test_a_state_word_of_the_files_is_asked_about_in_a_repository_without_status
 
     assert "Which status means the same? The repository has no statuses, so each stands for an issue that is open or closed. (a number)" in " ".join(said[3].split())
     assert rows(said[3]) == ["Draft open", "Backlog open", "Todo open", "In progress open", "In review open", "Done closed as completed", "Not planned closed as not planned", "Duplicate closed as not planned", NO_ISSUE_FILES]
-    assert "\n    1  Draft          open\n" in said[3] and "\n    7  Not planned    closed as not planned\n" in said[3] and f"\n    9  {NO_ISSUE_FILES}\n" in said[3]
+    assert "\n    1  Draft          open\n" in said[3] and "\n    7  Not planned    closed as not planned\n" in said[3] and f"\n    9  {NO_ISSUE_FILES.removesuffix(' out')}\n       out\n" in said[3]
     assert " ".join(said[4].split()).startswith('ok: the state "doing" is written as an issue that is open Your files hold')
     assert " ".join(said[5].split()).startswith('ok: the state "done" is written as an issue that is closed as completed, the state "complete" has no counterpart on GitHub and an issue that is closed as completed arrives as the state "done"')
     assert "  The first sync run would create 2 issues on GitHub and none as files.\n" in said[5] and "not an issue file" not in said[5]
@@ -2837,7 +2848,7 @@ def test_a_sync_that_creates_the_issue_of_the_same_project_is_named_and_setup_go
 
     before_the_summary = " ".join(ran.out.partition("  What would be set up:")[0].split())
     assert (first.status, ran.status, ran.err) == (0, 0, "")
-    assert words in before_the_summary and said in before_the_summary.partition(words)[2]
+    assert words in before_the_summary and said in before_the_summary.partition(words)[0 if not ran_first else 2]
     assert line_of(ran.out, 6) == "parser-rewrite-2, in the place of parser-rewrite"
     assert [(name, row["retired"] is not None, row["replaces"]) for name, row in sorted(registered().items())] == [("parser-rewrite", True, None), ("parser-rewrite-2", False, "parser-rewrite")]
     if from_github is not None:
@@ -3077,6 +3088,8 @@ NONE_COMES_IN = f"of {REPO} none: an issue that is not in CoDuck stays on GitHub
 PUBLIC_WARNING = "  warning: Public: what you change in such an issue, a comment too, anyone can\n  read.\n"
 BOTH_CREATE = f"  warning: other and this sync both create issues on GitHub: a new issue of\n  {PRODUCT} goes to whichever of them runs first.\n"
 EACH_GETS = "What does each new {} get? A label, or several with commas; none for nothing."
+# Rule 929: what line 4 says of a new issue on GitHub that does not get a label by which issues are picked there.
+STAYS_SYNCED = "; a new issue stays synced without {}"
 
 
 def picks(setup: Setup, row: str) -> tuple[str, str, str]:
@@ -3264,12 +3277,43 @@ def test_a_label_of_the_address_is_what_each_new_issue_on_github_gets(sync, star
     assert line_of(first, 4) == f"{each} label bug"
     assert [" ".join(one[1].split()) for one in (asked, again)] == [f"{EACH_GETS.format('issue on GitHub')} [{held}]" for held in ("bug", "triage, bug")]
     assert (line_of(other, 4), config_in(printed)) == (f"{each} labels triage and bug", start + 'create_with = { labels = ["triage", "bug"] }\n' + labels.format("any", ""))
-    assert (line_of(without, 4), config_in(taken_out)) == (f"{ON_BOTH}, with the labels it has in CoDuck; bug is not added", start + labels.format("any", ""))
-    assert line_of(left_out, 4) == f"{ON_BOTH}, without the label bug"
+    assert (line_of(without, 4), config_in(taken_out)) == (f"{ON_BOTH}, with the labels it has in CoDuck; bug is not added{STAYS_SYNCED.format('it')}", start + labels.format("any", ""))
+    assert line_of(left_out, 4) == f"{ON_BOTH}, without the label bug{STAYS_SYNCED.format('it')}"
     assert line_of(several.out, 4) == f"{each} labels bug and ui"
-    assert (line_of(any_one.out, 4), config_in(any_one.out)) == (f"{ON_BOTH}, with the labels it has in CoDuck; bug and ui are not added", start + labels.format("any", ', "ui"'))
+    assert (line_of(any_one.out, 4), config_in(any_one.out)) == (f"{ON_BOTH}, with the labels it has in CoDuck; bug and ui are not added{STAYS_SYNCED.format('them')}", start + labels.format("any", ', "ui"'))
     assert (ran.status, ran.err, f"  ok: created 2 issues on GitHub, in {REPO}, each with the label bug\n" in ran.out) == (0, "", True)
     assert sorted((issue["title"], sorted(issue["labels"])) for issue in sync.github.holds()["issues"].values()) == [("Fold accents", ["bug"]), ("Sort by date", ["bug", "search"])]
+
+
+def test_line_4_and_the_address_say_that_a_new_issue_on_github_lacks_a_label_that_issues_are_picked_by(sync, isolated, tmp_path):
+    """Rule 929: where the filter on GitHub asks for a label that a new issue on GitHub does not get, since line 4
+    gives it another label or none, such an issue stays synced as a pair and is not among the issues that the
+    address under the summary shows. Line 4 says so in one clause, which names the label where the line did not
+    name it yet, and a line under that address says that it does not show the issues that the sync creates there
+    without the label. Neither is said where each new issue gets the label. Of labels of which an issue must carry
+    all, those that a new issue does not get are named."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+    sync.github.issue(REPO, "Search is slow", labels=["bug", "ui"])
+
+    ran = piped(sync, tmp_path, ["file", "4", "", "triage", "", "", "file", "4", "", "none", "", "", "file"], REPO, "label:bug", "-p", PRODUCT)
+    all_of = piped(sync, tmp_path, ["4", "", "bug", "", "", "n"], REPO, "label:bug", "label:ui", "-p", PRODUCT)
+
+    given, other, none = ran.out.split("> file\n")[:3]
+    each = f"created on both sides: in CoDuck in {PRODUCT}; on GitHub in {REPO}, each with the label"
+    search = f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22bug%22"
+    page = f"http://localhost:8090/issues?product={PRODUCT}&state=all"
+    too_many = "(the second also shows 1 issue that the run would not create)"
+    not_shown = "(the first does not show the issues that the sync creates there without {})"
+    assert (ran.status, ran.err, all_of.status, all_of.err) == (1, STOPPED, 0, "")
+    assert (line_of(given, 4), links_of(given)) == (f"{each} bug", [search, page, too_many])
+    assert line_of(other, 4) == f"{each} triage{STAYS_SYNCED.format('the label bug, by which issues are picked there')}"
+    assert " ".join(links_of(other)) == " ".join([search, not_shown.format("the label bug"), page, too_many])
+    assert line_of(none, 4) == f"{ON_BOTH}, with the labels it has in CoDuck; bug is not added{STAYS_SYNCED.format('it')}"
+    assert " ".join(links_of(none)) == " ".join([search, not_shown.format("the label bug"), page, too_many])
+    assert line_of(all_of.out, 4) == f"{each} bug{STAYS_SYNCED.format('the label ui, by which issues are picked there')}"
+    assert " ".join(links_of(all_of.out)) == " ".join([f"{search}+label%3A%22ui%22", not_shown.format("the label ui"), page, too_many])
+    assert max(len(line) for one in (ran, all_of) for line in one.out.splitlines() if "://" not in line) <= 78
 
 
 def test_the_label_of_the_address_is_given_only_while_the_filter_on_github_holds_it_as_the_address_wrote_it(sync, isolated, tmp_path):
@@ -3292,7 +3336,7 @@ def test_the_label_of_the_address_is_given_only_while_the_filter_on_github_holds
     on_github = '\n[product.github.filters]\nlabels = {{ any = ["{}"] }}\n'
     given = start + 'create_with = { labels = ["bug"] }\n' + on_github.format("bug")
     each = f"created on both sides: in CoDuck in {PRODUCT}; on GitHub in {REPO}, each with the label bug"
-    not_added = f"{ON_BOTH}, with the labels it has in CoDuck; {{}} is not added"
+    not_added = f"{ON_BOTH}, with the labels it has in CoDuck; {{}} is not added{STAYS_SYNCED.format('it')}"
     assert (ran.status, ran.err, "not taken" in ran.out) == (1, STOPPED, False)
     assert [line_of(part, 4) for part in parts[:-1]] == [each, not_added.format("ui"), ON_BOTH, each, not_added.format("bug")]
     assert [config_in(part) for part in parts[1:]] == [given, start + on_github.format("ui"), start, given, start + on_github.format("bug") + '\n[sync.filters]\nlabels = { any = ["bug"] }\n']
@@ -3319,7 +3363,7 @@ def test_a_label_of_the_address_that_another_sync_config_gives_a_counterpart_is_
     start = f'format = 1\n\n[product.coduck]\nproduct = "{PRODUCT}"\n\n[product.github]\nrepo = "{REPO}"\n'
     rule = '\n[product.github.filters]\nlabels = { any = ["Python"] }\n'
     assert (ran.status, ran.err, "not taken" in first) == (1, STOPPED, False)
-    assert (line_of(first, 4), config_in(typed_it)) == (f"{ON_BOTH}, with the labels it has in CoDuck; Python is not added", start + rule)
+    assert (line_of(first, 4), config_in(typed_it)) == (f"{ON_BOTH}, with the labels it has in CoDuck; Python is not added{STAYS_SYNCED.format('it')}", start + rule)
     assert f"not taken: line 4: {AT_ODDS.format('Python', 'the filter of both sides')} What would be set up:" in " ".join(typed_it.split())
     assert config_in(ran.out) == start + 'create_with = { labels = ["Python"] }\n' + rule
 
@@ -3482,7 +3526,7 @@ def test_a_label_that_a_row_gives_another_name_on_github_is_not_what_a_new_issue
     rule = '\n[product.github.filters]\nlabels = { any = ["bug"] }\n'
     named = '\n[[sync.value_mappings.labels]]\nlocal = "defect"\ngithub = "bug"\n'
     assert [(ran.status, ran.err) for ran in (row_first, label_first, typed_first)] == [(1, STOPPED)] * 3
-    assert [(line_of(ran.out, 4), config_in(ran.out)) for ran in (row_first, label_first)] == [(f"{ON_BOTH}, with the labels it has in CoDuck; bug is not added", start + rule + named)] * 2
+    assert [(line_of(ran.out, 4), config_in(ran.out)) for ran in (row_first, label_first)] == [(f"{ON_BOTH}, with the labels it has in CoDuck; bug is not added{STAYS_SYNCED.format('it')}", start + rule + named)] * 2
     assert ["not taken" in ran.out for ran in (row_first, label_first)] == [False, False] and "  4* New issues " in label_first.out
     assert f'not taken: "bug" stands in row 1 of sync.value_mappings.labels as well, {cases.NO_COUNTERPART} Another name?' in " ".join(typed_first.out.split())
     assert (line_of(typed_first.out, 4), config_in(typed_first.out)) == (f"created on both sides: in CoDuck in {PRODUCT}; on GitHub in {REPO}, each with the label bug", start + 'create_with = { labels = ["bug"] }\n' + rule)
@@ -3718,6 +3762,108 @@ def test_the_repository_of_the_issue_above_a_new_issue_that_turned_public_is_ref
     assert " ".join(block.partition("  What would be set up:")[0].split()) == f"not taken: line 1: {words}"
     assert block.endswith(PUBLIC_WARNING + "Set it up? [y/N]\n")
     assert (ran.status, ran.err, ran.out.endswith(NOTHING), registered()) == (0, "", True, {})
+
+
+def test_a_closed_issue_above_a_new_issue_is_taken_with_a_warning_and_line_1_says_that_it_is_closed(sync, isolated, tmp_path):
+    """Rule 929: an issue that is closed is taken as the issue above a new issue, as an open one is. Where it is
+    read, a warning says that it is closed and that the new issue is created under it all the same, and line 1 of
+    the summary says after it that it is closed. Line 1 keeps both with the return key, which reads nothing and
+    warns of nothing anew, and an open issue that is typed there takes the words away."""
+    design(isolated, sync)
+    assert above(sync) == ABOVE
+    sync.github.edit(ABOVE, state="closed")
+    roadmap = sync.github.issue(REPO, "Roadmap")
+
+    ran = piped(sync, tmp_path, ["", "4", "2", ABOVE, "1", "", "", "", "1", "", roadmap, "", "n"])
+
+    read = f'  ok: {ABOVE} "Python client", closed, 2 sub-issues\n  warning: {ABOVE} is closed: the new issue is created under it all the\n  same.\n'
+    summaries = ["  What would be set up:\n" + part for part in ran.out.split("  What would be set up:\n")[1:]]
+    under_closed = NEW_ISSUE.format(f"{REPO} under #141, which is closed")
+    assert (ran.status, ran.err, ran.out.endswith(NOTHING)) == (0, "", True)
+    assert ISSUE_ABOVE + f"> {ABOVE}\n  Reading {ABOVE} as {LOGIN} ...\n" + read + "  What would be set up:\n" in ran.out
+    assert [line_of(part, 1) for part in summaries] == [under_closed, under_closed, NEW_ISSUE.format(f"{REPO} under #{roadmap.rpartition('#')[2]}")]
+    assert (ran.out.count("is closed: the new issue is created under it all the"), "  1* On GitHub" in summaries[1], "  1* On GitHub" in summaries[2]) == (1, False, True)
+    assert '  The first sync run would create 3 issues on GitHub, "Parser rewrite" under\n  #141 and 2 sub-issues of it, and none in CoDuck.\n' in summaries[0]
+
+
+SYNCED_BY = f"    4  the project {REWRITE}    3 issues on its board, synced by\n                                       parser-rewrite\n"
+TAKES_THE_PLACE = (
+    "  warning: Setup goes on as the replacement of parser-rewrite, which creates a\n"
+    f"  new issue for {REWRITE} already: after your yes parser-rewrite is\n"
+    "  retired, and the new sync config goes on from where it read GitHub.\n"
+)
+
+
+def test_the_row_of_a_project_names_the_sync_config_that_syncs_it_and_the_pick_of_a_new_issue_says_whose_place_setup_takes(sync, isolated, tmp_path):
+    """Rule 808: from this machine, the row of a project that a sync config syncs names that sync config, as the
+    row of a product says what it is synced with: one whose issue a sync config is to create, and, after the
+    first sync run of that sync config, the project that it pairs with the issue. Where a sync config creates the
+    issue of the project and has none yet, a new issue for it is the same thing: the warning that setup goes on as
+    the replacement of that sync config comes once the row of a new issue is picked, before the question for the
+    issue above, and it comes once. A project that no sync config syncs has its row as before."""
+    design(isolated, sync)
+    assert above(sync) == ABOVE
+    first = sync.run(tmp_path, "gh", "sync", "setup", "-i", REWRITE, "-u", ABOVE, "-y")
+
+    ran = piped(sync, tmp_path, ["", "4", "2", "", REPO, "n"])
+    assert sync.run(tmp_path, "gh", "sync", "run", "parser-rewrite", "-y").status == 0
+    paired = piped(sync, tmp_path, ["", "4", "n"])
+
+    rows = ON_THIS_MACHINE.replace(f"    4  the project {REWRITE}    3 issues on its board\n", SYNCED_BY)
+    assert (first.status, ran.status, ran.err, paired.status, paired.err) == (0, 0, "", 0, "")
+    assert FIRST + "> \n" + rows + "> 4\n" + f"  ok: the project {REWRITE}, about {CLIENT}\n" + GOES_TO + "> 2\n" + TAKES_THE_PLACE + ISSUE_ABOVE + "> \n" in ran.out
+    assert (ran.out.count("Setup goes on as the replacement of"), line_of(ran.out, 6)) == (1, "parser-rewrite-2, in the place of parser-rewrite")
+    assert FIRST + "> \n" + rows + "> 4\n" in paired.out and f"    5  the project {SITE}         1 issue on its board\n" in rows
+    assert (" ".join(paired.out.split()).count("Setup goes on as the replacement of parser-rewrite, which syncs the two already"), line_of(paired.out, 6)) == (1, "parser-rewrite-2, in the place of parser-rewrite")
+
+
+LONG_REPO = "acme/a-repository-whose-name-is-wider-than-others"
+
+
+def test_a_row_of_a_list_that_would_pass_the_width_of_the_form_is_broken_at_a_blank(sync, isolated, tmp_path):
+    """Rule 927: a row of a list that would pass 80 columns is broken at a blank, and its further lines are set in
+    under its words, so that no line of a list is wider than that: here the row of line 3 that names a repository
+    with a long name. A row that fits stays one line."""
+    gs.seeded(isolated)
+    sync.github.repo(LONG_REPO)
+
+    ran = piped(sync, tmp_path, ["3", "", "", "n"], LONG_REPO, "-p", PRODUCT)
+
+    assert (ran.status, ran.err) == (0, "")
+    assert (
+        "3 Where are issues picked for the sync?  (a number, or Enter for 1)\n"
+        "    1  on both sides\n"
+        f"    2  on GitHub alone: its issues come in, and none of {PRODUCT} goes out\n"
+        "    3  in CoDuck alone: its issues go out, and none of\n"
+        f"       {LONG_REPO} comes in\n"
+        "> \n"
+    ) in ran.out
+    assert max(len(line) for line in ran.out.splitlines()) <= syncsetup.WIDE
+
+
+def test_the_repository_of_a_new_issue_under_no_issue_has_the_one_of_the_other_sync_configs_of_the_product_as_its_default(sync, isolated, tmp_path):
+    """Rule 929: the question for the repository in which a new issue is created shows the same default wherever
+    it is asked: the repository of the issue above, where one is named, else the repository in which the other
+    sync configs of the product that the project is about create twins, and else none. So after the return key at
+    the issue above, the return key at the repository takes the one that a product sync of that product creates
+    twins in, which is then read and written as create_parent_in. A sync config that selects issues on GitHub
+    alone creates no twin, so its repository is no default, and neither is one of two that differ."""
+    design(isolated, sync, projects=PROJECTS | {"8-engine-room": sf.project("Engine room", product=ENGINE, issues=["5-parse-faster"])})
+    sync.github.repo(DOCS)
+    gs.kept("client", gs.coduck_config(product=CLIENT), "default")
+    gs.kept("engine", gs.coduck_config(product=ENGINE, more='[sync]\nselect = "github"\n'), "default")
+    question_of = "In which repository is it created? Paste its address."
+    unanswered = ISSUE_ABOVE + "> \n" + f"{question_of}\n" + "> \n  not taken: Paste the address of a repository, as OWNER/NAME.\n> \n"
+
+    ran = piped(sync, tmp_path, ["", "4", "2", "", "", "file"])
+    of_a_product_that_only_takes_in = piped(sync, tmp_path, ["", "6", "2", "", ""])
+    gs.kept("second", gs.coduck_config(product=CLIENT, repo=DOCS), "default")
+    of_two_that_differ = piped(sync, tmp_path, ["", "4", "2", "", ""])
+
+    assert (ran.status, ran.err, "    6  the project 8-engine-room       1 issue on its board\n" in ran.out) == (1, STOPPED, True)
+    assert ISSUE_ABOVE + "> \n" + f"{question_of} [{REPO}]\n" + f"> \n  Reading {REPO} as {LOGIN} ...\n  ok: {REPO}, private\n" in ran.out
+    assert (line_of(ran.out, 1), config_in(ran.out)) == (NEW_ISSUE.format(f"{REPO}, under no issue"), CREATING.format(f'create_parent_in = "{REPO}"\n'))
+    assert [(one.status, one.out.endswith(unanswered)) for one in (of_a_product_that_only_takes_in, of_two_that_differ)] == [(1, True)] * 2
 
 
 @pytest.mark.parametrize("what", ["a product", "a project", "files"])

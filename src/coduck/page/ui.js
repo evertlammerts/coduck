@@ -13,7 +13,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc, STATE, STATUSES } from "./state.js";
 import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star as starWrite, attach as attachTo } from "./things.js";
 
-export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, timeless, timesNow, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, RELATION_WORDS, relationWords, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, keepScrolls, attachButton, previewButton, zoomButton, togglePreview, zoom, zoomedNow, zoomedElement, attachFiles, pickFiles, uploadingIn, swap, on, listen, escape };
+export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, timeless, timesNow, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, RELATION_WORDS, relationWords, pill, dot, chip, person, issueRow, issueLine, lineMain, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, keepScrolls, attachButton, previewButton, zoomButton, togglePreview, zoom, zoomedNow, zoomedElement, attachFiles, pickFiles, uploadingIn, swap, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -182,33 +182,40 @@ const chip = {
     const counted = opts.count != null ? ` data-n="${opts.count}"` : "";
     return `<span class="ck-label${stray ? " stray" : ""}${x ? " rm" : ""}" data-cd="label" data-label="${esc(label)}"${stray ? ' data-stray="1"' : ""}${counted} title="${esc(title)}">${body}${x}</span>`;
   },
-  // o.hrefOf(label), for labels that are links each to its own address, none for a label that is no link.
+  // o.hrefOf(label), for labels that are links each to its own address, none for a label that is no link. o.all adds
+  // the number of all the labels, each named in its tooltip, which a narrow list shows in the place of their chips.
   labels(list, o) {
     const opts = o || {};
     const max = opts.max == null ? Infinity : opts.max;
     const more = list.length > max ? `<span class="ck-more" title="${esc(list.slice(max).join(", "))}">+${list.length - max}</span>` : "";
-    return list.slice(0, max).map((l) => chip.label(l, opts.hrefOf ? { ...opts, href: opts.hrefOf(l) } : opts)).join("") + more;
+    const all = opts.all ? `<span class="ck-more all" data-cd="label-count" data-n="${list.length}" title="${esc(list.join(", "))}">${IC.tag}${list.length}</span>` : "";
+    return list.slice(0, max).map((l) => chip.label(l, opts.hrefOf ? { ...opts, href: opts.hrefOf(l) } : opts)).join("") + more + all;
   },
   // p is a product as rows give it, {name, title}, or null where the thing names none; a title of null is a name
   // that leads to no product, which a row shows as no product and only the page of the thing itself, with o.full,
-  // by its name. Inside another link, o.link false makes it a span the dispatcher opens.
+  // by its name. Inside another link, o.link false makes it a span the dispatcher opens. o.cut gives the title a span
+  // of its own, for the stylesheet of a row to cut with an ellipsis or to leave out, and marks the chip cut where the
+  // title is longer than the eight letters a cut chip keeps.
   product(p, o) {
     const opts = o || {};
     if (!p || (p.title == null && !opts.full)) return `<span class="nochip" title="${p ? `product names ${esc(p.name)}, which is the name of no product` : "It names no product CoDuck can read"}">no product</span>`;
     if (p.title == null) return `<span class="nochip ck-bad" title="product names ${esc(p.name)}, which is the name of no product">${esc(p.name)}: no such product</span>`;
     const to = href("product", p.name);
-    if (opts.link === false) return `<span class="ck-product" role="link" tabindex="0" data-do="product-open" data-cd="product-pill" data-name="${esc(p.name)}" data-href="${esc(to)}" title="Open the product ${esc(p.title)}">${IC.product}${esc(p.title)}</span>`;
-    return `<a class="ck-product" href="${esc(to)}" data-cd="product-pill" data-name="${esc(p.name)}" title="Open the product ${esc(p.title)}">${IC.product}${esc(p.title)}</a>`;
+    const cls = `ck-product${opts.cut && p.title.length > 8 ? " cut" : ""}`;
+    const words = opts.cut ? `<span class="ck-product-t">${esc(p.title)}</span>` : esc(p.title);
+    if (opts.link === false) return `<span class="${cls}" role="link" tabindex="0" data-do="product-open" data-cd="product-pill" data-name="${esc(p.name)}" data-href="${esc(to)}" title="Open the product ${esc(p.title)}">${IC.product}${words}</span>`;
+    return `<a class="${cls}" href="${esc(to)}" data-cd="product-pill" data-name="${esc(p.name)}" title="Open the product ${esc(p.title)}">${IC.product}${words}</a>`;
   },
-  // p is {name, title}; a title of null is a name that leads to no project. o.cut gives the whole title a span of its
-  // own, which the stylesheet of its place cuts with an ellipsis; o.title is its tooltip; o.of names the issue whose
-  // board the chip shows, so that two chips of one project beside two issues are told apart.
+  // p is {name, title}; a title of null is a name that leads to no project. o.cut gives the title a span of its own,
+  // whole or with o.max at most that many letters, which the stylesheet of its place cuts with an ellipsis, and marks
+  // the chip cut where the title is longer than the twelve letters a cut chip keeps; o.title is its tooltip; o.of
+  // names the issue whose board the chip shows, so that two chips of one project beside two issues are told apart.
   project(p, o) {
     const opts = o || {};
     if (p.title == null) return `<span class="nochip ck-bad" data-cd="project-ref" data-name="${esc(p.name)}">${esc(p.name)}: no such project</span>`;
-    const words = opts.cut ? `<span class="pchip-t" data-cd="chip-title">${esc(p.title)}</span>` : esc(trim(p.title, 40));
+    const words = opts.cut ? `<span class="pchip-t" data-cd="chip-title">${esc(opts.max ? trim(p.title, opts.max) : p.title)}</span>` : esc(trim(p.title, 40));
     const of = opts.of ? ` data-of="${esc(opts.of)}"` : "";
-    return `<a class="pchip${opts.cut ? " cut" : ""}" href="${esc(href("project", p.name))}" data-cd="project-ref" data-name="${esc(p.name)}"${of} title="${esc(opts.title || p.title)}">${IC.project}${words}</a>`;
+    return `<a class="pchip${opts.cut && p.title.length > 12 ? " cut" : ""}" href="${esc(href("project", p.name))}" data-cd="project-ref" data-name="${esc(p.name)}"${of} title="${esc(opts.title || p.title)}">${IC.project}${words}</a>`;
   },
   // r is a reference as the views give it, {name, title, state, missing, unreadable}. o.max cuts the title, and o.cut
   // gives it whole, for the stylesheet of its place to cut with an ellipsis; o.title is its tooltip and o.label its
@@ -281,6 +288,16 @@ function issueRow(r, o) {
   return `<div class="${cls}" ${attrs}>${lead}${state}<div class="ck-row-body"><div class="ck-row-top ck-tl">${title}${num(r.name)}</div><div class="ck-row-meta">${meta.join("")}</div></div>${side}</div>`;
 }
 
+// What follows the tools and the state in a row of one line, .ck-line on Issues and Home: the title with the chip of
+// its name after it, then the parts (where, a list of HTML) and the time (when, HTML), which stand beside the title
+// while they fit there whole and under it otherwise. to is the address the title opens.
+const lineMain = (to, title, name, where, when) =>
+  `<div class="ck-line-main"><span class="ck-line-tl"><a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(title)}">${esc(title)}</a>${num(name)}</span><span class="ck-line-rest"><span class="ck-line-where">${where.join("")}</span>${when}</span></div>`;
+
+// A mark of a row of one line: its icon, its number, and its words in a span of their own, which a narrow list leaves
+// out; the tooltip starts with the number and the words, and says after them what the mark means.
+const lineMark = (cls, hook, icon, n, words, means) => `<span class="ck-mark ${cls}" data-cd="${hook}" data-n="${n}" title="${esc(`${n} ${words}: ${means}`)}">${icon}<span>${n}<span class="ck-mark-w"> ${esc(words)}</span></span></span>`;
+
 // Rule 180: an issue in one line, as Issues lists it: o.lead (its box), its star (o.star), its state with its menu,
 // its title cut to the line, its id, its product, its first project (o.titles names the projects), at most two
 // labels and how many more, the threads that wait on the reviewer (o.waiting), and the age of its latest activity.
@@ -293,14 +310,15 @@ function issueLine(r, o) {
   const titles = opts.titles || new Map();
   const where = [];
   const first = (r.projects || [])[0];
-  if (opts.where !== false) where.push(chip.product(r.product));
-  if (opts.where !== false && first) where.push(chip.project({ name: first, title: titles.has(first) ? titles.get(first) : first }));
-  if (opts.labels !== false && r.labels.length) where.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 2, offered: opts.offered, hrefOf: opts.labelHref, filter: !!opts.labelHref })}</span>`);
-  if (opts.waiting) where.push(`<span class="ck-mark blocked" data-cd="waiting-mark" data-n="${opts.waiting}" title="Threads of its comments whose last word is not yours">${IC.comment}${plural(opts.waiting, "thread")} waiting</span>`);
+  if (opts.where !== false) where.push(chip.product(r.product, { cut: true }));
+  if (opts.where !== false && first) where.push(chip.project({ name: first, title: titles.has(first) ? titles.get(first) : first }, { cut: true, max: 40 }));
+  if (opts.labels !== false && r.labels.length) where.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 2, all: true, offered: opts.offered, hrefOf: opts.labelHref, filter: !!opts.labelHref })}</span>`);
+  if (opts.waiting) where.push(lineMark("blocked", "waiting-mark", IC.comment, opts.waiting, `${opts.waiting === 1 ? "thread" : "threads"} waiting`, "threads of its comments whose last word is not yours"));
   where.push(problemsMark(r));
   const stamp = r.activity ? r.activity.at : null;
   const cls = ["ck-line", isOpen(r.state) ? "" : "closed", opts.cls || ""].filter(Boolean).join(" ");
-  return `<div class="${cls}" data-cd="issue-row" data-name="${esc(r.name)}" data-state="${esc(r.state || "")}" data-keep="${esc(opts.keep || `issue:${r.name}`)}" data-href="${esc(to)}"${opts.current ? ' aria-current="true"' : ""}>${opts.lead || ""}${opts.star || ""}${pill.issue(r.state, opts.menu === false ? { name: r.name } : { menu: r.name })}<a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}<span class="ck-line-where">${where.join("")}</span><span class="ck-line-when" data-cd="when" title="${stamp ? `Latest activity ${esc(fmtDate(stamp))}` : "No activity recorded"}">${time(stamp)}</span></div>`;
+  const when = `<span class="ck-line-when" data-cd="when" title="${stamp ? `Latest activity ${esc(fmtDate(stamp))}` : "No activity recorded"}">${time(stamp)}</span>`;
+  return `<div class="${cls}" data-cd="issue-row" data-name="${esc(r.name)}" data-state="${esc(r.state || "")}" data-keep="${esc(opts.keep || `issue:${r.name}`)}" data-href="${esc(to)}"${opts.current ? ' aria-current="true"' : ""}>${opts.lead || ""}${opts.star || ""}${pill.issue(r.state, opts.menu === false ? { name: r.name } : { menu: r.name })}${lineMain(to, r.title, r.name, where, when)}</div>`;
 }
 
 // Rule 186: the reviewer's star on an issue or a review, kind issue or review. o.on says it is set, o.words adds
@@ -319,7 +337,7 @@ const starClicked = (b, e) => (e.type === "click" ? starWrite(b.dataset.kind, b.
 // The mark of what does not fit in a thing's file, on its row and on its card; none for a file that fits.
 function problemsMark(r) {
   const n = Array.isArray(r.problems) ? r.problems.length : r.problems || 0;
-  return n ? `<span class="ck-mark bad" data-cd="problems-mark" data-n="${n}" title="What does not fit in its file">${IC.alert}${plural(n, "problem")}</span>` : "";
+  return n ? lineMark("bad", "problems-mark", IC.alert, n, n === 1 ? "problem" : "problems", "what does not fit in its file") : "";
 }
 
 const empty = (text, hint) => `<p class="lsec-empty ck-empty" data-cd="empty">${esc(text)}${hint ? ` <span class="muted-sm">${esc(hint)}</span>` : ""}</p>`;

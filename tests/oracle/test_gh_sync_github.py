@@ -753,6 +753,31 @@ def test_a_call_that_remembers_keeps_no_answer_of_graphql_that_holds_an_error(hu
     assert [(one.op, one.status) for one in hub.requests()] == [("statuses", 200), ("statuses", 200)]
 
 
+def test_a_refusal_of_graphql_is_said_without_a_status_and_one_of_the_rest_api_with_the_status_github_gave(hub, github):
+    """Rule 922: GitHub answers a request of its GraphQL API that it refuses with 200 and an error, so the status
+    by which the sync judges such a refusal, 422 or the one its type stands for, is none that GitHub gave: its
+    words are `GitHub refused:` and what GitHub said, with no number. A refusal of the REST API came with its
+    status, and names it. Either is judged by its status as before."""
+    twin = hub.issue(REPO, "Keep the split")
+    hub.refuse("statuses", 200, {"data": None, "errors": [{"type": "VALIDATION", "message": "Validation failed: this would create a cycle"}]})
+    hub.refuse("statuses", 200, {"data": None, "errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository."}]})
+    hub.refuse("update", 422, "Validation Failed")
+    refusals = []
+
+    for call in (lambda: github.statuses(REPO), lambda: github.statuses(REPO), lambda: github.update(twin, {"title": "Keep the height"})):
+        with pytest.raises(syncgithub.Refusal) as refusal:
+            call()
+        refusals.append(refusal.value)
+
+    assert [(one.status, one.stated, str(one)) for one in refusals] == [
+        (422, False, "GitHub refused: Validation failed: this would create a cycle"),
+        (404, False, "GitHub refused: Could not resolve to a Repository."),
+        (422, True, "GitHub answered 422: Validation Failed"),
+    ]
+    assert [one.said("which", ",") for one in refusals] == ["which refused: Validation failed: this would create a cycle", "which refused: Could not resolve to a Repository.", "which answered 422, Validation Failed"]
+    assert str(syncgithub.Refusal(301, "the issue moved")) == "GitHub answered 301: the issue moved"
+
+
 def test_requests_go_one_at_a_time_and_the_next_one_starts_no_sooner_than_the_pause_after_a_write(hub):
     """Each request has been answered before the next one starts, and the one after a write comes to GitHub no
     sooner than the pause after that write was answered."""

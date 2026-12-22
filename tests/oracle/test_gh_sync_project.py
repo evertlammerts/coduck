@@ -1605,7 +1605,7 @@ def test_a_sync_run_is_refused_where_a_project_it_names_is_gone_or_cannot_be_rea
 
     assert unreadable == [(1, "", f"coduck: the project {PROJECT} cannot be read, so the GitHub sync does not know its board; coduck state problems says what is wrong with its file\n")] * 2
     assert gone == (1, "", f"coduck: the project {PROJECT}, which the sync config {NAME} names, is not there any more\n")
-    assert unreached == (1, "", f"coduck: gh cannot reach {SPEC} on GitHub, which answered 404: Could not resolve to a ProjectV2 with the number 7.\n")
+    assert unreached == (1, "", f"coduck: gh cannot reach {SPEC} on GitHub, which refused: Could not resolve to a ProjectV2 with the number 7.\n")
     assert (local, sync.github.holds()["issues"], sf.file_at(store, "issues/1-fold-accents.md")) == (0, {}, issue("Fold accents"))
 
 
@@ -1943,7 +1943,7 @@ def test_new_refuses_a_project_sync_whose_github_project_the_login_may_not_chang
     no_project = refused(sync, tmp_path, project_config().replace(PROJECT, "7-nowhere"))
 
     assert read_only == (1, "", f"coduck: {gh.LOGIN}, the login of gh, may not change the GitHub Project {SPEC}: a project sync puts twins into it and takes them out\n")
-    assert unknown == (1, "", "coduck: gh cannot read the GitHub Project orgs/acme/projects/8: GitHub answered 404, Could not resolve to a ProjectV2 with the number 8.; the GitHub sync makes no GitHub Project\n")
+    assert unknown == (1, "", "coduck: gh cannot read the GitHub Project orgs/acme/projects/8: GitHub refused: Could not resolve to a ProjectV2 with the number 8.; the GitHub sync makes no GitHub Project\n")
     assert no_project == (1, "", "coduck: there is no project 7-nowhere in the state repository default; the GitHub sync makes no project, and coduck project list lists them\n")
     assert sync.github.requests()[asked:] == []
 
@@ -1956,4 +1956,4 @@ def test_new_checks_that_gh_reads_each_github_project_that_a_github_filter_names
 
     answer = refused(sync, tmp_path, gs.coduck_config(more='[product.github.filters]\nprojects = { any = ["users/drake/projects/9"] }\n'))
 
-    assert answer == (1, "", "coduck: gh cannot read the GitHub Project users/drake/projects/9: GitHub answered 404, Could not resolve to a ProjectV2 with the number 9.; the GitHub sync makes no GitHub Project\n")
+    assert answer == (1, "", "coduck: gh cannot read the GitHub Project users/drake/projects/9: GitHub refused: Could not resolve to a ProjectV2 with the number 9.; the GitHub sync makes no GitHub Project\n")

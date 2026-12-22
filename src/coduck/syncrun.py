@@ -305,7 +305,7 @@ def answered[T](what: str, call: Callable[[], T], then: str = "") -> T:
     try:
         return call()
     except syncgithub.Refusal as refusal:
-        raise common.Refused(f"gh cannot read {what}: GitHub answered {refusal.status}, {refusal.answer}{then}") from None
+        raise common.Refused(f"gh cannot read {what}: {refusal.said(then=',')}{then}") from None
     except syncgithub.Passing as passing:
         raise common.Refused(f"gh cannot read {what} now: {passing.answer}") from None
 
@@ -1029,7 +1029,7 @@ def reached(config: Config, github: GitHub, projects: dict[str, str]) -> str:
     except Passing as passing:
         raise Away(f"gh cannot reach GitHub: {passing.answer}") from None
     except Refusal as refusal:
-        raise Unreachable(f"gh cannot reach {github_side(config)} on GitHub, which answered {refusal.status}: {refusal.answer}") from None
+        raise Unreachable(f"gh cannot reach {github_side(config)} on GitHub, {refusal.said('which')}") from None
     return login
 
 
@@ -2011,7 +2011,7 @@ def read_items(sides: Sides, look: Look, remotes: dict[str, Remote], queries: Se
             project = project_id(sides, spec)
             lists = [attempt(lambda project=project, query=query: github.items(project, query)) for query in (queries if spec == config.github_project else (None,))]
         except Refusal as refusal:
-            raise Unreachable(f"gh cannot read the GitHub Project {spec}, which answered {refusal.status}: {refusal.answer}") from None
+            raise Unreachable(f"gh cannot read the GitHub Project {spec}, {refusal.said('which')}") from None
         found = {str(item.address): item for items in lists for item in items if item.kind == "issue" and item.address is not None}
         members[spec] = frozenset(found)
         if spec != config.github_project:
@@ -2263,7 +2263,7 @@ def planned(sides: Sides, sending: bool = False) -> tuple[Look, Plan, dict]:
     except Passing as passing:
         raise Away(f"gh cannot reach GitHub: {passing.answer}") from None
     except Refusal as refusal:
-        raise Unreachable(f"gh cannot read {github_side(sides.config)} on GitHub, which answered {refusal.status}: {refusal.answer}") from None
+        raise Unreachable(f"gh cannot read {github_side(sides.config)} on GitHub, {refusal.said('which')}") from None
     return look, plan, links_of(sides.config, plan)
 
 
@@ -2902,7 +2902,7 @@ class Run:
                 milestone = None if "milestone" not in given else self.sides.checks.milestones(self.github, repo).get(str(given["milestone"]))
                 remote = self.github.create(repo, str(given["title"]), str(given["text"]), sorted(syncvalues.set_form(given["labels"])), sorted(syncvalues.set_form(given.get("assignees"))), milestone)
             except Refusal as refusal:
-                self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", shapes(given), None)
+                self.fail(step_id, step, str(refusal), shapes(given), None)
                 self.sides.checks.drop(repo, [attribute for attribute in ("assignees", "milestone") if given.get(attribute)])
                 return
             except Passing as passing:
@@ -3235,7 +3235,7 @@ class Run:
             self.unanswered[(key, step.step, attribute)] = (step_id, *said)
             return False
         except Refusal as refusal:
-            answer = f"GitHub answered {refusal.status}: {refusal.answer}"
+            answer = str(refusal)
             if refusal.status == 301:
                 forget(self.db, pair.remote.address)
                 self.db.note(step_id, "failed", answer)
@@ -3408,7 +3408,7 @@ class Run:
             self.db.note(step_id, "answered", f"the twin is not in the GitHub Project yet: {passing.answer}", github=twin, run=self.numbered())
             return None
         except Refusal as refusal:
-            return {}, f"GitHub answered {refusal.status}: {refusal.answer}"
+            return {}, str(refusal)
         except gh.NoLogin:
             raise
         except common.Refused as refused:
@@ -3479,7 +3479,7 @@ class Run:
             self.unanswered[(key, step.step, "projects")] = (step_id, *said)
             return
         except Refusal as refusal:
-            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms())
+            self.fail(step_id, step, str(refusal), *forms())
             return
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped), run=run)
@@ -3612,7 +3612,7 @@ class Run:
             self.unanswered[(key, step.step, PART_OF)] = (step_id, *said)
             return False
         except Refusal as refusal:
-            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms())
+            self.fail(step_id, step, str(refusal), *forms())
             return False
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped), run=run)
@@ -3715,7 +3715,7 @@ class Run:
             self.unanswered[open_as] = (step_id, *said)
             return
         except Refusal as refusal:
-            self.fail(step_id, step, f"GitHub answered {refusal.status}: {refusal.answer}", *forms, kept_under)
+            self.fail(step_id, step, str(refusal), *forms, kept_under)
             return
         except Skipped as skipped:
             self.db.note(step_id, "failed", str(skipped), run=run)
@@ -3868,7 +3868,7 @@ class Run:
             self.db.note(step_id, "begun", passing.answer)
             return False
         except Refusal as refusal:
-            answer = f"GitHub answered {refusal.status}: {refusal.answer}"
+            answer = str(refusal)
             if refusal.status == 301:
                 forget(self.db, str(step.github))
                 self.db.note(step_id, "failed", answer)

@@ -872,7 +872,7 @@ def test_a_failure_whose_step_learnt_no_parent_stays_only_while_the_twin_has_the
     sync.github.sub_issue(p, c)
     mended = report(sync, tmp_path)
 
-    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("link", "GitHub answered 403: Resource not accessible by integration")]
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("link", "GitHub refused: Resource not accessible by integration")]
     assert kept == [(C, SLOT, P, {"parent": None})]
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], [])
     assert (mended["status"], mended["open_items"], mended["failures"], of_parent(mended), kept_failures(), base_of(C)) == (0, [], [], ([], []), [], Base(P, p))
@@ -901,7 +901,7 @@ def test_a_move_whose_unlink_github_refused_is_a_failure_that_stays_and_is_not_s
     before = len(sync.github.requests())
     mended = report(sync, tmp_path)
 
-    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("unlink", "GitHub answered 403: Resource not accessible by integration")]
+    assert [(one["step"], one["answer"]) for one in first["failures"]] == [("unlink", "GitHub refused: Resource not accessible by integration")]
     assert kept == ([(C, SLOT, Q, {"parent": p})], Base(P, p), p)
     assert ([(one["kind"], one["local"], one["attribute"]) for one in again["open_items"]], again["failures"], quiet) == ([("failure", C, "parent")], [], [])
     assert (retried.status, steps_sent(sync, before)) == (0, [asks(sync, c), unlinks(sync, p, c), asks(sync, c), links(sync, q, c)])
@@ -923,7 +923,7 @@ def test_a_loop_is_carried_to_github_link_by_link_until_github_refuses_the_link_
     edited(store, twins, {P: []})
     mended = report(sync, tmp_path)
 
-    refused = f"GitHub answered 422: Failed to add sub-issue #{c.rpartition('#')[2]} to parent #{p.rpartition('#')[2]}. Sub issue may not create a circular dependency"
+    refused = f"GitHub refused: Failed to add sub-issue #{c.rpartition('#')[2]} to parent #{p.rpartition('#')[2]}. Sub issue may not create a circular dependency"
     assert of_parent(first) == ([pushed(P, p, None, q), pushed(Q, q, None, c)], [])
     assert first["failures"] == [{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": refused}]
     assert (kept, kept_failures()) == ([(C, SLOT, P, {"parent": None})], [])

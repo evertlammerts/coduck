@@ -227,15 +227,25 @@ WHOLE = Selection()
 
 class Refusal(Exception):
     """A request that GitHub refused, with the HTTP status and the words of its answer: a failure that stays until
-    something changes."""
+    something changes. Rule 922: `stated` says whether GitHub gave that status. It answers a request of its GraphQL
+    API that it refuses with 200 and an error, and the status of such a refusal is the one its type stands for
+    (`REFUSED`), by which the sync judges it as it judges any other: so its words name no status."""
 
     status: int
     answer: str
+    stated: bool
 
-    def __init__(self, status: int, answer: str) -> None:
-        super().__init__(f"GitHub answered {status}: {answer}")
+    def __init__(self, status: int, answer: str, stated: bool = True) -> None:
         self.status = status
         self.answer = answer
+        self.stated = stated
+        super().__init__(self.said())
+
+    def said(self, who: str = "GitHub", then: str = ":") -> str:
+        """Rule 922: the refusal in words, after who refused: `answered`, the status and what was answered where
+        GitHub gave the status, with `then` between the two, and `refused:` and what was answered where it gave
+        none."""
+        return f"{who} answered {self.status}{then} {self.answer}" if self.stated else f"{who} refused: {self.answer}"
 
 
 class Passing(Exception):
@@ -462,7 +472,8 @@ class GitHub:
 
     def asked(self, query: str, variables: Mapping[str, object], taken: Sequence[str] = ()) -> dict:
         """One operation of GitHub's GraphQL API: its data, or the failure its errors stand for, but for an error
-        of a type that the caller takes, beside which GitHub gives the data of the rest."""
+        of a type that the caller takes, beside which GitHub gives the data of the rest. Rule 922: such a refusal
+        came with 200, so it holds the status that its type stands for as one that GitHub did not give."""
         answer = self.sent("POST", "graphql", {"query": query, "variables": dict(variables)})
         body = held(answer)
         errors = [error for error in body.get("errors") or [] if isinstance(error, dict) and str(error.get("type")) not in taken]
@@ -471,7 +482,7 @@ class GitHub:
             kinds = [str(error.get("type")) for error in errors]
             if "RATE_LIMITED" in kinds:
                 raise Passing(f"GitHub answered: {said}")
-            raise Refusal(next((REFUSED[kind] for kind in kinds if kind in REFUSED), 422), said)
+            raise Refusal(next((REFUSED[kind] for kind in kinds if kind in REFUSED), 422), said, stated=False)
         if not isinstance(body.get("data"), dict):
             raise Refusal(answer.status, "the answer of GitHub cannot be read: it holds no data")
         return body["data"]

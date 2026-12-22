@@ -56,30 +56,29 @@ page file or fixtures file an entry of its own.
   git builds its inputs and acts on its answers.
 - `src/coduck/filters.py`: the filter language, one line of text that says which things of a kind a list shows,
   rules 950 to 955: the parse of a text into a tree, which knows no attribute (`parsed`, with the limits `LENGTH`
-  and `DEPTH`); the four kinds of node (`And`, `Or`, `Not`, `Condition`), which refuse what is no tree as they are
-  made, the two that join any number of nodes (`all_of`, `any_of`) and the conditions of a tree in the order of its
-  text (`conditions`); the JSON form of a tree, written and read (`as_json`, `tree_of`); the one text a tree is
-  written back as (`written`); the table of the attributes of a kind of thing, each with one of six types
-  (`Table`, `Attribute`, `TYPES`), and the check of a tree against one (`checked`); the refusal with its place in
-  the text (`Invalid`, a `common.Malformed`); and the walk, which answers a checked tree for one thing from a
-  function that reads one attribute of it (`matches`), with the one function that folds a value (`folded`), the
-  start of a day (`day_start`) and the id of a name (`id_of`, by `ID`, which repeats `issues.LEADING_ID`). It holds
-  no table of attributes itself. It is pure as `model.py` is: it runs no git and reads no file, no clock and no
-  setting, and of CoDuck's modules it imports `common` alone, of which it names `Malformed` and nothing else,
-  which `tests/oracle/test_filters.py` checks.
+  and `DEPTH`, and `NESTED`, the deepest that the nodes of a filter stand); the four kinds of node (`And`, `Or`,
+  `Not`, `Condition`), which refuse what is no tree as they are made, the two that join any number of nodes
+  (`all_of`, `any_of`) and the conditions of a tree in the order of its text (`conditions`); the JSON form of a
+  tree, written and read (`as_json`, `tree_of`); the one text a tree is written back as (`written`); the table of
+  the attributes of a kind of thing, each with one of six types (`Table`, `Attribute`, `TYPES`), and the check of a
+  tree against one (`checked`); the refusal with its place in the text (`Invalid`, a `common.Malformed`); and the
+  walk, which answers a checked tree for one thing from a function that reads one attribute of it (`matches`), with
+  the one function that folds a value (`folded`), the start of a day (`day_start`) and the id of a name (`id_of`,
+  by `ID`, which repeats `issues.LEADING_ID`). It holds no table of attributes itself. It is pure as `model.py` is:
+  it runs no git and reads no file, no clock and no setting, and of CoDuck's modules it imports `common` alone, of
+  which it names `Malformed` and `CONTROL` and nothing else, which `tests/oracle/test_filters.py` checks.
 - `src/coduck/actions.py`: the log of actions, rules 380 to 385: its records read and checked (`read`, `parsed`),
-  the write lock with recovery first (`locked`), an entry appended (`append`) and the mark (`applied`), how a part's
-  commit is made (`APPLY`, by the family of its ref) and what a step building refs has built so far (`built`), the
-  readers (`pending`, `held`, `held_items`, `counts`), the one maker of an entry (`entry`), what each family does
-  once recovery finished an entry or a way back to drafts, or a replay held an entry back (`FINISHED`, `RESTORE`,
-  `HELD`), and the records of later steps: a
-  push the remote took (`accepted`), a taking in of what the remote holds (`take_in`), a replay on it (`replay`), a
-  try again (`retry`), the first step of a way back to drafts (`back`) and a drop (`drop`); and what the sync reads
-  of the log (`ref_states`, `remote_problems`). It imports
-  `git`, `common` and `names` alone, and none of the modules whose parts it builds, so that `state.py`, which comes
-  after it, writes through it. A process that lives reads at each hold only what was appended to the log since it
-  last read it, where the file is the one it read, only grew and still holds its last record where it read it
-  (`actions.SEEN`), and else the whole file.
+  the write lock with recovery first (`locked`), an entry appended (`append`) and the mark (`applied`), how a
+  part's commit is made (`APPLY`, by the family of its ref) and what a step building refs has built so far
+  (`built`), the readers (`pending`, `held`, `held_items`, `counts`), the one maker of an entry (`entry`), what
+  each family does once recovery finished an entry or a way back to drafts, or a replay held an entry back
+  (`FINISHED`, `RESTORE`, `HELD`), and the records of later steps: a push the remote took (`accepted`), a taking in
+  of what the remote holds (`take_in`), a replay on it (`replay`), a try again (`retry`), the first step of a way
+  back to drafts (`back`) and a drop (`drop`); and what the sync reads of the log (`ref_states`,
+  `remote_problems`). It imports `git`, `common` and `names` alone, and none of the modules whose parts it builds,
+  so that `state.py`, which comes after it, writes through it. A process that lives reads at each hold only what
+  was appended to the log since it last read it, where the file is the one it read, only grew and still holds its
+  last record where it read it (`actions.SEEN`), and else the whole file.
 - `src/coduck/clones.py`: the registry of clones of this machine, `clones.json` in the state folder: the clones of
   a product (`of`) and the products of a clone (`products_of`), adding one under the lock (`add`, and `added` for a
   holder of the lock) and taking one out (`drop`), read and written whole, a file this version cannot read being
@@ -126,9 +125,11 @@ page file or fixtures file an entry of its own.
   `stored/filter/1/cases.json` holds the cases of the filter language, rule 956: for each a name and a text, with
   either the tree, in its JSON form, and the text that the tree is written back as, or the error with its place and
   its words; `tests/oracle/test_filters.py` holds the parse, the writer and the JSON form to each. The file is an
-  object of named parts and so is each case, so that what it does not hold yet has its place: a world of things
-  beside `cases`, and in each case with a tree the things of that world that its filter keeps, which come with
-  the first list that takes a filter. Until then every case names the attributes of an issue alone.
+  object of named parts and so is each case, and what it does not hold yet has its name and its place, which
+  rule 956 and the page `docs/filters.md` give: `world` beside `cases`, the things that the filters are answered
+  for, and in a case after its `canonical` either `issues`, the things of that world that its filter keeps, or
+  `refused`, the place and the words of the check's refusal of a text that parses. They come with the first list
+  that takes a filter and change no case. Until then every case names the attributes of an issue alone.
 - `src/coduck/tasks.py`: the header of a Markdown file, read and written, what is wrong with one, and why a file's
   bytes are no text, which the files of the state repository are read and written with.
 - `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`
@@ -617,18 +618,20 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   took out of the page answers nothing.
 - `tests/oracle/test_filters.py` holds the filter language to rules 950 to 957, with no repository but for the two
   tests that run the command: every case of `stored/filter/1/cases.json` through the parse, the writer and the JSON
-  form; the limits; texts and trees made from the pieces of the language by a seeded choice, each of which must
-  parse or be refused with a place, and read back; what is no tree (`NO_TREES`); the check, on a table of the
-  test's own, of a book (`TABLE`), for each refusal (`UNCHECKED`); the walk over four books made in the test
-  (`BOOKS`, `WALKS`); that the module is pure; and the page `docs/filters.md`, which must show the grammar
-  (`GRAMMAR`), the examples and the words of every refusal (`PARSE_REFUSALS`, `CHECK_REFUSALS`).
+  form, and the shape of a case (`shaped`); the limits, of a text and of a tree; texts and trees made from the
+  pieces of the language by a seeded choice, each of which must parse or be refused with a place, and read back;
+  what is no tree (`NO_TREES`); the check, on a table of the test's own, of a book (`TABLE`), for each refusal
+  (`UNCHECKED`); the walk over four books made in the test (`BOOKS`, `WALKS`), of a thing that has nothing, for
+  each type and operator (`EACH`), and of a tree that was not checked (`UNANSWERED`); that the module is pure; and
+  the page `docs/filters.md`, which must show the grammar (`GRAMMAR`), the examples and the words of every refusal
+  (`PARSE_REFUSALS`, `CHECK_REFUSALS`).
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
-  relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by write,
-  each with the state the review machine must read after each of its commits.
+  relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
+  write, each with the state the review machine must read after each of its commits.
 - `tests/landingcases.py` is the table of the landing rules of the model: for each kind of write of a review, a part and
-  the review as it is where the part would apply, with what its rule answers; the sixteen combinations of the branch
-  relation and the state relation for an approval and for a done; the merges of a description; the refusals of the
-  requests; and a replay after a done, each part judged as it was made and as the replay built the review.
+  the review as it is where the part would apply, with what its rule answers; the sixteen combinations of the
+  branch relation and the state relation for an approval and for a done; the merges of a description; the refusals
+  of the requests; and a replay after a done, each part judged as it was made and as the replay built the review.
 - `tests/entrycases.py` is the table of the same writes made with the commands and the routes on one machine: each case
   names the row of `tests/landingcases.py` it stands for, whose verdict and words `tests/oracle/test_review_entries.py`
   holds the write and the entry it leaves in the log to.

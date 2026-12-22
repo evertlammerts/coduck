@@ -607,6 +607,95 @@ def test_no_sync_config_of_the_store_carries_a_label_of_create_with_whichever_ru
     assert sf.outcome(sync.run(tmp_path, "gh", "sync", "diff", "1-fold-accents")) == (0, f"1-fold-accents and {twin}: no sync attribute differs\n", "")
 
 
+@pytest.mark.parametrize("order", [("naming", "beside"), ("beside", "naming")], ids=["registered after the one that names the labels", "registered before it"])
+def test_a_sync_config_that_names_no_label_holds_those_of_its_store_out_of_every_merge_it_makes(sync, isolated, tmp_path, order: tuple[str, str]):
+    """The sync config of a local issue store that names no create_with holds the labels that another one of the
+    store names out of every merge that it makes itself, registered before or after that one, where it is the first
+    of the two to make a sync run. A pair with no sync base whose issues differ in such labels alone is merged with
+    nothing left, and its sync base takes each label in the half of its side. The twin that it creates for a local
+    issue which holds a label of that name is made without the label, which stays in the local half of the sync
+    base alone. And where both issues of a pair hold the label and a person takes it off one, the other keeps it:
+    nothing is written, by this sync config or by the one that names the label after it."""
+    sync.github.repo(REPO)
+    held = sync.github.issue(REPO, "Fold accents", status="Todo", labels=["Python"])
+    differing = sync.github.issue(REPO, "Sort by date", status="Todo", labels=["Python", "search"])
+    issues = {"1-fold-accents": issue("Fold accents", labels=["Python"], twin=held), "2-sort-by-date": issue("Sort by date", labels=["from-github", "search"], twin=differing)}
+    store = gs.seeded(isolated, issues | {"3-crash-on-paste": issue("Crash on paste", labels=["Python", "search"])})
+    texts = {"naming": gs.coduck_config(more=BOTH), "beside": gs.coduck_config()}
+    for name in order:
+        sync.registered(name, texts[name])
+    created = f"{REPO}#3"
+
+    first = report(sync, tmp_path, name="beside")
+    merged = [base_of(name) for name in ("1-fold-accents", "2-sort-by-date", "3-crash-on-paste")]
+    edited(store, "1-fold-accents", issue("Fold accents", twin=held))
+    before = len(sync.github.requests())
+    taken_off = [left(report(sync, tmp_path, name=name)) for name in ("beside", "naming")]
+
+    assert (first["created"], created_with(sync.github)) == ({"local": [], "github": [{"local": "3-crash-on-paste", "github": created, "where": REPO}]}, [["search"]])
+    assert (first["status"], left(first)[1:]) == (0, NOTHING[1:])
+    assert merged == [halves(["Python"], ["Python"]), halves(["from-github", "search"], ["Python", "search"]), halves(["Python", "search"], ["search"])]
+    assert (taken_off, writes(sync.github, before)) == ([NOTHING, NOTHING], [])
+    assert labels_on(sync.github, held, differing, created) == [["Python"], ["Python", "search"], ["search"]]
+    assert [text_of(store, name) for name in ("1-fold-accents", "2-sort-by-date", "3-crash-on-paste")] == [issue("Fold accents", twin=held), issues["2-sort-by-date"], issue("Crash on paste", labels=["Python", "search"], twin=created)]
+    assert base_of("1-fold-accents") == halves([], ["Python"])
+
+
+def test_a_look_and_list_read_the_labels_by_the_mapping_of_the_store_as_the_plan_does(sync, isolated, tmp_path):
+    """The labels of create_with of a local issue store have no counterpart for everything that reads the mapping
+    of labels for one of its sync configs, not for the merge of a pair alone: the lists that a look asks for, the
+    issues that it takes from the database and the sets of coduck gh sync list go by the mapping that the plan is
+    made with. new registers no two sync configs between which that shows, so the one that names the label is
+    registered by hand here, beside one whose filter of both sides names it. That filter passes no issue by the
+    label then, for each of them alike: the plan creates no local issue, the look asks for its list by the label of
+    the GitHub filter alone, a later look asks about no issue that the database holds, and list names no set of the
+    sync config for the issue."""
+    sync.github.repo(REPO)
+    labelled = sync.github.issue(REPO, "Search is slow", labels=["Python", "bug"])
+    gs.seeded(isolated, {})
+    sync.registered("filtered", gs.coduck_config(more='[product.github.filters]\nlabels = { any = ["bug"] }\n\n[sync.filters]\nlabels = { any = ["Python"] }\n'))
+    gs.kept("naming", gs.coduck_config(repo=OTHER, more=ON_GITHUB), "default")
+    by_hand = len(sync.github.requests())
+
+    found = report(sync, tmp_path, name="filtered")
+    asked = len(sync.github.requests())
+    later = report(sync, tmp_path, name="filtered")
+    listed = sync.run(tmp_path, "gh", "sync", "list", "-j", labelled)
+
+    assert (found["created"], later["created"], plan(sync, tmp_path, name="filtered")["sets"]["gh"]) == ({"local": [], "github": []}, {"local": [], "github": []}, [])
+    assert {one.query.get("labels") for one in sync.github.requests()[by_hand:] if one.op == "issues"} == {"bug"}
+    assert "update-times" not in [one.op for one in sync.github.requests()[asked:]]
+    assert (listed.status, json.loads(listed.out)["configs"]) == (0, [])
+
+
+def test_a_look_of_a_project_sync_reads_the_labels_by_the_mapping_of_the_store_as_the_plan_does(sync, isolated, tmp_path):
+    """A project sync with a GitHub Project goes by the one mapping of labels of its local issue store too, in the
+    query that its look lists the items with and in the items that it takes from the database: beside a sync config,
+    registered by hand, that names under create_with the label of its filter of both sides, the query holds the
+    label of the GitHub filter alone, and a later look asks about no item that the database holds and that the
+    filters passed by that label."""
+    project, spec = "1-parser-rewrite", "orgs/acme/projects/7"
+    sync.github.repo(REPO)
+    sync.github.project(spec, "Parser rewrite")
+    labelled = sync.github.issue(REPO, "Search is slow", labels=["Python", "bug"])
+    sync.github.item(spec, labelled)
+    sf.seed(isolated, gs.state_files({}) | {f"projects/{project}.md": sf.project("Parser rewrite", product=PRODUCT, twin=spec)})
+    filters = '[project.github.filters]\nlabels = { any = ["bug"] }\n\n[sync.filters]\nlabels = { any = ["Python"] }\n'
+    sync.registered("rewrite", f'format = 1\n\n[project.coduck]\nproject = "{project}"\n\n[project.github]\nproject = "{spec}"\ncreate_in = "{REPO}"\n\n{filters}')
+    gs.kept("naming", gs.coduck_config(repo=OTHER, more=ON_GITHUB), "default")
+    by_hand = len(sync.github.requests())
+
+    found = report(sync, tmp_path, name="rewrite")
+    sync.github.edit(labelled, labels=["Python"])
+    asked = len(sync.github.requests())
+    later = report(sync, tmp_path, name="rewrite")
+
+    listings = [one.body["variables"]["query"] for one in sync.github.requests()[by_hand:] if one.op == "items" and isinstance(one.body, dict)]
+    assert (found["created"], later["created"]) == ({"local": [], "github": []}, {"local": [], "github": []})
+    assert set(listings) == {'label:"bug"'}
+    assert [one.op for one in sync.github.requests()[asked:] if one.op in ("memberships", "issue")] == []
+
+
 def test_new_refuses_a_row_that_names_a_label_of_create_with_of_another_sync_config(sync, isolated, tmp_path):
     """new refuses a sync config beside another one of its local issue store, not retired, where one of the two
     names under create_with a label that a row of the labels of the other names on that side, or that its filter of

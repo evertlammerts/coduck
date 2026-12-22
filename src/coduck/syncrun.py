@@ -702,11 +702,12 @@ def maps_of(config: Config, statuses: Sequence[Status] | None, ids: Mapping[str,
     """The attribute value mappings of a sync config for the issues of one repository, by sync attribute, of those
     it syncs: with the issue statuses of that repository, the ids its status names were bound to, and for CoDuck the
     reviewer's name with the login it stands for. Rule 938: `out` holds the labels that are out of the merge of
-    labels, by side, which have no counterpart in the mapping of labels (`without_counterparts`). What merges a
-    pair gives those of every sync config of the local issue store (`out_of_merge`). With none given, those of the
-    sync config itself are out, which is enough where a mapping reads the filter of both sides alone, as for the
-    lists of a look and the sets of coduck gh sync list: no sync config is registered whose filter of both sides
-    names such a label of its store (`syncconfig.label_clash`), so the two mappings answer the same there."""
+    labels, by side, which have no counterpart in the mapping of labels (`without_counterparts`). For a registered
+    sync config they are those of every sync config of its local issue store (`out_of_merge`), whatever reads the
+    mapping: the merge of a pair, the lists of a look, what a look takes from the database and the sets of coduck
+    gh sync list, so that a local issue store has one mapping of labels. With none given, those of the sync config
+    itself are out, which is for a sync config that is not registered: setup counts by it what the first sync run
+    of a project that is not made yet would bring in."""
     found = {attribute: syncvalues.value_map(attribute, config.rows.get(attribute, ()), statuses=statuses, registered=ids, me=me) for attribute in syncconfig.MAPPED if attribute in config.fields}
     if "labels" in found:
         found["labels"] = without_counterparts(found["labels"], config.create_with if out is None else out)
@@ -732,7 +733,15 @@ def as_github_holds(config: Config, statuses: Sequence[Status] | None, ids: Mapp
 
 
 def sets_as_last_read(
-    db: syncdb.Db, row: Mapping[str, object], config: Config, locals_: Sequence[Local], kept: Mapping[str, Remote], lists: Mapping[str, tuple[Status, ...] | None], me: tuple[str, str] | None, others: Mapping[str, str]
+    db: syncdb.Db,
+    row: Mapping[str, object],
+    config: Config,
+    locals_: Sequence[Local],
+    kept: Mapping[str, Remote],
+    lists: Mapping[str, tuple[Status, ...] | None],
+    me: tuple[str, str] | None,
+    others: Mapping[str, str],
+    out: Mapping[str, Sequence[str]],
 ) -> Sets:
     """Rule 722: the five sets of a sync config, worked out with no request: of its local issues as they are, the
     pairs of the pairs cache, and GitHub as the database holds it since a sync run last read it, which is every
@@ -740,7 +749,8 @@ def sets_as_last_read(
     names. Rule 874: the sub-issues of a parent issue are those that the list last named, as the database keeps
     them for the sync config (`sub_issues_of`), and never those that the column `projects` of an issue names, which
     every sync config that keeps the issue writes over with its own. `others` are the projects that other sync
-    configs of the store pair, each with its issue (`paired_projects`)."""
+    configs of the store pair, each with its issue (`paired_projects`). Rule 938: `out` holds the labels that are
+    out of the merge of labels for the store (`out_of_merge`), by which a sync run maps too."""
     name, key = str(row["name"]), str(row["store_key"])
     twins = {local.twin for local in locals_ if local.twin is not None}
     held = dict(kept)
@@ -749,7 +759,7 @@ def sets_as_last_read(
         children = frozenset(sub_issues_kept(db.read_of(name, sub_issues_of(parent))[0]) or ())
         held = {address: replace(remote, projects=(remote.projects - {parent}) | ({parent} if address in children else frozenset())) for address, remote in kept.items()}
     remotes = {address: remote for address, remote in held.items() if address in twins or (config.github_root in remote.projects if config.root == "project" else syncplan.repository(address) == config.repo)}
-    maps = {repo: maps_of(config, lists.get(repo), db.bound(name, repo), me) for repo in sorted({config.create_repo, *map(syncplan.repository, remotes)})}
+    maps = {repo: maps_of(config, lists.get(repo), db.bound(name, repo), me, out) for repo in sorted({config.create_repo, *map(syncplan.repository, remotes)})}
     named = config.repo or config.create_repo
     world = World(as_github_holds(config, lists.get(named), db.bound(name, named)), name, key, tuple(locals_), remotes, own_pairs(config, db.pairs(key), others), maps, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts, projects=as_read(others, remotes))
     return syncplan.sets(world, syncplan.read_world(world))
@@ -795,6 +805,7 @@ def holding(issue: str) -> dict[str, list[str]]:
         raise common.Refused(f"{issue} names no issue that a sync config could hold: it is no file and no issue on GitHub as OWNER/NAME#N, and no sync config is for the issues of the current state repository of CoDuck")
     kept, lists = last_read(db), db.status_lists()
     read: dict[str, tuple[list[Local], dict[str, str]]] = {}
+    out: dict[str, dict[str, tuple[str, ...]]] = {}
     found: dict[str, list[str]] = {}
     for row in rows:
         of_coduck = row["store"] == "coduck"
@@ -814,7 +825,9 @@ def holding(issue: str) -> dict[str, list[str]]:
             read[reading] = (store.read(), paired_projects(row["name"], config, db, store))
         locals_, others = read[reading]
         me = (reviewer, config.username) if of_coduck and reviewer is not None and config.username is not None else None
-        sets = sets_as_last_read(db, row, config, locals_, kept, lists, me, others)
+        if row["store_key"] not in out:
+            out[row["store_key"]] = out_of_merge(db, row["store_key"], config)
+        sets = sets_as_last_read(db, row, config, locals_, kept, lists, me, others, out[row["store_key"]])
         members = {"gh": sets.gh, "local": sets.local, "paired": sets.paired, "missing_remote": sets.missing_remote, "missing_local": sets.missing_local}
         names = [word for word, held in members.items() if asked in held]
         if names:
@@ -1203,7 +1216,7 @@ def kept_issues(sides: Sides, repo: str, locals_: Sequence[Local], cached: Seque
     twins = named | {pair.twin for pair in cached}
     nodes = {row["node_id"] for twin in named for row in db.connection.execute("SELECT node_id FROM github_issues WHERE address = ?", (twin,)) if row["node_id"]}
     statuses, ids = github.lists.get(repo), db.bound(sides.name, repo)
-    maps = {repo: maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login))}
+    maps = {repo: maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login), sides.out_of_merge())}
     held_as = as_github_holds(replace(config, github=replace(config.github, projects=None)), statuses, ids)
     world = World(held_as, sides.name, sides.store.key, (), {}, (), maps, {}, {}, frozenset(), 0, 0, syncstores.merge_texts)
     found = {}
@@ -1454,7 +1467,7 @@ def asked_of(sides: Sides, repo: str) -> tuple[Selection, ...]:
     list is asked for by the number of a milestone as GitHub gives it now, and by none that the database kept."""
     config, github = sides.config, sides.github
     known, statuses, ids = repo in github.lists, github.lists.get(repo), sides.db.bound(sides.name, repo)
-    maps = maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login))
+    maps = maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login), sides.out_of_merge())
     return selections(config, maps, as_github_holds(config, statuses, ids) if known else None, statuses, lambda: sides.checks.milestones(github, repo, sure=True))
 
 
@@ -1499,7 +1512,7 @@ def item_queries(sides: Sides) -> tuple[str | None, ...]:
     Rule 863: where nothing can be sent, the one query is None, which asks for the whole list."""
     config, github, repo = sides.config, sides.github, sides.config.create_repo
     statuses, ids = github.lists.get(repo), sides.db.bound(sides.name, repo)
-    maps = maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login))
+    maps = maps_of(config, statuses, ids, stands_for(config, sides.reviewer, sides.login), sides.out_of_merge())
     labels: list[tuple[str, ...]] = []
     for choice, names in ((config.github.labels, None if config.github.labels is None else list(config.github.labels.values)), (config.both.labels, None if config.both.labels is None else counterparts(maps.get("labels"), config.both.labels.values))):
         if choice is not None and names and all(syncgithub.QUOTABLE.fullmatch(name) for name in names):
@@ -1542,7 +1555,7 @@ def kept_items(sides: Sides) -> list[str]:
         remote = remote_of(held)
         repo = syncplan.repository(remote.address)
         if repo not in maps:
-            maps[repo] = maps_of(config, github.lists.get(repo), db.bound(sides.name, repo), me)
+            maps[repo] = maps_of(config, github.lists.get(repo), db.bound(sides.name, repo), me, sides.out_of_merge())
         if syncplan.selected_on_github(world, remote):
             found.append(remote.address)
     return found

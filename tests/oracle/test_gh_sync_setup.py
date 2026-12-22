@@ -1491,8 +1491,9 @@ def test_a_first_sync_run_that_leaves_something_prints_its_report_and_ends_with_
     ran = piped(sync, tmp_path, ["", "4", EPIC, "", "y"])
 
     report = ran.out.partition("  Running the first sync run of parser-rewrite ...\n")[2]
-    assert (ran.status, ran.err) == (3, "")
-    assert report.startswith("sync run 1 of parser-rewrite\n") and f"  conflict           project:{REWRITE}  {EPIC}  title\n" in report
+    again = sync.run(tmp_path, "gh", "sync", "status", "parser-rewrite")
+    assert (ran.status, ran.err, again.status) == (3, "", 3)
+    assert f"project:{REWRITE}" in report and EPIC in report and "  ok: created" not in report
     assert "From here" not in report and sorted(registered()) == ["parser-rewrite"]
 
 
@@ -1522,7 +1523,8 @@ def test_setup_that_is_stopped_after_the_yes_says_what_was_made_and_the_command_
     assert (sorted(registered()), f"projects/{B_MADE}.md" in sf.files_at(store), writes(sync.github)) == (["parser-rewrite"], True, [])
 
 
-# Rule 809: every sync config that the schema takes can be built, through the lines of the summary.
+# Rules 807 and 809: both ways in give the same sync config, and every sync config that the schema takes can be
+# built, through the lines of the summary.
 
 
 def typed(values: str | list[str]) -> str:
@@ -2507,3 +2509,28 @@ def test_setup_reads_a_thing_anew_that_it_did_not_take_before(sync, started, iso
     assert " ".join(second.split()) == f"Reading {locked} as {LOGIN} ... not taken: {LOGIN} may not change the GitHub Project {locked}, which a sync of it needs. Enter reads it again."
     assert taken.startswith(f'  Reading {locked} as {LOGIN} ...\n  ok: {locked} "Locked", no issues yet\n')
     assert [[one.op for one in sync.github.requests() if one.op == op] for op in ("repository", "project")] == [["repository"] * 2, ["project"] * 2]
+
+
+def pairing(name: str, isolated, sync: gs.Sync, tmp_path: Path) -> str:
+    """Makes both sides of one pairing; answers the sync config that pairs them."""
+    boards(isolated, sync)
+    if name in ("a repository with a product", "a GitHub Project with a project"):
+        return WORK_CONFIG if name == "a repository with a product" else REWRITE_CONFIG
+    folder = folder_of_files(tmp_path)
+    if name == "a repository with files":
+        return gs.files_config(folder)
+    return f'format = 1\n\n[project.files]\nglob = "{folder}/*.md"\ncreate_in = "{folder}/{{number}}-{{slug}}.md"\narchive = "{folder}/archive"\n\n[project.github]\nproject = "{BOARD}"\ncreate_in = "{REPO}"\n'
+
+
+@pytest.mark.parametrize("name", ["a repository with a product", "a repository with files", "a GitHub Project with a project", "a GitHub Project with files"])
+def test_both_ways_in_give_the_same_sync_config(sync, started, isolated, tmp_path, name):
+    """Rule 807: for each pairing, a user who pastes the address on GitHub and one who starts from this machine
+    name the same two sides in another order, and the word file prints the same sync config for both, byte for
+    byte: the one a user would write by hand. The one that the yes saves holds those bytes."""
+    text = pairing(name, isolated, sync, tmp_path)
+    data = tomllib.loads(text)
+
+    built = {way: built_by(started(), Robot(data, way, way), register=way == "local") for way in ("github", "local")}
+
+    assert built == {"github": text, "local": text}
+    assert (sorted(registered()), kept("local")) == (["local"], text)

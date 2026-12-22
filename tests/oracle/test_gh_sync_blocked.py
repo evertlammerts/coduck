@@ -23,7 +23,16 @@ import ghapi
 import ghfixtures as gh
 import ghsyncfixtures as gs
 import statefixtures as sf
-from coduck import cli, syncconfig, syncdb, syncgithub, syncplan, syncrun, syncsetup
+from coduck import (
+    cli,
+    synccommands,
+    syncconfig,
+    syncdb,
+    syncgithub,
+    syncplan,
+    syncrun,
+    syncsetup,
+)
 from coduck import gh as coduck_gh
 from coduck.syncvalues import Base
 from conftest import Result

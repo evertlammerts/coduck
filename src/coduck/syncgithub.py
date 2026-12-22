@@ -40,7 +40,7 @@ import json
 import re
 import time
 import urllib.parse
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from dataclasses import dataclass
 
 from coduck import gh
@@ -58,6 +58,8 @@ LINKED = re.compile(r"<([^>]*)>([^<]*)")
 # Rule 893: the addresses of GitHub's REST API that name one thing which a check of a registration reads: the login,
 # a repository, and an issue by its number. An address with a query names a list or a search.
 NAMED = re.compile(r"user|repos/[^/?]+/[^/?]+(?:/issues/[0-9]+)?")
+# The address that gives the login of gh, with the scopes of that login in the headers of its answer.
+ACCOUNT = "user"
 PER_PAGE = 100
 # The node ids that one query for the update times of issues carries at most, which is what GitHub takes.
 NODES = 100
@@ -122,7 +124,9 @@ class Read:
     `status` and `answer`, or, for a pull request, words that say so. A moved issue is given as it is at its new
     place, None where it cannot be read there. Rule 890: `parent` is the parent that the answer names for the
     issue, by its address, None for an issue that is a sub-issue of none and for an answer that holds no issue, as
-    one that was not modified."""
+    one that was not modified. `title` is the title of a pull request that was asked for as an issue. Rule 947:
+    `sub_issues` is how many sub-issues the answer says the issue holds, None for an answer that holds no issue or
+    no such count."""
 
     kind: str
     issue: Remote | None
@@ -131,6 +135,8 @@ class Read:
     status: int | None = None
     answer: str | None = None
     parent: str | None = None
+    title: str | None = None
+    sub_issues: int | None = None
 
 
 @dataclass(frozen=True)
@@ -320,6 +326,14 @@ def names_one_thing(method: str, path: str, body: object) -> bool:
     return method == "POST" and path == "graphql" and isinstance(body, dict) and body.get("query") in (STATUSES, ORG_PROJECT, USER_PROJECT)
 
 
+def reads(method: str, path: str, body: object) -> bool:
+    """Whether a request reads and writes nothing: a GET, and a query of GitHub's GraphQL API, which is no
+    mutation."""
+    if method == "GET":
+        return True
+    return method == "POST" and path == "graphql" and isinstance(body, dict) and str(body.get("query", "")).lstrip().startswith("query")
+
+
 class Remembered:
     """Rule 893: gh.api, or the call given, as a call that sends the request of a check once: a request that reads
     one thing by its name (`names_one_thing`) and carries no tag is answered from what GitHub answered an earlier
@@ -327,16 +341,23 @@ class Remembered:
     query of GraphQL that failed with 200 too, a body that holds no errors. Every other request is sent: one that
     writes, a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held
     when it was asked, which may be another thing by now: so one is shared by the checks of a command that follow
-    each other, checks that are there to find what changed take a new one, and `forget` empties it."""
+    each other, checks that are there to find what changed take a new one, and `forget` empties it, or forgets the
+    answers that a caller names alone, as those that one read used (`noting`). Rule 931: with `every`, it answers
+    so every request that reads and carries no tag, a list, a search and a count among them, which is for coduck
+    gh sync setup before its yes, where nothing is read twice."""
 
-    def __init__(self, call: Callable[..., ApiAnswer] = gh.api) -> None:
+    def __init__(self, call: Callable[..., ApiAnswer] = gh.api, every: bool = False) -> None:
         self.call = call
+        self.every = every
         self.answers: dict[str, ApiAnswer] = {}
+        self.noted: set[str] | None = None
 
     def __call__(self, method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> ApiAnswer:
-        if headers or not names_one_thing(method, path, body):
+        if headers or not (names_one_thing(method, path, body) or (self.every and reads(method, path, body))):
             return self.call(method, path, body, headers)
-        asked = json.dumps([path, body], sort_keys=True)
+        asked = self.key(path, body)
+        if self.noted is not None:
+            self.noted.add(asked)
         if asked not in self.answers:
             answer = self.call(method, path, body, headers)
             if answer.status >= 300 or (isinstance(answer.body, dict) and answer.body.get("errors")):
@@ -344,9 +365,31 @@ class Remembered:
             self.answers[asked] = answer
         return self.answers[asked]
 
-    def forget(self) -> None:
-        """Forgets every answer, so that each request is sent once more."""
-        self.answers.clear()
+    @staticmethod
+    def key(path: str, body: object | None = None) -> str:
+        """The key of `answers` under which the answer to a request of that address and body is kept."""
+        return json.dumps([path, body], sort_keys=True)
+
+    def forget(self, asked: Collection[str] | None = None) -> None:
+        """Forgets every answer, so that each request is sent once more; or, of the answers it holds, those alone
+        that the caller names by their keys in `answers`, so that nothing else is sent a second time."""
+        for one in list(self.answers) if asked is None else asked:
+            self.answers.pop(one, None)
+
+    @contextlib.contextmanager
+    def noting(self) -> Generator[set[str]]:
+        """The keys in `answers` of what the requests inside the block ask for, each whether it is answered from
+        what is held or sent: a caller that cannot use what the block read forgets those, and so also an answer
+        that was held before the block began."""
+        outer = self.noted
+        noted: set[str] = set()
+        self.noted = noted
+        try:
+            yield noted
+        finally:
+            self.noted = outer
+            if outer is not None:
+                outer |= noted
 
 
 @contextlib.contextmanager
@@ -400,6 +443,14 @@ def parent_named(found: Mapping[str, object]) -> str | None:
     sub-issue of none no such key."""
     place = PLACE.search(str(found.get("parent_issue_url") or ""))
     return None if place is None else f"{place[1]}#{place[2]}"
+
+
+def sub_issues_counted(found: Mapping[str, object]) -> int | None:
+    """Rule 947: how many sub-issues the answer for an issue says it holds: GitHub's REST API gives the count
+    under `sub_issues_summary`, as `total`; None for an answer that holds none."""
+    summary = found.get("sub_issues_summary")
+    total = summary.get("total") if isinstance(summary, Mapping) else None
+    return total if isinstance(total, int) and not isinstance(total, bool) else None
 
 
 def written(address: str, found: dict) -> dict:
@@ -514,7 +565,7 @@ class GitHub:
     def login(self) -> str:
         """The login gh runs as, asked once."""
         if self.account is None:
-            answer = self.sent("GET", "user")
+            answer = self.sent("GET", ACCOUNT)
             scopes = answer.headers.get("x-oauth-scopes")
             with reading(answer.status):
                 self.account = (str(held(answer)["login"]), None if scopes is None else frozenset(scope.strip() for scope in scopes.split(",") if scope.strip()))
@@ -594,10 +645,13 @@ class GitHub:
         }
         return Remote(address, values, str(found["node_id"]), str((found.get("user") or {}).get("login") or ""), str(found["updated_at"]), frozenset())
 
-    def count(self, repo: str) -> int:
+    def count(self, repo: str, labels: Sequence[str] = (), every: bool = True) -> int:
         """Rule 853: how many issues a repository has, open and closed, without its pull requests: what GitHub's
-        search counts for it, asked for with one entry, so that no list of issues is read for the number."""
-        answer = self.sent("GET", f"search/issues?{urllib.parse.urlencode({'q': f'repo:{repo} is:issue', 'per_page': '1'})}")
+        search counts for it, asked for with one entry, so that no list of issues is read for the number. Rule 928:
+        with labels, how many of them carry every one of the labels, or with `every` off any one of them."""
+        named = [f'"{label}"' for label in labels]
+        words = [f"label:{name}" for name in named] if every else [f"label:{','.join(named)}"] if named else []
+        answer = self.sent("GET", f"search/issues?{urllib.parse.urlencode({'q': ' '.join([f'repo:{repo} is:issue', *words]), 'per_page': '1'})}")
         with reading(answer.status):
             return int(held(answer)["total_count"])
 
@@ -830,14 +884,14 @@ class GitHub:
                 raise Refusal(301, "the issue moved, and the answer of GitHub does not say where to")
             moved = f"{place[1]}#{place[2]}"
             there = self.read(moved, None, False) if follow else None
-            return Read("moved", None, None, moved) if there is None else Read("moved", there.issue, there.etag, there.moved_to or moved, parent=there.parent)
+            return Read("moved", None, None, moved) if there is None else Read("moved", there.issue, there.etag, there.moved_to or moved, parent=there.parent, sub_issues=there.sub_issues)
         with reading(answer.status):
             body = held(answer)
             if "pull_request" in body:
-                return Read("unreadable", None, None, None, answer.status, f"{address} is a pull request, not an issue")
-            found, above = self.remote(body), parent_named(body)
+                return Read("unreadable", None, None, None, answer.status, f"{address} is a pull request, not an issue", title=str(body.get("title") or ""))
+            found, above, held_under = self.remote(body), parent_named(body), sub_issues_counted(body)
         tag = answer.headers.get("etag")
-        return Read("ok", found, tag, None, parent=above) if same_place(found.address, address) else Read("moved", found, tag, found.address, parent=above)
+        return Read("ok", found, tag, None, parent=above, sub_issues=held_under) if same_place(found.address, address) else Read("moved", found, tag, found.address, parent=above, sub_issues=held_under)
 
     def created_by(self, repo: str, login: str, since: str) -> tuple[Remote, ...]:
         """The issues of a repository that the login created and that changed since the time, newest first: where

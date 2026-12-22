@@ -465,7 +465,8 @@ when the user or your instructions say who works on the issue. No command sets t
 
 A project may hold a `twin` too, which `coduck project show` prints in a line `twin: VALUE`: what the project is kept
 equal to on GitHub, a parent issue as `owner/repo#N` or a GitHub Project as `orgs/NAME/projects/N`. A project sync
-of the GitHub sync writes it, and refuses a project whose twin names something else. Leave it alone unless the user
+of the GitHub sync writes it, one that creates its parent issue with the address of the new issue, and refuses a
+project whose twin names something else. Leave it alone unless the user
 tells you otherwise; when the user asks, set it with `coduck -n NAME project set PROJECT twin VALUE` and empty it
 with `coduck -n NAME project unset PROJECT twin`.
 
@@ -600,8 +601,13 @@ program, where that is installed, and the rest of CoDuck works without it.
 
 - When the user asks you to set a sync up, write the sync config, a TOML file, as that page shows, and register it
   with `coduck gh sync new NAME FILE`. The command checks the file against both sides, says why where it refuses,
-  and writes nothing to either side. Never run `coduck gh sync setup`: it asks its questions of a person at a
-  terminal and is refused without one.
+  and writes nothing to either side. `coduck gh sync setup` is the guided way for a person: it asks its questions
+  and, after a yes, makes a project or a product, saves the sync config and offers a first sync run that writes to
+  GitHub. Run it only where the user asked for exactly that sync, with every answer given as an argument, as
+  `coduck gh sync setup OWNER/NAME#N -p PRODUCT -y`: with `-y` it asks nothing and makes no sync run, and where a
+  question is left it ends with 1 at the end of its input, with nothing written. Read what it printed: a line
+  that starts with `not taken:` names an argument that it did not use, as `-p` where a project that names the
+  issue already settles where it lands, and the yes of `-y` holds all the same.
 - `coduck gh sync list` prints the sync configs of the machine, and `coduck gh sync show NAME` one as it was
   registered. A sync config never changes: to change one, write a new file and register it with `-r OLD`. That is
   refused while OLD has a step that a sync run began and did not complete: the refusal names it, and a sync run of
@@ -635,12 +641,28 @@ program, where that is installed, and the rest of CoDuck works without it.
   `coduck gh sync list`, which counts those of each sync config, to tell whether one waits.
 - An issue names its twin on GitHub in the field `twin` of its header, and the GitHub sync pairs issues by that
   field alone, so leave it as it is unless the user asks.
+- A sync config can say on which side issues are selected for the sync, with `select` under `[sync]`. With
+  `select = "github"` the issues of the repository come in and no local issue gets a new twin, with `select =
+  "local"` the local issues go out and no issue comes in new, and with `both`, the default, both happen. A pair
+  is synced both ways under every value. An issue that such a sync config does not select is no failure and no
+  open item: `coduck gh sync plan NAME` counts it in a line of its own, as `3 local issues stay without a twin:
+  this sync config selects issues on GitHub alone.`, with `-j` under `not_selected`, and `coduck gh sync list
+  ISSUE` names no set of that sync config for it. So where a local issue gets no twin, read that line before you
+  look for a failure, and tell the user, who registers a sync config that selects local issues where the issue is
+  to go out.
 - The sync carries the `assignees` and the `milestone` of an issue. The user's own name in CoDuck stands for their
   login on GitHub, and that login written as an assignee is the user too, sent once; any other assignee is the
   login of the same text. An assignee that GitHub cannot assign, and a
   milestone that the repository lacks, stays local: the sync creates no milestone, and the sync run that first
   finds such a value names it once, in a line `stays local` of its report, with `-j` in `stays_local`, and in an
   entry `stays-local` that `coduck gh sync log NAME` prints.
+- A sync config can name labels that every issue the sync creates on a side gets: `create_with = { labels =
+  ["Python"] }` under that side, as `[product.github]` for every new twin. They are given at a create and nowhere
+  else, and a plan says so in a line after the count of its creates, as `Each issue created on GitHub gets the
+  label Python.` Such a label is out of the merge, for every sync config of the same local issue store: the sync
+  never carries it to the other side, never puts it back where it was taken off, and lists no difference for it.
+  So do not copy it to the other issue of a pair to make the two equal, and do not put it back on an issue that
+  the user took it off: taking it off is how the user takes a twin out of a filter by that label.
 - A sync config can be rooted in a project: a project sync pairs the issues on the board of one project with the
   issues in one GitHub Project, and keeps the two equal. Change such a board only as you would without the sync,
   with `coduck project add PROJECT issues ISSUE` and `coduck project remove PROJECT issues ISSUE`, and know that
@@ -659,6 +681,23 @@ program, where that is installed, and the rest of CoDuck works without it.
   parent: its step fails, `coduck gh sync status NAME` names it, and the user decides which parent it belongs to.
   Once the twin is unlinked from the other parent on GitHub, the next sync run links it: say no `retry` for it.
   The parent issue is taken by the project: give it no local issue of its own, and set no issue's `twin` to it.
+- A project sync can also create its parent issue, where the work starts as a project and no issue on GitHub
+  stands for it yet: `create_parent_under = "OWNER/NAME#N"` under `[project.github]` names the issue under which
+  the new one is created, and `create_parent_in = "OWNER/NAME"` the repository for one that is created under no
+  issue, in the place of `parent`. Its parent issue is the issue that the `twin` of its project names. While that
+  field is empty, the first sync run creates the issue from the project, with its title, its brief and the labels
+  of `create_with` under `[project.github]`, whatever `select` says, writes the
+  `twin` of the project, links the new issue once under the issue that the sync config names, and creates the
+  twins of the board under it; the plan shows it as `create on GitHub  project:NAME  in OWNER/NAME` and `link
+  under OWNER/NAME#N  project:NAME`. Leave that `twin` to the sync: one that you set names the parent issue, and
+  one that you empty has the next sync run create a second parent issue. A parent issue that someone unlinked or
+  moved on GitHub later is left where it is. A link that failed, as one that GitHub refused or one under an
+  issue that is gone, is a failure of `parent` of `project:NAME`, which `coduck gh sync status NAME` names and
+  which stays until `coduck gh sync retry project:NAME parent`; say that only when the user asks. Where the
+  parent issue is gone or moved, a plan and a sync run are refused in words that name the command which mends it:
+  tell the user, and run it only when asked. `coduck gh sync list` names the parent issue once a sync run paired
+  the project with one, and before that `the issue that its project names, or else a new issue in OWNER/NAME
+  under OWNER/NAME#N`, since it does not read the project.
 - A sync config whose `[sync]` holds `relations = ["children"]` also keeps the children of an issue equal to the
   sub-issues of its twin, between the issues it pairs. Change the children as you would without the sync, with
   `coduck issue add PARENT children CHILD` and `coduck issue remove PARENT children CHILD`, and know that the change
@@ -698,7 +737,10 @@ program, where that is installed, and the rest of CoDuck works without it.
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with
   `coduck project unset PROJECT twin` or retires the sync config that is not to sync the project, which the
-  refusal names where one is registered for what the field names.
+  refusal names where one is registered for what the field names. A project sync that creates its parent issue
+  has no such step: the create of that issue writes the field. Once a sync run paired its project with an issue,
+  the refusal names that issue and `coduck project set PROJECT twin ADDRESS`, which writes it into the field
+  again: do not empty the field there, or the next sync run creates a second parent issue.
 
 ## A discussion of one thread, with herdr
 

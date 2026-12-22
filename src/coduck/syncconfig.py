@@ -9,12 +9,19 @@ value differently (`clash`), the key of a local issue store, and the paths of a 
 of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
 between issues that a sync config can turn on under `sync.relations` (rules 900 and 913), each without the other:
 `children` gives each pair one more sync attribute, `PART_OF`, and `blocked-by` one, `BLOCKED_BY`, neither of which
-a `fields` names. `folded` is what a value is
-compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in the modules
-after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as product.github.repo, with a
-row of a mapping and a value of a list by its number from 1. The module is pure, rule 582: it runs no git and reads
-no file, no clock and no setting, so the home folder that a path is expanded against is passed in, and of CoDuck's
-modules it imports common, without its names that run git or read outside, model and tasks alone."""
+a `fields` names. Rules 938 to 940: the format holds three more keys and stays 1, and a sync run acts on each:
+`create_with` of a side, the labels that every issue the sync creates there gets and that no merge carries
+(`Config.create_with`), with what two sync configs of one store may not say of such a label (`label_clash`);
+`select` under `[sync]`, on which side issues are selected for the sync (`SELECTS`, `Config.select`), which the sets
+of a plan follow (`syncplan.sets`); and a parent issue that a project sync creates, which `create_parent_under`,
+`create_parent_in` or both name on its side of GitHub (`PARENT_TO_CREATE`, `Config.create_parent_under`,
+`Config.create_parent_in`, `Config.pairs_with_issue`), and which a sync run creates (rules 941 to 949). `folded` is
+what a value is compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in
+the modules after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as
+product.github.repo, with a row of a mapping and a value of a list by its number from 1. The module is pure, rule
+582: it runs no git and reads no file, no clock and no setting, so the home folder that a path is expanded against is
+passed in, and of CoDuck's modules it imports common, without its names that run git or read outside, model and
+tasks alone."""
 
 from __future__ import annotations
 
@@ -25,7 +32,7 @@ import json
 import re
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from coduck import common
@@ -47,6 +54,13 @@ BLOCKED_BY = "blocked-by"
 POLL_INTERVAL = 300
 LEAST_POLL_INTERVAL = 60
 TEXT_MERGES = ("auto", "confirm")
+# Rule 939: on which side issues are selected for the sync, the first where a sync config names none: on both
+# sides, on the local side alone, or on the side of GitHub alone.
+SELECTS = ("both", "local", "github")
+# Rule 940: the keys by which the side of GitHub of a project sync names a parent issue to create, and the keys of
+# which that side names one thing, a parent issue to create being one thing under either key or both.
+PARENT_TO_CREATE = ("create_parent_under", "create_parent_in")
+ROOTS = ("project", "parent", *PARENT_TO_CREATE)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 WILDCARD = re.compile(r"[*?\[]")
 AT_LINE = re.compile(r" \(at line (\d+), column \d+\)$")
@@ -98,7 +112,30 @@ class Config:
     of the parent issue, where the config names no other. `fields` holds the sync attributes that are synced, `rows`
     the rows of each attribute value mapping by its sync attribute, and `both`, `local` and `github` the three
     filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rules
-    900 and 913), none where the sync config names none."""
+    900 and 913), none where the sync config names none.
+
+    Three more things came with rules 938 to 940. `create_with` (rule 938) holds, for each side,
+    `github` and `local`, the labels that every issue the sync creates on that side gets, in the order of the file:
+    a new twin those of `github`, a new local issue or a new file those of `local`, and none for a side that names
+    no `create_with`. `checked` has made sure that each is one line that an issue holds as written, that it stands
+    in its list once in every case, that no row of `rows["labels"]` names it on that side, and that no value of the
+    filter of both sides stands for it on that side: the value itself locally, and on GitHub what `counterpart`
+    gives for the value. So a sync run takes such a label as one with no counterpart on the other side, out of the
+    merge of labels, and it is so for every sync config of the local issue store (`label_clash`). The
+    filter of both sides can still hold a value that is spelled as a label of `create_with` of the side of GitHub,
+    where a row carries that value to another label there, and the filter of a side can name any of them.
+    `select` (rule 939) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
+    sync config that names none has, `local`, or `github`, the side of GitHub; on the side that selects nothing
+    a sync set holds only issues that have a counterpart (`syncplan.sets`).
+
+    For a project sync that creates its parent issue (rule 940), `create_parent_in` is the repository in which that
+    issue is created, the one the sync config names or else the repository of `create_parent_under`, and
+    `create_parent_under` is the issue under which it is created, as a sub-issue of it, None where it is created
+    under no issue. Both are None for every other sync config. The file of such a sync config names neither
+    `github_project` nor `parent`, and its `create_repo` is `create_in`, or else `create_parent_in`. Its parent
+    issue is the issue that the twin field of its project names: what reads the sync config for a command gives it
+    that issue as `parent`, from where it is a project sync with a parent issue, and leaves `parent` None while the
+    field names no issue, which is while the sync has that issue still to create."""
 
     data: dict
     root: str
@@ -123,13 +160,29 @@ class Config:
     text_merge: str
     parent: str | None = None
     relations: frozenset[str] = frozenset()
+    create_with: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: {"github": (), "local": ()})
+    select: str = SELECTS[0]
+    create_parent_under: str | None = None
+    create_parent_in: str | None = None
 
     @property
     def github_root(self) -> str | None:
         """Rule 873: what a project sync is rooted in on GitHub, as the sync config names it: its GitHub Project, or
         its parent issue. An issue on GitHub is in the project where this name stands among its `projects`, and the
-        pairs cache, a failure and a step of the project name the side of GitHub by it. None for a product sync."""
+        pairs cache, a failure and a step of the project name the side of GitHub by it. None for a product sync,
+        and for a project sync that creates its parent issue (rule 940) while it has none: its file names no issue,
+        and it is rooted in the issue that the twin field of its project names once it is read with that issue as
+        `parent`."""
         return self.github_project or self.parent
+
+    @property
+    def pairs_with_issue(self) -> bool:
+        """Rule 940: whether the sync config pairs its project with an issue on GitHub, the parent issue of rule
+        873: true where it names that issue, `parent`, and where it names one to create, `create_parent_in`, whose
+        issue is the one that the field `twin` of the project names once a sync run created it. What must know,
+        before a local issue store is read, whether the project of a sync config has a pair of its own asks this,
+        and not whether `parent` is set, which a parent issue to create leaves None."""
+        return self.parent is not None or self.create_parent_in is not None
 
 
 # The built-in table of states: the states of an issue in CoDuck and the issue statuses that GitHub's API names.
@@ -240,6 +293,12 @@ def text_merge(key: str, value: object) -> None:
         raise Invalid(f"{key} must be {' or '.join(map(shown, TEXT_MERGES))}: {shown(value)}", key)
 
 
+def select(key: str, value: object) -> None:
+    """Rule 939: on which side issues are selected for the sync, one of `SELECTS`."""
+    if not isinstance(value, str) or value not in SELECTS:
+        raise Invalid(f"{key} must be {', '.join(map(shown, SELECTS[:-1]))} or {shown(SELECTS[-1])}: {shown(value)}", key)
+
+
 def none_twice(key: str, items: list) -> None:
     for at, item in enumerate(items):
         if item in items[:at]:
@@ -285,11 +344,12 @@ def side(key: str, value: object) -> None:
         raise Invalid(f"{key} must be a value or a list of values, none of them empty and none twice", key)
 
 
-def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str, str] | None = None, with_it: tuple[str, str] | None = None) -> Check:
+def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str, str] | None = None, with_it: tuple[str, str] | None = None, one_thing: Check | None = None) -> Check:
     """The check of a table of the schema, in the order the schema checks it: it holds the keys it must, it holds no
-    key the schema does not name, it holds exactly one of two keys where the schema asks for that, where it holds
-    the first key of `with_it` it holds the second too, and each value it holds fits the check of its key, in the
-    order the schema names the keys."""
+    key the schema does not name, it holds exactly one of two keys where the schema asks for that, or names one
+    thing by the check `one_thing` where the schema asks for one of more than two, where it holds the first key of
+    `with_it` it holds the second too, and each value it holds fits the check of its key, in the order the schema
+    names the keys."""
 
     def check(key: str, value: object) -> None:
         if not isinstance(value, dict):
@@ -302,6 +362,8 @@ def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str
                 raise Invalid(f"{under(key, name)} is no key of a sync config of format {FORMAT}", under(key, name))
         if one is not None and len(held := [name for name in one if name in value]) != 1:
             raise Invalid(f"{key or 'a sync config'} holds one of {one[0]} and {one[1]}, and this one holds {'both' if held else 'neither'}", key)
+        if one_thing is not None:
+            one_thing(key, value)
         if with_it is not None and with_it[0] in value and with_it[1] not in value:
             raise Invalid(f"{under(key, with_it[1])} is missing", under(key, with_it[1]))
         for name, check_of in checks.items():
@@ -309,6 +371,15 @@ def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str
                 check_of(under(key, name), value[name])
 
     return check
+
+
+def one_thing_on_github(key: str, value: object) -> None:
+    """Rule 940: the side of GitHub of a project sync names one thing: a GitHub Project, a parent issue, or a parent
+    issue to create, which `create_parent_under`, `create_parent_in` or both name. One that holds none of the four
+    keys, or `project` or `parent` beside another of them, is refused, in words that list the keys it holds."""
+    held = [name for name in ROOTS if isinstance(value, dict) and name in value]
+    if len({PARENT_TO_CREATE if name in PARENT_TO_CREATE else name for name in held}) != 1:
+        raise Invalid(f"{key} names one thing on GitHub, project, parent, or a parent issue to create with {' or '.join(PARENT_TO_CREATE)}, and this one names {listed(held) if held else 'none'}", key)
 
 
 def rows(key: str, value: object) -> None:
@@ -330,6 +401,8 @@ ALL_OR_ANY = table((), {"all": values, "any": values}, one=("all", "any"))
 FILTERS_BOTH: dict[str, Check] = {"state": values, "milestone": values, "labels": ALL_OR_ANY, "assignees": ALL_OR_ANY}
 FILTERS_CODUCK = table((), FILTERS_BOTH | {"projects": ALL_OR_ANY})
 FILTERS_GITHUB = table((), FILTERS_BOTH | {"projects": ALL_OR_ANY, "author": values})
+# Rule 938: what every issue that the sync creates on a side gets, of which the format takes labels alone.
+CREATE_WITH = table(("labels",), {"labels": values})
 # The schema of format 1 as checks, each table with its keys in the order the schema names them.
 SHAPE = table(
     ("format",),
@@ -338,9 +411,9 @@ SHAPE = table(
         "product": table(
             ("github",),
             {
-                "github": table(("repo",), {"repo": REPO, "create_in": REPO, "username": string, "poll_interval": interval, "filters": FILTERS_GITHUB}),
-                "coduck": table(("product",), {"product": string, "create_in": string, "filters": FILTERS_CODUCK}),
-                "files": table(("glob", "create_in"), {"glob": string, "create_in": string, "filters": table((), FILTERS_BOTH)}),
+                "github": table(("repo",), {"repo": REPO, "create_in": REPO, "username": string, "poll_interval": interval, "filters": FILTERS_GITHUB, "create_with": CREATE_WITH}),
+                "coduck": table(("product",), {"product": string, "create_in": string, "filters": FILTERS_CODUCK, "create_with": CREATE_WITH}),
+                "files": table(("glob", "create_in"), {"glob": string, "create_in": string, "filters": table((), FILTERS_BOTH), "create_with": CREATE_WITH}),
             },
             one=("coduck", "files"),
         ),
@@ -349,12 +422,22 @@ SHAPE = table(
             {
                 "github": table(
                     (),
-                    {"project": GITHUB_PROJECT, "parent": PARENT, "create_in": REPO, "username": string, "poll_interval": interval, "filters": FILTERS_GITHUB},
-                    one=("project", "parent"),
+                    {
+                        "project": GITHUB_PROJECT,
+                        "parent": PARENT,
+                        "create_parent_under": PARENT,
+                        "create_parent_in": REPO,
+                        "create_in": REPO,
+                        "username": string,
+                        "poll_interval": interval,
+                        "filters": FILTERS_GITHUB,
+                        "create_with": CREATE_WITH,
+                    },
                     with_it=("project", "create_in"),
+                    one_thing=one_thing_on_github,
                 ),
-                "coduck": table(("project",), {"project": string, "filters": FILTERS_CODUCK}),
-                "files": table(("glob", "create_in", "archive"), {"glob": string, "create_in": string, "archive": string, "filters": table((), FILTERS_BOTH)}),
+                "coduck": table(("project",), {"project": string, "filters": FILTERS_CODUCK, "create_with": CREATE_WITH}),
+                "files": table(("glob", "create_in", "archive"), {"glob": string, "create_in": string, "archive": string, "filters": table((), FILTERS_BOTH), "create_with": CREATE_WITH}),
             },
             one=("coduck", "files"),
         ),
@@ -368,6 +451,7 @@ SHAPE = table(
                 "filters": table((), FILTERS_BOTH),
                 "since": since,
                 "text_merge": text_merge,
+                "select": select,
             },
         ),
     },
@@ -411,6 +495,42 @@ def states_of_coduck(mapping: tuple[Row, ...]) -> None:
             if value not in states:
                 key = f"sync.value_mappings.state.{number}.local"
                 raise Invalid(f"{key}: {shown(value)} is no state of an issue in CoDuck, whose states are {listed(states)}", key)
+
+
+def labels_of_create_with(root: str, store: str, create_with: Mapping[str, tuple[str, ...]], mapping: tuple[Row, ...], both: Mapping[str, dict]) -> None:
+    """Rule 938: a label that `create_with` of a side names has no counterpart on the other side, so the sync config
+    says nothing else of it. Each side in turn, GitHub first, and each label in the order of its list: it stands in
+    the list once in every case (rules 810 and 811); it is one line without control characters and without a blank
+    at its ends, which is how an issue holds a label (`issues.line_value`), so that an issue gets the label as the
+    sync config writes it; and no row of the attribute value mapping of labels names it on that side, in any case,
+    since a row would give it a counterpart. Then each value of the filter of both sides, in the order of the
+    file, for GitHub first and then for the local side: it stands for no label of `create_with` of that side,
+    where on GitHub it stands for the label that a sync run writes there for it (`counterpart`) and on the local
+    side for itself, since the filter would pass no issue of the other side by such a label; the refusal names the
+    filter of that side alone, which compares a label as it is written. A value that a row carries to another
+    label on GitHub than the one of `create_with` stands for none there, and is taken. `create_with` holds the
+    labels by `github` and `local`, `mapping` the rows of the labels and `both` the filter of both sides as the
+    file has it."""
+    tables = {"github": f"{root}.github", "local": f"{root}.{store}"}
+    for where, labels in create_with.items():
+        seen: dict[str, str] = {}
+        for number, label in enumerate(labels, start=1):
+            key = f"{tables[where]}.create_with.labels.{number}"
+            if (other := seen.get(folded("labels", label))) is not None:
+                raise Invalid(f"{key}: {shown(label)} stands in the list as {shown(other)} as well, which is the same value without regard to case", key)
+            seen[folded("labels", label)] = label
+            if common.CONTROL.search(label) or label != label.strip():
+                raise Invalid(f"{key} must be one line without control characters and without a blank at its ends: {shown(label)}", key)
+            for at, row in enumerate(mapping, start=1):
+                if folded("labels", label) in {folded("labels", name) for name in getattr(row, where)}:
+                    raise Invalid(f"{key}: {shown(label)} stands in row {at} of sync.value_mappings.labels as well, and a label of create_with is out of the merge of labels, so no row gives it a counterpart", key)
+    held = {where: {folded("labels", label) for label in labels} for where, labels in create_with.items()}
+    for word, chosen in both.get("labels", {}).items():
+        for number, value in enumerate(chosen, start=1):
+            for where, written in (("github", counterpart(mapping, "labels", "local", value)), ("local", value)):
+                if written is not None and folded("labels", written) in held[where]:
+                    key = f"sync.filters.labels.{word}.{number}"
+                    raise Invalid(f"{key}: {shown(value)} is a label of {tables[where]}.create_with, which no merge carries, so the filter of both sides passes no issue by it; name it under {tables[where]}.filters", key)
 
 
 def expanded(path: str, home: Path) -> str:
@@ -462,9 +582,11 @@ def new_files_are_selected(files: str, paths: Mapping[str, str]) -> None:
 def a_parent_is_of_coduck(root: str, store: str, github: Mapping[str, object]) -> None:
     """Rule 873: a project sync whose side of GitHub is a parent issue has a project of CoDuck as its local side:
     the project itself is paired with the parent issue, and a folder of files has no title, no brief and no state
-    of its own to pair with one."""
-    if store == "files" and "parent" in github:
-        key = f"{root}.github.parent"
+    of its own to pair with one. Rule 940: nor has it any to create a parent issue from, so a parent issue to
+    create is refused in the same words, with the first of its keys that the sync config holds."""
+    named = next((name for name in ("parent", *PARENT_TO_CREATE) if name in github), None)
+    if store == "files" and named is not None:
+        key = f"{root}.github.{named}"
         raise Invalid(f"{key}: a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under {root}.coduck, or a GitHub Project under {root}.github.project", key)
 
 
@@ -503,9 +625,12 @@ def checked(data: dict, home: Path) -> Config:
     """Rules 620 to 625: the sync config of the data of its TOML, with each `~` that starts a path of a sync config
     for files as the home folder given. It is refused where it does not fit the schema (620); where a value stands
     in two rows of one side of an attribute value mapping (621); for CoDuck, where a local value of a state row is
-    none of the seven states (622); for files, where a path does not start at the root folder once its `~` is
-    expanded, where create_in holds no {number} or a path that it makes does not match glob or lies in archive
-    (623), or where fields names comments (624); where a parent issue is named for a folder of files (873); where
+    none of the seven states (622); where a label of `create_with` stands in its list in two cases, is none that
+    an issue holds as written, is named by a row of the labels on its side, or is what a value of the filter of
+    both sides stands for on its side (938, `labels_of_create_with`); for files, where a path does not start at
+    the root folder once its `~` is expanded, where create_in holds no {number} or a path that it makes does not
+    match glob or lies in archive (623), or where fields names comments (624); where a parent issue, or one to
+    create, is named for a folder of files (873 and 940); where
     a relation between issues is named for a folder of files (900); and where fields, a filter or an attribute value
     mapping names a sync attribute that this version does not build (625), in that order. What is synced is fields
     without
@@ -520,6 +645,8 @@ def checked(data: dict, home: Path) -> Config:
     once_on_each_side(found)
     if store == "coduck":
         states_of_coduck(found["state"])
+    create_with = {where: tuple(held.get("create_with", {}).get("labels", ())) for where, held in (("github", github), ("local", local))}
+    labels_of_create_with(root, store, create_with, found["labels"], sync.get("filters", {}))
     paths = {name: expanded(local[name], home) for name in ("glob", "create_in", "archive") if name in local} if store == "files" else {}
     if store == "files":
         for name, path in paths.items():
@@ -530,6 +657,8 @@ def checked(data: dict, home: Path) -> Config:
     filters = {"sync.filters": sync.get("filters", {}), f"{root}.{store}.filters": local.get("filters", {}), f"{root}.github.filters": github.get("filters", {})}
     names_what_is_synced(store, sync.get("fields", []), filters, mappings)
     named = sync.get("fields", BUILT - ({"comments"} if store == "files" else set()))
+    under = github.get("create_parent_under")
+    created_in = github.get("create_parent_in") or (None if under is None else str(under).rpartition("#")[0])
     return Config(
         data=data,
         root=root,
@@ -542,7 +671,7 @@ def checked(data: dict, home: Path) -> Config:
         archive=paths.get("archive"),
         repo=github.get("repo"),
         github_project=github.get("project"),
-        create_repo=github.get("create_in", github.get("repo") or str(github.get("parent", "")).rpartition("#")[0]),
+        create_repo=github.get("create_in", github.get("repo") or created_in or str(github.get("parent", "")).rpartition("#")[0]),
         username=github.get("username"),
         poll_interval=int(github.get("poll_interval", POLL_INTERVAL)),
         fields=frozenset(named) - frozenset(sync.get("excluded_fields", ())) - ({"projects"} if root == "product" else set()),
@@ -554,6 +683,10 @@ def checked(data: dict, home: Path) -> Config:
         text_merge=sync.get("text_merge", TEXT_MERGES[0]),
         parent=github.get("parent"),
         relations=frozenset(sync.get("relations", ())),
+        create_with=create_with,
+        select=sync.get("select", SELECTS[0]),
+        create_parent_under=under,
+        create_parent_in=created_in,
     )
 
 
@@ -600,6 +733,32 @@ def clash(new: Config, other: Config) -> str | None:
                 if len({None if one is None else folded(attribute, one) for one in found}) > 1:
                     mapped = ["no value" if one is None else shown(one) for one in found]
                     return f"{attribute}: {written.format(shown(value), mapped[0])}, and to {mapped[1]} in the other sync config"
+    return None
+
+
+def label_clash(new: Config, other: Config) -> str | None:
+    """Rule 938: the words of the first label that one of two sync configs of one local issue store names under
+    `create_with` and that the other gives a counterpart, None where there is none. Such a label is out of the
+    merge of labels on its side for every sync config of the store, since they share the pairs and the sync base, so
+    the two are at odds where the other says otherwise, as one sync config is with itself
+    (`labels_of_create_with`): a row of its labels names the label on that side, in any case, or a value of its
+    filter of both sides stands for the label there, the value itself locally and on GitHub what its rows write for
+    the value (`counterpart`). The labels of the new sync config are judged first, the side of GitHub before the
+    local one, each label by the rows and then by the filter, and the words are the same whichever of the two names
+    the label. A row that names it on the other side, the filter of one side and a second `create_with` that names
+    it are no such thing."""
+    for naming, carrying in ((new, other), (other, new)):
+        mapping = carrying.rows.get("labels", ())
+        both = () if carrying.both.labels is None else carrying.both.labels.values
+        for where, said in (("github", "on GitHub"), ("local", "locally")):
+            for label in naming.create_with[where]:
+                held = folded("labels", label)
+                words = f"labels: {shown(label)} {said} is a label of create_with in one of the two, which no merge carries, and"
+                if any(held == folded("labels", name) for row in mapping for name in getattr(row, where)):
+                    return f"{words} a row of sync.value_mappings.labels of the other names it"
+                written = (counterpart(mapping, "labels", "local", value) if where == "github" else value for value in both)
+                if any(one is not None and held == folded("labels", one) for one in written):
+                    return f"{words} the filter of both sides of the other names it"
     return None
 
 

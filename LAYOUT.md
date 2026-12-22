@@ -34,7 +34,7 @@ page file or fixtures file an entry of its own.
   `links`,
   `comments`,
   `watch`, `remote`, `migrations`, `runs`, `server`, `wrappers`, `gh`, `syncconfig`, `syncvalues`, `syncplan`,
-  `syncdb`, `syncstores`, `syncgithub`, `syncrun`, `synccommands`, `herdr`, `upgrade`, `cli`.
+  `syncdb`, `syncstores`, `syncgithub`, `syncrun`, `synccommands`, `syncsetup`, `herdr`, `upgrade`, `cli`.
 - `src/coduck/names.py`: the names of reviews named by their branch, `PRODUCT:BRANCH` for the first round and
   `PRODUCT:BRANCH:N` for a later one: a name made and read back (`name_for`, `parts`), git's rules for a branch name,
   held here with no git run (`is_branch`), whether a text is a review's name of either form (`is_review_name`), the
@@ -183,21 +183,27 @@ page file or fixtures file an entry of its own.
   (`ApiAnswer`) and fails as `Unreached`, a failure that goes away, where gh got no answer, but as `NoLogin`, a
   refusal that names the login, where gh ended with 4 because it has none for GitHub (rule 827). The GitHub sync
   sends every request through it (rule 580). No module of the server imports it (rule 548).
-- `src/coduck/syncconfig.py`: the sync config of the GitHub sync, `coduck gh sync`, in format 1: the parse of its
-  TOML (`parsed`), the checks that need neither side, written by hand to agree with the schema
-  `stored/syncconfig/1/syncconfig.schema.json` (`checked`, `Invalid`), the config as a sync run reads it (`Config`,
-  with `Row`, `Choice` and `Filter`), its digest, the check that two configs of one local issue store map no value
-  differently (`clash`), the key of a local issue store (`store_key`), and the paths of a config for files
-  (`glob_root`, `selects`, `in_archive`, `new_path`). A project sync names a GitHub Project or a parent issue
-  (`GITHUB_PROJECT`, `PARENT`, whose forms `PROJECT_FORM` and `ISSUE_FORM` are those of the twin of a project in
-  `issues.py`), and `Config.github_root` is the one it names. `ATTRIBUTES` are the sync attributes, `MAPPED` those a
-  config can map the values of, and `BUILT` those this version syncs; `RELATIONS` are the relations between issues
-  that `sync.relations` can name (`Config.relations`), `PART_OF` the sync attribute `parent` that `children`
-  adds to each pair, and `BLOCKED_BY` the sync attribute `blocked-by` that the relation of that name adds.
-  `folded` is what a value is compared by, a label
-  and a login without regard to case (`CASELESS`), for this module and the two after it. It is pure (rule 582): it runs
-  no git and reads no file, no clock, no setting and no database, and of CoDuck's modules it imports `common`, without
-  its names that run git or read outside, `model` and `tasks` alone.
+- `src/coduck/syncconfig.py`: the sync config of the GitHub sync, `coduck gh sync`, in format 1: the parse of its TOML
+  (`parsed`), the checks that need neither side, written by hand to agree with the schema
+  `stored/syncconfig/1/syncconfig.schema.json` (`checked`, `Invalid`), the config as a sync run reads it (`Config`, with
+  `Row`, `Choice` and `Filter`), its digest, the check that two configs of one local issue store map no value
+  differently (`clash`), the key of a local issue store (`store_key`), and the paths of a config for files (`glob_root`,
+  `selects`, `in_archive`, `new_path`). A project sync names a GitHub Project or a parent issue (`GITHUB_PROJECT`,
+  `PARENT`, whose forms `PROJECT_FORM` and `ISSUE_FORM` are those of the twin of a project in `issues.py`), and
+  `Config.github_root` is the one it names. The format holds three more keys (rules 938 to 940), and a sync run acts
+  on each: `create_with` of a side (`CREATE_WITH`, `labels_of_create_with`, `Config.create_with`), the labels that
+  every issue the sync creates there gets, with the check that of two sync configs of one store neither gives such a
+  label of the other a counterpart (`label_clash`); `select`, on which side issues are selected for the sync
+  (`SELECTS`, `Config.select`), which `syncplan.sets` acts on; and a parent issue that a project sync creates
+  (`PARENT_TO_CREATE`, `one_thing_on_github`, `Config.create_parent_under`, `Config.create_parent_in`, and
+  `Config.pairs_with_issue`, whether a sync config pairs its project with an issue), which a sync run creates.
+  `ATTRIBUTES` are the sync attributes, `MAPPED` those a config can map the values of, and
+  `BUILT` those this version syncs; `RELATIONS` are the relations between issues that `sync.relations` can name
+  (`Config.relations`), `PART_OF` the sync attribute `parent` that `children` adds to each pair, and `BLOCKED_BY` the
+  sync attribute `blocked-by` that the relation of that name adds. `folded` is what a value is compared by, a label and
+  a login without regard to case (`CASELESS`), for this module and the two after it. It is pure (rule 582): it runs no
+  git and reads no file, no clock, no setting and no database, and of CoDuck's modules it imports `common`, without its
+  names that run git or read outside, `model` and `tasks` alone.
 - `src/coduck/syncvalues.py`: the values of the sync attributes of the GitHub sync: the built-in table of states
   (`STATES`, which repeats `issues.ISSUE_STATES`, `STATUSES`, `BUILT_IN`, and `PLAIN` for a repository without issue
   statuses), the attribute value mapping of one sync attribute (`ValueMap`, made by `value_map`), the form in which
@@ -208,12 +214,18 @@ page file or fixtures file an entry of its own.
   pure as `syncconfig.py` is, which it may import.
 - `src/coduck/syncplan.py`: the plan of a sync run of the GitHub sync, as functions of values: the pairs read from
   the twin fields and the pairs cache (`read_pairs`, a `Reading`, and `read_world`, the reading of a World, in
-  which a twin that moved is the issue at the address it has now), the five sets of a sync config (`sets`), the
+  which a twin that moved is the issue at the address it has now), the five sets of a sync config (`sets`, a
+  `Sets`, by the issues that pass its filters on each side, `passes_locally` and `selected_on_github`, with what
+  `select` of the sync config makes of them: whether a local issue is in the sync set, `selected_locally`, and
+  the issues that are not selected, `Sets.unselected`), the
   steps of a sync run in their order with the cap on creates (`plan`, of a `World`, and `pair_steps` for one pair
   merged anew, with `merges`, the merge of each of its sync attributes), what finishing an open step of the sync log
   does (`recovery`), the membership of the project of a project sync (`membership`, with its steps,
   `membership_steps`), the key of the pair of a project and its parent issue (`project_key`, `is_project`,
-  `own_project`) and the step that writes the twin field of a project (`record_steps`, `RECORD`), the parent of
+  `own_project`) and the step that writes the twin field of a project (`record_steps`, `RECORD`), the steps of a
+  parent issue that the sync creates, its create and its link, which stand before every other create
+  (`parent_steps`, with whether a sync config has that issue still to create, `awaits_parent`, and whether the
+  issue is still to be linked, `awaits_link`), the parent of
   each pair of a sync config that syncs the children of an issue (`kinship`, a `Kin` for each pair, with the pairs
   whose parent a plan merges, `kin_pairs`, the local parent that is merged,
   `local_parent`, the key of its sync base, `parent_key`, whether that sync base still names a pair, `standing`,
@@ -226,7 +238,8 @@ page file or fixtures file an entry of its own.
   comments of a mirrored thread, and
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
   a plan and a report are printed as (`plan_lines`, `report_lines`, and `summary_lines` for the last lines of a
-  plan), the blocker or the parent that a failed step of a relation names (`named_beside`, `related_words`), the
+  plan, the labels of `create_with` that each new issue gets among them),
+  the blocker or the parent that a failed step of a relation names (`named_beside`, `related_words`), the
   open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`), and
   as the documents of a plan and of a report hold them, that one with its blockers (`open_items_of`), with the
   lines of one (`item_lines`), whether a report says that something is
@@ -246,7 +259,8 @@ page file or fixtures file an entry of its own.
   it out (`put`), onto the board and off it, or for a file into the archive and back; what makes an issue of CoDuck
   a child of another and takes it out (`CoduckStore.nest`, which shares `listed` with `put`), and what has one
   blocked by another or not any more (`CoduckStore.block`); for a project sync with a
-  parent issue the project itself as the local side of a pair (`CoduckStore.project_local`, `thing_of`), and for
+  parent issue, one that it names or one that it creates, the project itself as the local side of a pair
+  (`CoduckStore.project_local`, `thing_of`, and `twin_of_project` for its twin), and for
   every project sync the twin field of its project (`project_twin`, `pair_project`), with that of every project
   of the state repository (`twins_of_projects`); and a text merged by lines
   through `git.py` (`merge_texts`).
@@ -258,7 +272,8 @@ page file or fixtures file an entry of its own.
   beside a time (`Selection`, and `WHOLE` for the whole list); the update times of issues by their node ids
   (`update_times`, `NODES` in a request), the number of issues of a repository (`count`) and its labels
   (`labels`); the direct sub-issues of an issue (`sub_issues`), the parent an issue has (`parent_of`), which the
-  read of an issue by its number names too (`Read.parent`, `parent_named`), the parent of each issue of node ids
+  read of an issue by its number names too (`Read.parent`, `parent_named`), as it names how many sub-issues the
+  issue holds (`Read.sub_issues`, `sub_issues_counted`), the parent of each issue of node ids
   (`parents`), the issues that block each issue of node ids, with their parents or alone (`related`, the first
   `BLOCKERS` of each, each a `Blocker` with its node id and its address), and those of one issue in pages
   (`blockers_of`), and the two
@@ -288,10 +303,17 @@ page file or fixtures file an entry of its own.
   sync config that takes the place of another is handed of the parents and of the blockers, `handed_over` and
   `renamed`, the twins of
   the pairs that were in
-  the project, which a look reads also outside the sync sets, `standing_in`, the projects that other sync configs
-  of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
+  the project, which a look reads also outside the sync sets, `standing_in`, the failure of a create that a sync
+  config which does not select its local issue leaves to another, `left_to_another`, the projects that other sync
+  configs of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
   `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`, which
-  names the sync config that pairs the project otherwise, `pairing`), the plan
+  names the sync config that pairs the project otherwise, `pairing`), for a sync config that creates its parent
+  issue the reading of it with the issue that the twin field of its project names (`with_parent`, which a look
+  and the create of that issue say to `Sides.read_with`, and `as_last_paired` for a command that reads no state
+  repository, with what `coduck gh sync list` then names, `listed_side`), why no parent issue can be created under
+  an issue (`no_issue_above`, `SUB_ISSUES`), the create of
+  that issue and its pair (`Run.create_twin`, `Run.commit`), its link (`Run.hang`, and `Run.hung` for one that an
+  earlier sync run left open), and what a refusal of a look names while there is none (`read_side`), the plan
   (`plan_of`, with its links, `links_of`), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, those of what
   blocks a pair among them (`Run.blockers`, `Run.blocker`, `Run.set_blocker`, and `blocker_made` for an open one),
@@ -300,7 +322,13 @@ page file or fixtures file an entry of its own.
   kept in the database between looks under two sources (`assignable_in`, `milestones_of`, read through `kept_json`
   as well), asked again before a plan that sends one is carried out (`sends`, `Checks.again`) and dropped where a
   write was refused (`Checks.drop`);
-  also the registration of a sync config (`register`), the loop of `coduck gh sync watch`
+  the labels of `create_with` (rule 938): those that a new issue of each side is created with (`sending`,
+  `arriving`), those that are out of the merge of labels for a local issue store (`labels_of`, `out_of_merge`,
+  `Sides.out_of_merge`), and the attribute value mapping in which they have no counterpart
+  (`without_counterparts`, through `maps_of`), the one by which a sync run, a look and `coduck gh sync list` map
+  the labels of a store;
+  also the registration of a sync config (`register`, with its checks, `registration`, a `Registration`), the
+  side of GitHub of a sync config in a line (`github_side`), the loop of `coduck gh sync watch`
   (`watch`), with what starts a sync run of it (`heard`), its one sync run (`turn`), the database that prints each
   entry of the sync log as it is written (`Told`), the output it prints to, which keeps that it was closed
   (`Output`), and the lines of an entry and of an open item (`entry_line`, `item_line`), the issue that a command
@@ -312,12 +340,21 @@ page file or fixtures file an entry of its own.
   the folder of open items it leaves.
   `MAX_ROUNDS`, `CREATES_PER_HOUR`, `WRITE_PAUSE`, `DOUBT_SECONDS`, `ANSWER_SECONDS`, `MARGIN_SECONDS`, `SPLIT`,
   `ORIGIN` and `POLL_SECONDS` are read from the module at each use.
-- `src/coduck/synccommands.py`: the commands of `coduck gh sync`: for each, the function that adds its arguments
-  and the one that runs it, with its texts and what it prints as JSON, and the questions of `setup` (`Setup`), a
-  parent issue among what it takes on GitHub (`parent_named`) and the relations between issues among what it asks
-  (`RELATIONS_ASKED`); the sync attributes that `diff`, `take` and `retry` take (`attributes`). `cli.py` holds
-  only their rows. None of the
-  eight modules of the GitHub sync starts a program of its own: git they run through `git.py`, as every module does,
+- `src/coduck/synccommands.py`: the commands of `coduck gh sync` but `setup`: for each, the function that adds its
+  arguments and the one that runs it, with its texts and what it prints as JSON; the sync attributes that `diff`,
+  `take` and `retry` take (`attributes`); and the write of the database of the GitHub sync by a command, refused
+  in words where another process holds it (`writing`). `cli.py` holds only their rows.
+- `src/coduck/syncsetup.py`: `coduck gh sync setup`, the guided way to a sync config (rules 805 to 809 and 927 to
+  937): its arguments and the function that runs it (`arguments`, `command`); what an answer names on GitHub
+  (`named`, `Thing`); the questions, where it lands, the summary of seven numbered lines with what the first sync
+  run would create, what each line opens, the checks before and after the yes, what is made and saved after it,
+  and the offer of the first sync run (`Setup`); the text of a sync config as a function of its data (`toml_of`);
+  and the one part that prints the lines of the wizard and reads the answers, in its two forms, between which
+  `chosen` decides: the plain form (`Plain`), and the drawn form of a terminal (`Drawn`), with its two sets of
+  characters (`Signs`, `UTF8`, `ASCII`), its line of progress, which a thread turns, and the keys of a list
+  (`pressed`), for which alone it changes the settings of the terminal. `WIDTH`, `TEXT`, `LARGE`, `SHOWN`, `CUT`,
+  `TICK` and `ESCAPE` are read from the module at each use. None of the
+  nine modules of the GitHub sync starts a program of its own: git they run through `git.py`, as every module does,
   and gh through `gh.api` alone (rule 580). No module of the server imports one of them (rule 581).
 - `src/coduck/herdr.py`: the integration with herdr (rule 547), the one module that runs herdr, the program
   `HERDR_BIN_PATH` names, else `herdr` on the PATH (rule 530): the marks of the open reviews in herdr's sidebar, one
@@ -331,7 +368,8 @@ page file or fixtures file an entry of its own.
   things and groups of verbs, `GROUPS`, and the groups of the help, `SECTIONS`, from which the parser is built, with
   a function that adds the arguments of each command and one that runs it. A command of an integration is a row of
   `COMMANDS` under the group named after its program, whose `first` refuses it without that program (rule 549), after
-  its usage errors. The rows of `coduck gh sync` name the functions of `synccommands.py`. `main` runs the command
+  its usage errors. The rows of `coduck gh sync` name the functions of `synccommands.py`, and that of `setup` those
+  of `syncsetup.py`. `main` runs the command
   (`carried_out`) with a `watch.Quiet` in the place of its standard output and of its standard error, so that a
   reader that closed either ends nothing, is told of by no word and changes no exit status (rule 910).
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`) and the answer of a
@@ -585,6 +623,14 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   words of the refusal. A test that gives the ready signal first sets the clone's record of the remote branch with
   `gitfixtures.pushed`, as a plain push leaves it, since the signal is refused until a remote branch holds the approved
   commit and CoDuck never pushes.
+- `tests/system.py` also holds the pseudo terminal of a test: one of a size (`terminal`), the lines of Python by
+  which a child takes it as the terminal that controls it, so that the key of an interrupt reaches the child as its
+  signal (`OWN_TERMINAL`), and a locale of UTF-8 that the machine has (`utf8_locale`). The tests of the drawn form of
+  `coduck gh sync setup`, `tests/oracle/test_gh_sync_setup_look.py`, run the command at such a terminal as its
+  standard input, output and error (`Terminal`), wait for a question to stand on it before they type, and read
+  what the terminal shows of what was written to it (`shown`), which fails on a sequence that the drawn form does
+  not use. A test that sends the key of an interrupt or ends the input reads what the terminal shows without
+  those keys (`unkeyed`), since each system shows them in its own way.
 - `tests/gitstarts.py` is the one stand-in for git of the tests: first on the path of a command or a server under test,
   it notes each start of git with its process id, its parent's and its arguments and then becomes git as that same
   process, as it was asked, or refuses the one git command a test names (`Starts.refuse`); and it counts the starts of
@@ -640,6 +686,18 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   issue, that pair beside the other sync configs of its state repository, and `setup` with a parent issue, for
   which it starts the `Setup` of `tests/oracle/test_gh_sync_setup.py`. A pair in no sync set of a project sync with
   a GitHub Project is in `tests/oracle/test_gh_sync_project.py` and `tests/oracle/test_gh_sync_project_looks.py`.
+- `tests/oracle/test_gh_sync_created_parent.py` is the oracle test of a project sync that creates its parent
+  issue (rules 940 to 949), end to end against the stand-in for GitHub, with the helpers of
+  `tests/oracle/test_gh_sync_parent.py`: the first plan and the first sync run, with the create of the parent
+  issue, its link and the board under it, a closed project, an empty brief, `since` and a filter, the cap of an
+  hour, a watch before the agreement and a create that GitHub refuses; the link, made once, refused, under an
+  issue that is gone or moved by then, and tried again; a create and a link that were cut off; the sync config
+  once the twin field names the issue, a field set by hand, one that names a GitHub Project, one that changes
+  while a command goes, and a parent issue that is gone or moved; what `new` checks and what `list` shows; the
+  sync config beside others and in the place of another; and where a parent issue to create meets the two other
+  keys of rules 938 and 939: the labels of `create_with` that the parent issue gets, and its create under every
+  value of `select`. Its state repository holds a project that
+  names no twin. The format of the keys is in the tables of `tests/syncconfigcases.py`.
 - `tests/oracle/test_gh_sync_children.py`, `tests/oracle/test_gh_sync_children_plan.py` and
   `tests/oracle/test_gh_sync_children_projects.py` are the oracle tests of the children of an issue, synced with
   the sub-issues of its twin: the first holds the sync config, the request of the look and a product sync end to
@@ -661,6 +719,29 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   the third a project sync with a GitHub Project and one with a parent issue, a sync base for each sync config,
   and a project sync that does not name `blocked-by`, in both of its modes, with no relation and with the children
   alone.
+- `tests/oracle/test_gh_sync_create_with.py` holds the oracle tests of what the sync does with `create_with`
+  (rule 938): first the functions by their values, the mapping of labels, what a new issue is given, the labels
+  of a local issue store, the check of two sync configs of one store as a table, and the lines and the document of
+  a plan; then the commands end to end, a create on each side, in CoDuck and as a file, with and without `labels`
+  synced, an issue that the sync did not create, a create that was cut off and whose twin was labelled since, a
+  label that is carried in neither direction, the sync base of a new pair, a label that was taken off, a pair with
+  no sync base, the plan, the sync log and `diff` with its help, two sync configs of one store in either order,
+  the one of them that names no label on each path of the merge, a look and `coduck gh sync list` by the one
+  mapping of the store, for a product sync and a project sync beside a sync config registered by hand, the
+  refusals of `coduck gh sync new`, a sync config that takes the place of another, a filter by the label and a
+  project sync.
+- `tests/oracle/test_gh_sync_select.py` is the oracle test of `select`, on which side issues are selected for the
+  sync (rule 939): the sets and the plan with Worlds made by hand, the side that selects nothing, what is not
+  selected and what is counted, the filters of that side, of the other and of both sides, the lines and the
+  document of a plan, and a project sync with a parent issue and with a GitHub Project; then the commands against
+  the stand-in for GitHub: an issue that is not selected in a sync run, a plan and `list`, a pair synced both
+  ways with its comments, the failure of a create beside a sync config that does not select its issue, whatever
+  its `select`, where no sync config selects it, and once its local issue cannot be read, what a look asks about
+  assignees, two sync configs of one product in either order, a sync config that takes the place of another, a
+  relation between two pairs, a project sync with a parent issue, the refusal of a public repository and which
+  repository it is about, what starts a sync run of a watch, `create_with` of the side on which a sync config
+  creates nothing, and what the documents and the help say. It takes its helpers for the comments, the children,
+  a parent issue, a GitHub Project and an issue kept as last read from the test files of those.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

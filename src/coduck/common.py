@@ -56,7 +56,11 @@ REPOSITORY_NAME = re.compile(r"(?=[a-z0-9-]{1,40}\Z)[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 class Refused(Exception):
-    """A command or request that CoDuck refuses; the message says why."""
+    """A command or request that CoDuck refuses; the message says why. `part` names the part of a thing that the
+    refusing check is about, where a caller keeps one on the refusal, as `syncrun.about` does; it is empty
+    otherwise."""
+
+    part: str = ""
 
 
 class NotFound(Refused):

@@ -48,7 +48,8 @@
             },
             "username": { "$ref": "#/$defs/username" },
             "poll_interval": { "$ref": "#/$defs/poll_interval" },
-            "filters": { "$ref": "#/$defs/filters-github" }
+            "filters": { "$ref": "#/$defs/filters-github" },
+            "create_with": { "$ref": "#/$defs/create-with" }
           }
         },
         "coduck": {
@@ -67,14 +68,15 @@
               "type": "string",
               "minLength": 1
             },
-            "filters": { "$ref": "#/$defs/filters-coduck" }
+            "filters": { "$ref": "#/$defs/filters-coduck" },
+            "create_with": { "$ref": "#/$defs/create-with" }
           }
         },
         "files": { "$ref": "#/$defs/files-of-a-product" }
       }
     },
     "project": {
-      "description": "A sync rooted in a project: the issues of one local project, or of the files of one pattern, and the issues of one project on GitHub, or the direct sub-issues of one parent issue there. Membership of that project is kept equal for every pair.",
+      "description": "A sync rooted in a project: the issues of one local project, or of the files of one pattern, and the issues of one project on GitHub, or the direct sub-issues of one parent issue there, which is named or is created by the sync. Membership of that project is kept equal for every pair.",
       "type": "object",
       "required": [ "github" ],
       "additionalProperties": false,
@@ -88,7 +90,7 @@
       ],
       "properties": {
         "github": {
-          "description": "The side of GitHub. It holds exactly one of project and parent.",
+          "description": "The side of GitHub. It names exactly one thing: project, parent, or a parent issue to create, with create_parent_under, create_parent_in or both.",
           "type": "object",
           "additionalProperties": false,
           "oneOf": [
@@ -97,6 +99,16 @@
             },
             {
               "required": [ "parent" ]
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [ "create_parent_under" ]
+                },
+                {
+                  "required": [ "create_parent_in" ]
+                }
+              ]
             }
           ],
           "if": {
@@ -116,13 +128,23 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*$"
             },
+            "create_parent_under": {
+              "description": "The issue on GitHub under which the sync creates the parent issue, as a sub-issue of it, as OWNER/NAME#NUMBER. The parent issue is created from the local project, which is then paired with it, and its direct sub-issues are in the sync set. It needs a project of CoDuck as the local side.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*$"
+            },
+            "create_parent_in": {
+              "description": "The repository in which the sync creates the parent issue, as OWNER/NAME. Left out beside create_parent_under, it is the repository of that issue; named alone, the parent issue is created under no issue.",
+              "$ref": "#/$defs/repo"
+            },
             "create_in": {
-              "description": "The repository in which a new twin is made, as OWNER/NAME. GitHub makes no issue without one, so a sync config that names a project names it. Left out beside a parent, it is the repository of the parent.",
+              "description": "The repository in which a new twin is made, as OWNER/NAME. GitHub makes no issue without one, so a sync config that names a project names it. Left out beside a parent, it is the repository of the parent, and beside a parent issue to create the repository in which that issue is created.",
               "$ref": "#/$defs/repo"
             },
             "username": { "$ref": "#/$defs/username" },
             "poll_interval": { "$ref": "#/$defs/poll_interval" },
-            "filters": { "$ref": "#/$defs/filters-github" }
+            "filters": { "$ref": "#/$defs/filters-github" },
+            "create_with": { "$ref": "#/$defs/create-with" }
           }
         },
         "coduck": {
@@ -136,7 +158,8 @@
               "type": "string",
               "minLength": 1
             },
-            "filters": { "$ref": "#/$defs/filters-coduck" }
+            "filters": { "$ref": "#/$defs/filters-coduck" },
+            "create_with": { "$ref": "#/$defs/create-with" }
           }
         },
         "files": { "$ref": "#/$defs/files-of-a-project" }
@@ -197,6 +220,11 @@
           "description": "What happens to a text that both sides changed and that merges by lines: auto writes the merge, confirm waits for the user.",
           "enum": [ "auto", "confirm" ],
           "default": "auto"
+        },
+        "select": {
+          "description": "On which side issues are selected for the sync: both, local, the local side alone, or github, the side of GitHub alone. An issue of the side that selects nothing is in the sync set only once it has a counterpart, so the sync creates none for it; a pair is synced in both directions whatever this says.",
+          "enum": [ "both", "local", "github" ],
+          "default": "both"
         }
       }
     }
@@ -234,7 +262,8 @@
           "type": "string",
           "minLength": 1
         },
-        "filters": { "$ref": "#/$defs/filters-both" }
+        "filters": { "$ref": "#/$defs/filters-both" },
+        "create_with": { "$ref": "#/$defs/create-with" }
       }
     },
     "files-of-a-project": {
@@ -258,7 +287,20 @@
           "type": "string",
           "minLength": 1
         },
-        "filters": { "$ref": "#/$defs/filters-both" }
+        "filters": { "$ref": "#/$defs/filters-both" },
+        "create_with": { "$ref": "#/$defs/create-with" }
+      }
+    },
+    "create-with": {
+      "description": "What every issue that the sync creates on this side gets, beside what the other side gives it.",
+      "type": "object",
+      "required": [ "labels" ],
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "description": "The labels that such an issue gets, each one line that an issue holds as written. A label named here has no counterpart on the other side.",
+          "$ref": "#/$defs/values"
+        }
       }
     },
     "field": {

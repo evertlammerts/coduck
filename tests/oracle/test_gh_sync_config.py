@@ -10,7 +10,15 @@ sync config as a sync run reads it. `syncconfig.clash` says which value two sync
 map differently, a label and an assignee being one value in every case, and `syncconfig.digest` is what a
 registered sync config is known by beside its name. None of these tests needs a repository or GitHub, and one alone
 a database: the last of rule 627, which registers a sync config in the database of the GitHub sync and changes its
-file there."""
+file there.
+
+Rules 938 to 940: the format holds three more keys, and stays 1. `create_with` of a side names the labels that every
+issue the sync creates there gets: a table with `labels` alone, whose labels stand once in every case, are held by
+an issue as written, and are named by no row of the labels on that side, and for which no value of the filter of
+both sides stands on that side. `select` under `[sync]` is `both`, `local` or `github`. And the side of GitHub of a
+project sync names one thing: a GitHub Project, a parent issue, or a parent issue to create, by
+`create_parent_under`, `create_parent_in` or both, which a folder of files cannot have. The cases of each are in
+the tables, and `Config` holds what they read as."""
 
 import dataclasses
 import hashlib
@@ -101,6 +109,25 @@ def test_the_package_ships_the_schema_of_format_1_which_names_the_sync_attribute
     assert tuple(SCHEMA["$defs"]["field"]["enum"]) == syncconfig.ATTRIBUTES == sc.ATTRIBUTES
     assert tuple(SCHEMA["properties"]["sync"]["properties"]["value_mappings"]["properties"]) == syncconfig.MAPPED
     assert SCHEMA["$defs"]["poll_interval"]["default"] == 300
+
+
+def test_the_schema_names_the_keys_of_what_a_sync_creates_and_selects_as_the_module_holds_them():
+    """Rules 938 to 940: the schema names the values of select as the module holds them, with both as the one a
+    sync config that leaves the key out has; each of the six sides, GitHub and the local one of a product sync and
+    of a project sync, can hold create_with, which no other table can; and the issue under which a parent issue is
+    created has the form of a parent issue, and the repository it is created in that of a repository."""
+    sides = [SCHEMA["properties"][root]["properties"][side] for root in ("product", "project") for side in ("github", "coduck", "files")]
+    resolved = [SCHEMA["$defs"][side["$ref"].rpartition("/")[2]] if "$ref" in side else side for side in sides]
+    select = SCHEMA["properties"]["sync"]["properties"]["select"]
+    github = SCHEMA["properties"]["project"]["properties"]["github"]["properties"]
+
+    assert (tuple(select["enum"]), select["default"]) == (syncconfig.SELECTS, syncconfig.SELECTS[0]) == (("both", "local", "github"), "both")
+    assert [side["properties"]["create_with"] for side in resolved] == [{"$ref": "#/$defs/create-with"}] * 6
+    assert (SCHEMA["$defs"]["create-with"]["required"], list(SCHEMA["$defs"]["create-with"]["properties"])) == (["labels"], ["labels"])
+    assert json.dumps(SCHEMA).count("#/$defs/create-with") == 6
+    assert github["create_parent_under"]["pattern"] == github["parent"]["pattern"] == f"^{syncconfig.ISSUE_FORM}$"
+    assert github["create_parent_in"]["$ref"] == github["create_in"]["$ref"] == "#/$defs/repo"
+    assert "create_parent_under" not in SCHEMA["properties"]["product"]["properties"]["github"]["properties"]
 
 
 def test_the_table_holds_the_examples_and_the_wrong_sync_configs_of_the_design():
@@ -194,7 +221,21 @@ def test_the_checks_beyond_the_schema(case, monkeypatch):
     create_in makes matches glob and lies outside archive, for a number of one digit and of several and for a title
     whose words are letters, nothing and digits alone; comments in fields of a sync config for files are refused;
     and a sync attribute this version does not build is refused in fields, in a filter and in a mapping, and in
-    excluded_fields it is taken."""
+    excluded_fields it is taken.
+
+    Rule 938, after the checks of the mappings and before those of the paths: a label of create_with stands once
+    in its list in every case, and the refusal names both spellings; it is one line without control characters
+    and without a blank at either of its ends, as an issue holds a label; no row of the labels names it on its
+    side, in any case, since it is out of the merge of labels there, while a row may name it on the other side;
+    and no value of the filter of both sides stands for it on its side, which locally is the value itself and on
+    GitHub the label that the rows write for the value, since the filter could pass no issue of the other side by
+    it, while the filter of its own side may name it, and so may the filter of both sides where a row carries
+    that value to another label on GitHub. Where a sync config is at fault twice, the side of GitHub is judged
+    before the local side, a label in all three ways before the next, and every label of both sides before the
+    filter of both sides, whose values are judged in the order of the file, each for the side of GitHub first.
+    The labels of create_with are no sync attribute, so a version that does not build labels takes them. Rule
+    940: a parent issue to create is refused for a folder of files as a parent issue is, with the first of its
+    two keys."""
     data = tomllib.loads(case.text)
     monkeypatch.setattr(syncconfig, "BUILT", case.built)
 
@@ -258,7 +299,12 @@ def test_a_sync_config_reads_as_the_config_of_the_table(case, monkeypatch):
     excluded_fields, which left out are what this version builds, without comments for files and without projects
     in a product sync; the repository of a new twin, which is repo where create_in is left out; a poll_interval of
     300 where it is left out; a text_merge of auto; each ~ that starts a path as the home folder; a side of a row
-    given as one value as a tuple of one; and the three filters, each field None where the sync config names none."""
+    given as one value as a tuple of one; and the three filters, each field None where the sync config names none.
+    Rule 938: create_with holds the labels of each side, github and local, in the order of the file, and none for
+    a side that names no create_with. Rule 939: select is both where it is left out. Rule 940: for a parent issue
+    to create, create_parent_under is the issue it is created under, None where the sync config names none, and
+    create_parent_in the repository it is created in, which is that of create_parent_in, or else the repository
+    of that issue; the repository of a new twin is create_in, or else that repository."""
     config = config_of(case.text, case.built, monkeypatch)
 
     assert {field: held(config, field) for field in case.gives} == case.gives
@@ -266,6 +312,30 @@ def test_a_sync_config_reads_as_the_config_of_the_table(case, monkeypatch):
     assert isinstance(config.poll_interval, int) and isinstance(config.fields, frozenset)
     assert set(config.rows) == set(syncconfig.MAPPED)
     assert [field.name for field in dataclasses.fields(config) if field.name not in sc.MEANINGS[0].gives and field.name != "data"] == []
+
+
+# Rule 940.
+
+
+def test_a_sync_config_pairs_its_project_with_an_issue_where_it_names_a_parent_issue_or_one_to_create(monkeypatch):
+    """Rule 940: one property of a Config says whether the sync config pairs its project with an issue on GitHub. It
+    is true where the sync config names a parent issue, and where it names a parent issue to create, under an
+    issue, in a repository or both; and false for a project sync with a GitHub Project, for one of a folder of
+    files and for a product sync."""
+    texts = {
+        "a parent issue": sc.PARENT,
+        "a parent issue to create under an issue": sc.FORMAT + sc.PROJECT_CODUCK + sc.CREATE_UNDER,
+        "a parent issue to create in a repository": sc.CREATED_PARENT,
+        "a parent issue to create in a repository under an issue": sc.FORMAT + sc.PROJECT_CODUCK + sc.CREATE_UNDER_AND_IN,
+        "a GitHub Project": sc.PROJECT,
+        "a GitHub Project, for a folder of files": sc.PROJECT_FILES,
+        "a product sync": sc.PRODUCT,
+    }
+
+    pairs = {name: config_of(text, sc.EVERY, monkeypatch).pairs_with_issue for name, text in texts.items()}
+
+    assert pairs == {name: name.startswith("a parent issue") for name in texts}
+    assert isinstance(syncconfig.Config.pairs_with_issue, property)
 
 
 # Rule 626.

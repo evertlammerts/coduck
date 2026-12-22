@@ -145,8 +145,9 @@ CREATED = {"state": "all", "per_page": str(PAGE), "sort": "created", "direction"
 MILESTONES = {"state": "all", "per_page": str(PAGE)}
 ASSIGNEES = {"per_page": str(PAGE)}
 LABELS = {"per_page": str(PAGE)}
-# The search that counts the issues of a repository: its words, and the one entry it asks for.
-COUNTED = re.compile(r"repo:([^\s/]+/[^\s/]+) is:issue")
+# The search that counts the issues of a repository: its words, with the labels that an issue must carry, each
+# word of which names one label or several with commas for any one of them, and the one entry it asks for.
+COUNTED = re.compile(r'repo:([^\s/]+/[^\s/]+) is:issue((?: label:"[^"]+"(?:,"[^"]+")*)*)')
 COUNT = {"per_page": "1"}
 UNSEARCHABLE = "The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them."
 COMMENTS = {"per_page": str(PAGE)}
@@ -769,14 +770,20 @@ def assigned(hub: dict, address: str, logins: list[str], add: bool) -> tuple[int
     return (201 if add else 200), issue_json(hub, address), {}
 
 
-def counted(hub: dict, name: str) -> tuple[int, object, dict]:
+def counted(hub: dict, name: str, labels: str = "") -> tuple[int, object, dict]:
     """Rule 853: what a search answers that asks for the issues of a repository and one entry: how many there are,
     open and closed, without the pull requests, and the first of them. A repository that is hidden or not there is
-    refused as GitHub refuses a search of one."""
+    refused as GitHub refuses a search of one. Rule 928: with words that name labels, it counts the issues that
+    carry a label of each word, in any case."""
     repo = hub["repos"].get(name)
     if repo is None or repo["hidden"]:
         return 422, {"message": "Validation Failed", "errors": [{"message": UNSEARCHABLE, "resource": "Search", "field": "q", "code": "invalid"}], "documentation_url": DOCS, "status": "422"}, {}
-    found = [address for address, issue in hub["issues"].items() if issue["repo"] == name and not issue["deleted"] and issue["moved_to"] is None and not issue["pull_request"]]
+    wanted = [[one.casefold() for one in re.findall(r'"([^"]+)"', word)] for word in labels.split()]
+    found = [
+        address
+        for address, issue in hub["issues"].items()
+        if issue["repo"] == name and not issue["deleted"] and issue["moved_to"] is None and not issue["pull_request"] and all(any(one in {label.casefold() for label in issue["labels"]} for one in group) for group in wanted)
+    ]
     return 200, {"total_count": len(found), "incomplete_results": False, "items": [issue_json(hub, address) for address in found[:1]]}, {}
 
 
@@ -1117,7 +1124,7 @@ def answered(hub: dict, request: Mapping) -> tuple[int, object, dict]:
     if op == "count":
         searched = COUNTED.fullmatch(request["query"]["q"])
         assert searched is not None
-        return counted(hub, searched[1])
+        return counted(hub, searched[1], searched[2])
     name = f"{parts[1]}/{parts[2]}"
     repo = hub["repos"].get(name)
     if repo is None or repo["hidden"]:

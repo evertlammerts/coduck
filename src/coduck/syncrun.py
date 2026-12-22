@@ -550,7 +550,7 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
     once = syncgithub.Remembered()
     found = registration(name, raw, replaces, call=once)
     if found.public and not public:
-        does = "whose issues the sync config writes" if found.config.select == "remote" else "in which the sync config creates twins"
+        does = "whose issues the sync config writes" if found.config.select == "github" else "in which the sync config creates twins"
         raise common.Refused(f"the repository {found.config.create_repo}, {does}, is public, so anyone can read everything that is synced there; agree to that with -y")
     kept(found, out)
     try:
@@ -1788,7 +1788,7 @@ def left_to_another(config: Config, local: Local | None, attribute: str | None) 
     sync attribute, for a local issue that has no twin, and a sync config that selects issues on GitHub alone does
     not select such an issue. It would else hold an open item for an issue that it gives no twin, and its sync run
     would take the try again away from the sync config that creates the twin."""
-    return attribute is None and config.select == "remote" and local is not None and local.twin is None
+    return attribute is None and config.select == "github" and local is not None and local.twin is None
 
 
 def standing_in(config: Config, cached: Iterable[Cached]) -> frozenset[str]:

@@ -641,7 +641,7 @@ program, where that is installed, and the rest of CoDuck works without it.
 - An issue names its twin on GitHub in the field `twin` of its header, and the GitHub sync pairs issues by that
   field alone, so leave it as it is unless the user asks.
 - A sync config can say on which side issues are selected for the sync, with `select` under `[sync]`. With
-  `select = "remote"` the issues of the repository come in and no local issue gets a new twin, with `select =
+  `select = "github"` the issues of the repository come in and no local issue gets a new twin, with `select =
   "local"` the local issues go out and no issue comes in new, and with `both`, the default, both happen. A pair
   is synced both ways under every value. An issue that such a sync config does not select is no failure and no
   open item: `coduck gh sync plan NAME` counts it in a line of its own, as `3 local issues stay without a twin:

@@ -1,6 +1,6 @@
 """Rule 939: `select` under `[sync]` of a sync config says on which side issues are selected for the GitHub sync.
 With `both`, which a sync config that names none has, each sync set holds the issues of its side that pass the
-filters. With `remote` the local sync set holds, of those, only the local issues whose twin field names an issue,
+filters. With `github` the local sync set holds, of those, only the local issues whose twin field names an issue,
 and with `local` the sync set of GitHub only the issues that a twin field of the store names: the side that selects
 nothing holds issues of pairs alone. So no plan holds a create for an issue of that side, while a pair is merged as
 ever, in both directions, where one of its issues is in a sync set. An issue of that side that passes the filters
@@ -171,10 +171,10 @@ def found_sets(plan: syncplan.Plan) -> tuple:
 
 
 def test_the_side_that_selects_nothing_holds_only_issues_of_pairs():
-    """With `remote` the local sync set holds, of the local issues that pass the filters, those whose twin field
+    """With `github` the local sync set holds, of the local issues that pass the filters, those whose twin field
     names an issue, and with `local` the sync set of GitHub holds, of the issues that pass, those that a twin field
     of the store names. The other sets follow as ever: the pairs are those of `both`, no local issue is left to get
-    a twin with `remote`, and no issue on GitHub is left to get a local issue with `local`. The issues of that side
+    a twin with `github`, and no issue on GitHub is left to get a local issue with `local`. The issues of that side
     that pass and have no counterpart are the ones that are not selected. An issue that passes no filter is in no
     set under any value, and is not counted."""
     elsewhere = f"{ELSEWHERE}#3"
@@ -182,11 +182,11 @@ def test_the_side_that_selects_nothing_holds_only_issues_of_pairs():
     remotes = [pc.remote(G), pc.remote(H), pc.remote(J), pc.remote(elsewhere), pc.remote(f"{ELSEWHERE}#4")]
     cached = [pc.based(locals[1], remotes[0]), pc.based(locals[2], remotes[3]), pc.based(locals[3], remotes[1])]
 
-    both, remote, local = (plan_of(pc.coduck_config(select=select), locals, remotes, cached) for select in ("both", "remote", "local"))
+    both, github, local = (plan_of(pc.coduck_config(select=select), locals, remotes, cached) for select in ("both", "github", "local"))
 
     merged = {B: G, C: elsewhere, D: H}
     assert found_sets(both) == ({G, H, J}, {A, B, C}, merged, (A,), (J,), ())
-    assert found_sets(remote) == ({G, H, J}, {B, C}, merged, (), (J,), (A,))
+    assert found_sets(github) == ({G, H, J}, {B, C}, merged, (), (J,), (A,))
     assert found_sets(local) == ({G, H}, {A, B, C}, merged, (A,), (), (J,))
     assert [syncconfig.Config.__dataclass_fields__["select"].default, pc.coduck_config().select] == ["both", "both"]
 
@@ -195,17 +195,17 @@ def test_what_is_in_no_set_is_not_counted_among_the_issues_that_are_not_selected
     """A twin that two local issues name is in no set, with those issues, and the twin of a file that is no issue
     file any more, whose pair the pairs cache keeps, has a counterpart: with `local` the first is not counted, and
     the second stays in the sync set of GitHub as with `both`, and is not counted either. A file that is no issue
-    file is not counted with `remote`."""
+    file is not counted with `github`."""
     twice = [pc.local(A, G), pc.local(B, G)]
     broken = [pc.local(FILE, issue=False), pc.local(OTHER_FILE)]
     kept = [pc.cached(FILE, H)]
 
     named_twice = plan_of(pc.coduck_config(select="local"), twice, [pc.remote(G), pc.remote(J)])
-    with_local, with_remote = (plan_of(pc.files_config(select=select), broken, [pc.remote(H), pc.remote(J)], kept) for select in ("local", "remote"))
+    with_local, with_github = (plan_of(pc.files_config(select=select), broken, [pc.remote(H), pc.remote(J)], kept) for select in ("local", "github"))
 
     assert found_sets(named_twice) == (set(), set(), {}, (), (), (J,))
     assert found_sets(with_local) == ({H}, {OTHER_FILE}, {}, (OTHER_FILE,), (), (J,))
-    assert found_sets(with_remote) == ({H, J}, set(), {}, (), (J,), (OTHER_FILE,))
+    assert found_sets(with_github) == ({H, J}, set(), {}, (), (J,), (OTHER_FILE,))
 
 
 def test_no_issue_of_the_side_that_selects_nothing_gets_a_counterpart():
@@ -225,15 +225,15 @@ def test_no_issue_of_the_side_that_selects_nothing_gets_a_counterpart():
     arrive = [step("create-local", github=H, where=pc.PRODUCT), step("create-local", github=J, where=pc.PRODUCT)]
     leave = [step("create-github", A, where=WORK), step("create-github", B, where=WORK)]
     november = datetime.date(2026, 11, 1)
-    assert [made("remote", None, allowed) for allowed in (400, 0)] == [(arrive, 0, (A, B))] * 2
-    assert [made("remote", november, allowed) for allowed in (400, 0)] == [(arrive[1:], 0, (B,))] * 2
+    assert [made("github", None, allowed) for allowed in (400, 0)] == [(arrive, 0, (A, B))] * 2
+    assert [made("github", november, allowed) for allowed in (400, 0)] == [(arrive[1:], 0, (B,))] * 2
     assert [made("local", None, allowed) for allowed in (400, 1, 0)] == [(leave, 0, (H, J)), (leave[:1], 1, (H, J)), ([], 2, (H, J))]
     assert made("local", november, 400) == (leave[1:], 0, (J,))
 
 
 def test_the_filters_of_the_side_that_selects_nothing_say_which_pairs_stay():
     """A pair is merged while one of its issues is in a sync set, under every value. So the filters of the side
-    that selects nothing say which paired issues of that side keep their pair in the sync: with `remote` a pair
+    that selects nothing say which paired issues of that side keep their pair in the sync: with `github` a pair
     whose twin the GitHub filter does not pass stays while its local issue passes the local filter, and leaves once
     neither passes; with `local` a pair whose local issue the local filter does not pass stays while its twin
     passes. The default of the local filter holds under every value: an issue in the inbox that came in keeps its
@@ -243,10 +243,10 @@ def test_the_filters_of_the_side_that_selects_nothing_say_which_pairs_stay():
     remotes = [pc.remote(G), pc.remote(H), pc.remote(J, labels=frozenset({"confirmed"})), pc.remote(f"{WORK}#44")]
     cached = [pc.based(local, remote) for local, remote in zip(locals, remotes, strict=True)]
 
-    remote = plan_of(pc.coduck_config(select="remote", github=confirmed), locals, remotes, cached)
+    github = plan_of(pc.coduck_config(select="github", github=confirmed), locals, remotes, cached)
     local = plan_of(pc.coduck_config(select="local", local=confirmed), locals, remotes, cached)
 
-    assert found_sets(remote) == ({J}, {A}, {A: G, C: J}, (), (), ())
+    assert found_sets(github) == ({J}, {A}, {A: G, C: J}, (), (), ())
     assert found_sets(local) == ({G, H, J, f"{WORK}#44"}, set(), {A: G, B: H, C: J, D: f"{WORK}#44"}, (), (), ())
 
 
@@ -262,13 +262,13 @@ def test_a_plan_counts_the_issues_that_stay_unpaired_in_a_line_of_its_own():
 
     documents = {select: syncplan.plan_json(plan_of(pc.coduck_config(select=select), locals, remotes, cached), {}) for select in syncconfig.SELECTS}
     lines = {select: syncplan.plan_lines(document, {}) for select, document in documents.items()}
-    alone = syncplan.plan_json(plan_of(pc.coduck_config(select="remote"), locals[:1]), {})
-    none = syncplan.plan_json(plan_of(pc.coduck_config(select="remote"), locals[2:3], remotes[:1], cached), {})
-    related = documents["remote"] | {"steps": [*documents["remote"]["steps"], {"step": "link"}]}
+    alone = syncplan.plan_json(plan_of(pc.coduck_config(select="github"), locals[:1]), {})
+    none = syncplan.plan_json(plan_of(pc.coduck_config(select="github"), locals[2:3], remotes[:1], cached), {})
+    related = documents["github"] | {"steps": [*documents["github"]["steps"], {"step": "link"}]}
 
     assert [list(documents[select]) for select in syncconfig.SELECTS] == [PLAN_KEYS, [*PLAN_KEYS, "not_selected"], [*PLAN_KEYS, "not_selected"]]
-    assert (documents["remote"]["not_selected"], documents["local"]["not_selected"], none["not_selected"]) == ([{"local": A}, {"local": B}], [{"github": H}], [])
-    assert [(documents[select]["sets"]["missing_remote"], documents[select]["sets"]["missing_local"]) for select in ("remote", "local")] == [([], [{"github": H}]), ([{"local": A}, {"local": B}], [])]
+    assert (documents["github"]["not_selected"], documents["local"]["not_selected"], none["not_selected"]) == ([{"local": A}, {"local": B}], [{"github": H}], [])
+    assert [(documents[select]["sets"]["missing_remote"], documents[select]["sets"]["missing_local"]) for select in ("github", "local")] == [([], [{"github": H}]), ([{"local": A}, {"local": B}], [])]
     assert lines["both"] == [
         "sync config work: 2 issues on GitHub and 3 local issues in its sync sets, 1 pair",
         f"  create on GitHub  {A}  in {WORK}",
@@ -276,7 +276,7 @@ def test_a_plan_counts_the_issues_that_stay_unpaired_in_a_line_of_its_own():
         f"  create locally  {H}  in {pc.PRODUCT}",
         "A sync run would create 2 issues on GitHub and 1 issue locally.",
     ]
-    assert lines["remote"] == [
+    assert lines["github"] == [
         "sync config work: 2 issues on GitHub and 1 local issue in its sync sets, 1 pair",
         f"  create locally  {H}  in {pc.PRODUCT}",
         "A sync run would create 0 issues on GitHub and 1 issue locally.",
@@ -296,7 +296,7 @@ def test_a_plan_counts_the_issues_that_stay_unpaired_in_a_line_of_its_own():
 
 def test_in_a_project_sync_select_holds_for_the_issues_without_a_counterpart_alone():
     """In a project sync the two sync sets are the board and the sub-issues of the parent issue, and `select` holds
-    for them as for a product sync. With `remote` an issue that was put onto the board and has no twin stays there
+    for them as for a product sync. With `github` an issue that was put onto the board and has no twin stays there
     and gets none, and one that has a twin is a pair, whose twin is linked under the parent issue. With `local` a
     sub-issue that no local issue names stays as it is, and the twin of a local issue brings that issue onto the
     board. The other side gets its counterparts as ever."""
@@ -304,20 +304,20 @@ def test_in_a_project_sync_select_holds_for_the_issues_without_a_counterpart_alo
     remotes = [pc.remote(H), tp.sub_issue(J), tp.sub_issue(G)]
     cached = [tp.pair(with_twin, remotes[0], None), tp.pair(beside, remotes[1], None)]
 
-    remote, local = (plan_of(tp.parent_sync(select=select), [on_board, with_twin, beside], remotes, cached) for select in ("remote", "local"))
+    github, local = (plan_of(tp.parent_sync(select=select), [on_board, with_twin, beside], remotes, cached) for select in ("github", "local"))
 
     linked, put = step("put-in", B, H, "projects", False, True, tp.P), step("put-in", C, J, "projects", False, True, tp.BOARD)
-    assert shown(remote.steps) == [step("create-local", github=G, where=pc.PRODUCT), linked, put]
+    assert shown(github.steps) == [step("create-local", github=G, where=pc.PRODUCT), linked, put]
     assert shown(local.steps) == [step("create-github", A, where=pc.REPO), linked, put]
-    assert (remote.sets.unselected, local.sets.unselected, remote.sets.paired, local.sets.paired) == ((A,), (G,), {B: H, C: J}, {B: H, C: J})
+    assert (github.sets.unselected, local.sets.unselected, github.sets.paired, local.sets.paired) == ((A,), (G,), {B: H, C: J}, {B: H, C: J})
 
 
 # ==== the commands, against the stand-in for GitHub
 
 
-@pytest.mark.parametrize("select", ["remote", "local"])
+@pytest.mark.parametrize("select", ["github", "local"])
 def test_an_issue_that_is_not_selected_leaves_nothing_to_settle(sync, isolated, tmp_path, select):
-    """A local issue that passes the filters and has no twin, with `remote`, and an issue of the repository that no
+    """A local issue that passes the filters and has no twin, with `github`, and an issue of the repository that no
     local issue names, with `local`, is not selected: a sync run creates no counterpart for it and writes nothing
     of it, on either side or into the sync log, leaves no open item and no failure, skips nothing, and ends with 0,
     as does the next one. The issue of the other side gets its counterpart as ever."""
@@ -330,13 +330,13 @@ def test_an_issue_that_is_not_selected_leaves_nothing_to_settle(sync, isolated, 
     status = sync.run(tmp_path, "gh", "sync", "status", NAME)
 
     arrived, left = "2-search-is-slow", f"{WORK}#2"
-    created = {"local": [{"local": arrived, "github": there, "where": PRODUCT}], "github": []} if select == "remote" else {"local": [], "github": [{"local": FOLD, "github": left, "where": WORK}]}
-    untouched = FOLD if select == "remote" else there
+    created = {"local": [{"local": arrived, "github": there, "where": PRODUCT}], "github": []} if select == "github" else {"local": [], "github": [{"local": FOLD, "github": left, "where": WORK}]}
+    untouched = FOLD if select == "github" else there
     assert (first["created"], second["created"]) == (created, {"local": [], "github": []})
     assert [(one["status"], one["open_items"], one["failures"], one["skipped"], one["creates_left"]) for one in (first, second)] == [(0, [], [], [], 0)] * 2
     assert [entry["step"] for entry in syncdb.Db().log(NAME) if untouched in (entry["local"], entry["github"])] == []
     assert (status.status, status.out.splitlines()[0]) == (0, f"sync config {NAME}: no open items")
-    if select == "remote":
+    if select == "github":
         assert (files_of(store), text_of(store, FOLD), writes(sync.github, before), issues_of(sync.github, WORK)) == ([FOLD, arrived], issue("Fold accents"), [], [there])
         assert pairs() == {arrived: there}
     else:
@@ -350,7 +350,7 @@ def test_the_commands_count_what_stays_unpaired_in_a_plan_and_in_no_report(sync,
     waiting = {FOLD: issue("Fold accents"), "2-sort-by-date": issue("Sort by date", "in progress"), "3-dark-mode": issue("Dark mode"), "4-crash-on-paste": issue("Crash on paste", "inbox")}
     sync.github.repo(WORK)
     there = sync.github.issue(WORK, "Search is slow", status="Todo")
-    started(sync, isolated, waiting, gs.coduck_config(more=selecting("remote")))
+    started(sync, isolated, waiting, gs.coduck_config(more=selecting("github")))
 
     before, document = printed(sync, tmp_path), planned(sync, tmp_path)
     ran = sync.run(tmp_path, "gh", "sync", "run", "-y", NAME, timeout=120)
@@ -377,7 +377,7 @@ def test_list_names_no_set_for_it(sync, isolated, tmp_path):
     gs.seeded(isolated, {FOLD: issue("Fold accents"), "2-sort-by-date": issue("Sort by date", twin=f"{WORK}#2")})
     sync.github.repo(WORK)
     sync.github.repo(CLIENT)
-    sync.registered("in", gs.coduck_config(more=selecting("remote")))
+    sync.registered("in", gs.coduck_config(more=selecting("github")))
     sync.registered("out", gs.coduck_config(repo=CLIENT, more=selecting("local")))
     for address, title in ((f"{WORK}#1", "Search is slow"), (f"{WORK}#2", "Sort by date"), (f"{CLIENT}#1", "Export to PDF")):
         tn.kept_issue(address, title, state="S_3")
@@ -395,7 +395,7 @@ def test_list_names_no_set_for_it(sync, isolated, tmp_path):
     assert len(sync.github.requests()) == sent
 
 
-@pytest.mark.parametrize("select", ["remote", "local"])
+@pytest.mark.parametrize("select", ["github", "local"])
 def test_a_pair_is_synced_both_ways_whatever_select_says(sync, server, isolated, tmp_path, select):
     """A pair is merged as with `both`, in both directions, under every value: a title that changed locally reaches
     the twin and a label that the twin gained reaches the local issue, in one sync run, and so do the comments, a
@@ -427,7 +427,7 @@ def test_the_failure_of_a_create_is_left_to_a_sync_config_that_selects(sync, iso
     sync.github.repo(WORK)
     sync.github.repo(CLIENT)
     sync.registered("team", gs.coduck_config())
-    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("remote")))
+    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("github")))
     sync.github.refuse("create", 422, "Validation Failed")
 
     refused = report(sync, tmp_path, name="team", status=(3,))
@@ -450,12 +450,12 @@ def test_the_failure_of_a_create_is_left_to_a_sync_config_that_selects(sync, iso
 
 def test_a_look_asks_for_no_assignee_of_such_an_issue(sync, isolated, tmp_path):
     """A look asks GitHub what it can take of the assignees and the milestones of the local issues that a sync run
-    may write. With `remote` those are the local issues that have a twin: of one that is not selected it asks for
+    may write. With `github` those are the local issues that have a twin: of one that is not selected it asks for
     no assignee and no milestone, neither in the plan that coduck gh sync new prints nor in one after it."""
     sync.github.repo(WORK, assignable=(gh.LOGIN, "ada", "bob"), milestones=("1.8.0",))
     twin = sync.github.issue(WORK, "Sort by date", status="Todo", assignees=["bob"])
     issues = {FOLD: issue("Fold accents", assignees=["ada"], milestone="1.8.0"), "2-sort-by-date": issue("Sort by date", assignees=["bob"], twin=twin)}
-    started(sync, isolated, issues, gs.coduck_config(more=selecting("remote")))
+    started(sync, isolated, issues, gs.coduck_config(more=selecting("github")))
 
     document = planned(sync, tmp_path)
 
@@ -473,7 +473,7 @@ def test_a_new_local_issue_gets_its_twin_through_the_sync_config_that_selects_it
     sync.github.repo(WORK)
     sync.github.repo(CLIENT)
     sync.registered("team", gs.coduck_config())
-    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("remote")))
+    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("github")))
 
     found = {name: report(sync, tmp_path, name=name) for name in order}
     later = {name: report(sync, tmp_path, name=name) for name in order}
@@ -494,7 +494,7 @@ def test_an_issue_that_came_in_through_one_sync_config_gets_no_second_twin_from_
     sync.github.repo(CLIENT)
     there = sync.github.issue(CLIENT, "Search is slow", status="Todo")
     sync.registered("team", gs.coduck_config())
-    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("remote")))
+    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("github")))
 
     found = [report(sync, tmp_path, name=name) for name in ("client", "team", "client", "team")]
 
@@ -504,7 +504,7 @@ def test_an_issue_that_came_in_through_one_sync_config_gets_no_second_twin_from_
     assert [one["status"] for one in found] == [0] * 4
 
 
-def test_a_sync_config_with_remote_takes_the_place_of_one_with_both(sync, isolated, tmp_path):
+def test_a_sync_config_that_selects_on_github_alone_takes_the_place_of_one_with_both(sync, isolated, tmp_path):
     """coduck gh sync new -r hands nothing over for `select`. While the sync config that is replaced has an open
     create, the replacement is refused as ever. Once it is taken, the pairs of the store stay as they are, the new
     sync config merges them, and the local issue that the old one would have given a twin is counted in the plan
@@ -513,7 +513,7 @@ def test_a_sync_config_with_remote_takes_the_place_of_one_with_both(sync, isolat
     there = sync.github.issue(WORK, "Search is slow", status="Todo")
     store = started(sync, isolated, {FOLD: issue("Fold accents")}, gs.coduck_config())
     report(sync, tmp_path)
-    file = sync.written("work2", gs.coduck_config(more=selecting("remote")))
+    file = sync.written("work2", gs.coduck_config(more=selecting("github")))
     sf.hand_commit(store, {"issues/3-dark-mode.md": issue("Dark mode")}, when=None)
     sync.github.cut("create", "before")
     cut = sync.run(tmp_path, "gh", "sync", "run", "-y", NAME, timeout=120)
@@ -541,12 +541,12 @@ def test_a_sync_config_with_remote_takes_the_place_of_one_with_both(sync, isolat
     assert (len(issues_of(sync.github, WORK)), text_of(store, "4-export-to-pdf")) == (3, issue("Export to PDF"))
 
 
-@pytest.mark.parametrize("select", ["remote", "local"])
+@pytest.mark.parametrize("select", ["github", "local"])
 def test_a_relation_between_two_pairs_is_synced_whatever_select_says(sync, isolated, tmp_path, select):
     """A sync config that syncs the children of an issue merges the parent of each of its pairs under every value
     of `select`, each way: a local issue that became a child of another has its twin linked, and a twin that was
     linked under the twin of another pair makes its local issue a child. A relation never brings an issue into a
-    sync set: a child that has no twin gets none with `remote`, and a sub-issue that no local issue names gets no
+    sync set: a child that has no twin gets none with `github`, and a sub-issue that no local issue names gets no
     local issue with `local`."""
     names = (ch.P, ch.Q, ch.C, ch.X)
     store, twins = ch.family(sync, isolated, config=gs.coduck_config(more=selecting(select, 'relations = ["children"]\n')), names=names)
@@ -557,7 +557,7 @@ def test_a_relation_between_two_pairs_is_synced_whatever_select_says(sync, isola
     sync.github.sub_issue(q, x)
     carried = ch.report(sync, tmp_path)
     alone = "5-the-depth"
-    if select == "remote":
+    if select == "github":
         sf.hand_commit(store, {f"issues/{alone}.md": sf.issue("The depth", product=ch.ONE, state="todo"), f"issues/{ch.P}.md": ch.local(ch.P, p, [ch.C, alone])}, when=None)
     else:
         sync.github.sub_issue(p, sync.github.issue(ch.WORK, "The depth", status="Todo"))
@@ -566,13 +566,13 @@ def test_a_relation_between_two_pairs_is_synced_whatever_select_says(sync, isola
     assert ch.of_parent(carried) == ([ch.pushed(ch.C, c, None, p)], [ch.pushed(ch.X, x, None, ch.Q)])
     assert (sync.github.parent_of(c), ch.children_of(store, ch.Q), carried["status"]) == (p, [ch.X], 0)
     assert (ch.of_parent(after), after["created"], after["status"], after["open_items"]) == (([], []), {"local": [], "github": []}, 0, [])
-    assert document["not_selected"] == ([{"local": alone}] if select == "remote" else [{"github": f"{ch.WORK}#5"}])
-    assert (len(issues_of(sync.github, ch.WORK)), len(files_of(store))) == ((4, 5) if select == "remote" else (5, 4))
+    assert document["not_selected"] == ([{"local": alone}] if select == "github" else [{"github": f"{ch.WORK}#5"}])
+    assert (len(issues_of(sync.github, ch.WORK)), len(files_of(store))) == ((4, 5) if select == "github" else (5, 4))
 
 
-@pytest.mark.parametrize("select", ["remote", "local"])
+@pytest.mark.parametrize("select", ["github", "local"])
 def test_a_project_sync_takes_what_has_a_counterpart_into_the_project_and_leaves_the_rest(sync, isolated, tmp_path, select):
-    """A project sync with a parent issue, end to end. With `remote` an issue that was put onto the board and has
+    """A project sync with a parent issue, end to end. With `github` an issue that was put onto the board and has
     no twin stays on the board, without one, and is counted, and one that has a twin has it linked under the parent
     issue. With `local` a sub-issue that no local issue names stays as it is and is counted, and the twin of a
     local issue brings that issue onto the board. The pair of the project is merged under every value."""
@@ -583,7 +583,7 @@ def test_a_project_sync_takes_what_has_a_counterpart_into_the_project_and_leaves
         sync.github.sub_issue(parent, twin)
         sync.github.sub_issue(parent, orphan)
     issues = {FOLD: tp.issue("Fold accents"), "2-sort-by-date": tp.issue("Sort by date", "in progress", twin=twin)}
-    on_board = (FOLD, "2-sort-by-date") if select == "remote" else ()
+    on_board = (FOLD, "2-sort-by-date") if select == "github" else ()
     store = tp.started(sync, isolated, issues, on_board, config=tp.parent_config(more=selecting(select)))
 
     document = tp.planned(sync, tmp_path)
@@ -593,7 +593,7 @@ def test_a_project_sync_takes_what_has_a_counterpart_into_the_project_and_leaves
     assert {"local": tp.KEY, "github": parent} in document["sets"]["paired"]
     assert (found["created"], found["status"], found["open_items"]) == ({"local": [], "github": []}, 0, [])
     assert (files_of(store), text_of(store, FOLD), len(issues_of(sync.github, tp.WORK))) == ([FOLD, "2-sort-by-date"], issues[FOLD], 3)
-    if select == "remote":
+    if select == "github":
         assert (document["not_selected"], tp.membership(found)) == ([{"local": FOLD}], ([moved], []))
         assert (sync.github.sub_issues(parent), sf.file_at(store, tp.BOARD_FILE)) == ([twin], tp.board(FOLD, "2-sort-by-date"))
     else:
@@ -610,12 +610,12 @@ def test_the_refusal_of_a_public_repository_says_what_the_sync_config_does_there
     files = {select: sync.written(select, gs.coduck_config(repo=CLIENT, more=selecting(select))) for select in syncconfig.SELECTS}
 
     refused = {select: sync.run(tmp_path, "gh", "sync", "new", select, file) for select, file in files.items()}
-    agreed = sync.run(tmp_path, "gh", "sync", "new", "-y", "remote", files["remote"])
+    agreed = sync.run(tmp_path, "gh", "sync", "new", "-y", "github", files["github"])
 
     public = "is public, so anyone can read everything that is synced there; agree to that with -y\n"
     creates, writes_there = (f"coduck: the repository {CLIENT}, {what}, {public}" for what in ("in which the sync config creates twins", "whose issues the sync config writes"))
-    assert {select: sf.outcome(ran) for select, ran in refused.items()} == {"both": (1, "", creates), "local": (1, "", creates), "remote": (1, "", writes_there)}
-    assert (agreed.status, agreed.err, [row["name"] for row in syncdb.Db().configs()]) == (0, "", ["remote"])
+    assert {select: sf.outcome(ran) for select, ran in refused.items()} == {"both": (1, "", creates), "local": (1, "", creates), "github": (1, "", writes_there)}
+    assert (agreed.status, agreed.err, [row["name"] for row in syncdb.Db().configs()]) == (0, "", ["github"])
 
 
 def test_a_change_of_an_issue_that_is_not_selected_starts_no_sync_run_of_a_watch(isolated):
@@ -623,7 +623,7 @@ def test_a_change_of_an_issue_that_is_not_selected_starts_no_sync_run_of_a_watch
     that selects on GitHub alone, a local issue without a twin is in none, so a change of it starts no sync run,
     while a change of an issue that has a twin starts one as ever."""
     gs.seeded(isolated, {FOLD: issue("Fold accents"), "2-sort-by-date": issue("Sort by date", twin=f"{WORK}#2")})
-    configs = [syncconfig.checked(syncconfig.parsed(gs.coduck_config(more=selecting(select))), Path.home()) for select in ("remote", "both")]
+    configs = [syncconfig.checked(syncconfig.parsed(gs.coduck_config(more=selecting(select))), Path.home()) for select in ("github", "both")]
 
     heard = [syncrun.heard(config, "default", frozenset(), [{"kind": "issue", "name": name}]) for config in configs for name in (FOLD, "2-sort-by-date")]
 
@@ -649,8 +649,8 @@ def test_the_documents_and_the_help_say_what_select_does(sync, tmp_path):
     help_of = {verb: " ".join(ran.out.split()) for verb, ran in helped.items()}
     lines = [WITHOUT_A_TWIN.format("3 local issues stay"), WITHOUT_A_LOCAL_ISSUE.format("1 issue on GitHub stays")]
 
-    assert [(name, wanted) for name, page in pages.items() for wanted in ('select = "remote"', *lines, "`not_selected`") if wanted not in page] == []
+    assert [(name, wanted) for name, page in pages.items() for wanted in ('select = "github"', *lines, "`not_selected`") if wanted not in page] == []
     assert [name for name, page in pages.items() if "`select` selects issues on both sides, whatever it says" in page] == []
-    assert [wanted for wanted in ('select = "remote"', "without a twin: this sync config selects issues on GitHub alone") if wanted not in skill] == []
+    assert [wanted for wanted in ('select = "github"', "without a twin: this sync config selects issues on GitHub alone") if wanted not in skill] == []
     assert [wanted for wanted in ("stay without a twin", "stay without a local issue", "not_selected") if wanted not in help_of["plan"]] == []
     assert "whose issues it writes" in help_of["new"]

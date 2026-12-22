@@ -69,17 +69,17 @@ GitHub mean the same, for `state`, `labels`, `assignees` and `milestone`; `filte
 are synced, of which this version takes `"children"`
 ([The children of an issue](#the-children-of-an-issue)) and `"blocked-by"`
 ([What blocks an issue](#what-blocks-an-issue)); and `select`, on which side issues are selected for the sync:
-`"both"`, which it is where it is left out, `"local"`, or `"remote"`, the side of GitHub.
+`"both"`, which it is where it is left out, `"local"`, or `"github"`, the side of GitHub.
 
 **On which side issues are selected.** With `select = "both"` an issue of either side that passes the filters
-and has no counterpart gets one. With `select = "remote"` issues are selected on GitHub alone: an issue of the
+and has no counterpart gets one. With `select = "github"` issues are selected on GitHub alone: an issue of the
 repository gets a local issue, and a local issue that has no twin gets none. With `select = "local"` it is the
 other way round: a local issue gets a twin, and an issue on GitHub that no local issue names gets no local
 issue. A pair is synced as ever under every value, in both directions, its comments among it: `select` says
 which issues come into the sync, and nothing of the ones that are in it. An issue that is not selected is no
 failure and no open item, and a plan counts it in a line of its own ([A sync run](#a-sync-run)).
 
-So `remote` suits the public repository of a piece of software, from which issues come in and where the sync
+So `github` suits the public repository of a piece of software, from which issues come in and where the sync
 creates nothing, beside the repository of your team, which a second sync config of the same product syncs both
 ways:
 
@@ -93,11 +93,11 @@ product = "5-work"
 repo = "acme/client"
 
 [sync]
-select = "remote"
+select = "github"
 ```
 
 The filters of the side that selects nothing still hold: they say which paired issues of that side keep their
-pair in the sync. With `remote` and no `state` in the local filter, an issue that came in and that you have not
+pair in the sync. With `github` and no `state` in the local filter, an issue that came in and that you have not
 taken on, in `inbox` or `proposed`, keeps its pair while its twin passes the GitHub filter. `create_in` of that
 side is taken and not used.
 
@@ -270,7 +270,7 @@ file and nothing on GitHub. It is refused, with exit 1 and nothing registered, w
   the value and lists the issue statuses the repository has. Where it has none, the value is `open` or `closed`,
   or the name of an issue status of the built-in table;
 - where the repository in which it creates twins is public, you gave `-y`. A sync config with `select =
-  "remote"` creates no twin, and writes the issues of its pairs: its refusal names the repository as the one
+  "github"` creates no twin, and writes the issues of its pairs: its refusal names the repository as the one
   `whose issues the sync config writes`.
 
 Neither the command nor the sync creates a product, a project, a repository or a GitHub Project.
@@ -349,7 +349,7 @@ you change it or its `twin`. A sync config has five sets, which a sync run works
 - `missing_local`, the issues of `gh` that no local issue names as its twin, which get a local issue.
 
 On the side on which a sync config selects nothing, its sync set holds only issues that have a counterpart: with
-`select = "remote"`, `local` holds the local issues that pass the filters and name a twin, and with `select =
+`select = "github"`, `local` holds the local issues that pass the filters and name a twin, and with `select =
 "local"`, `gh` holds the issues that pass and that a local issue names. So an issue that such a sync config does
 not select is in none of its sets, and the command names no set of that sync config for it.
 
@@ -616,7 +616,7 @@ post and the comments it would bring in, where there are any.
 
 A sync config that selects issues on one side alone has a line after the first that counts the issues it does
 not select, where there are any: those of the other side that pass the filters, have no counterpart and were
-last changed on or after `since`. With `select = "remote"` they are local issues, and with `select = "local"`
+last changed on or after `since`. With `select = "github"` they are local issues, and with `select = "local"`
 issues on GitHub:
 
 ```
@@ -888,7 +888,7 @@ mark that the sync prints for it:
   pair: the sync run that drops a pair from the pairs cache, as after you emptied the `twin` field, takes the
   failures kept for it out, and leaves no open item of them. A pair that only left the sync sets keeps them.
   A twin that GitHub refused to create is a failure of its local issue, which every sync config of the local
-  issue store reads. One with `select = "remote"` does not select that issue: it holds no open item for the
+  issue store reads. One with `select = "github"` does not select that issue: it holds no open item for the
   failure and takes no `retry` of it, and leaves both to the sync config that creates the twin.
 - `G`, **a twin that is gone**: a twin that was deleted on GitHub. Empty the `twin` field of the local issue to
   get a new twin, or write another issue into it.
@@ -1157,7 +1157,7 @@ local issue: in CoDuck with the product of the project, on its board, at the end
 into the project.
 
 `select` holds for a project sync as for a product sync, for the issues without a counterpart alone. With
-`select = "remote"` an issue that you put onto the board and that has no twin stays on the board, without one,
+`select = "github"` an issue that you put onto the board and that has no twin stays on the board, without one,
 and the plan counts it; one that has a twin is a pair, so its twin is put into the GitHub Project, or linked
 under the parent issue. With `select = "local"` an item of the GitHub Project, or a sub-issue of the parent
 issue, that no local issue names stays as it is and is counted, and the twin of a local issue brings that issue
@@ -1840,7 +1840,7 @@ something changed, so that the two sides stay equal without anyone typing `run`.
 - one for each change of a local issue that the sync config syncs: an issue that its last sync run had in its
   sync set or merged with its twin, or that is in its sync set after the change. A change of any other issue starts
   none, as one of an issue that only another sync config syncs, and one of a local issue without a twin for a
-  sync config with `select = "remote"`. The watch hears of a change as `coduck watch` does,
+  sync config with `select = "github"`. The watch hears of a change as `coduck watch` does,
   within a quarter of a second of one that CoDuck made and within three seconds of one made by hand;
 - for a project sync, one for each change of the board of its project, as when an issue is put onto the board or
   taken off it;

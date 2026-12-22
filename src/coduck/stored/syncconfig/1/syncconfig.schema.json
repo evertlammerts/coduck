@@ -222,8 +222,8 @@
           "default": "auto"
         },
         "select": {
-          "description": "On which side issues are selected for the sync: both, local, the local side alone, or remote, the side of GitHub alone. An issue of the side that selects nothing is in the sync set only once it has a counterpart, so the sync creates none for it; a pair is synced in both directions whatever this says.",
-          "enum": [ "both", "local", "remote" ],
+          "description": "On which side issues are selected for the sync: both, local, the local side alone, or github, the side of GitHub alone. An issue of the side that selects nothing is in the sync set only once it has a counterpart, so the sync creates none for it; a pair is synced in both directions whatever this says.",
+          "enum": [ "both", "local", "github" ],
           "default": "both"
         }
       }

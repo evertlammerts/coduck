@@ -15,7 +15,7 @@ file there.
 Rules 938 to 940: the format holds three more keys, and stays 1. `create_with` of a side names the labels that every
 issue the sync creates there gets: a table with `labels` alone, whose labels stand once in every case, are held by
 an issue as written, and are named by no row of the labels on that side, and for which no value of the filter of
-both sides stands on that side. `select` under `[sync]` is `both`, `local` or `remote`. And the side of GitHub of a
+both sides stands on that side. `select` under `[sync]` is `both`, `local` or `github`. And the side of GitHub of a
 project sync names one thing: a GitHub Project, a parent issue, or a parent issue to create, by
 `create_parent_under`, `create_parent_in` or both, which a folder of files cannot have. The cases of each are in
 the tables, and `Config` holds what they read as."""
@@ -121,7 +121,7 @@ def test_the_schema_names_the_keys_of_what_a_sync_creates_and_selects_as_the_mod
     select = SCHEMA["properties"]["sync"]["properties"]["select"]
     github = SCHEMA["properties"]["project"]["properties"]["github"]["properties"]
 
-    assert (tuple(select["enum"]), select["default"]) == (syncconfig.SELECTS, syncconfig.SELECTS[0]) == (("both", "local", "remote"), "both")
+    assert (tuple(select["enum"]), select["default"]) == (syncconfig.SELECTS, syncconfig.SELECTS[0]) == (("both", "local", "github"), "both")
     assert [side["properties"]["create_with"] for side in resolved] == [{"$ref": "#/$defs/create-with"}] * 6
     assert (SCHEMA["$defs"]["create-with"]["required"], list(SCHEMA["$defs"]["create-with"]["properties"])) == (["labels"], ["labels"])
     assert json.dumps(SCHEMA).count("#/$defs/create-with") == 6

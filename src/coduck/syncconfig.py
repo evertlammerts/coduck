@@ -55,7 +55,7 @@ LEAST_POLL_INTERVAL = 60
 TEXT_MERGES = ("auto", "confirm")
 # Rule 939: on which side issues are selected for the sync, the first where a sync config names none: on both
 # sides, on the local side alone, or on the side of GitHub alone.
-SELECTS = ("both", "local", "remote")
+SELECTS = ("both", "local", "github")
 # Rule 940: the keys by which the side of GitHub of a project sync names a parent issue to create, and the keys of
 # which that side names one thing, a parent issue to create being one thing under either key or both.
 PARENT_TO_CREATE = ("create_parent_under", "create_parent_in")
@@ -124,7 +124,7 @@ class Config:
     filter of both sides can still hold a value that is spelled as a label of `create_with` of the side of GitHub,
     where a row carries that value to another label there, and the filter of a side can name any of them.
     `select` (rule 939) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
-    sync config that names none has, `local`, or `remote`, the side of GitHub; on the side that selects nothing
+    sync config that names none has, `local`, or `github`, the side of GitHub; on the side that selects nothing
     a sync set holds only issues that have a counterpart (`syncplan.sets`). For a project sync that creates its
     parent issue (rule 940), `create_parent_in` is the repository in which that issue is created, the one the sync
     config names or else the repository of `create_parent_under`, and `create_parent_under` is the issue under

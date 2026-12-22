@@ -1094,14 +1094,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   labels by `github` and `local`, none for a side that names no `create_with`. They are no sync attribute:
   `syncconfig.BUILT` does not judge them, and a sync config whose `fields` leave `labels` out names them all the
   same.
-  Rule 939: `[sync]` can hold `select`, one of `syncconfig.SELECTS`: `both`, `local`, or `remote`, the side of
-  GitHub. Another value is refused with the key `sync.select`, in the form of `text_merge`. `Config.select` holds
-  it, `both` where the key is left out. `remote` is the one word by which the GitHub sync names the side of GitHub
-  so: every other key and every command names it `github`, and the documents keep "remote" for the remote of a
-  state repository.
+  Rule 939: `[sync]` can hold `select`, one of `syncconfig.SELECTS`: `both`, `local`, or `github`, the side of
+  GitHub, by the word that every other key and every command names it with. Another value is refused with the
+  key `sync.select`, in the form of `text_merge`, and so is `remote`, a word that the documents keep for the
+  remote of a state repository. `Config.select` holds it, `both` where the key is left out.
   What the sync does with it is one thing, said in `syncplan.sets`: on the side that selects nothing, the local
-  side with `remote` and the side of GitHub with `local`, the sync set holds only issues that have a counterpart.
-  With `remote` the local sync set holds, of the local issues that pass the filters (`syncplan.passes_locally`),
+  side with `github` and the side of GitHub with `local`, the sync set holds only issues that have a counterpart.
+  With `github` the local sync set holds, of the local issues that pass the filters (`syncplan.passes_locally`),
   those whose twin field names an issue, which `syncplan.selected_locally` says for one local issue; with `local`
   the sync set of GitHub holds, of the issues that pass (`syncplan.selected_on_github`, which stays the test of
   the filters alone, since what reads the database with no local issue store at hand asks it), those that a twin
@@ -1129,12 +1128,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   config for an issue that it does not select.
   A look keeps to that. What it asks GitHub about the assignees and the milestones of local issues
   (`syncrun.may_send`) and what starts a sync run of a watch (`syncrun.heard`) go by `selected_locally`, so
-  neither is done for the sake of a local issue without a twin under `remote`. With `local` a look reads its
+  neither is done for the sake of a local issue without a twin under `github`. With `local` a look reads its
   lists as with `both` and takes from the database every issue that passes the filters
   (`syncrun.kept_issues`), though none of them gets a local issue: the count of a plan is then that of every
   such issue at each look, and not of those that changed since the last. The failure of a create, which the
   store keeps for the local issue under no sync attribute and which every sync config of the store reads, is
-  none of the World of a sync config with `remote` while that issue has no twin, and neither is a try again of
+  none of the World of a sync config with `github` while that issue has no twin, and neither is a try again of
   it (`syncrun.left_to_another`, in `looked`): both are left to a sync config that selects the issue, as those of
   the pair of a project are left to the sync config that pairs it (rule 879). Else such a sync config would hold
   an open item for an issue that it never gives a twin, and its sync run would take the try again away from the
@@ -1146,7 +1145,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `coduck gh sync new -r OLD` hands nothing over for it: the pairs are the store's, and an open create of the
   sync config that is replaced refuses the replacement as ever (rule 825). Its checks are those of every sync
   config, the repository of `create_in` among them, and the refusal of a public repository says what the sync
-  config does there: `whose issues the sync config writes` with `remote`, which creates no twin, and `in which
+  config does there: `whose issues the sync config writes` with `github`, which creates no twin, and `in which
   the sync config creates twins` otherwise. `tests/oracle/test_gh_sync_select.py` holds all of this.
   Rule 940: the side of GitHub of a project sync names one thing: a GitHub Project, a parent issue (rule 873), or a
   parent issue to create, which `create_parent_under`, an issue in the form of `parent`, `create_parent_in`, a

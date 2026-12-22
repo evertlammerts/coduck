@@ -664,6 +664,30 @@ def test_the_refusal_of_a_public_repository_says_what_the_sync_config_does_there
     assert (agreed.status, agreed.err, [row["name"] for row in syncdb.Db().configs()]) == (0, "", ["github"])
 
 
+def test_the_repository_that_must_be_agreed_to_is_the_one_whose_issues_are_written(sync, isolated, tmp_path):
+    """A product sync can name in `create_in` another repository for its new twins than the one whose issues it
+    syncs. One that selects on GitHub alone creates no twin, so what it writes on GitHub are the issues of the
+    repository it syncs: that one needs -y where it is public, and the refusal names it, while a public repository
+    of `create_in`, in which it creates nothing, needs none. Any other sync config needs -y for the repository in
+    which it creates twins, as ever."""
+    gs.seeded(isolated)
+    sync.github.repo(CLIENT, private=False)
+    sync.github.repo(WORK)
+
+    def new(name: str, repo: str, create_in: str, select: str) -> Result:
+        file = sync.written(name, gs.coduck_config(repo=repo, more=f'create_in = "{create_in}"\n\n{selecting(select)}'))
+        return sync.run(tmp_path, "gh", "sync", "new", name, file)
+
+    synced = {select: new(f"{select}-syncs-the-public-one", CLIENT, WORK, select) for select in ("github", "both")}
+    creates = {select: new(f"{select}-creates-in-the-public-one", WORK, CLIENT, select) for select in ("github", "both")}
+
+    public = "is public, so anyone can read everything that is synced there; agree to that with -y\n"
+    assert sf.outcome(synced["github"]) == (1, "", f"coduck: the repository {CLIENT}, whose issues the sync config writes, {public}")
+    assert sf.outcome(creates["both"]) == (1, "", f"coduck: the repository {CLIENT}, in which the sync config creates twins, {public}")
+    assert [(ran.status, ran.err) for ran in (synced["both"], creates["github"])] == [(0, ""), (0, "")]
+    assert [row["name"] for row in syncdb.Db().configs()] == ["both-syncs-the-public-one", "github-creates-in-the-public-one"]
+
+
 def test_a_change_of_an_issue_that_is_not_selected_starts_no_sync_run_of_a_watch(isolated):
     """A watch makes a sync run where a local issue changed that is in the sync set of its sync config. For one
     that selects on GitHub alone, a local issue without a twin is in none, so a change of it starts no sync run,

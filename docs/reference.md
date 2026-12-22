@@ -3414,10 +3414,13 @@ that ask GitHub nothing first:
   names, for a project sync the one it creates twins in, where that repository has issue statuses;
 - the repository in which it creates twins is private, or `-y` was given: `the repository REPOSITORY, in which the
   sync config creates twins, is public, so anyone can read everything that is synced there; agree to that with
-  -y`. A sync config with `select = "github"` creates no twin there and writes the issues of its pairs, so its
-  refusal says `whose issues the sync config writes` in the place of `in which the sync config creates twins`. The
-  repository is the one of `create_in` under every value of `select`, which is taken and not used on a side on
-  which nothing is created.
+  -y`. A sync config with `select = "github"` creates no twin, and what it writes on GitHub are the issues of its
+  pairs. So for it the check is of the repository whose issues it syncs, `repo` of a product sync, also where
+  `create_in` names another one, and its refusal says `whose issues the sync config writes` in the place of `in
+  which the sync config creates twins`. A public repository of `create_in`, in which it creates nothing, needs no
+  `-y` then, and is checked as ever to be one in which the login may write issues. A project sync names no
+  `repo`, so for it the check stays that of the repository of `create_in`, or of its parent issue where it names
+  none.
 
 `select` is checked against no other sync config of the local issue store: sync configs have no order, and two
 that select on different sides give no issue two counterparts. A local issue without a twin is in the local sync

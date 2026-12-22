@@ -1152,9 +1152,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   commit that made it (rule 662), and an open create of one holds the issue back from the other (rule 669).
   `coduck gh sync new -r OLD` hands nothing over for it: the pairs are the store's, and an open create of the
   sync config that is replaced refuses the replacement as ever (rule 825). Its checks are those of every sync
-  config, the repository of `create_in` among them, and the refusal of a public repository says what the sync
-  config does there: `whose issues the sync config writes` with `github`, which creates no twin, and `in which
-  the sync config creates twins` otherwise. `tests/oracle/test_gh_sync_select.py` holds all of this.
+  config, that the login may write issues in the repository of `create_in` among them, but for the agreement to
+  a public repository, `-y`, which is about what the sync config writes on GitHub. With `github`, which creates
+  no twin, that is the repository whose issues it syncs (`Registration.repo`: `repo` of a product sync, also
+  where `create_in` names another, and for a project sync, which names none, the repository of `create_in` as
+  ever), and the refusal names it as the one `whose issues the sync config writes`; otherwise it is the
+  repository of `create_in`, `in which the sync config creates twins`.
+  `tests/oracle/test_gh_sync_select.py` holds all of this.
   Rule 940: the side of GitHub of a project sync names one thing: a GitHub Project, a parent issue (rule 873), or a
   parent issue to create, which `create_parent_under`, an issue in the form of `parent`, `create_parent_in`, a
   repository, or both name (`syncconfig.PARENT_TO_CREATE`). The schema says so with `oneOf` over `project`,

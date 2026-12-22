@@ -270,8 +270,11 @@ file and nothing on GitHub. It is refused, with exit 1 and nothing registered, w
   the value and lists the issue statuses the repository has. Where it has none, the value is `open` or `closed`,
   or the name of an issue status of the built-in table;
 - where the repository in which it creates twins is public, you gave `-y`. A sync config with `select =
-  "github"` creates no twin, and writes the issues of its pairs: its refusal names the repository as the one
-  `whose issues the sync config writes`.
+  "github"` creates no twin, and what it writes on GitHub are the issues of its pairs: for it the repository is
+  the one whose issues it syncs, `repo`, also where `create_in` names another, and the refusal names it as the
+  one `whose issues the sync config writes`. A public repository of `create_in`, in which such a sync config
+  creates nothing, needs no `-y`. A project sync names no `repo`, so for it the repository stays the one of
+  `create_in`, or of its parent issue.
 
 Neither the command nor the sync creates a product, a project, a repository or a GitHub Project.
 

@@ -414,7 +414,9 @@ class Registration:
     """A sync config that passed every check of its registration but the agreement to a public repository: the name
     and the bytes it is registered with, the sync config they give, the state repository it belongs to, None for
     files, the key of its local issue store, the sync config it replaces, the issue statuses of its repository with
-    the ids of those it knows by name, and whether the repository in which it creates twins is public."""
+    the ids of those it knows by name, and whether the repository that the agreement is about is public: the one in
+    which it creates twins, or, for a sync config that selects issues on GitHub alone and so creates no twin, the
+    one whose issues it syncs, `repo` (rule 939)."""
 
     name: str
     raw: bytes
@@ -527,22 +529,23 @@ def registration(name: str, raw: bytes, replaces: str | None, making: Collection
         filter_states(config, repo, statuses)
     with about("values"):
         ids = bound(config, repo, statuses)
-    return Registration(name, raw, config, repository, key, replaces, repo, statuses, ids, not creates.private)
+    return Registration(name, raw, config, repository, key, replaces, repo, statuses, ids, not (read if config.select == "github" else creates).private)
 
 
 def register(name: str, file: Path, replaces: str | None, public: bool, out: TextIO) -> int:
-    """Rules 715 to 717: registers the sync config in FILE under NAME once every check of its registration holds
-    and, where the repository in which it creates twins is public, that was agreed to; the refusal names that
-    repository as the one whose issues the sync config writes where it selects issues on GitHub alone, and so
-    creates no twin there (rule 939). It writes nothing to either side. Only then the database changes, in one
-    transaction: the issue statuses of the repository are kept, the sync config is registered with the ids of the
-    issue statuses it knows by name, and the one it replaces is retired and hands over the time up to which it
-    read the repository. After the line of the registration it prints the plan of a first sync run. Where that
-    plan cannot be made, as where gh does not reach GitHub at that moment, it says so in a line and ends with 0 all
-    the same, since the sync config is registered. Rule 895: the look of that plan asks GitHub afresh what it can
-    take. Rule 893: the checks and that plan share one call, so that the look sends none of the requests of the
-    checks again, as the one for the login; its lists it reads anew, and it sends its conditional read of a parent
-    issue of which the database holds a tag, as where the sync config that is replaced ran."""
+    """Rules 715 to 717: registers the sync config in FILE under NAME once every check of its registration holds and,
+    where the repository in which it creates twins is public, that was agreed to. Rule 939: a sync config that selects
+    issues on GitHub alone creates no twin, so what it writes on GitHub are the issues of the repository it syncs: the
+    agreement is to that one, which the refusal names as the one whose issues the sync config writes, also where
+    `create_in` names another. It writes nothing to either side. Only then the database changes, in one transaction: the
+    issue statuses of the repository are kept, the sync config is registered with the ids of the issue statuses it knows
+    by name, and the one it replaces is retired and hands over the time up to which it read the repository. After the
+    line of the registration it prints the plan of a first sync run. Where that plan cannot be made, as where gh does
+    not reach GitHub at that moment, it says so in a line and ends with 0 all the same, since the sync config is
+    registered. Rule 895: the look of that plan asks GitHub afresh what it can take. Rule 893: the checks and that plan
+    share one call, so that the look sends none of the requests of the checks again, as the one for the login; its lists
+    it reads anew, and it sends its conditional read of a parent issue of which the database holds a tag, as where the
+    sync config that is replaced ran."""
     try:
         raw = file.read_bytes()
     except OSError as error:
@@ -550,8 +553,8 @@ def register(name: str, file: Path, replaces: str | None, public: bool, out: Tex
     once = syncgithub.Remembered()
     found = registration(name, raw, replaces, call=once)
     if found.public and not public:
-        does = "whose issues the sync config writes" if found.config.select == "github" else "in which the sync config creates twins"
-        raise common.Refused(f"the repository {found.config.create_repo}, {does}, is public, so anyone can read everything that is synced there; agree to that with -y")
+        where, does = (found.repo, "whose issues the sync config writes") if found.config.select == "github" else (found.config.create_repo, "in which the sync config creates twins")
+        raise common.Refused(f"the repository {where}, {does}, is public, so anyone can read everything that is synced there; agree to that with -y")
     kept(found, out)
     try:
         plan, links = plan_of(name, True, once)

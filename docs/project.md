@@ -148,6 +148,10 @@ A project can name what it is kept equal to on GitHub, in the field `twin` of it
 `owner/repo#128`, whose sub-issues are then the issues of the board, or a GitHub Project, as
 `orgs/NAME/projects/7`. A project sync of the [GitHub sync](sync.md#a-project-sync) writes the field at its first
 sync run, and refuses a project whose twin names something else, so that a project has one counterpart on GitHub.
+A project sync that [creates its parent issue](sync.md#a-parent-issue-that-the-sync-creates) writes the field with
+the address of the new issue. For such a sync config a twin that you set to an issue names the parent issue, and
+nothing is created; and a twin that you empty has its next sync run create a new parent issue, whether the issue
+that the field named is still there or not.
 The page shows the field among the fields of the header, as written, and the command reads and writes it:
 
 ```sh

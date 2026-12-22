@@ -674,10 +674,13 @@ program, where that is installed, and the rest of CoDuck works without it.
   twins of the board under it; the plan shows it as `create on GitHub  project:NAME  in OWNER/NAME` and `link
   under OWNER/NAME#N  project:NAME`. Leave that `twin` to the sync: one that you set names the parent issue, and
   one that you empty has the next sync run create a second parent issue. A parent issue that someone unlinked or
-  moved on GitHub later is left where it is. A link that GitHub refused is a failure of `parent` of
-  `project:NAME`, which `coduck gh sync status NAME` names and which stays until `coduck gh sync retry
-  project:NAME parent`; say that only when the user asks. Where the parent issue is gone or moved, a plan and a
-  sync run are refused in words that name the command which mends it: tell the user, and run it only when asked.
+  moved on GitHub later is left where it is. A link that failed, as one that GitHub refused or one under an
+  issue that is gone, is a failure of `parent` of `project:NAME`, which `coduck gh sync status NAME` names and
+  which stays until `coduck gh sync retry project:NAME parent`; say that only when the user asks. Where the
+  parent issue is gone or moved, a plan and a sync run are refused in words that name the command which mends it:
+  tell the user, and run it only when asked. `coduck gh sync list` names the parent issue once a sync run paired
+  the project with one, and before that `the issue that its project names, or else a new issue in OWNER/NAME
+  under OWNER/NAME#N`, since it does not read the project.
 - A sync config whose `[sync]` holds `relations = ["children"]` also keeps the children of an issue equal to the
   sub-issues of its twin, between the issues it pairs. Change the children as you would without the sync, with
   `coduck issue add PARENT children CHILD` and `coduck issue remove PARENT children CHILD`, and know that the change
@@ -718,7 +721,9 @@ program, where that is installed, and the rest of CoDuck works without it.
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with
   `coduck project unset PROJECT twin` or retires the sync config that is not to sync the project, which the
   refusal names where one is registered for what the field names. A project sync that creates its parent issue
-  has no such step: the create of that issue writes the field.
+  has no such step: the create of that issue writes the field. Once a sync run paired its project with an issue,
+  the refusal names that issue and `coduck project set PROJECT twin ADDRESS`, which writes it into the field
+  again: do not empty the field there, or the next sync run creates a second parent issue.
 
 ## A discussion of one thread, with herdr
 

@@ -305,9 +305,10 @@ With `-j` it prints one JSON document: `format`, 1, and `configs`, a list with f
 `kind` (`product` or `project`), its `store` (`coduck` or `files`), `local` (the product, the project or the
 pattern), `github` (the repository, the GitHub Project or the parent issue), `retired`, `registered`, `last_run`, a
 time or null, and `open_items`, a number. For a project sync that creates its parent issue, `github` and the line
-hold that issue once a sync run paired the project with one, and before that the words `a new issue in
-OWNER/NAME under OWNER/NAME#N`, with the repository in which it is created and, where the sync config names one,
-the issue it is created under.
+hold the issue that a sync run last paired the project with. `list` reads no state repository, so while no sync
+run paired the project it does not know what the `twin` field of the project names, and says both: `the issue
+that its project names, or else a new issue in OWNER/NAME under OWNER/NAME#N`, with the repository in which the
+new issue is created and, where the sync config names one, the issue it is created under.
 
 A sync config whose file in `configs/` is gone, or changed since it was registered, is listed all the same, with
 what is wrong in the place of its two sides, as `its file changed since it was registered`, and with `-j` with
@@ -833,8 +834,8 @@ mark that the sync prints for it:
   blocker that GitHub refused goes by itself too, once you take it out of the local issue or GitHub holds it
   ([What blocks an issue](#what-blocks-an-issue)). For every other failure, and for a blocker that GitHub can
   take by now, `coduck gh sync retry ISSUE` makes the next sync run try again. So for the link of a parent issue
-  that the sync created and that GitHub refused, a failure of `parent` of the pair of the project: it stays until
-  `coduck gh sync retry project:NAME parent`
+  that the sync created, a failure of `parent` of the pair of the project, whatever the link failed for: it stays
+  until `coduck gh sync retry project:NAME parent`, which the line of `coduck gh sync status` says
   ([A parent issue that the sync creates](#a-parent-issue-that-the-sync-creates)). A failure goes with its
   pair: the sync run that drops a pair from the pairs cache, as after you emptied the `twin` field, takes the
   failures kept for it out, and leaves no open item of them. A pair that only left the sync sets keeps them.
@@ -1403,7 +1404,9 @@ issue still to create. Once it names an issue, that issue is the parent issue, w
 that you set by hand names the parent issue too, and then nothing is created and nothing is linked, since who
 names the issue by hand hangs it by hand. A field that names a GitHub Project names no issue, and refuses `new`,
 a plan and a sync run of the sync config, in the words of a project that names another thing than its sync
-config.
+config. Once a sync run paired the project with an issue, those words name that issue and the command that writes
+it into the field again, `coduck project set PROJECT twin ADDRESS`. Do not empty the field then: a field that you
+empty has the next sync run create a new parent issue, whether the issue that it named is still there or not.
 
 **The first plan and the first sync run.** While the field is empty, the plan holds the create of the parent
 issue, as the first of its creates, then its link, and then the creates of the board:
@@ -1457,33 +1460,39 @@ Where the plan holds edits of the pairs cache, as a pair it takes or drops, they
 every plan. Where no create is allowed in that hour, the parent issue and the twins of the board are all left for
 a later sync run: the board gets no twin before the parent issue is there.
 
-**The link is made once.** Before it links, the sync asks GitHub for the parent that the new issue has: with none
-it links, and where the issue is under the named issue already it writes nothing, which `coduck gh sync log`
-says. Once the link is made, the sync never makes it again: a parent issue that you unlink later, or move under
-another issue, stays where you put it, and so does one that the sync did not create.
+**The link is made once.** Before it links, the sync reads the issue to link under by its number and asks GitHub
+for the parent that the new issue has: with none it links, and where the issue is under the named issue already
+it writes nothing, which `coduck gh sync log` says. Once the link is made, the sync never makes it again: a
+parent issue that you unlink later, or move under another issue, stays where you put it, and so does one that
+the sync did not create.
 
 A link that GitHub refuses, as for its limit of a hundred sub-issues of one issue, leaves the created issue as
 the parent issue: the `twin` field stays written and the board is synced under it. The step failed with what
 GitHub answered, and it is a failure of `parent` of the pair of the project, an open item `F` with which a sync
 run ends with 3. It stays, with nothing sent for it, until you say `coduck gh sync retry project:NAME parent`: the
-next sync run then takes the link again, and finds it made where you made it by hand meanwhile.
+next sync run then takes the link again, and finds it made where you made it by hand meanwhile. So does a link
+whose issue to link under was deleted or moved to another repository since the sync config was registered: the
+step fails in words that say so, as `the issue acme/work#40, under which the parent issue is created, is gone:
+GitHub answered 410, the issue was deleted`, and no link is sent.
 
 ```
 $ coduck gh sync status epic
 sync config epic: 1 open item
 F  project:4-the-split-view  acme/work#57  parent  since 2026-12-22T09:30:00+00:00
 folder: /home/ada/.local/state/coduck/gh-sync/open/epic
-F: a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, and a failure of blocked-by goes once its blocker is taken out of the local issue or GitHub takes it, which coduck gh sync retry ISSUE blocked-by has the next sync run ask again. For every other failure coduck gh sync retry ISSUE makes the next sync run try again.
+F: a failure that stays. Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by itself, while the link of a parent issue that the sync created waits for coduck gh sync retry project:NAME parent, and a failure of blocked-by goes once its blocker is taken out of the local issue or GitHub takes it, which coduck gh sync retry ISSUE blocked-by has the next sync run ask again. For every other failure coduck gh sync retry ISSUE makes the next sync run try again.
 $ coduck gh sync retry project:4 parent
 the next sync run tries again what failed for project:4-the-split-view: parent
 ```
 
 The sync never takes an issue from another parent, so a new parent issue that you linked under another issue
-before the sync made its link is not linked: the step fails in words that name that issue, and that failure stays
-until `retry` as well. Unlink the issue there, or register a sync config in the place of this one that names that
-issue, or none, under `create_parent_under`. The sync makes no check of a link across two repositories or two
-owners, and of GitHub's limit of eight levels of sub-issues: where GitHub refuses such a link, it is this
-failure.
+before the sync made its link is not linked: the step fails in words that name that issue and the ways out, and
+that failure stays until `retry` as well. Unlink the issue there, or register a sync config in the place of this
+one that names that issue under `create_parent_under`, and after either say `coduck gh sync retry project:NAME
+parent`: the next sync run then makes the link, or finds it made. A sync config in its place that names no issue
+to create under, `create_parent_in` alone, ends the failure by itself. The sync makes no check of a link across
+two repositories or two owners, and of GitHub's limit of eight levels of sub-issues: where GitHub refuses such a
+link, it is this failure.
 
 **Nothing is created twice.** The create goes through the sync log as every create does. A create that got no
 answer is in doubt: the sync run makes no link, creates no twin of the board and makes no further round, and the
@@ -1515,14 +1524,19 @@ the registration names it. With `-r OLD`:
   that was not made is made, once you say `retry` where it had failed, under the issue that the new one names,
   and where the new one names no issue to create under, the failure is over.
 
-`coduck gh sync list` and the line of the registration name the side of GitHub as `a new issue in acme/work under
-acme/work#40` until a sync run paired the project with an issue, and as that issue from then on.
+The line of the registration names the side of GitHub as `a new issue in acme/work under acme/work#40` while the
+`twin` field of the project is empty, and as the issue that the field names where it names one. `coduck gh sync
+list` reads no state repository: it names the issue that a sync run last paired the project with, and until one
+did it says `the issue that its project names, or else a new issue in acme/work under acme/work#40`.
 
 **A parent issue that is gone or moved.** A parent issue that was deleted or moved to another repository refuses
 the look, as for every project synced with a parent issue, and the sync creates no second one by itself. The
 words give the way out. For one that is gone: `coduck project unset PROJECT twin`, after which the next sync run
-creates a new parent issue and links the twins of the board under it. For one that moved: `coduck project set
-PROJECT twin ADDRESS`, with the address it has now.
+creates a new parent issue, links it as the first one was linked, and then asks GitHub to link each twin of the
+board under it, as it puts in every twin that is no sub-issue of the parent issue. What GitHub does with the
+sub-issues of an issue that was deleted was not seen: where it refuses such a link, that is a failure of
+`projects` of the issue, which `coduck gh sync status` lists. For one that moved: `coduck project set PROJECT twin
+ADDRESS`, with the address it has now.
 
 A whole sync run that creates a parent issue was made against the stand-in for GitHub alone, so try it first on a
 project and a repository you can afford to mend by hand.

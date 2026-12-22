@@ -305,7 +305,8 @@ page file or fixtures file an entry of its own.
   names the sync config that pairs the project otherwise, `pairing`), for a sync config that creates its parent
   issue the reading of it with the issue that the twin field of its project names (`with_parent`, which a look
   and the create of that issue say to `Sides.read_with`, and `as_last_paired` for a command that reads no state
-  repository), why no parent issue can be created under an issue (`no_issue_above`, `SUB_ISSUES`), the create of
+  repository, with what `coduck gh sync list` then names, `listed_side`), why no parent issue can be created under
+  an issue (`no_issue_above`, `SUB_ISSUES`), the create of
   that issue and its pair (`Run.create_twin`, `Run.commit`), its link (`Run.hang`, and `Run.hung` for one that an
   earlier sync run left open), and what a refusal of a look names while there is none (`read_side`), the plan
   (`plan_of`, with its links, `links_of`), the
@@ -661,10 +662,12 @@ What each fixtures file holds, and what a test must do so that it does not fail 
 - `tests/oracle/test_gh_sync_created_parent.py` is the oracle test of a project sync that creates its parent
   issue (rules 940 to 949), end to end against the stand-in for GitHub, with the helpers of
   `tests/oracle/test_gh_sync_parent.py`: the first plan and the first sync run, with the create of the parent
-  issue, its link and the board under it, the cap of an hour and a watch before the agreement; the link, made
-  once, refused, and tried again; a create and a link that were cut off; the sync config once the twin field
-  names the issue, a field set by hand, and a parent issue that is gone or moved; what `new` checks and what
-  `list` shows; and the sync config beside others and in the place of another. Its state repository holds a project that
+  issue, its link and the board under it, a closed project, an empty brief, `since` and a filter, the cap of an
+  hour, a watch before the agreement and a create that GitHub refuses; the link, made once, refused, under an
+  issue that is gone or moved by then, and tried again; a create and a link that were cut off; the sync config
+  once the twin field names the issue, a field set by hand, one that names a GitHub Project, one that changes
+  while a command goes, and a parent issue that is gone or moved; what `new` checks and what `list` shows; and
+  the sync config beside others and in the place of another. Its state repository holds a project that
   names no twin. The format of the keys is in the tables of `tests/syncconfigcases.py`.
 - `tests/oracle/test_gh_sync_children.py`, `tests/oracle/test_gh_sync_children_plan.py` and
   `tests/oracle/test_gh_sync_children_projects.py` are the oracle tests of the children of an issue, synced with

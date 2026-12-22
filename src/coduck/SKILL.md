@@ -465,7 +465,8 @@ when the user or your instructions say who works on the issue. No command sets t
 
 A project may hold a `twin` too, which `coduck project show` prints in a line `twin: VALUE`: what the project is kept
 equal to on GitHub, a parent issue as `owner/repo#N` or a GitHub Project as `orgs/NAME/projects/N`. A project sync
-of the GitHub sync writes it, and refuses a project whose twin names something else. Leave it alone unless the user
+of the GitHub sync writes it, one that creates its parent issue with the address of the new issue, and refuses a
+project whose twin names something else. Leave it alone unless the user
 tells you otherwise; when the user asks, set it with `coduck -n NAME project set PROJECT twin VALUE` and empty it
 with `coduck -n NAME project unset PROJECT twin`.
 
@@ -664,6 +665,19 @@ program, where that is installed, and the rest of CoDuck works without it.
   parent: its step fails, `coduck gh sync status NAME` names it, and the user decides which parent it belongs to.
   Once the twin is unlinked from the other parent on GitHub, the next sync run links it: say no `retry` for it.
   The parent issue is taken by the project: give it no local issue of its own, and set no issue's `twin` to it.
+- A project sync can also create its parent issue, where the work starts as a project and no issue on GitHub
+  stands for it yet: `create_parent_under = "OWNER/NAME#N"` under `[project.github]` names the issue under which
+  the new one is created, and `create_parent_in = "OWNER/NAME"` the repository for one that is created under no
+  issue, in the place of `parent`. Its parent issue is the issue that the `twin` of its project names. While that
+  field is empty, the first sync run creates the issue from the project, with its title and its brief, writes the
+  `twin` of the project, links the new issue once under the issue that the sync config names, and creates the
+  twins of the board under it; the plan shows it as `create on GitHub  project:NAME  in OWNER/NAME` and `link
+  under OWNER/NAME#N  project:NAME`. Leave that `twin` to the sync: one that you set names the parent issue, and
+  one that you empty has the next sync run create a second parent issue. A parent issue that someone unlinked or
+  moved on GitHub later is left where it is. A link that GitHub refused is a failure of `parent` of
+  `project:NAME`, which `coduck gh sync status NAME` names and which stays until `coduck gh sync retry
+  project:NAME parent`; say that only when the user asks. Where the parent issue is gone or moved, a plan and a
+  sync run are refused in words that name the command which mends it: tell the user, and run it only when asked.
 - A sync config whose `[sync]` holds `relations = ["children"]` also keeps the children of an issue equal to the
   sub-issues of its twin, between the issues it pairs. Change the children as you would without the sync, with
   `coduck issue add PARENT children CHILD` and `coduck issue remove PARENT children CHILD`, and know that the change
@@ -703,7 +717,8 @@ program, where that is installed, and the rest of CoDuck works without it.
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with
   `coduck project unset PROJECT twin` or retires the sync config that is not to sync the project, which the
-  refusal names where one is registered for what the field names.
+  refusal names where one is registered for what the field names. A project sync that creates its parent issue
+  has no such step: the create of that issue writes the field.
 
 ## A discussion of one thread, with herdr
 

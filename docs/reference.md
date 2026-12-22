@@ -2980,13 +2980,10 @@ The format of a sync config, which stays 1, holds three more keys:
   place of `project` and `parent`, and `create_in` can be left out beside them, which is then the repository in
   which the parent issue is created.
 
-This version reads and checks these keys, and nothing acts on them yet: `create_with` of a side gives no label to
-an issue that the sync creates; `select` selects issues on both sides, whatever it says; and a project sync that
-names a parent issue to create creates none and has nothing on GitHub to sync with, so that `new` prints `None` as
-its side of GitHub and no issue on GitHub is in its sync set, while its plan creates a twin for each local issue in
-its sync set, in `create_in` or else in the repository in which the parent issue would be created, with nothing on
-GitHub to put it into: a sync run creates the first of those twins, writes its twin field and stops with an error,
-as each sync run after it does, so register no such sync config with this version.
+This version reads and checks `create_with` and `select`, and nothing acts on those two yet: `create_with` of a
+side gives no label to an issue that the sync creates, and `select` selects issues on both sides, whatever it says.
+A project sync that names a parent issue to create creates that issue from its project at its first sync run, as
+[A parent issue that the sync creates](#a-parent-issue-that-the-sync-creates) says.
 
 What the sync keeps is in `gh-sync/` of CoDuck's [state folder](#where-the-state-folder-is), by default
 `~/.local/state/coduck/gh-sync/`, in no state repository, backup or migration: the database `sync.db`, each sync
@@ -3332,7 +3329,9 @@ first sync run sends GitHub only requests that read.
 to z, digits and single hyphens, at most 40 characters. It writes nothing to either side: no issue, no file and
 nothing on GitHub. It prints `registered sync config NAME: LOCAL with GITHUB`, LOCAL being `product PRODUCT in
 REPOSITORY` or `project PROJECT in REPOSITORY`, with the state repository, or `files PATTERN`, and GITHUB the
-repository, the GitHub Project or the parent issue; with `-r OLD` the line of
+repository, the GitHub Project or the parent issue, and for a project sync that creates its parent issue, while
+its project names no issue, `a new issue in OWNER/NAME under OWNER/NAME#N`, without the last three words where
+it names no issue to create under; with `-r OLD` the line of
 the sync config it retired; and then what a first sync run would do, as `coduck gh sync plan NAME` prints it, with
 the same links. Where that plan cannot be made just then, as where gh does not reach GitHub at that moment, it
 prints `the plan of a first sync run cannot be made now: WHY; coduck gh sync plan NAME prints it` in its place and
@@ -3389,16 +3388,20 @@ that ask GitHub nothing first:
 - gh reads the login it runs as. For a project sync with a GitHub Project that login has the scope `project`, where
   the answers of GitHub name its scopes, gh reads the GitHub Project, and GitHub says that the login may change it;
   for one with a parent issue, gh reads that issue, which is there, in the repository the sync config names and no
-  pull request; and gh reads each GitHub Project that the GitHub filter names;
+  pull request; for one that creates its parent issue, while its project names no issue, gh reads the issue of
+  `create_parent_under`, which is there, did not move, is no pull request and holds fewer than a hundred
+  sub-issues; and gh reads each GitHub Project that the GitHub filter names;
 - for a project sync for CoDuck, the `twin` field of its project is empty or names the GitHub Project or the parent
-  issue of the sync config, which is checked before GitHub is asked anything;
+  issue of the sync config, which is checked before GitHub is asked anything; for one that creates its parent
+  issue, the field is empty or names an issue, which is then its parent issue and is checked as one;
 - for CoDuck, where the sync config syncs `assignees`: in no other sync config of the same state repository that
   syncs them, not retired and not OLD, the reviewer's name stands for another login. That login is `username`
   under `github`, or the login gh runs as where the sync config names none, unless a row of
   `sync.value_mappings.assignees` names the reviewer's name. The refusal names the other sync config and the two
   logins;
 - gh reads the repository the sync config names and the one in which it creates twins; each has issues, and the
-  login gh runs as may push there or triage its issues;
+  login gh runs as may push there or triage its issues; and so for the repository in which a parent issue is
+  created and the one of the issue to create it under;
 - every value that a `state` of the GitHub filter names is an issue status of the repository the sync config
   names, for a project sync the one it creates twins in, by its name, also one that its owner made:
   `product.github.filters.state names the issue status VALUE, which the repository REPOSITORY lacks; its issue
@@ -3408,7 +3411,8 @@ that ask GitHub nothing first:
   say so;
 - every issue status that a row of `sync.value_mappings.state` names is one of the repository the sync config
   names, for a project sync the one it creates twins in, where that repository has issue statuses;
-- the repository in which it creates twins is private, or `-y` was given.
+- the repository in which it creates twins is private, or `-y` was given; and so are the repository in which a
+  parent issue is created and the one of the issue to create it under.
 
 Once all hold, it keeps the issue statuses of the repository in the database, with the id of each one that a row
 or the built-in table of states names, by which the sync knows that issue status from then on, and registers the
@@ -3425,7 +3429,9 @@ same way, the sync base of `blocked-by` and the failure of each blocker that Git
 comments of the same local issue store, it is given the update time at which a sync run of OLD last read the
 comments of each twin: only a sync run keeps such a time, so without it the plan of the registration and every
 plan before the first sync run of NAME would read the comments of every twin of its pairs. A sync config that
-takes the place of none reads them so until its first sync run.
+takes the place of none reads them so until its first sync run. Where NAME creates its parent issue, it is given
+what OLD kept of the link of that issue, for the pair of its project: whether the link is made, and a failure of
+it ([A parent issue that the sync creates](#a-parent-issue-that-the-sync-creates)).
 
 A sync config for CoDuck belongs to the state repository that is current when it is registered. A sync config for
 files reads and writes no state repository, whichever one is current, and none need exist.
@@ -3434,14 +3440,17 @@ files reads and writes no state repository, whichever one is current, and none n
 
 `coduck gh sync list [-j] [ISSUE]` prints every sync config of the machine, by name, a line each, in columns:
 its name; `product sync` or `project sync`; its local side, `product PRODUCT in REPOSITORY`, `project PROJECT in
-REPOSITORY` or `files PATTERN`; the repository on GitHub, the GitHub Project or the parent issue; `never run`, or
+REPOSITORY` or `files PATTERN`; the repository on GitHub, the GitHub Project or the parent issue, and for a
+project sync that creates its parent issue `a new issue in OWNER/NAME under OWNER/NAME#N` until the pairs cache
+pairs its project with an issue, which is then named; `never run`, or
 `last run TIME` with
 the time its last sync run ended; `no open items`,
 `1 open item` or `N open items`; and `retired` for one that is retired. With no sync config it prints nothing.
 
 With `-j`: `format`, and `configs`, a list with for each sync config its `name`, its `kind` (`product` or
 `project`), its `store` (`coduck` or `files`), `local` (the product, the project or the pattern), `github` (the
-repository, the GitHub Project or the parent issue), `retired`, true or false, `registered`, the time it was
+repository, the GitHub Project or the parent issue, or the words of a parent issue that the sync has still to
+create, as the line has them), `retired`, true or false, `registered`, the time it was
 registered, `last_run`, the time its last sync run ended or null, and `open_items`, a number.
 
 A sync config whose file in `configs/` is gone, cannot be read or no longer has the digest it was registered with
@@ -3559,7 +3568,10 @@ issues, a request for each hundred at every look.
 - a first line, `sync config NAME: N issues on GitHub and M local issues in its sync sets, P pairs`;
 - every step a sync run would take, a line each, in the order it would take them: `take the pair` for a pair that
   a `twin` field makes and the sync has not seen, `take the new path` for a file that was renamed, `drop the pair`
-  for a pair whose local issue is gone or names its twin no more, `create on GitHub LOCAL in REPOSITORY`, `create
+  for a pair whose local issue is gone or names its twin no more, `create on GitHub LOCAL in REPOSITORY`, which
+  for a parent issue that the sync creates is `create on GitHub project:NAME in REPOSITORY`, the first of the
+  creates, with `link under OWNER/NAME#N project:NAME` after it where the sync config names an issue to create it
+  under, `create
   locally GITHUB in PRODUCT`, or for files in the path of the new file, `follow the twin` for a twin that moved
   to another repository, `write to GitHub` and `write locally` with the local issue, the twin, and the sync
   attribute with its value before and after, a text as the number of its lines, for a project sync `put into` and
@@ -4165,7 +4177,10 @@ whose direct sub-issues are then the board, as [A project sync with a parent
 issue](#a-project-sync-with-a-parent-issue) says.
 
 **The twin of the project.** For a project sync for CoDuck, what the sync config names on GitHub, its GitHub
-Project or its parent issue, is the twin of its project. Where the `twin` field of the project is empty, the plan
+Project or its parent issue, is the twin of its project; one that creates its parent issue names no issue, its
+parent issue is the issue that the field names, and its plan holds no step `pair-project`, since the create of
+that issue writes the field ([A parent issue that the sync creates](#a-parent-issue-that-the-sync-creates)).
+Where the `twin` field of the project is empty, the plan
 holds one step `pair-project`, before every other, with the key `project:` and the full name of the project as
 `local`, what the field is to name as `github`, `twin` as `attribute`, null as `from` and that name as `to`; its
 line is `pair the project  project:NAME  GITHUB`. A sync run writes the field by the maker of `coduck project set`,
@@ -4345,7 +4360,8 @@ parent issue OWNER/NAME#N is gone: GitHub answered 410, the issue was deleted, a
 issue` for one that was deleted, `the parent issue OWNER/NAME#N moved to OTHER/NAME#M on GitHub, and a sync config
 names its parent issue where it is: register one that names OTHER/NAME#M` for one that was transferred, and
 `OWNER/NAME#N is a pull request, not an issue, and the parent of a project sync is an issue`. A plan and a sync
-run are refused in the same words once the parent issue is so.
+run are refused in the same words once the parent issue is so. With `parent` the sync makes no parent issue; a
+sync config that names one to create is the next section.
 
 **What a look asks GitHub for.** After the request for the login, two reads: `GET repos/OWNER/NAME/issues/N`, the
 parent issue, with the tag that the database holds for it, and `GET
@@ -4463,6 +4479,125 @@ sync config: a product sync of its repository takes it from the database, and as
 local issue names it or where it passes the filters. A pair of a project whose field names another
 thing or nothing, with no sync config left that pairs the two, is dropped by the next sync run of any sync config
 of the state repository, with the step `drop`, after which the issue is an issue as any other.
+
+#### A parent issue that the sync creates
+
+A project sync whose `[project.github]` holds `create_parent_under`, an issue as `OWNER/NAME#N`,
+`create_parent_in`, a repository as `OWNER/NAME`, or both, in the place of `project` and `parent`, creates its
+parent issue from its project. [The GitHub sync](sync.md#a-parent-issue-that-the-sync-creates) says what it is
+for. The new issue is created in `create_parent_in`, or else in the repository of `create_parent_under`, and
+linked under the issue of `create_parent_under` where the sync config names one; `create_in` can be left out and
+is then the repository of the new issue.
+
+```toml
+format = 1
+
+[project.coduck]
+project = "4-the-split-view"
+
+[project.github]
+create_parent_under = "acme/work#40"
+```
+
+**The parent issue.** The parent issue of such a sync config is the issue that the `twin` field of its project
+names, and every command reads the sync config with that issue as its parent issue: from there it is a project
+sync with a parent issue, by everything the section above says. A field that a person set to an issue names the
+parent issue too, and then nothing is created and nothing is linked. While the field is empty the sync config
+has no parent issue: no issue on GitHub is in its sync set, a look reads no parent issue and no list of
+sub-issues, and the pair of the project, `project:NAME`, has no twin. A field that names a GitHub Project refuses
+`new`, `plan`, `run` and `watch` in the words of a project that names another thing than its sync config, with
+`a new issue in OWNER/NAME under OWNER/NAME#N` as what the sync config names.
+
+**What `new` checks.** It creates nothing. Beside the checks of every sync config, while the field is empty: gh
+reads the issue of `create_parent_under` by its number, once, and the login of gh may write issues in the
+repository in which the parent issue is created, in the one of `create_in` and in that of the issue to create it
+under. It is refused with `gh cannot read the issue OWNER/NAME#N, under which the parent issue is created: GitHub
+answered 404, Not Found`, `the issue OWNER/NAME#N, under which the parent issue is created, is gone: GitHub
+answered 410, the issue was deleted`, `the issue OWNER/NAME#N, under which the parent issue is created, moved to
+OTHER/NAME#M on GitHub, and a sync config names it where it is: register one that names OTHER/NAME#M`,
+`OWNER/NAME#N is a pull request, not an issue, and a parent issue is created under an issue`, and, by the count
+of sub-issues in the answer for that issue, `OWNER/NAME#N holds 100 sub-issues, the most GitHub takes, so no
+issue can be linked under it`. The levels of sub-issues are not checked, nor a link across two repositories or
+two owners. A public repository among the three is refused without `-y`: `the repository OWNER/NAME, in which the
+sync config creates its parent issue, is public, so anyone can read everything that is synced there; agree to
+that with -y`, or `the repository OWNER/NAME, which holds the issue under which the sync config creates its parent
+issue, is public, so anyone can read that the parent issue is linked there; agree to that with -y`. Where the
+field names an issue, `new` checks that issue as a parent issue, and none of the above.
+
+**The plan.** While the field is empty, the plan holds, after the edits of the pairs cache and before every other
+create, the step `create-github` with `project:NAME` as `local`, no `github`, and the repository of the new issue
+as `where`; and after it, where the sync config names an issue to create under, the step `link` with
+`project:NAME` as `local`, no `github`, `parent` as `attribute`, null as `from`, and that issue as `to` and as
+`where`. Their lines are `create on GitHub  project:NAME  in OWNER/NAME` and `link under OWNER/NAME#N
+project:NAME`. The creates of the board follow, in `create_in`. The last lines count the parent issue among the
+issues created on GitHub and the link as one relation changed there. The plan holds no step `pair-project`, and
+no `put-in` for an issue of the board that has a twin already: the next round, or the next sync run, links such a
+twin. The create is one of the creates of an hour: with none allowed, neither it nor its link nor a twin of the
+board is planned, and `creates_left` counts them all. The project gets no create while an open step names it, as
+that of another sync config which creates the parent issue of the same project, and while a failure of its create
+stays; the board then gets no twin either. The local link of the plan lists the issues of the board, and a plan
+that creates the parent issue alone has none.
+
+**The create.** A sync run takes the create as every create: its first entry `begun` holds the title, the next,
+`answered`, the address of the new issue; then the `twin` field of the project is written, by the maker of
+`coduck project set`; and then, in one transaction, the step is `done` and the pair `project:NAME` is kept with
+its sync base. The issue is created with the title of the project, its brief as the text where the sync config
+syncs `text`, and else an empty text, with no label, no assignee and no milestone, by no attribute value mapping,
+and open: the issue of a closed project is closed as completed by a step `write-github` of `state` in that sync
+run, where the sync config syncs `state`, and a sync run that stopped between the two leaves that write to the
+next plan. The report lists the create as `created on GitHub  project:NAME  OWNER/NAME#N  in OWNER/NAME`. A watch
+makes neither the create nor its link before a sync run was agreed to. From the create on, in the same round, the
+sync run reads its sync config with the new issue as its parent issue, so each twin of the board that it creates
+next is linked under it, as a new twin of a project sync with a parent issue is. Where the create fails or stays
+without an answer, that sync run creates no twin of the board.
+
+**The link.** The link is a step of its own, taken once the pair is committed. It asks GitHub for the parent
+that the new issue has: with none it sends `addSubIssue` with the node ids of the issue to create under, read by
+its number where the database does not hold it, and of the new issue; with the named issue it sends nothing and
+is done, with `the twin was a sub-issue of OWNER/NAME#N already, so nothing was sent` as the answer of its last
+entry, and no report lists it; and with another issue it is refused, `its twin is a sub-issue of OTHER on GitHub,
+which gives an issue one parent, and the GitHub sync never takes an issue from another parent: unlink it from
+OTHER there, or register a sync config in the place of this one that names that issue, or none, as the one to
+create the parent issue under`. A link that was made is listed under `pushed`, with `parent` as its sync
+attribute, null as `from` and the issue as `to`, and the file `STATUS` marks it `>`. The pairs cache keeps for
+the pair, under `parent` and the name of the sync config, whether the link is made: no parent on both sides from
+the create on, and the named issue on both once it is. Only a pair that holds no parent on both sides there is
+linked, so a parent issue that was unlinked or moved later is left where it is, and so is one that the sync did
+not create.
+
+**A link that failed.** A link that GitHub refuses, or whose issue to create under is gone, moved or no issue by
+then, leaves the created issue as the parent issue. The step failed, with what GitHub answered, as `GitHub
+refused: Parent issue may not have more than 100 sub-issues`, and it is a failure of `parent` of the pair
+`project:NAME`: an open item `F`, with which a sync run ends with 3, and no link in the plan. It stays, whatever
+either side holds, until `coduck gh sync retry project:NAME parent`: the next sync run then takes the link again.
+The failure of a step names the issue to create under after the sync attribute, as `failed  link  project:NAME
+OWNER/NAME#N  parent  OWNER/NAME#M: ANSWER`.
+
+**A sync run that stopped.** A create with no answer is in doubt: the sync run makes no link, creates no twin and
+makes no further round, and the next one looks the issue up among the issues that the login created in that
+repository since, by the title of the project, the twin of no pair. One that was answered, and whose field or
+pair is not written, is finished from its step before the plan. An open link is ended once both sides are read,
+by asking for the parent that the issue has: where that is the named issue the link was made, which that sync
+run lists under `pushed`, and else the step never happened and the plan links again.
+
+**The other sync configs.** Once the field names the new issue, it is taken for every other sync config of the
+state repository, as every parent issue is; between GitHub's answer and the write of the field, the open step of
+the create holds it back from them. A second sync config that creates the parent issue of the same project takes
+the issue that the first created, and creates and links nothing.
+
+**With `-r OLD`.** A sync config that creates its parent issue takes the place of one with `parent`: the field
+names the issue, so it creates nothing and links nothing. Back, one with `parent` is taken where it names the
+issue of the field. Between two that create, the new one is handed what the old one kept of the link, under its
+own name: a link that was not made is made under the issue that the new one names, once `retry` was said where it
+had failed, and a failure handed to a sync config that names no issue to create under is over at its next sync
+run.
+
+**A parent issue that is gone or moved.** The look and `new` are refused, as for `parent`, in words that give the
+way out: `the parent issue OWNER/NAME#N is gone: GitHub answered 410, the issue was deleted; coduck project unset
+PROJECT twin empties the twin field of the project, after which the next sync run creates a new parent issue and
+links the twins of the board under it`, and `the parent issue OWNER/NAME#N moved to OTHER/NAME#M on GitHub, and
+the twin field of the project names it where it was: coduck project set PROJECT twin OTHER/NAME#M names it where
+it is`. No sync run creates a second parent issue by itself.
 
 #### The children of an issue in a sync run
 

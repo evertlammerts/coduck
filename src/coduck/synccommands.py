@@ -81,15 +81,20 @@ def new_arguments(sub: argparse.ArgumentParser) -> None:
         "or the project it names is a project there, or for files the folder that the pattern starts from exists; no other sync config of the same local issue store, not retired, maps a value of the same sync attribute to another value; "
         "gh reads the repository it names and the one in which it creates twins, each has issues, and the login of gh may push there or triage its issues; "
         "for a sync config rooted in a project, gh has the scope project, reads the GitHub Project, and its login may change it, or, where it names a parent issue, gh reads that issue, which is there and is no pull request; "
-        "the twin field of the project it names is empty or names that GitHub Project or that parent issue; gh reads each GitHub Project that the GitHub filter names; "
-        "and every issue status that a row names is one of the repository, and so is every state that the GitHub filter names, which is open or closed where the repository has no issue statuses. Where the repository in which it creates twins is public, it is refused without -y. "
+        "the twin field of the project it names is empty or names that GitHub Project or that parent issue; "
+        "for one that creates its parent issue, with create_parent_under or create_parent_in, the twin field of the project is empty or names an issue, which is then its parent issue and is checked as one, "
+        "and while it is empty gh reads the issue to create the parent issue under, which is there, is no pull request and holds fewer than a hundred sub-issues, the most GitHub takes, "
+        "and the login of gh may write issues in the repository in which the parent issue is created and in that of the issue to create it under; nothing is created; "
+        "gh reads each GitHub Project that the GitHub filter names; "
+        "and every issue status that a row names is one of the repository, and so is every state that the GitHub filter names, which is open or closed where the repository has no issue statuses. "
+        "Where the repository in which it creates twins is public, it is refused without -y, and so where the repository in which it creates its parent issue, or the one of the issue to create it under, is public. "
         "The sync of a project with a GitHub Project has not been run against GitHub yet. "
         "A sync config never changes once it is registered: to change one, register a new one with -r OLD, which is refused while OLD has an open step, as coduck gh sync retire OLD is. "
         "One for CoDuck belongs to the state repository that is current now, and one for files reads and writes no state repository. "
         "It needs gh, GitHub's command line program, on the PATH, with a login for GitHub: without one it is refused in words that name gh auth login."
     )
-    sub.add_argument("-r", dest="replaces", metavar="OLD", help="the sync config that NAME takes the place of: OLD is retired, and NAME goes on from the time up to which OLD read GitHub, and where both sync the children of an issue from what OLD kept of the parent of each pair, where both sync blocked-by from what OLD kept of the issues that block each pair, and where NAME syncs the comments from the last read of the comments of each twin by a sync run of OLD")
-    sub.add_argument("-y", dest="public", action="store_true", help="register it though the repository in which it creates twins is public, where anyone can read everything that is synced")
+    sub.add_argument("-r", dest="replaces", metavar="OLD", help="the sync config that NAME takes the place of: OLD is retired, and NAME goes on from the time up to which OLD read GitHub, and where both sync the children of an issue from what OLD kept of the parent of each pair, where both sync blocked-by from what OLD kept of the issues that block each pair, where NAME syncs the comments from the last read of the comments of each twin by a sync run of OLD, and where NAME creates its parent issue from what OLD kept of the link of that issue")
+    sub.add_argument("-y", dest="public", action="store_true", help="register it though the repository in which it creates twins is public, where anyone can read everything that is synced, or the one in which it creates its parent issue, or the one of the issue to create it under")
     sub.add_argument("name", metavar="NAME", help="the name of the sync config: a to z, digits and single hyphens, at most 40 characters")
     sub.add_argument("file", metavar="FILE", help="the sync config, a TOML file")
 
@@ -103,7 +108,8 @@ def new_command(args: argparse.Namespace) -> int:
 def list_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
         "Print every sync config of this machine, by name, a line each: whether it is a product sync or a project sync, its local side, for CoDuck with the state repository it belongs to, "
-        "its side of GitHub, the time its last sync run ended, how many open items it has, and whether it is retired. "
+        "its side of GitHub, which for a project sync that creates its parent issue is that issue once a sync run paired the project with one, and before that the words a new issue in OWNER/NAME under OWNER/NAME#N, "
+        "the time its last sync run ended, how many open items it has, and whether it is retired. "
         "A sync config whose file beside the database is gone or changed since it was registered is listed too, with what is wrong in the place of its two sides. "
         "With ISSUE, print only the sync configs that have that issue in one of their sets, each with the names of those sets: local, paired or missing_remote for a local issue, and gh or missing_local for an issue on GitHub. "
         "The local side is read as it is and GitHub as a sync run last read it. A sync config that is retired, or whose file cannot be read, has no sets, "
@@ -114,7 +120,7 @@ def list_arguments(sub: argparse.ArgumentParser) -> None:
         "-j",
         dest="json",
         action="store_true",
-        help="print JSON: format, and configs, each with name, kind (product or project), store (coduck or files), local (the product, the project or the pattern), github (the repository, the GitHub Project or the parent issue), "
+        help="print JSON: format, and configs, each with name, kind (product or project), store (coduck or files), local (the product, the project or the pattern), github (the repository, the GitHub Project or the parent issue, or the words of a parent issue that the sync has still to create), "
         "both null where its file cannot be read, retired, registered, last_run, a time or null, open_items, a number, and with ISSUE sets, the names of its sets that hold the issue",
     )
     sub.add_argument(
@@ -239,6 +245,8 @@ def plan_arguments(sub: argparse.ArgumentParser) -> None:
         "the pairs it would take into the pairs cache or drop from it, each issue it would create, with the repository of a new twin and the product or the path of a new local issue, each sync attribute it would write to either side, with its value before and after, "
         "for a sync config rooted in a project the twin field of the project where a sync run would write it, each issue it would put into the project or take out of it on either side, and each file it would move into the archive or back, "
         "where the project is the GitHub Project or the sub-issues of the parent issue; for a parent issue what it would write of the title, the brief and the state of the project and of that issue, the pair of the two under the key project: and the name of the project; "
+        "for a sync config that creates its parent issue, while its project names no issue, the create of that issue, create on GitHub project:NAME in REPOSITORY, as the first of the creates, "
+        "then link under OWNER/NAME#N project:NAME where it names an issue to create it under, and then the creates of the board, whose twins a sync run links under the new issue; "
         "for a sync config that syncs the children of an issue, relations = [\"children\"] under [sync], each twin it would link under the twin of another pair or unlink from it, and each local issue it would add to the children of another or take out of them, with the sync attribute parent; "
         "for one that syncs what blocks an issue, relations = [\"blocked-by\"], each twin it would have blocked by the twin of another pair or not blocked by it any more, and each local issue it would do the same for, with the sync attribute blocked-by; "
         "and for issues in CoDuck each message of a mirrored thread it would post and each comment of a twin it would bring in. "
@@ -273,6 +281,8 @@ def run_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
         "Make one sync run of the sync config NAME. It first finishes what an earlier sync run of NAME began and did not complete, which writes a twin field and commits a pair, or writes the address of its comment into a message of a mirrored thread, and nothing else, "
         "but that for a sync config rooted in a project it also puts a new twin into the GitHub Project, or links it under the parent issue, and takes a step of the project that was begun and not made; then it reads both sides and works out its plan, as coduck gh sync plan prints it. "
+        "For a sync config that creates its parent issue, the first sync run creates that issue from the project, with its title and its brief, writes the twin field of the project, links the issue once under the issue that the sync config names, "
+        "and creates the twins of the board under it, all in one round; a link that GitHub refuses leaves the issue as the parent issue and is a failure of the sync attribute parent of project: and the project, which stays until coduck gh sync retry. "
         "Without -y it prints the plan and asks Write this? [y/N], and writes after y or yes alone, what the plan showed and no more: an issue that changed on either side after the plan was made is skipped and named, and the next sync run shows it. "
         "An interrupt at that question ends it with 130 and one line on standard error, with nothing of the plan written. "
         "A question that nobody can read, since the reader of the output it is printed on went before it, as a program that the output is piped to and that stopped reading, counts as answered with no. "
@@ -536,7 +546,7 @@ def take_command(args: argparse.Namespace) -> int:
 
 def retry_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
-        "Make the next sync run try again what failed for good for the pair of ISSUE, which for a project synced with a parent issue is project: and the project, or with ATTRIBUTE for that sync attribute alone: a write that GitHub or the local issue store refused, a twin that GitHub refused to create, a message of a mirrored thread that GitHub refused to take, which is a failure of the sync attribute comments, a link of a twin under the twin of its parent that failed, which is a failure of the sync attribute parent, a blocker that GitHub refused, as one of an issue that the blocker is itself blocked by, which is a failure of the sync attribute blocked-by for that one blocker, and a twin that gh could not read. "
+        "Make the next sync run try again what failed for good for the pair of ISSUE, which for a project synced with a parent issue is project: and the project, or with ATTRIBUTE for that sync attribute alone: a write that GitHub or the local issue store refused, a twin that GitHub refused to create, a message of a mirrored thread that GitHub refused to take, which is a failure of the sync attribute comments, a link of a twin under the twin of its parent that failed, which is a failure of the sync attribute parent, as is the link of a parent issue that the sync created under the issue it is created under, which is tried again only so, a blocker that GitHub refused, as one of an issue that the blocker is itself blocked by, which is a failure of the sync attribute blocked-by for that one blocker, and a twin that gh could not read. "
         "A failure that stays is otherwise tried again only once one of the two sides changes, and a message that was refused not before it is tried again. Take the cause of the failure away first, as a right the login of gh lacks. "
         "A choice of coduck gh sync take for the same sync attribute stays, so a choice whose write was refused is sent again. "
         f"It is refused where nothing failed for good for the pair, or for ATTRIBUTE. {RECORDS_ONLY}"

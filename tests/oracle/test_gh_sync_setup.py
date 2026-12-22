@@ -3768,13 +3768,17 @@ def test_a_closed_issue_above_a_new_issue_is_taken_with_a_warning_and_line_1_say
     """Rule 929: an issue that is closed is taken as the issue above a new issue, as an open one is. Where it is
     read, a warning says that it is closed and that the new issue is created under it all the same, and line 1 of
     the summary says after it that it is closed. Line 1 keeps both with the return key, which reads nothing and
-    warns of nothing anew, and an open issue that is typed there takes the words away."""
+    warns of nothing anew, and an open issue that is typed there takes the words away. An issue that -u names is
+    read as one that is typed at the question: the warning and the words of line 1 come with it, with -y too,
+    which saves the sync config."""
     design(isolated, sync)
     assert above(sync) == ABOVE
     sync.github.edit(ABOVE, state="closed")
     roadmap = sync.github.issue(REPO, "Roadmap")
 
     ran = piped(sync, tmp_path, ["", "4", "2", ABOVE, "1", "", "", "", "1", "", roadmap, "", "n"])
+    as_an_argument = piped(sync, tmp_path, ["n"], "-i", REWRITE, "-u", ABOVE)
+    with_the_yes = sync.run(tmp_path, "gh", "sync", "setup", "-i", REWRITE, "-u", ABOVE, "-y")
 
     read = f'  ok: {ABOVE} "Python client", closed, 2 sub-issues\n  warning: {ABOVE} is closed: the new issue is created under it all the\n  same.\n'
     summaries = ["  What would be set up:\n" + part for part in ran.out.split("  What would be set up:\n")[1:]]
@@ -3784,6 +3788,8 @@ def test_a_closed_issue_above_a_new_issue_is_taken_with_a_warning_and_line_1_say
     assert [line_of(part, 1) for part in summaries] == [under_closed, under_closed, NEW_ISSUE.format(f"{REPO} under #{roadmap.rpartition('#')[2]}")]
     assert (ran.out.count("is closed: the new issue is created under it all the"), "  1* On GitHub" in summaries[1], "  1* On GitHub" in summaries[2]) == (1, False, True)
     assert '  The first sync run would create 3 issues on GitHub, "Parser rewrite" under\n  #141 and 2 sub-issues of it, and none in CoDuck.\n' in summaries[0]
+    assert [(one.status, one.err, f"  Reading {ABOVE} as {LOGIN} ...\n" + read + "  What would be set up:\n" in one.out, line_of(one.out, 1)) for one in (as_an_argument, with_the_yes)] == [(0, "", True, under_closed)] * 2
+    assert (as_an_argument.out.count(ISSUE_ABOVE), as_an_argument.out.endswith(NOTHING), kept("parser-rewrite")) == (0, True, CREATING.format(f'create_parent_under = "{ABOVE}"\n'))
 
 
 SYNCED_BY = f"    4  the project {REWRITE}    3 issues on its board, synced by\n                                       parser-rewrite\n"
@@ -3847,7 +3853,10 @@ def test_the_repository_of_a_new_issue_under_no_issue_has_the_one_of_the_other_s
     sync configs of the product that the project is about create twins, and else none. So after the return key at
     the issue above, the return key at the repository takes the one that a product sync of that product creates
     twins in, which is then read and written as create_parent_in. A sync config that selects issues on GitHub
-    alone creates no twin, so its repository is no default, and neither is one of two that differ."""
+    alone creates no twin, so its repository is no default, and neither is one of two that differ. A default that
+    the return key took is no repository that the user named: where line 1 then names an issue above of another
+    repository, the question shows the repository of that issue, and the return key there creates the new issue
+    in it, with create_parent_under alone."""
     design(isolated, sync, projects=PROJECTS | {"8-engine-room": sf.project("Engine room", product=ENGINE, issues=["5-parse-faster"])})
     sync.github.repo(DOCS)
     gs.kept("client", gs.coduck_config(product=CLIENT), "default")
@@ -3855,7 +3864,10 @@ def test_the_repository_of_a_new_issue_under_no_issue_has_the_one_of_the_other_s
     question_of = "In which repository is it created? Paste its address."
     unanswered = ISSUE_ABOVE + "> \n" + f"{question_of}\n" + "> \n  not taken: Paste the address of a repository, as OWNER/NAME.\n> \n"
 
+    roadmap = sync.github.issue(DOCS, "Roadmap")
+
     ran = piped(sync, tmp_path, ["", "4", "2", "", "", "file"])
+    then_under = piped(sync, tmp_path, ["", "4", "2", "", "", "1", "", roadmap, "", "file"])
     of_a_product_that_only_takes_in = piped(sync, tmp_path, ["", "6", "2", "", ""])
     gs.kept("second", gs.coduck_config(product=CLIENT, repo=DOCS), "default")
     of_two_that_differ = piped(sync, tmp_path, ["", "4", "2", "", ""])
@@ -3863,7 +3875,30 @@ def test_the_repository_of_a_new_issue_under_no_issue_has_the_one_of_the_other_s
     assert (ran.status, ran.err, "    6  the project 8-engine-room       1 issue on its board\n" in ran.out) == (1, STOPPED, True)
     assert ISSUE_ABOVE + "> \n" + f"{question_of} [{REPO}]\n" + f"> \n  Reading {REPO} as {LOGIN} ...\n  ok: {REPO}, private\n" in ran.out
     assert (line_of(ran.out, 1), config_in(ran.out)) == (NEW_ISSUE.format(f"{REPO}, under no issue"), CREATING.format(f'create_parent_in = "{REPO}"\n'))
+    assert (then_under.out.count(f"{question_of} [{REPO}]\n> \n"), f"{question_of} [{DOCS}]\n> \n  What would be set up:\n" in then_under.out) == (1, True)
+    assert (line_of(then_under.out, 1), config_in(then_under.out)) == (NEW_ISSUE.format(f"{DOCS} under #1"), CREATING.format(f'create_parent_under = "{roadmap}"\n'))
     assert [(one.status, one.out.endswith(unanswered)) for one in (of_a_product_that_only_takes_in, of_two_that_differ)] == [(1, True)] * 2
+
+
+def test_the_default_of_the_repository_of_a_new_issue_counts_the_project_syncs_of_the_same_product(sync, isolated, tmp_path):
+    """Rule 929: the other sync configs of the product that give the default of the repository of a new issue are
+    its product syncs and the project syncs of its projects. So a project sync of another project of the same
+    product, here one that is to create the issue of that project under an issue, gives the repository in which
+    it creates twins as the default, with no product sync of that product. A project sync of a project that is
+    about another product gives none: the question has no default there, and the return key is no answer."""
+    design(isolated, sync, projects=PROJECTS | {"8-client-docs": sf.project("Client docs", product=CLIENT, issues=["3-crash-on-paste"])})
+    assert above(sync) == ABOVE
+    first = sync.run(tmp_path, "gh", "sync", "setup", "-i", "8-client-docs", "-u", ABOVE, "-y")
+    question_of = "In which repository is it created? Paste its address."
+
+    of_the_same_product = piped(sync, tmp_path, ["", "4", "2", "", "", "file"])
+    of_another_product = piped(sync, tmp_path, ["", "5", "2", "", ""])
+
+    assert (first.status, kept("client-docs")) == (0, f'format = 1\n\n[project.coduck]\nproject = "8-client-docs"\n\n[project.github]\ncreate_parent_under = "{ABOVE}"\n')
+    assert ISSUE_ABOVE + "> \n" + f"{question_of} [{REPO}]\n" + f"> \n  Reading {REPO} as {LOGIN} ...\n" in of_the_same_product.out
+    assert (line_of(of_the_same_product.out, 1), config_in(of_the_same_product.out)) == (NEW_ISSUE.format(f"{REPO}, under no issue"), CREATING.format(f'create_parent_in = "{REPO}"\n'))
+    assert (of_another_product.status, f"  ok: the project {SITE}, about {MANUAL}\n" in of_another_product.out) == (1, True)
+    assert of_another_product.out.endswith(ISSUE_ABOVE + "> \n" + f"{question_of}\n" + "> \n  not taken: Paste the address of a repository, as OWNER/NAME.\n> \n")
 
 
 @pytest.mark.parametrize("what", ["a product", "a project", "files"])

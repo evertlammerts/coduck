@@ -492,6 +492,56 @@ def test_a_row_that_would_pass_the_width_of_the_form_is_broken_at_a_blank(capsys
 
 
 @BOTH
+def test_what_stands_beside_a_row_leaves_its_column_where_the_column_has_no_room_for_it(capsys, look):
+    """Rule 934: what stands beside a row goes on in its column only where the row then stays within the width
+    and takes no more lines than it takes without the column. Where it does not, as on a narrow terminal and
+    beside a long name, the row has no column: what stands beside it follows its words after four blanks, and the
+    row goes on under its words, so that no word passes the width and no row is one word to a line. A row of the
+    same list that fits its column keeps it, and a list whose widest name passes the width by itself has no
+    column in any row. The plain form breaks such a list as the drawn form does on a terminal of 80 columns."""
+    synced = [
+        ("the product 1-work", "4 issues"),
+        ("the project 4-parser-rewrite", "3 issues on its board, synced by parser-rewrite"),
+        ("the project 6-docs-site", "1 issue on its board, synced by the-site-of-the-documents"),
+        (syncsetup.FILES, ""),
+    ]
+    long_name = "9-rewrite-the-parser-so-that-it-reads-every-dialect-there-is"
+    named = [("the product 1-work", "4 issues"), (f"the project {long_name}", "3 issues on its board, synced by parser-rewrite"), (syncsetup.FILES, "")]
+
+    drawn(look, columns=60).listing("What on this machine?", synced, 1)
+    at_60 = capsys.readouterr().out
+    drawn(look, columns=44).listing("What on this machine?", synced, None)
+    at_44 = capsys.readouterr().out
+    drawn(look).listing("What on this machine?", named, 0)
+    at_80 = capsys.readouterr().out
+    syncsetup.Plain().listing("What on this machine?", named, None)
+    plain = capsys.readouterr().out
+
+    assert at_60.splitlines()[-6:] == [
+        "    1  the product 1-work              4 issues",
+        look.of("  › 2  the project 4-parser-rewrite    3 issues on its"),
+        "       board, synced by parser-rewrite",
+        "    3  the project 6-docs-site    1 issue on its board,",
+        "       synced by the-site-of-the-documents",
+        "    4  a folder of Markdown files",
+    ]
+    assert at_44.splitlines()[-8:] == [
+        "    1  the product 1-work    4 issues",
+        "    2  the project 4-parser-rewrite    3",
+        "       issues on its board, synced by",
+        "       parser-rewrite",
+        "    3  the project 6-docs-site    1 issue on",
+        "       its board, synced by",
+        "       the-site-of-the-documents",
+        "    4  a folder of Markdown files",
+    ]
+    below = [f"    2  the project {long_name}", "       3 issues on its board, synced by parser-rewrite", "    3  a folder of Markdown files"]
+    assert at_80.splitlines()[1:] == [look.of("  › 1  the product 1-work    4 issues"), *below]
+    assert plain.splitlines()[1:] == ["    1  the product 1-work    4 issues", *below]
+    assert [max(len(line) for line in out.splitlines()) <= width for out, width in ((at_60, 60), (at_44, 44), (at_80, 80), (plain, 80))] == [True] * 4
+
+
+@BOTH
 def test_of_what_is_typed_at_a_list_the_end_is_shown_where_it_is_wider_than_the_line(look):
     """What is typed at a list is shown whole while it fits the line. Of a wider text the end is shown, where the
     user types and erases, with the cut of the set before it, in no more columns than the line has: so the number

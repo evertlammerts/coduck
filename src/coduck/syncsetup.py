@@ -513,13 +513,22 @@ def numbered(rows: Sequence[tuple[str, str]], width: int = WIDE) -> list[list[st
     """Rules 927 and 934: the rows of a list as both forms print them, each as its lines: numbered from 1, with
     what stands beside it in one column, after the widest row that has something beside it. A row that would pass
     the width, `WIDE` columns or those of a narrower terminal, is broken at a blank: what stands beside it goes
-    on under where that starts, and a row with nothing beside it under its words."""
+    on under where that starts, and a row with nothing beside it under its words. Where a row would pass the
+    width in that column, or take more lines than without it, as on a narrow terminal and beside a long name, the
+    row has no column: what stands beside it follows its words after four blanks, and the row goes on under its
+    words."""
     across = max((len(label) for label, beside in rows if beside), default=0)
     digits = len(str(len(rows)))
     found = []
     for at, (label, beside) in enumerate(rows, start=1):
-        first = f"    {at:>{digits}}  {f'{label.ljust(across)}    ' if beside else ''}"
-        found.append(wrapped(beside or label, width, first, " " * len(first)))
+        first = f"    {at:>{digits}}  "
+        lines = wrapped(f"{label}    {beside}" if beside else label, width, first, " " * len(first))
+        if beside:
+            column = f"{first}{label.ljust(across)}    "
+            beside_it = wrapped(beside, width, column, " " * len(column))
+            if len(beside_it) <= len(lines) and all(len(line) <= width for line in beside_it):
+                lines = beside_it
+        found.append(lines)
     return found
 
 
@@ -1084,7 +1093,7 @@ class Setup:
         self.typed_name = False
         self.copy: Path | None = None
         self.replaces: str | None = None
-        # The sync config that setup said it goes on as the replacement of before the side of GitHub was known.
+        # The sync config that setup said it goes on as the replacement of when the row of a new issue was picked.
         self.said_replacing: str | None = None
         self.changed: set[int] = set()
         self.refused: tuple[int | None, str] | None = None
@@ -1906,7 +1915,8 @@ class Setup:
         away, and a repository that is typed is written beside the issue. -u answers the first of the two. An
         issue above that is closed is taken, with a warning that says so. Where the repository is asked for
         under no issue, its default is the one in which the other sync configs of the product create twins
-        (`creates_in`). Whether the side of GitHub changed."""
+        (`creates_in`); the return key takes it without naming it, so that an issue above which line 1 names
+        later gives its own repository. Whether the side of GitHub changed."""
         was = self.thing if self.thing is not None and self.thing.kind == "new" else None
         title = self.coduck().things["project"][project].title
         closed: dict[str, bool] = {}
@@ -1936,7 +1946,7 @@ class Setup:
             repo, stated = home, False
         elif was is None:
             default = self.creates_in(project)
-            repo, stated = self.question(f"{CREATED_IN}{f' [{default}]' if default else ''}", lambda answer: self.another_repository(answer or default)), True
+            repo, stated = self.question(f"{CREATED_IN}{f' [{default}]' if default else ''}", lambda answer: (self.another_repository(answer or default), bool(answer)))
         else:
             held, keeps = (was.address, True) if was.stated or not under else (home, False)
 
@@ -2481,9 +2491,10 @@ class Setup:
         issues are created on both sides and a new issue on GitHub gets no label, the line says of the labels that
         the GitHub filter names what is true of a new issue there: it carries the labels that its issue has on this
         side, and those of the filter are not added to it; where the labels are not kept equal, it comes without
-        any. Wherever a new issue there does not get a label that the GitHub filter asks for (`unpicked`), with no
-        label or with others, one clause says that it stays synced without that label, and names the label where
-        the line did not yet."""
+        any. Where issues are created on both sides and a new issue there does not get a label that the GitHub
+        filter asks for (`unpicked`), with no label or with others, one clause says that it stays synced without
+        that label, and names the label where the line did not yet; where issues are picked in CoDuck alone the
+        line has no such clause, since no issue is picked by a label there."""
         thing = self.thing
         assert thing is not None
         files, picked = self.store == "files", config.select

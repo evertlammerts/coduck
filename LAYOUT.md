@@ -30,7 +30,8 @@ page file or fixtures file an entry of its own.
   repository's folder holds it (`letter_of`), and a file written anew durably (`durably_written`). It
   imports `git` alone, and the other modules take these names from it, never from `review.py`, so that `review.py`
   can import `state` without a circle: a module imports only those before it in the order
-  `git`, `common`, `names`, `model`, `tasks`, `actions`, `state`, `clones`, `assets`, `pins`, `issues`, `review`,
+  `git`, `common`, `names`, `model`, `filters`, `tasks`, `actions`, `state`, `clones`, `assets`, `pins`, `issues`,
+  `review`,
   `links`,
   `comments`,
   `watch`, `remote`, `migrations`, `runs`, `server`, `wrappers`, `gh`, `syncconfig`, `syncvalues`, `syncplan`,
@@ -53,6 +54,19 @@ page file or fixtures file an entry of its own.
   give the user in `WORDS`. The model runs no git and reads no file, no clock and no setting: it imports `common`
   alone, and none of the names of `common` that run git, which `tests/test_seam.py` checks, and the code that reads
   git builds its inputs and acts on its answers.
+- `src/coduck/filters.py`: the filter language, one line of text that says which things of a kind a list shows,
+  rules 950 to 955: the parse of a text into a tree, which knows no attribute (`parsed`, with the limits `LENGTH`
+  and `DEPTH`); the four kinds of node (`And`, `Or`, `Not`, `Condition`), which refuse what is no tree as they are
+  made, the two that join any number of nodes (`all_of`, `any_of`) and the conditions of a tree in the order of its
+  text (`conditions`); the JSON form of a tree, written and read (`as_json`, `tree_of`); the one text a tree is
+  written back as (`written`); the table of the attributes of a kind of thing, each with one of six types
+  (`Table`, `Attribute`, `TYPES`), and the check of a tree against one (`checked`); the refusal with its place in
+  the text (`Invalid`, a `common.Malformed`); and the walk, which answers a checked tree for one thing from a
+  function that reads one attribute of it (`matches`), with the one function that folds a value (`folded`), the
+  start of a day (`day_start`) and the id of a name (`id_of`, by `ID`, which repeats `issues.LEADING_ID`). It holds
+  no table of attributes itself. It is pure as `model.py` is: it runs no git and reads no file, no clock and no
+  setting, and of CoDuck's modules it imports `common` alone, of which it names `Malformed` and nothing else,
+  which `tests/oracle/test_filters.py` checks.
 - `src/coduck/actions.py`: the log of actions, rules 380 to 385: its records read and checked (`read`, `parsed`),
   the write lock with recovery first (`locked`), an entry appended (`append`) and the mark (`applied`), how a part's
   commit is made (`APPLY`, by the family of its ref) and what a step building refs has built so far (`built`), the
@@ -109,6 +123,12 @@ page file or fixtures file an entry of its own.
   `stored/issuefile/1/` holds the two files of data of the Issue File Header Specification: `header.schema.json`,
   the schema of the fields of an issue file, and `cases.json`, the cases of a header as read, from which
   `tests/statecases.py` reads `HEADERS`.
+  `stored/filter/1/cases.json` holds the cases of the filter language, rule 956: for each a name and a text, with
+  either the tree, in its JSON form, and the text that the tree is written back as, or the error with its place and
+  its words; `tests/oracle/test_filters.py` holds the parse, the writer and the JSON form to each. The file is an
+  object of named parts and so is each case, so that what it does not hold yet has its place: a world of things
+  beside `cases`, and in each case with a tree the things of that world that its filter keeps, which come with
+  the first list that takes a filter. Until then every case names the attributes of an issue alone.
 - `src/coduck/tasks.py`: the header of a Markdown file, read and written, what is wrong with one, and why a file's
   bytes are no text, which the files of the state repository are read and written with.
 - `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`
@@ -595,6 +615,13 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   clock is 23 minutes ahead (`tight_page`), so that a time reads its widest words, it holds the rows that leave the
   parts of a narrow line the least room. It reads a row through `read`, which waits out a redraw: a row that a redraw
   took out of the page answers nothing.
+- `tests/oracle/test_filters.py` holds the filter language to rules 950 to 957, with no repository but for the two
+  tests that run the command: every case of `stored/filter/1/cases.json` through the parse, the writer and the JSON
+  form; the limits; texts and trees made from the pieces of the language by a seeded choice, each of which must
+  parse or be refused with a place, and read back; what is no tree (`NO_TREES`); the check, on a table of the
+  test's own, of a book (`TABLE`), for each refusal (`UNCHECKED`); the walk over four books made in the test
+  (`BOOKS`, `WALKS`); that the module is pure; and the page `docs/filters.md`, which must show the grammar
+  (`GRAMMAR`), the examples and the words of every refusal (`PARSE_REFUSALS`, `CHECK_REFUSALS`).
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by write,
   each with the state the review machine must read after each of its commits.

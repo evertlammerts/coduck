@@ -51,6 +51,9 @@ For looking things up:
 
 - [Issue File Header Specification](headers.md): the form of the header that opens an issue's file, the fields it
   holds with their schema, and the cases a reader of headers can be checked against.
+- [The filter language](filters.md): the grammar of a filter, one line of text that says which things a list shows,
+  with examples, its errors and limits, the tree it is parsed into, and the cases a reader of filters can be
+  checked against.
 - [Reference](reference.md): the exact description of every part of the page, every command, every format and
   every route.
 

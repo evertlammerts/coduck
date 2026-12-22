@@ -193,7 +193,8 @@ page file or fixtures file an entry of its own.
   `Config.github_root` is the one it names. The format holds three more keys (rules 938 to 940), and a sync run acts
   on each: `create_with` of a side (`CREATE_WITH`, `labels_of_create_with`, `Config.create_with`), the labels that
   every issue the sync creates there gets, with the check that of two sync configs of one store neither gives such a
-  label of the other a counterpart (`label_clash`); `select`, on which side issues are selected for the sync
+  label of the other a counterpart (`label_at_odds`, which also says what of the new one holds the label, and
+  `label_clash` for its words alone); `select`, on which side issues are selected for the sync
   (`SELECTS`, `Config.select`), which `syncplan.sets` acts on; and a parent issue that a project sync creates
   (`PARENT_TO_CREATE`, `one_thing_on_github`, `Config.create_parent_under`, `Config.create_parent_in`, and
   `Config.pairs_with_issue`, whether a sync config pairs its project with an issue), which a sync run creates.
@@ -326,7 +327,8 @@ page file or fixtures file an entry of its own.
   `arriving`), those that are out of the merge of labels for a local issue store (`labels_of`, `out_of_merge`,
   `Sides.out_of_merge`), and the attribute value mapping in which they have no counterpart
   (`without_counterparts`, through `maps_of`), the one by which a sync run, a look and `coduck gh sync list` map
-  the labels of a store;
+  the labels of a store, and the check of a registration that two sync configs of a store are not at odds over one
+  (`labels_alike`, `HOLDS_LABEL`);
   also the registration of a sync config (`register`, with its checks, `registration`, a `Registration`), the
   side of GitHub of a sync config in a line (`github_side`), the loop of `coduck gh sync watch`
   (`watch`), with what starts a sync run of it (`heard`), its one sync run (`turn`), the database that prints each
@@ -346,8 +348,10 @@ page file or fixtures file an entry of its own.
   in words where another process holds it (`writing`). `cli.py` holds only their rows.
 - `src/coduck/syncsetup.py`: `coduck gh sync setup`, the guided way to a sync config (rules 805 to 809 and 927 to
   937): its arguments and the function that runs it (`arguments`, `command`); what an answer names on GitHub
-  (`named`, `Thing`); the questions, where it lands, the summary of seven numbered lines with what the first sync
-  run would create, what each line opens, the checks before and after the yes, what is made and saved after it,
+  (`named`, `Thing`), and the new issue that the sync creates from a project, which no address names; the
+  questions, where it lands, the summary of seven numbered lines with what the first sync run would create, what
+  each line opens, the three keys of rules 938 to 940 among it, at lines 1, 3 and 4, the checks before and after
+  the yes, what is made and saved after it,
   and the offer of the first sync run (`Setup`); the text of a sync config as a function of its data (`toml_of`);
   and the one part that prints the lines of the wizard and reads the answers, in its two forms, between which
   `chosen` decides: the plain form (`Plain`), and the drawn form of a terminal (`Drawn`), with its two sets of

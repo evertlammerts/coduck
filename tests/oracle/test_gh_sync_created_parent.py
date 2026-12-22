@@ -437,14 +437,18 @@ def test_a_watch_makes_neither_the_parent_issue_nor_its_link_before_a_sync_run_w
     assert ([one["local"] for one in found["created"]["github"]], twin_field(store), sync.github.sub_issues(ABOVE), found["status"]) == ([KEY, "1-fold-accents"], MADE, [MADE], 0)
 
 
-def test_a_create_of_the_parent_issue_that_github_refuses_holds_the_board_back_until_it_is_tried_again(sync, isolated, tmp_path):
+@pytest.mark.parametrize("select", ["both", "github", "local"])
+def test_a_create_of_the_parent_issue_that_github_refuses_holds_the_board_back_until_it_is_tried_again(sync, isolated, tmp_path, select):
     """Rules 941 and 943: a create of the parent issue that GitHub refuses is a failure of the pair of the
     project, which stays until coduck gh sync retry, as that of every create that GitHub refused. While it stays
     the sync config has no parent issue to link a twin under: the sync run that met the refusal creates no twin of
     the board, the plan after it holds no step, and the next sync run sends GitHub the request for its login and
     nothing else. Once the user asked to try the create again, one sync run creates the parent issue, links it,
-    and creates the board under it."""
-    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",))
+    and creates the board under it. Rule 939: the pair of a project is in no local sync set, so the failure and
+    the try again are of the sync config that pairs the project under every value of `select`, which leaves
+    neither to another sync config: with `github` and with `local` they stay and end as with `both`, and only
+    the issue of the board, which has no twin, gets none with `github`."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), config=creating(more=f'[sync]\nselect = "{select}"\n'))
     sync.github.refuse("create", 422, {"message": "Validation Failed"})
 
     first = report(sync, tmp_path, status=(3,))
@@ -464,8 +468,9 @@ def test_a_create_of_the_parent_issue_that_github_refuses_holds_the_board_back_u
     assert (stays["created"]["github"], stays["failures"], [{key: one[key] for key in item} for one in stays["open_items"]], quiet) == ([], [], [item], [("user", None, 200)])
     assert (status.status, [line.split()[:4] for line in status.out.splitlines()[1:2]]) == (3, [["F", KEY, "-", "-"]])
     assert retried == (0, f"the next sync run tries again what failed for {KEY}\n", "")
-    assert ([one["local"] for one in found["created"]["github"]], of_project(found), twin_field(store)) == ([KEY, "1-fold-accents"], [("parent", None, ABOVE)], MADE)
-    assert (sync.github.sub_issues(ABOVE), sync.github.sub_issues(MADE), kept_failures(), found["open_items"], found["status"]) == ([MADE], [f"{WORK}#3"], [], [], 0)
+    of_the_board = [] if select == "github" else ["1-fold-accents"]
+    assert ([one["local"] for one in found["created"]["github"]], of_project(found), twin_field(store)) == ([KEY, *of_the_board], [("parent", None, ABOVE)], MADE)
+    assert (sync.github.sub_issues(ABOVE), sync.github.sub_issues(MADE), kept_failures(), found["open_items"], found["status"]) == ([MADE], [f"{WORK}#3" for _ in of_the_board], [], [], 0)
 
 
 # ==== the link

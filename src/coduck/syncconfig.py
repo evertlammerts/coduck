@@ -736,17 +736,19 @@ def clash(new: Config, other: Config) -> str | None:
     return None
 
 
-def label_clash(new: Config, other: Config) -> str | None:
-    """Rule 938: the words of the first label that one of two sync configs of one local issue store names under
-    `create_with` and that the other gives a counterpart, None where there is none. Such a label is out of the
-    merge of labels on its side for every sync config of the store, since they share the pairs and the sync base, so
-    the two are at odds where the other says otherwise, as one sync config is with itself
-    (`labels_of_create_with`): a row of its labels names the label on that side, in any case, or a value of its
-    filter of both sides stands for the label there, the value itself locally and on GitHub what its rows write for
-    the value (`counterpart`). The labels of the new sync config are judged first, the side of GitHub before the
-    local one, each label by the rows and then by the filter, and the words are the same whichever of the two names
-    the label. A row that names it on the other side, the filter of one side and a second `create_with` that names
-    it are no such thing."""
+def label_at_odds(new: Config, other: Config) -> tuple[str, str] | None:
+    """Rule 938: the first label that one of two sync configs of one local issue store names under `create_with`
+    and that the other gives a counterpart, None where there is none: what of the new sync config holds the
+    label, and the words of it. Such a label is out of the merge of labels on its side for every sync config of
+    the store, since they share the pairs and the sync base, so the two are at odds where the other says
+    otherwise, as one sync config is with itself (`labels_of_create_with`): a row of its labels names the label on
+    that side, in any case, or a value of its filter of both sides stands for the label there, the value itself
+    locally and on GitHub what its rows write for the value (`counterpart`). The labels of the new sync config are
+    judged first, the side of GitHub before the local one, each label by the rows and then by the filter, and the
+    words are the same whichever of the two names the label. A row that names it on the other side, the filter of
+    one side and a second `create_with` that names it are no such thing. The new sync config holds the label as
+    `create_with` where it names it there, and where the other one does, as `rows` or as `filter`, by which the
+    new one gives it a counterpart."""
     for naming, carrying in ((new, other), (other, new)):
         mapping = carrying.rows.get("labels", ())
         both = () if carrying.both.labels is None else carrying.both.labels.values
@@ -755,11 +757,18 @@ def label_clash(new: Config, other: Config) -> str | None:
                 held = folded("labels", label)
                 words = f"labels: {shown(label)} {said} is a label of create_with in one of the two, which no merge carries, and"
                 if any(held == folded("labels", name) for row in mapping for name in getattr(row, where)):
-                    return f"{words} a row of sync.value_mappings.labels of the other names it"
+                    return "create_with" if naming is new else "rows", f"{words} a row of sync.value_mappings.labels of the other names it"
                 written = (counterpart(mapping, "labels", "local", value) if where == "github" else value for value in both)
                 if any(one is not None and held == folded("labels", one) for one in written):
-                    return f"{words} the filter of both sides of the other names it"
+                    return "create_with" if naming is new else "filter", f"{words} the filter of both sides of the other names it"
     return None
+
+
+def label_clash(new: Config, other: Config) -> str | None:
+    """Rule 938: the words of the first label by which two sync configs of one local issue store are at odds
+    (`label_at_odds`), None where there is none."""
+    found = label_at_odds(new, other)
+    return None if found is None else found[1]
 
 
 def store_key(config: Config, repository: str | None) -> str:

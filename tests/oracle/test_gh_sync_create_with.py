@@ -27,6 +27,7 @@ tests/ghapi.py: no test reaches GitHub."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import subprocess
 from collections.abc import Sequence
@@ -165,23 +166,26 @@ def test_a_label_of_create_with_has_no_counterpart_in_the_mapping_of_labels():
     """A label that is out of the merge of labels on a side stands in the attribute value mapping of labels in a
     row of its own, with nothing on the other side: it is written to neither side and means the same as no label,
     in any case, also where both sides hold a label of that name, and a label of one name that is out on both sides
-    is out on both. Every other label maps as before, by the rows of the sync config and else to itself. With no
-    label given, those of the sync config itself are out; a sync config that does not sync labels has no mapping of
-    them, and no other mapping changes."""
+    is out on both. Every other label maps as before, by the rows of the sync config and else to itself. The
+    labels that are out are those given, which every reader of the mapping names for the local issue store: the
+    function has no default for them and takes none from the sync config by itself. A sync config that does not
+    sync labels has no mapping of them, and no other mapping changes."""
     rows = '[[sync.value_mappings.labels]]\nlocal = "defect"\ngithub = "bug"\n'
     config = read(gs.coduck_config(more=f"{BOTH}\n{rows}"))
     plain = read(gs.coduck_config(more=rows))
+    none: dict[str, tuple[str, ...]] = {"github": (), "local": ()}
 
-    labels = syncrun.maps_of(config, None, None, None)["labels"]
+    labels = syncrun.maps_of(config, None, None, None, config.create_with)["labels"]
     of_the_store = syncrun.maps_of(plain, None, None, None, {"github": ("Python", "triage"), "local": ("triage",)})["labels"]
 
     assert [labels.local_of(name) for name in ("Python", "python", "bug", "search")] == [None, None, "defect", "search"]
     assert [labels.github_of(name) for name in ("from-github", "From-GitHub", "defect", "search")] == [None, None, "bug", "search"]
     assert [labels.github_of("Python"), labels.local_of("from-github"), labels.same("Python", "Python"), labels.same("from-github", "from-github"), labels.same("search", "Search")] == [None, None, False, False, True]
     assert [of_the_store.local_of("Python"), of_the_store.github_of("python"), of_the_store.local_of("Triage"), of_the_store.github_of("triage"), of_the_store.github_of("defect")] == [None, None, None, None, "bug"]
-    assert syncrun.maps_of(plain, None, None, None) == {attribute: syncvalues.value_map(attribute, plain.rows[attribute]) for attribute in syncconfig.MAPPED}
-    assert {attribute: found for attribute, found in syncrun.maps_of(config, None, None, None).items() if attribute != "labels"} == {attribute: found for attribute, found in syncrun.maps_of(plain, None, None, None).items() if attribute != "labels"}
-    assert "labels" not in syncrun.maps_of(read(gs.coduck_config(more=f'{BOTH}\n[sync]\nexcluded_fields = ["labels"]\n')), None, None, None)
+    assert inspect.signature(syncrun.maps_of).parameters["out"].default is inspect.Parameter.empty
+    assert syncrun.maps_of(config, None, None, None, none) == syncrun.maps_of(plain, None, None, None, none) == {attribute: syncvalues.value_map(attribute, plain.rows[attribute]) for attribute in syncconfig.MAPPED}
+    assert {attribute: found for attribute, found in syncrun.maps_of(config, None, None, None, config.create_with).items() if attribute != "labels"} == {attribute: found for attribute, found in syncrun.maps_of(plain, None, None, None, none).items() if attribute != "labels"}
+    assert "labels" not in syncrun.maps_of(read(gs.coduck_config(more=f'{BOTH}\n[sync]\nexcluded_fields = ["labels"]\n')), None, None, None, {"github": ("Python",), "local": ("from-github",)})
 
 
 def test_a_new_issue_is_given_the_labels_of_its_side_beside_those_that_have_a_counterpart():
@@ -199,10 +203,10 @@ def test_a_new_issue_is_given_the_labels_of_its_side_beside_those_that_have_a_co
     remote = pc.remote(f"{REPO}#1", labels=frozenset({"bug", "From-GitHub", "Python"}))
 
     def sent(one: syncconfig.Config) -> object:
-        return syncrun.sending(one, local, syncrun.maps_of(one, None, None, None))["labels"]
+        return syncrun.sending(one, local, syncrun.maps_of(one, None, None, None, one.create_with))["labels"]
 
     def arrived(one: syncconfig.Config) -> object:
-        return syncrun.arriving(one, remote, syncrun.maps_of(one, None, None, None), None)["labels"]
+        return syncrun.arriving(one, remote, syncrun.maps_of(one, None, None, None, one.create_with), None)["labels"]
 
     assert (sent(config), arrived(config)) == (frozenset({"Python", "from CoDuck", "search"}), frozenset({"bug", "from-github"}))
     assert (sent(unsynced), arrived(unsynced)) == (frozenset({"Python", "from CoDuck"}), frozenset({"from-github"}))

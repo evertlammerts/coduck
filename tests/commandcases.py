@@ -152,7 +152,7 @@ TREE = tuple(
             "coduck gh pr link -R OWNER/NAME -b BASE -H OWNER:BRANCH -t TITLE [-l LABEL] FILE",
             "coduck gh pr watch -R OWNER/NAME -H OWNER:BRANCH [-s STATE] [-t SECONDS]",
             # The usage lines of the commands of coduck gh sync, in the order of its help.
-            "coduck gh sync setup [-p PRODUCT | -t TITLE | -i PROJECT | -f FOLDER] [-a NAME] [-y] [ADDRESS] [label:NAME ...]",
+            "coduck gh sync setup [-p PRODUCT | -t TITLE | -i PROJECT | -f FOLDER] [-u ISSUE] [-a NAME] [-y] [ADDRESS] [label:NAME ...]",
             "coduck gh sync new [-r OLD] [-y] NAME FILE",
             "coduck gh sync list [-j] [ISSUE]",
             "coduck gh sync show [-j] NAME",

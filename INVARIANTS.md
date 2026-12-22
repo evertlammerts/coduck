@@ -2746,6 +2746,16 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   and `coduck state migrate` (rules 566 and 572). The pages say only what the code does: a restore after going back
   is needed where the migration's own lines of that run said it brought anything to a newer format, never by the
   version (rule 575).
+- The question the upgrade asks the port, `GET /api/state` at 127.0.0.1 (`upgrade.served`), has one deadline for the
+  whole of it, `ASK_SECONDS`, from the connect to the end of the answer, and not a limit for each read alone (rule
+  920). It is asked as HTTP 1.0, so that the answer ends where the connection closes, and the answer is read in
+  pieces against that deadline: one that is not whole by then, and one that holds more than `ASK_BYTES`, 65,536
+  with its status line and its headers, which is more than a server of CoDuck's ever gives, is read no further and
+  is the answer of something that is no server of CoDuck's, the empty text, as one whose body is no JSON. So
+  something on the port that sends its answer a byte at a time holds a question no longer than `ASK_SECONDS`, and
+  the waits after the stop and after the start, rules 564 and 569, end within the seconds they say and one more
+  question at most, with the pause before it. A connection refused stays the one answer that says nothing listens,
+  None (`tests/oracle/test_upgrade.py`).
 
 ## The page: structure
 

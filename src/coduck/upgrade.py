@@ -1,6 +1,6 @@
-"""coduck upgrade, rules 560 to 574 with the outside round of 1.7.1: brings this machine to T, the version of the
-command that runs the upgrade. Run as the installed command, the uv tool's own, it hands over to the upgrade of the
-version asked for, through uvx, or for its own version takes the steps itself; run anywhere else it is the driver,
+"""coduck upgrade, rules 560 to 574 and 920 with the outside round of 1.7.1: brings this machine to T, the version of
+the command that runs the upgrade. Run as the installed command, the uv tool's own, it hands over to the upgrade of
+the version asked for, through uvx, or for its own version takes the steps itself; run anywhere else it is the driver,
 which reads what it needs first and then stops the service, backs up the state repository, installs itself as the uv
 tool, runs its own migration, starts the service until the server answers as T and writes the skill, each step
 decided from what is there, one upgrade at a time. Only the command imports it, never the server, and it uses the
@@ -10,13 +10,13 @@ long options among them, are theirs."""
 from __future__ import annotations
 
 import fcntl
-import http.client
 import json
 import os
 import plistlib
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -48,8 +48,12 @@ LOCK = "upgrade.lock"
 # to answer as T after the start, each read at each use.
 STOPPED_SECONDS = 10
 CONFIRM_SECONDS = 30
-ASK_SECONDS = 2
 LOOK_SECONDS = 0.25
+# Rule 920: the seconds one question to the port may take, from its connect to the end of the answer, and the most
+# bytes of an answer that are read, its status line and headers among them: the answer of CoDuck's server holds a few
+# hundred and the path of the state repository, which the system keeps far shorter than this. Each read at each use.
+ASK_SECONDS = 2
+ASK_BYTES = 64 * 1024
 LS_REMOTE_SECONDS = 60
 SHOWN_LINES = 10
 
@@ -314,25 +318,45 @@ def service_of() -> Service | None:
 
 
 def served(port: int) -> str | None:
-    """Rules 564, 569 and 570: what answers GET /api/state at 127.0.0.1:PORT: None where nothing does, else the
+    """Rules 564, 569, 570 and 920: what answers GET /api/state at 127.0.0.1:PORT: None where nothing does, else the
     release the answer gives, empty where it gives none, as a server before 1.7.1 or something that is no server of
-    CoDuck's. Asked straight, so that no proxy of the environment stands between."""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=ASK_SECONDS)
+    CoDuck's. Asked straight, so that no proxy of the environment stands between, as a question of HTTP 1.0, whose
+    answer ends where the connection closes, with one deadline of ASK_SECONDS from the connect to that end: the
+    answer is read in pieces against it, and one that is not whole by then, or holds more than ASK_BYTES, is read no
+    further and is one of no server of CoDuck's, as one whose body, what follows its first empty line, is no JSON."""
+    deadline = time.monotonic() + ASK_SECONDS
+    answer = b""
     try:
-        connection.request("GET", "/api/state")
-        body = connection.getresponse().read()
+        with socket.create_connection(("127.0.0.1", port), timeout=ASK_SECONDS) as connection:
+            connection.settimeout(left(deadline))
+            connection.sendall(f"GET /api/state HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+            while len(answer) <= ASK_BYTES:
+                connection.settimeout(left(deadline))
+                piece = connection.recv(ASK_BYTES + 1 - len(answer))
+                if not piece:
+                    break
+                answer += piece
     except ConnectionRefusedError:
         return None
-    except (OSError, http.client.HTTPException):
+    except OSError:
         return ""
-    finally:
-        connection.close()
+    if len(answer) > ASK_BYTES:
+        return ""
     try:
-        found = json.loads(body)
+        found = json.loads(answer.partition(b"\r\n\r\n")[2])
     except ValueError:
         return ""
     release = found.get("release") if isinstance(found, dict) else None
     return release if isinstance(release, str) else ""
+
+
+def left(deadline: float) -> float:
+    """The seconds left until the deadline, which a socket takes as the limit of its next operation; TimeoutError
+    once none is left, as that operation raises it when it runs out of them."""
+    found = deadline - time.monotonic()
+    if found <= 0:
+        raise TimeoutError
+    return found
 
 
 def by_hand(port: int) -> str:

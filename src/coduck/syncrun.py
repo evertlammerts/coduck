@@ -569,7 +569,13 @@ def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
     Rule 914: what the old one kept of the issues that block its pairs, the sync base of `blocked-by` of each
     (`syncplan.blocked_key`) and each failure of one of its blockers (`syncplan.refused_key`), is handed over in
     the same way where the new one syncs `blocked-by`: without it a blocker that one side removed while the old one
-    synced it would come back from the other side."""
+    synced it would come back from the other side.
+    Rule 924: where the new one syncs the comments, it is handed the update time at which the old one last read
+    the comments of each twin and carried out every step they gave (`comments_of`). A mirrored thread is that of
+    a local issue, whichever sync config carried it, so the new one goes on as a sync run of the old one would:
+    its looks read the comments of a twin only where it changed since. Only a sync run keeps such a time, and a
+    plan keeps nothing, so without it every plan before the first sync run of the new one would read the comments
+    of every twin."""
     store_key = next(row["store_key"] for row in db.configs() if row["name"] == replaces)
     if store_key != found.store_key:
         return
@@ -577,6 +583,10 @@ def handed_over(db: syncdb.Db, replaces: str, found: Registration) -> None:
         renamed(db, found.store_key, syncplan.parent_key(replaces), syncplan.parent_key(found.name))
     if syncplan.syncs_blockers(found.config):
         renamed(db, found.store_key, syncplan.blocked_key(replaces), syncplan.blocked_key(found.name))
+    if found.config.store == "coduck" and "comments" in found.config.fields:
+        for read in db.connection.execute("SELECT source, since, etag FROM reads WHERE config = ?", (replaces,)).fetchall():
+            if read["source"].startswith(comments_of("")):
+                db.keep_read(found.name, read["source"], read["since"], read["etag"])
 
 
 def renamed(db: syncdb.Db, store_key: str, was: str, now: str) -> None:

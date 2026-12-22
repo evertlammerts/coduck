@@ -1341,6 +1341,36 @@ def test_a_sync_config_that_leaves_the_comments_out_posts_and_reads_nothing(sync
     assert (sf.comment_tip(store, "issues", FOLD), [one.comment for one in mirrored().messages]) == (tip, [None])
 
 
+def test_a_sync_config_that_takes_the_place_of_another_goes_on_from_its_last_read_of_the_comments(sync, isolated, tmp_path):
+    """Rule 924: what says when the comments of a twin are read is kept for a sync config, by its sync runs alone:
+    a plan keeps nothing, so each plan of a sync config that never made a sync run would read the comments of
+    every twin. coduck gh sync new -r OLD hands the sync config that takes the place of OLD the update time at
+    which OLD last read the comments of each twin, where it syncs the comments of the same local issue store: the
+    plan of its registration and every plan before its first sync run then read the comments of a twin only where
+    it changed since, as a sync run of OLD would. One that leaves the comments out is handed none."""
+    twin = paired(sync, isolated, tmp_path)[1]
+    quiet = sync.github.issue(REPO, "Keep the height", status="Todo")
+    sf.hand_commit(sf.state_path(isolated), {"issues/2-keep-the-height.md": issue("Keep the height", twin=quiet)}, when=None)
+    report(sync, tmp_path)
+    read = {address: syncdb.Db().read_of(NAME, syncrun.comments_of(address))[0] for address in (twin, quiet)}
+    updated = {address: sync.github.state_of(address)["updated_at"] for address in (twin, quiet)}
+    before = len(sent(sync.github, "comments"))
+
+    sync.registered("next", gs.coduck_config(), "-r", NAME)
+    handed = {address: syncdb.Db().read_of("next", syncrun.comments_of(address))[0] for address in (twin, quiet)}
+    plans = [sync.run(tmp_path, "gh", "sync", "plan", "next") for _ in range(2)]
+    unchanged = sent(sync.github, "comments")[before:]
+    sync.github.comment(twin, "Seen on the board as well.", by="mallard")
+    arriving = json.loads(sync.run(tmp_path, "gh", "sync", "plan", "-j", "next").out)
+    changed_ = [one.address for one in sent(sync.github, "comments")[before:]]
+    sync.registered("without", gs.coduck_config(more='[sync]\nexcluded_fields = ["comments"]\n'), "-r", "next")
+
+    assert read == updated
+    assert (handed, [one.status for one in plans], unchanged) == (read, [0, 0], [])
+    assert ([(one["step"], one["local"]) for one in arriving["steps"]], changed_) == ([("receive", FOLD)], [twin])
+    assert [syncdb.Db().read_of("without", syncrun.comments_of(address))[0] for address in (twin, quiet)] == [None, None]
+
+
 def test_a_sync_config_for_files_that_names_the_comments_is_refused(sync, isolated, tmp_path):
     """Rule 800: comments are synced for CoDuck alone. A sync config for files whose fields name the comments is
     not registered, since a file has no threads; one for CoDuck that names them is."""

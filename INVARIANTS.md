@@ -1431,7 +1431,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that the repository has in no case is created with the spelling given, a label is taken off an issue by its
   name in any case, and a login is assigned, taken away and listed in any case and answered as its
   account spells it. Of these the trial on GitHub saw two: an add of `Kind-Docs` attached the repository's
-  `kind-docs`, and a read of the label by the name `Kind-Docs` answered `kind-docs`. That a label is taken off an
+  `kind-docs`, and a read of the label by the name `Kind-Docs` answered `kind-docs`. A later trial saw two more: a
+  create with a label that the repository lacked was taken, and GitHub made that label, and a list of issues
+  asked for a label in another case held the issues that carry it. That a label is taken off an
   issue by its name in another case follows from that read and was not seen; the GitHub sync does not rest on it,
   since the merge removes a label in the spelling that GitHub holds. Of a login in another case two things were
   seen on GitHub since (rule 841): an add of assignees with a login in capitals assigned the account, and the
@@ -1798,8 +1800,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   file that is a `not-issue-file`, and a twin that is `named-twice`. A sync run finishes every pair before it asks
   anything, keeps the open items it leaves in the table `open_items`, replaced whole when it ends, and ends with 3
   while one remains; `coduck gh sync status` reads that table and ends the same way, and takes from the failures
-  that stay only what names an open item further: the message of a post that GitHub refused (rule 833) and the
-  blocker of each failure of `blocked-by` (rule 922). A file that is no issue
+  that stay only what names an open item further: the message of a post that GitHub refused (rule 833), the
+  blocker of each failure of `blocked-by` (rule 922) and the parent of a failure of `parent` (rule 950). A file that is no issue
   file and has no twin is named in the plan and the report and is no open item. The folder of open items,
   `open/NAME/`, is written whole at the end of every sync run that carried a plan out (`syncdb.write_open_folder`):
   built beside its place and renamed into it, so that a stop leaves the old folder or none and never a part of the new
@@ -2605,9 +2607,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   CoDuck without a product, which is then made after the yes. The sync configs that it holds the thing against are
   read as every command reads one (`Setup.others`, rule 940), so one that creates its parent issue syncs the issue
   that it created. From this machine the replacement is found once the side of GitHub is known, and again at line 1
-  (`Setup.takes_the_place`): a sync config that pairs the project with the issue or the GitHub Project of the address,
+  (`Setup.takes_the_place`, `Setup.replaced`): a sync config that pairs the project with the issue or the GitHub
+  Project of the address,
   and for a new issue one that creates the parent issue of the same project and has none yet, so that no two sync
-  configs create one. The marked row is the product that is synced with the
+  configs create one. For a new issue the side of GitHub is known once its row is picked, so the warning comes
+  there, before the questions of the new issue, and is not said again when they are answered (`Setup.goes_to`,
+  `Setup.said_replacing`). From this machine the row of a project names each sync config that syncs it, as the row
+  of a product says what it is synced with: `N issues on its board, synced by NAME`, for a project sync that
+  pairs it with an issue or a GitHub Project and for one that is to create its issue (`Setup.on_this_machine`).
+  The marked row is the product that is synced with the
   same repository, else the only product, else none. From this machine the second question is where on GitHub it goes: a
   question for an address, but for a project of CoDuck whose twin field is empty, where it is one list (`Setup.goes_to`)
   that takes the address of an issue or of a GitHub Project and has a row for a new issue, which the sync creates from
@@ -2655,7 +2663,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that part, the drawn form of rule 933, changes no question, no answer and nothing that is written. In the plain form a question starts in
   column 1 and everything else is indented; an answer is a line at `> `; the markers are the words `ok:`,
   `warning:` and `not taken:`; a list names the row that the return key takes in its question, since it draws no
-  mark; a text is broken between words so that no line of it is wider than `syncsetup.WIDTH`, a title is cut after
+  mark; a text is broken between words so that no line of it is wider than `syncsetup.WIDTH`, a row of a list that
+  would pass `syncsetup.WIDE` columns, 80, is broken at a blank, what stands beside it under where that starts and
+  a row with nothing beside it under its words (`syncsetup.numbered`), a title is cut after
   `syncsetup.CUT` characters and an address never; and an answer that came from an input that is no terminal is printed after its prompt. A no at `Set it
   up?` ends setup with 0 and the line that nothing was written. An interrupt or the end of the input ends it with
   1 and one line, which names the command once, as `gh sync setup` behind the `coduck:` that every refusal starts
@@ -2673,7 +2683,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   there; with `-y` it is not offered. That run is `syncrun.run` as `coduck gh sync run NAME -y` makes it, with the
   agreement recorded as that command records it. Where it ended with 0, setup says in one line what it created;
   where it failed or left open items, setup prints its report as `coduck gh sync run` prints it and ends with its
-  exit status. A no at that offer ends with 0. The last lines name the commands that come next, each with what
+  exit status. The form prints that report (`Plain.report`): the plain form each line as it is, and the drawn form
+  with each line that is wider than the terminal broken at a blank, what follows set in four columns further
+  than the line, so that the terminal cuts no word (`Drawn.report`); the blanks between the columns of a line
+  stay, and a word that is wider than the terminal by itself stays whole. A no at that offer ends with 0. The last
+  lines name the commands that come next, each with what
   it does beside it (`Setup.from_here`); where such a line would pass `syncsetup.WIDE` columns, 80, as with a long
   name of the sync config, the words of every command stand on the line below it, indented.
 - The two forms of setup, and which one it takes (rule 933). `syncsetup.chosen` gives the form and `command` hands
@@ -2710,8 +2724,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   changed line has a star after its number. Nothing is drawn wider than `syncsetup.WIDE` columns, 80: a rule is 78
   wide, and a text is broken between words within 78, the text of a line of the summary within `syncsetup.TEXT`.
   On a narrower terminal a rule and a text are two columns narrower than the terminal (`Drawn.width`), whose size
-  is asked at each use. A row of a list, a line that the wizard hands over as it is and an address are never
-  broken or cut by the form; a title is cut after `syncsetup.CUT` characters, with `…`. Where the locale is not
+  is asked at each use. A row of a list that would pass `syncsetup.WIDE` columns, or those of a narrower terminal,
+  is broken at a blank as the plain form breaks it (`syncsetup.numbered`), and `Drawn.listed` holds each row as
+  its lines: the mark stands at the first line of the marked row, and every line of that row has the colour of
+  the mark (`Drawn.row`). A line that the wizard hands over as it is and an address are never
+  broken or cut by the form, but for the lines of the report of a first sync run (rule 927); a title is cut after `syncsetup.CUT` characters, with `…`. Where the locale is not
   UTF-8 (`syncsetup.Signs`), `>`, `+` and `x` stand for `›`, `✓` and `✗`, the cut is three full stops, the spinner
   has the four frames `|`, `/`, `-` and `\`, the question of a list names its keys as `up, down`, and the rules are
   of `+`, `=` and `|`: a rule of ASCII is of `=`, since no source and no document holds a run of hyphens.
@@ -2741,9 +2758,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   with what was typed before it. With no default the mark starts on no row: the return key alone then asks again,
   the down key puts the mark
   on the first row and the up key on the last; at either end of the list the mark stays where it is. The list is
-  drawn once. A move draws the row that the mark left and the row it came to where they stand, also below the
+  drawn once. A move draws the row that the mark left and the row it came to where they stand, each line of a row
+  that the form broke, also below the
   lines of answers that were not taken, and puts the cursor back (`Drawn.marks`), for which the form counts the
-  lines of the terminal that it printed under the list (`Drawn.below`, `Drawn.tall`). So the keys are those of a
+  lines of the terminal that it printed under the list and those of the rows (`Drawn.below`, `Drawn.tall`,
+  `Drawn.rows_tall`). So the keys are those of a
   list whose rows the terminal shows whole above the cursor: a list with as many rows as the terminal has lines
   says in its question what the plain form says, and such a list, as one that moved out of reach under lines of
   answers that were not taken, is answered by a line: a number, a name, or the return key for the marked row,
@@ -2785,13 +2804,20 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   one milestone, `is:open` for the rule of the open ones and `assignee:LOGIN` for an assignee, one or every one of
   several. A rule of both sides holds names of CoDuck, and an issue on GitHub passes it with a value that the
   attribute value mapping counts as the same (`syncplan.selected_on_github`), so the search names each value by
-  what it stands for on GitHub (`Setup.there_of`): a label by every name it has there, with commas, of which
+  what it stands for on GitHub (`Setup.there_of`, `syncrun.there_of`): a label by every name it has there, with
+  commas, of which
   GitHub's search takes any one, and a milestone and an assignee where they have one name there, the reviewer's
-  name by the login it stands for. What the address cannot say, a state that is not the open ones, a GitHub
+  name by the login it stands for. The link of a plan names a label and a milestone so itself (rule 733,
+  `syncrun.page_of`), and there is one way for both: the words of the labels and of a milestone are those of
+  `syncrun.label_words` and `syncrun.milestone_words` in the link of `coduck gh sync plan` and in the address of
+  setup alike, and the link of a plan leaves out what setup names in a line below its address, a label of both
+  sides with no name on GitHub and a milestone with none or several. What the address cannot say, a state that is not the open ones, a GitHub
   Project, a date, one of several milestones, assignees or authors, a milestone or an assignee of both sides with
   several names on GitHub, a value of both sides with none, and on the page of an issue or of a GitHub Project
   every rule, is named in a line below it, which says that the address also shows issues left out by those rules,
-  as the line below the address of CoDuck's page says how many issues it shows that the run would not create. The
+  as the line below the address of CoDuck's page says how many issues it shows that the run would not create.
+  Where that address is a search for a label that a new issue on GitHub does not get (`Setup.unpicked`), a line
+  below it says that it does not show the issues that the sync creates there without that label. The
   numbers
   of GitHub are those of the plan, and those of CoDuck are counted on the local issues as a sync run reads them
   (`Setup.rooted`, `syncplan.selected_locally`). The name is no question (`Setup.default_name`): for a project the
@@ -2850,12 +2876,25 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   sides, line 4 says of
   the labels of the GitHub filter what is true of a new issue there: it carries the labels that its issue has in CoDuck,
   or its file, and those of the filter
-  are not added to it; where the labels are not kept equal, it comes without them. A new issue that the sync creates
+  are not added to it; where the labels are not kept equal, it comes without them. Wherever issues are created on
+  both sides and a new issue on GitHub does not get a label that the GitHub filter asks for (`Setup.unpicked`): of
+  labels of which an issue must carry all those that `create_with` does not give, and of labels of which it
+  carries any one all of them where it gives none, such an issue stays synced as a pair and is not in the sync
+  set of GitHub for that filter. Line 4 says so in one clause after what a new issue gets (`syncsetup.STAYS_SYNCED`),
+  `a new issue stays synced without it`, which names the label where the line did not name it yet, as after other
+  labels that the user gave: `without the label NAME, by which issues are picked there`. A new issue that the sync creates
   from a project, a parent issue to create, is the thing of kind `new` (`syncsetup.Thing`): no address names it, so it
   is asked for from this machine alone, for a project whose twin field is empty, in the list of where the project goes
   on GitHub (`Setup.goes_to`), whose second row it is. Setup then asks for the issue under which it is created, with the
   return key for none, and after none for the repository in which it is created (`Setup.new_issue`); line 1 opens the
-  list again and asks both with what they hold, where a repository that is typed is written beside the issue. Line 1
+  list again and asks both with what they hold, where a repository that is typed is written beside the issue. An
+  issue above that is closed is taken as an open one is: a warning says, where it is read, that it is closed and
+  that the new issue is created under it all the same, and line 1 says `which is closed` after it
+  (`Thing.under_closed`), also once the return key kept it. The question for the repository shows the same default
+  wherever it is asked: the repository of the issue above, where one is named, else the one in which the other sync
+  configs of the product that the project is about create twins, where they name one (`Setup.creates_in`: its
+  product syncs and the project syncs of its projects, but for one that selects issues on GitHub alone), and else
+  none; at line 1 it is what the line holds, which the return key keeps (rule 809). Line 1
   says what the first sync run creates and where, with the labels of `create_with` of the side of GitHub, which that
   issue gets whatever `select` says; the second part of the summary names it among the issues that the run would create
   on GitHub and counts the others as its sub-issues (`Setup.creating`), and the line of what the run created names it by
@@ -3409,6 +3448,26 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   failures that it keeps now. The line of `status` that says how a failure is settled says of one of
   `blocked-by` what holds for it (rule 917): it goes once its blocker is taken out of the local issue or GitHub
   takes it.
+- The open item of a failure of `parent` names the parent that the pair was to get wherever it is listed (rule
+  950), as that of `blocked-by` names its blocker. The table `open_items` gains no column. A plan names the local
+  parent that it merges for the pair (`Kin.local`), with the twin of that parent at the address it has now
+  (`syncplan.parents_named`, `Plan.parents`): a failure that stays was kept with that local parent (rule 906), and
+  a link that a look finds stopped by an issue outside the pairs is that of the same parent. After a sync run,
+  `syncrun.failed_parents` reads the failures of `parent` that the database keeps for the sync config, each with
+  the local parent it was kept with, and gives that parent with the twin that the pairs cache holds for it, for
+  the report of that sync run, for `coduck gh sync status` and for the file `STATUS` (`Run.told`,
+  `syncplan.by_parent`). For the pair of a project whose parent issue the sync created (rule 945), the parent is
+  the issue that the sync config names to create it under, which the failure of its link was kept with: the twin
+  of no local issue, named by its address alone. A failure that was kept with no local parent, as that of an
+  unlink which GitHub refused once the local issue had left its parent, names none. A line names the parent after
+  the sync attribute, by its local issue and its twin, each where there is one, as `F LOCAL TWIN parent PARENT
+  PARENTTWIN`, in the lines of a plan before the words of a failure that no sync run made yet, in the report, in
+  `status` and in `STATUS` (`syncplan.item_lines`, `syncplan.status_lines`). With -j the open item holds it as
+  `other`, with `local` and `github`, in the documents of a plan, of a report and of `status`
+  (`syncplan.open_items_of`, `syncplan.status_json`): the key by which a failure names the other issue of its
+  relation (rule 921), and not `parent`, which a report holds in `local_parents` as the name of a local issue,
+  since a key has one form in a document. The line that `coduck gh sync watch` prints for an open item that arose
+  names the pair alone.
 - The last lines of a plan count the relations (rule 925). Where the steps of a plan hold a step of a relation
   between issues, one of `syncplan.KIN` or `BLOCKING`, `syncplan.summary_lines` says in one line how many relations
   a sync run would change on GitHub and how many locally, each such step being one, after the line that counts

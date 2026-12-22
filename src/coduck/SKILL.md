@@ -618,6 +618,8 @@ program, where that is installed, and the rest of CoDuck works without it.
   says; `setup` does not give it where another sync config gives that label a counterpart. `coduck gh sync setup
   -i PROJECT -u OWNER/NAME#N -y` sets up a project that has no issue on GitHub yet: the first sync run creates one
   from the project, under the issue of `-u`, which goes with `-i` alone and is not taken beside `-p`, `-t` or `-f`.
+  An issue of `-u` that is closed is taken all the same: a line `warning: OWNER/NAME#N is closed` says so, and
+  line 1 of the summary says `which is closed` after it, so tell the user.
   A line `warning: Setup goes on as the replacement of NAME` says that a sync config syncs the same thing already,
   one that creates the issue of the same project among them: the sync config that `setup` saves takes its place,
   and NAME is retired.
@@ -705,7 +707,8 @@ program, where that is installed, and the rest of CoDuck works without it.
   under OWNER/NAME#N  project:NAME`. Leave that `twin` to the sync: one that you set names the parent issue, and
   one that you empty has the next sync run create a second parent issue. A parent issue that someone unlinked or
   moved on GitHub later is left where it is. A link that failed, as one that GitHub refused or one under an
-  issue that is gone, is a failure of `parent` of `project:NAME`, which `coduck gh sync status NAME` names and
+  issue that is gone, is a failure of `parent` of `project:NAME`, which `coduck gh sync status NAME` names, with
+  the issue that it is to be linked under after `parent`, and
   which stays until `coduck gh sync retry project:NAME parent`; say that only when the user asks. Where the
   parent issue is gone or moved, a plan and a sync run are refused in words that name the command which mends it:
   tell the user, and run it only when asked. `coduck gh sync list` names the parent issue once a sync run paired
@@ -722,7 +725,10 @@ program, where that is installed, and the rest of CoDuck works without it.
   that issue, in the project sync and in every other sync config of the state repository. A twin that is a
   sub-issue of an issue outside the sync is never taken from it: `coduck gh sync plan NAME` shows no link for it
   and names it as the failure that a sync run would make, a sync run keeps that failure of `parent`, `coduck gh
-  sync status NAME` names it, and the user decides which parent it belongs to. Where a colleague unlinks the twin
+  sync status NAME` names it, and the user decides which parent it belongs to. The line of such an open item, in
+  a plan, a report and `status`, names the parent that the pair was to get after `parent`, by its local issue and
+  its twin, and with `-j` the open item holds it as `other`, with `local` and `github`. Where a colleague unlinks
+  the twin
   of an issue with several local parents, the sync takes the issue out of the children of the parent it carried
   and then links the twin under the twin of a local parent that is left: take the issue out of those children too
   where it is to have no parent. `coduck gh sync diff`, `take` and `retry` take `parent` as ATTRIBUTE.

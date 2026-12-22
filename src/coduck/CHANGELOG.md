@@ -173,9 +173,12 @@ as the points below say.
   refuses or one under an issue that is gone by then, leaves the new issue as the parent issue, with the board synced
   under it, and is a failure of `parent` of `project:NAME`, which stays until `coduck gh sync retry project:NAME
   parent`.
-- No sync run of a sync config that holds one of the three keys was made against GitHub: they ran against a stand-in
-  for GitHub alone. `coduck docs sync` says all of it under "On which side issues are selected" and "What a new issue
-  gets", in "A sync config", and under "A parent issue that the sync creates" and "Setting a sync up by questions".
+- Each of the three keys was tried against GitHub, in one private repository of a user account: a create with a label
+  that the repository lacks, which GitHub then makes; two sync configs of one product, one of them with `select =
+  "github"`; and a parent issue created under an issue, with its board. Not tried there: a public repository, a link
+  under an issue of another repository or of another owner, and a GitHub Project. `coduck docs sync` says all of it
+  under "On which side issues are selected" and "What a new issue gets", in "A sync config", and under "A parent issue
+  that the sync creates" and "Setting a sync up by questions".
 
 **`coduck gh sync`, every sync config:**
 

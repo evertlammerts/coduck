@@ -889,15 +889,15 @@ AS_OPTIONS = ["-label:core", "-has:twin is:open", "-state:inbox -label:core", "-
 def test_the_filter_is_the_argument_after_q_whatever_it_starts_with(coduck, isolated, tmp_path):
     """Rule 968: the argument after -q is the filter, also where it starts with a minus, of one term or of
     several, and where it is the letter of an option of the command, which is then no option: -q -h asks for no
-    help and -q -a for no closed issues. -q and an equals sign before the filter give the same list, and so does
-    NOT. -q as the last argument is the usage error of an option without its value, and what follows the filter
-    is no part of it."""
+    help and -q -a for no closed issues. -q and an equals sign before the filter give the same list, as the filter
+    joined to the letter does, and so does NOT. -q as the last argument is the usage error of an option without its
+    value, and what follows the filter is no part of it."""
     fc.seed(isolated)
     cat = issues.catalog(state.read())
 
     as_typed = {text: listed(coduck(tmp_path, "issue", "list", "-j", "-q", text)) for text in AS_OPTIONS}
     with_equals = {text: listed(coduck(tmp_path, "issue", "list", f"-q={text}", "-j")) for text in AS_OPTIONS}
-    without_minus = [listed(coduck(tmp_path, "issue", "list", *given, "-j")) for given in (("-q", "label:core"), ("-q=label:core",))]
+    without_minus = [listed(coduck(tmp_path, "issue", "list", *given, "-j")) for given in (("-q", "label:core"), ("-q=label:core",), ("-qlabel:core",))]
     with_not = listed(coduck(tmp_path, "issue", "list", "-q", "NOT label:core", "-j"))
     as_columns = coduck(tmp_path, "issue", "list", "-q", "-j")
     last = [coduck(tmp_path, "issue", "list", *given) for given in (("-q",), ("-j", "-q"))]
@@ -907,7 +907,7 @@ def test_the_filter_is_the_argument_after_q_whatever_it_starts_with(coduck, isol
     assert as_typed["-label:core"] == with_not == [name for name in LISTED if name not in fc.named(410, 411, 412)]
     assert as_typed["-has:twin -(label:core OR label:page)"] == [name for name in LISTED if name not in fc.named(410, 411, 412, 413, 419, 421)]
     assert (as_typed["-a"], as_typed["-h"]) == ([COUNT], [])
-    assert without_minus == [fc.named(412, 411, 410)] * 2
+    assert without_minus == [fc.named(412, 411, 410)] * 3
     assert (as_columns.status, as_columns.err, as_columns.out.startswith(REPORT)) == (0, "", True)
     assert [(refused.status, refused.out) for refused in last] == [(2, "")] * 2
     assert [refused.err.endswith(f"{ERROR}argument -q: expected one argument\n") for refused in last] == [True] * 2

@@ -643,8 +643,9 @@ def test_held_lists_retries_and_drops_by_verb(repo, coduck, isolated, note, star
 # Rule 507: no flag chooses what a command does.
 
 GONE_FLAGS = {"-d", "-e"}
-# The two pairs of options that exclude each other and stay: a title beside a file of new, and -p beside -t of clone.
-EXCLUDING = ("(-t TITLE [FILE] | FILE)", "[-p PRODUCT | -t TITLE]")
+# The options that exclude each other and stay: a title beside a file of new, -p beside -t of clone, and the four
+# answers of gh sync setup to where it lands.
+EXCLUDING = ("(-t TITLE [FILE] | FILE)", "[-p PRODUCT | -t TITLE]", "[-p PRODUCT | -t TITLE | -i PROJECT | -f FOLDER]")
 
 
 def chooser(one: cc.Command, usage: str) -> list[str]:
@@ -668,7 +669,7 @@ def test_no_flag_of_the_tree_chooses_what_a_command_does(coduck, tmp_path):
 
     assert {one.words: chooser(one, one.usage) for one in cc.TREE if chooser(one, one.usage)} == {}
     assert {one.words: chooser(one, printed_usage[one.words]) for one in went if chooser(one, printed_usage[one.words])} == {}
-    assert [one.words for one in cc.TREE if one.usage.count("|") > 0] == [("issue", "new"), ("project", "new"), ("product", "new"), ("clone",)]
+    assert [one.words for one in cc.TREE if one.usage.count("|") > 0] == [("issue", "new"), ("project", "new"), ("product", "new"), ("clone",), ("gh", "sync", "setup")]
 
 
 # Rule 508: every command that prints a thing or a list takes -j.

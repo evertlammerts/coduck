@@ -1271,11 +1271,14 @@ def as_made(attribute: str, github: object, vmap: ValueMap | None) -> Base | Non
     """The sync base of a sync attribute in which a new twin holds another value than its local issue, as the state
     of a twin that GitHub made open: the value the twin holds, with its local counterpart, so that the local value
     reads as changed since and is written to the twin, also by a later sync run where this one is cut off first.
-    None where a value the twin holds has no local counterpart."""
+    None for a sync attribute with one value where that value has no local counterpart. Of labels and assignees
+    the half of GitHub holds what the twin holds, and the local half the counterpart of each of them that has one:
+    a value with no local counterpart stays in the half of its own side (rule 638), as a label of create_with that
+    the twin was created with does (rule 938), so that it does not keep the other values from being merged."""
     if attribute in syncvalues.SETS:
         held = syncvalues.set_form(github)
-        found = [value if vmap is None else vmap.local_of(value) for value in sorted(held)]
-        return None if None in found else Base(frozenset(str(value) for value in found), held)
+        found = (value if vmap is None else vmap.local_of(value) for value in sorted(held))
+        return Base(frozenset(value for value in found if value is not None), held)
     value = syncvalues.form(attribute, github)
     if vmap is None or not isinstance(value, str):
         return Base(value, value)

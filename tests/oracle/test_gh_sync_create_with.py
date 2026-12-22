@@ -394,6 +394,30 @@ def test_an_issue_that_the_sync_did_not_create_gets_no_label_of_create_with(sync
     assert (left(found)[1:], left(report(sync, tmp_path))) == (NOTHING[1:], NOTHING)
 
 
+@pytest.mark.parametrize(("more", "given"), [(ON_GITHUB, ["Python"]), ("", [])], ids=["with a label of create_with", "without the key"])
+def test_a_create_that_was_cut_off_is_finished_alike_with_and_without_a_label_of_create_with(sync, isolated, tmp_path, more: str, given: list[str]):
+    """A label of create_with on a twin changes nothing in how its other labels are merged. Where a sync run was cut
+    off after GitHub made the twin and a colleague gave the twin a label before the next one, that sync run finishes
+    the create with the sync base of what the twin holds, in which the label of create_with stands in the half of
+    GitHub alone: the local labels read as changed since and are written, as they are for a sync config without the
+    key, with no conflict and no open item, and the label of create_with stays on the twin."""
+    store = started(sync, isolated, {"1-fold-accents": issue("Fold accents", labels=["search"])}, more)
+    twin = f"{REPO}#1"
+
+    sync.github.cut("create", "after")
+    cut = run(sync, tmp_path, "-y")
+    sync.github.edit(twin, labels=[*given, "search", "urgent"])
+    before = len(sync.github.requests())
+    found = report(sync, tmp_path)
+
+    assert (cut.status, created_with(sync.github)) == (KILLED, [[*given, "search"]])
+    assert found["created"] == {"local": [], "github": [{"local": "1-fold-accents", "github": twin, "where": REPO}]}
+    assert [one for one in found["pushed"] if one["attribute"] == "labels"] == [{"local": "1-fold-accents", "github": twin, "attribute": "labels", "from": [*given, "search", "urgent"], "to": [*given, "search"]}]
+    assert (sorted(writes(sync.github, before)), labels_on(sync.github, twin)) == ([f"remove-label {twin}", f"set-status {twin}"], [[*given, "search"]])
+    assert (text_of(store, "1-fold-accents"), base_of("1-fold-accents")) == (issue("Fold accents", labels=["search"], twin=twin), halves(["search"], [*given, "search"]))
+    assert (found["status"], left(found)[1:], left(report(sync, tmp_path))) == (0, NOTHING[1:], NOTHING)
+
+
 # ==== out of the merge of labels
 
 

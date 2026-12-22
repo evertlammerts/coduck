@@ -12,7 +12,7 @@ registered sync config is known by beside its name. None of these tests needs a 
 a database: the last of rule 627, which registers a sync config in the database of the GitHub sync and changes its
 file there.
 
-Rules 927 to 929: the format holds three more keys, and stays 1. `create_with` of a side names the labels that every
+Rules 938 to 940: the format holds three more keys, and stays 1. `create_with` of a side names the labels that every
 issue the sync creates there gets: a table with `labels` alone, whose labels stand once in every case, are held by
 an issue as written, and are named by no row of the labels on that side, and for which no value of the filter of
 both sides stands on that side. `select` under `[sync]` is `both`, `local` or `remote`. And the side of GitHub of a
@@ -112,7 +112,7 @@ def test_the_package_ships_the_schema_of_format_1_which_names_the_sync_attribute
 
 
 def test_the_schema_names_the_keys_of_what_a_sync_creates_and_selects_as_the_module_holds_them():
-    """Rules 927 to 929: the schema names the values of select as the module holds them, with both as the one a
+    """Rules 938 to 940: the schema names the values of select as the module holds them, with both as the one a
     sync config that leaves the key out has; each of the six sides, GitHub and the local one of a product sync and
     of a project sync, can hold create_with, which no other table can; and the issue under which a parent issue is
     created has the form of a parent issue, and the repository it is created in that of a repository."""
@@ -223,7 +223,7 @@ def test_the_checks_beyond_the_schema(case, monkeypatch):
     and a sync attribute this version does not build is refused in fields, in a filter and in a mapping, and in
     excluded_fields it is taken.
 
-    Rule 927, after the checks of the mappings and before those of the paths: a label of create_with stands once
+    Rule 938, after the checks of the mappings and before those of the paths: a label of create_with stands once
     in its list in every case, and the refusal names both spellings; it is one line without control characters
     and without a blank at either of its ends, as an issue holds a label; no row of the labels names it on its
     side, in any case, since it is out of the merge of labels there, while a row may name it on the other side;
@@ -234,7 +234,7 @@ def test_the_checks_beyond_the_schema(case, monkeypatch):
     before the local side, a label in all three ways before the next, and every label of both sides before the
     filter of both sides, whose values are judged in the order of the file, each for the side of GitHub first.
     The labels of create_with are no sync attribute, so a version that does not build labels takes them. Rule
-    929: a parent issue to create is refused for a folder of files as a parent issue is, with the first of its
+    940: a parent issue to create is refused for a folder of files as a parent issue is, with the first of its
     two keys."""
     data = tomllib.loads(case.text)
     monkeypatch.setattr(syncconfig, "BUILT", case.built)
@@ -300,8 +300,8 @@ def test_a_sync_config_reads_as_the_config_of_the_table(case, monkeypatch):
     in a product sync; the repository of a new twin, which is repo where create_in is left out; a poll_interval of
     300 where it is left out; a text_merge of auto; each ~ that starts a path as the home folder; a side of a row
     given as one value as a tuple of one; and the three filters, each field None where the sync config names none.
-    Rule 927: create_with holds the labels of each side, github and local, in the order of the file, and none for
-    a side that names no create_with. Rule 928: select is both where it is left out. Rule 929: for a parent issue
+    Rule 938: create_with holds the labels of each side, github and local, in the order of the file, and none for
+    a side that names no create_with. Rule 939: select is both where it is left out. Rule 940: for a parent issue
     to create, create_parent_under is the issue it is created under, None where the sync config names none, and
     create_parent_in the repository it is created in, which is that of create_parent_in, or else the repository
     of that issue; the repository of a new twin is create_in, or else that repository."""
@@ -314,11 +314,11 @@ def test_a_sync_config_reads_as_the_config_of_the_table(case, monkeypatch):
     assert [field.name for field in dataclasses.fields(config) if field.name not in sc.MEANINGS[0].gives and field.name != "data"] == []
 
 
-# Rule 929.
+# Rule 940.
 
 
 def test_a_sync_config_pairs_its_project_with_an_issue_where_it_names_a_parent_issue_or_one_to_create(monkeypatch):
-    """Rule 929: one property of a Config says whether the sync config pairs its project with an issue on GitHub. It
+    """Rule 940: one property of a Config says whether the sync config pairs its project with an issue on GitHub. It
     is true where the sync config names a parent issue, and where it names a parent issue to create, under an
     issue, in a repository or both; and false for a project sync with a GitHub Project, for one of a folder of
     files and for a product sync."""

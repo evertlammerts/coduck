@@ -9,7 +9,7 @@ value differently (`clash`), the key of a local issue store, and the paths of a 
 of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
 between issues that a sync config can turn on under `sync.relations` (rules 900 and 913), each without the other:
 `children` gives each pair one more sync attribute, `PART_OF`, and `blocked-by` one, `BLOCKED_BY`, neither of which
-a `fields` names. Rules 927 to 929: the format holds three keys that no module acts on yet, and stays 1:
+a `fields` names. Rules 938 to 940: the format holds three keys that no module acts on yet, and stays 1:
 `create_with` of a side, the labels that every issue the sync creates there gets (`Config.create_with`); `select`
 under `[sync]`, on which side issues are selected for the sync (`SELECTS`, `Config.select`); and a parent issue that
 a project sync creates, which `create_parent_under`, `create_parent_in` or both name on its side of GitHub
@@ -52,10 +52,10 @@ BLOCKED_BY = "blocked-by"
 POLL_INTERVAL = 300
 LEAST_POLL_INTERVAL = 60
 TEXT_MERGES = ("auto", "confirm")
-# Rule 928: on which side issues are selected for the sync, the first where a sync config names none: on both
+# Rule 939: on which side issues are selected for the sync, the first where a sync config names none: on both
 # sides, on the local side alone, or on the side of GitHub alone.
 SELECTS = ("both", "local", "remote")
-# Rule 929: the keys by which the side of GitHub of a project sync names a parent issue to create, and the keys of
+# Rule 940: the keys by which the side of GitHub of a project sync names a parent issue to create, and the keys of
 # which that side names one thing, a parent issue to create being one thing under either key or both.
 PARENT_TO_CREATE = ("create_parent_under", "create_parent_in")
 ROOTS = ("project", "parent", *PARENT_TO_CREATE)
@@ -112,7 +112,7 @@ class Config:
     filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rules
     900 and 913), none where the sync config names none.
 
-    Three things are the format alone, which no module reads yet. `create_with` (rule 927) holds, for each side,
+    Three things are the format alone, which no module reads yet. `create_with` (rule 938) holds, for each side,
     `github` and `local`, the labels that every issue the sync creates on that side gets, in the order of the file:
     a new twin those of `github`, a new local issue or a new file those of `local`, and none for a side that names
     no `create_with`. `checked` has made sure that each is one line that an issue holds as written, that it stands
@@ -121,9 +121,9 @@ class Config:
     gives for the value. So a reader can take such a label as one with no counterpart on the other side. The
     filter of both sides can still hold a value that is spelled as a label of `create_with` of the side of GitHub,
     where a row carries that value to another label there, and the filter of a side can name any of them.
-    `select` (rule 928) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
+    `select` (rule 939) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
     sync config that names none has, `local`, or `remote`, the side of GitHub. For a project sync that creates its
-    parent issue (rule 929), `create_parent_in` is the repository in which that issue is created, the one the sync
+    parent issue (rule 940), `create_parent_in` is the repository in which that issue is created, the one the sync
     config names or else the repository of `create_parent_under`, and `create_parent_under` is the issue under
     which it is created, as a sub-issue of it, None where it is created under no issue. Both are None for every
     other sync config. Such a sync config names neither `github_project` nor `parent`, and its `create_repo` is
@@ -162,12 +162,12 @@ class Config:
         """Rule 873: what a project sync is rooted in on GitHub, as the sync config names it: its GitHub Project, or
         its parent issue. An issue on GitHub is in the project where this name stands among its `projects`, and the
         pairs cache, a failure and a step of the project name the side of GitHub by it. None for a product sync,
-        and for a project sync that creates its parent issue (rule 929), whose file names no issue."""
+        and for a project sync that creates its parent issue (rule 940), whose file names no issue."""
         return self.github_project or self.parent
 
     @property
     def pairs_with_issue(self) -> bool:
-        """Rule 929: whether the sync config pairs its project with an issue on GitHub, the parent issue of rule
+        """Rule 940: whether the sync config pairs its project with an issue on GitHub, the parent issue of rule
         873: true where it names that issue, `parent`, and where it names one to create, `create_parent_in`, whose
         issue is the one that the field `twin` of the project names once a sync run created it. What must know,
         before a local issue store is read, whether the project of a sync config has a pair of its own asks this,
@@ -284,7 +284,7 @@ def text_merge(key: str, value: object) -> None:
 
 
 def select(key: str, value: object) -> None:
-    """Rule 928: on which side issues are selected for the sync, one of `SELECTS`."""
+    """Rule 939: on which side issues are selected for the sync, one of `SELECTS`."""
     if not isinstance(value, str) or value not in SELECTS:
         raise Invalid(f"{key} must be {', '.join(map(shown, SELECTS[:-1]))} or {shown(SELECTS[-1])}: {shown(value)}", key)
 
@@ -364,7 +364,7 @@ def table(required: tuple[str, ...], checks: Mapping[str, Check], one: tuple[str
 
 
 def one_thing_on_github(key: str, value: object) -> None:
-    """Rule 929: the side of GitHub of a project sync names one thing: a GitHub Project, a parent issue, or a parent
+    """Rule 940: the side of GitHub of a project sync names one thing: a GitHub Project, a parent issue, or a parent
     issue to create, which `create_parent_under`, `create_parent_in` or both name. One that holds none of the four
     keys, or `project` or `parent` beside another of them, is refused, in words that list the keys it holds."""
     held = [name for name in ROOTS if isinstance(value, dict) and name in value]
@@ -391,7 +391,7 @@ ALL_OR_ANY = table((), {"all": values, "any": values}, one=("all", "any"))
 FILTERS_BOTH: dict[str, Check] = {"state": values, "milestone": values, "labels": ALL_OR_ANY, "assignees": ALL_OR_ANY}
 FILTERS_CODUCK = table((), FILTERS_BOTH | {"projects": ALL_OR_ANY})
 FILTERS_GITHUB = table((), FILTERS_BOTH | {"projects": ALL_OR_ANY, "author": values})
-# Rule 927: what every issue that the sync creates on a side gets, of which the format takes labels alone.
+# Rule 938: what every issue that the sync creates on a side gets, of which the format takes labels alone.
 CREATE_WITH = table(("labels",), {"labels": values})
 # The schema of format 1 as checks, each table with its keys in the order the schema names them.
 SHAPE = table(
@@ -488,7 +488,7 @@ def states_of_coduck(mapping: tuple[Row, ...]) -> None:
 
 
 def labels_of_create_with(root: str, store: str, create_with: Mapping[str, tuple[str, ...]], mapping: tuple[Row, ...], both: Mapping[str, dict]) -> None:
-    """Rule 927: a label that `create_with` of a side names has no counterpart on the other side, so the sync config
+    """Rule 938: a label that `create_with` of a side names has no counterpart on the other side, so the sync config
     says nothing else of it. Each side in turn, GitHub first, and each label in the order of its list: it stands in
     the list once in every case (rules 810 and 811); it is one line without control characters and without a blank
     at its ends, which is how an issue holds a label (`issues.line_value`), so that an issue gets the label as the
@@ -572,7 +572,7 @@ def new_files_are_selected(files: str, paths: Mapping[str, str]) -> None:
 def a_parent_is_of_coduck(root: str, store: str, github: Mapping[str, object]) -> None:
     """Rule 873: a project sync whose side of GitHub is a parent issue has a project of CoDuck as its local side:
     the project itself is paired with the parent issue, and a folder of files has no title, no brief and no state
-    of its own to pair with one. Rule 929: nor has it any to create a parent issue from, so a parent issue to
+    of its own to pair with one. Rule 940: nor has it any to create a parent issue from, so a parent issue to
     create is refused in the same words, with the first of its keys that the sync config holds."""
     named = next((name for name in ("parent", *PARENT_TO_CREATE) if name in github), None)
     if store == "files" and named is not None:
@@ -617,10 +617,10 @@ def checked(data: dict, home: Path) -> Config:
     in two rows of one side of an attribute value mapping (621); for CoDuck, where a local value of a state row is
     none of the seven states (622); where a label of `create_with` stands in its list in two cases, is none that
     an issue holds as written, is named by a row of the labels on its side, or is what a value of the filter of
-    both sides stands for on its side (927, `labels_of_create_with`); for files, where a path does not start at
+    both sides stands for on its side (938, `labels_of_create_with`); for files, where a path does not start at
     the root folder once its `~` is expanded, where create_in holds no {number} or a path that it makes does not
     match glob or lies in archive (623), or where fields names comments (624); where a parent issue, or one to
-    create, is named for a folder of files (873 and 929); where
+    create, is named for a folder of files (873 and 940); where
     a relation between issues is named for a folder of files (900); and where fields, a filter or an attribute value
     mapping names a sync attribute that this version does not build (625), in that order. What is synced is fields
     without

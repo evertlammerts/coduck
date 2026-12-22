@@ -1,17 +1,26 @@
 """What the tests ask the system about processes, sockets and open files, answered from /proc where there is one and
-from ps, lsof and fcntl where there is not."""
+from ps, lsof and fcntl where there is not; and the pseudo terminal of a test, with a locale of UTF-8 that the
+machine has."""
 
 from __future__ import annotations
 
 import fcntl
+import locale
 import os
+import pty
 import subprocess
 import sys
+import termios
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
 
 PROC = Path("/proc")
 LISTEN = "0A"
+# The lines of Python by which a child that leads a session of its own takes its standard input, a terminal, as the
+# terminal that controls it, as a shell gives a command one: the key of an interrupt then reaches it as the signal.
+OWN_TERMINAL = "import fcntl, termios\nfcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+# The locales of UTF-8 that a machine may have: Linux has the first, macOS the second.
+UTF8_LOCALES = ("C.UTF-8", "en_US.UTF-8")
 
 
 def on_proc() -> bool:
@@ -164,3 +173,26 @@ def readable(protocol: str, address: str) -> str:
         words = [word[::-1] for word in words]
     joined = b"".join(words)
     return str(IPv4Address(joined) if protocol == "tcp" else IPv6Address(joined))
+
+
+def terminal(columns: int, lines: int) -> tuple[int, int]:
+    """A new pseudo terminal of that size, as two handles: the one that stands for its screen and its keyboard, and
+    the terminal itself, which a program runs at."""
+    screen, own = pty.openpty()
+    termios.tcsetwinsize(own, (lines, columns))
+    return screen, own
+
+
+def utf8_locale() -> str | None:
+    """The name of a locale of this machine whose characters are UTF-8, None where it has none."""
+    before = locale.setlocale(locale.LC_CTYPE)
+    try:
+        for name in UTF8_LOCALES:
+            try:
+                locale.setlocale(locale.LC_CTYPE, name)
+            except locale.Error:
+                continue
+            return name
+        return None
+    finally:
+        locale.setlocale(locale.LC_CTYPE, before)

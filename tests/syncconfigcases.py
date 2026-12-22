@@ -10,7 +10,7 @@ is taken to build.
 `MEANINGS` give what a sync config reads as, `CLASHES` two sync configs of one local issue store with the words of
 the first value they map differently, rule 626, and `PATHS` patterns with the paths they select. In `BEYOND` and in
 `CLASHES` a label and an assignee are one value in every case, rules 810 and 811, and a milestone and a state are
-not. The tables hold the three keys of rules 927 to 929 as well: `create_with` of a side, `select`, and a parent
+not. The tables hold the three keys of rules 938 to 940 as well: `create_with` of a side, `select`, and a parent
 issue that a project sync creates, `create_parent_under` and `create_parent_in`.
 
 A key is the path of a value in the TOML, as product.github.repo, with a row of a mapping and a value of a list by
@@ -33,12 +33,12 @@ NO_SIDE = "must be a value or a list of values, none of them empty and none twic
 NO_REPO = "must be a repository as OWNER/NAME"
 NO_PROJECT = "must be a GitHub Project as orgs/NAME/projects/NUMBER or users/NAME/projects/NUMBER"
 NO_PARENT = "must be an issue on GitHub as OWNER/NAME#NUMBER"
-# Rule 929: what the side of GitHub of a project sync is refused with where it names no thing or more than one.
+# Rule 940: what the side of GitHub of a project sync is refused with where it names no thing or more than one.
 ONE_THING = "project.github names one thing on GitHub, project, parent, or a parent issue to create with create_parent_under or create_parent_in, and this one names"
 NO_ISSUE_OF_FILES = "a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under project.coduck, or a GitHub Project under project.github.project"
-# Rule 928.
+# Rule 939.
 NO_SELECT = 'sync.select must be "both", "local" or "remote"'
-# Rule 927.
+# Rule 938.
 NO_LABEL = "must be one line without control characters and without a blank at its ends"
 NO_COUNTERPART = "and a label of create_with is out of the merge of labels, so no row gives it a counterpart"
 NO_MERGE = "which no merge carries, so the filter of both sides passes no issue by it"
@@ -96,14 +96,14 @@ labels = { any = ["python"] }
 """
 # The smallest project sync for issues in a folder of files.
 PROJECT_FILES = FORMAT + PROJECT_FILES_TABLE + GITHUB_OF_PROJECT_FILES
-# Rule 929: the side of GitHub of a project sync that creates its parent issue, under an issue, in a repository, and
+# Rule 940: the side of GitHub of a project sync that creates its parent issue, under an issue, in a repository, and
 # in one repository under an issue of another.
 CREATE_UNDER = '\n[project.github]\ncreate_parent_under = "acme/launch#40"\n'
 CREATE_IN = '\n[project.github]\ncreate_parent_in = "acme/launch"\n'
 CREATE_UNDER_AND_IN = '\n[project.github]\ncreate_parent_under = "acme/work#40"\ncreate_parent_in = "acme/epics"\n'
 # The smallest project sync that creates its parent issue.
 CREATED_PARENT = FORMAT + PROJECT_CODUCK + CREATE_IN
-# Rule 927: what every twin that the sync creates gets, written at the end of the side of GitHub, and what every
+# Rule 938: what every twin that the sync creates gets, written at the end of the side of GitHub, and what every
 # local issue that it creates gets, a table of the local side.
 LABEL_ON_GITHUB = 'create_with = { labels = ["Python"] }\n'
 LABEL_LOCALLY = '\n[{side}.create_with]\nlabels = ["from-github"]\n'
@@ -358,18 +358,18 @@ TAKEN = (
     Case("what blocks an issue synced, in a project sync with a parent issue", PARENT + BLOCKED),
     Case("the children of an issue and what blocks it synced", PRODUCT + BOTH_RELATIONS),
     Case("what blocks an issue named before the children", PRODUCT + '\n[sync]\nrelations = ["blocked-by", "children"]\n'),
-    # Rule 927.
+    # Rule 938.
     Case("create_with on each side of a product sync", PRODUCT + LABEL_ON_GITHUB + LABEL_LOCALLY.format(side="product.coduck")),
     Case("create_with of a project sync", PROJECT + LABEL_ON_GITHUB + LABEL_LOCALLY.format(side="project.coduck")),
     Case("create_with on each side of a product sync for files", PRODUCT_FILES + LABEL_ON_GITHUB + LABEL_LOCALLY.format(side="product.files")),
     Case("create_with on each side of a project sync for files", PROJECT_FILES + LABEL_ON_GITHUB + LABEL_LOCALLY.format(side="project.files")),
     Case("create_with with several labels, written as a table of its own", PRODUCT + '\n[product.github.create_with]\nlabels = ["Python", "needs triage", "from CoDuck"]\n'),
-    # Rule 928.
+    # Rule 939.
     Case("issues selected on both sides, written out", PRODUCT + '\n[sync]\nselect = "both"\n'),
     Case("issues selected locally alone", PRODUCT + '\n[sync]\nselect = "local"\n'),
     Case("issues selected on GitHub alone", PRODUCT + '\n[sync]\nselect = "remote"\n'),
     Case("issues selected on GitHub alone, in a project sync for files", PROJECT_FILES + '\n[sync]\nselect = "remote"\n'),
-    # Rule 929.
+    # Rule 940.
     Case("a parent issue to create under an issue", FORMAT + PROJECT_CODUCK + CREATE_UNDER),
     Case("a parent issue to create in a repository", CREATED_PARENT),
     Case("a parent issue to create in one repository under an issue of another", FORMAT + PROJECT_CODUCK + CREATE_UNDER_AND_IN),
@@ -524,7 +524,7 @@ WRONG = (
     ),
     Case("rows written as one table", PRODUCT + '\n[sync.value_mappings.state]\nlocal = "paused"\ngithub = "Blocked"\n', "sync.value_mappings.state", "sync.value_mappings.state must be a list of rows"),
     Case("a row that is a word", PRODUCT + '\n[sync.value_mappings]\nlabels = ["bug"]\n', "sync.value_mappings.labels.1", "sync.value_mappings.labels.1 must be a table"),
-    # Rule 927.
+    # Rule 938.
     Case("another key than labels in create_with", PRODUCT + 'create_with = { labels = ["Python"], type = "Bug" }\n', "product.github.create_with.type", f"product.github.create_with.type {NO_KEY}"),
     Case("create_with without labels", PRODUCT + "create_with = {}\n", "product.github.create_with.labels", "product.github.create_with.labels is missing"),
     Case("create_with with no label", PRODUCT + "create_with = { labels = [] }\n", "product.github.create_with.labels", "product.github.create_with.labels must hold at least one value"),
@@ -533,11 +533,11 @@ WRONG = (
     Case("a label of create_with that is empty, on the local side", PRODUCT + '\n[product.coduck.create_with]\nlabels = ["from-github", ""]\n', "product.coduck.create_with.labels.2", f"product.coduck.create_with.labels.2 {EMPTY}"),
     Case("labels of create_with that are one word, for files", PRODUCT_FILES + '\n[product.files.create_with]\nlabels = "from-github"\n', "product.files.create_with.labels", "product.files.create_with.labels must be a list of values"),
     Case("create_with that is a list of labels, in a project sync", PROJECT + 'create_with = ["Python"]\n', "project.github.create_with", "project.github.create_with must be a table"),
-    # Rule 928.
+    # Rule 939.
     Case("a select of another word", PRODUCT + '\n[sync]\nselect = "github"\n', "sync.select", f'{NO_SELECT}: "github"'),
     Case("a select that is a list of sides", PRODUCT + '\n[sync]\nselect = ["local", "remote"]\n', "sync.select", f"{NO_SELECT}: a list"),
     Case("a select on the side of GitHub", PRODUCT + 'select = "remote"\n', "product.github.select", f"product.github.select {NO_KEY}"),
-    # Rule 929.
+    # Rule 940.
     Case("a GitHub Project and a parent issue to create", PROJECT + 'create_parent_in = "acme/launch"\n', "project.github", f"{ONE_THING} project and create_parent_in"),
     Case("a parent issue and an issue to create one under", PARENT + 'create_parent_under = "acme/launch#40"\n', "project.github", f"{ONE_THING} parent and create_parent_under"),
     Case(
@@ -644,7 +644,7 @@ BEYOND = (
     Beyond("each of the seven states in a row, for CoDuck", PRODUCT + '\n[[sync.value_mappings.state]]\nlocal = ["inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled"]\ngithub = "Todo"\n'),
     Beyond("a state word of its own, for files", PRODUCT_FILES + STATE_ROW),
     Beyond("an issue status that GitHub's API does not name, which only the repository can say", PRODUCT + '\n[[sync.value_mappings.state]]\nlocal = "paused"\ngithub = "Blocked"\n'),
-    # Rule 927: a label of create_with stands in its list once in every case, is one that an issue holds as written,
+    # Rule 938: a label of create_with stands in its list once in every case, is one that an issue holds as written,
     # and is named by no row of the labels on its side; and no value of the filter of both sides stands for it on
     # its side, which locally is the value itself and on GitHub the label that the rows write for that value.
     Beyond(
@@ -717,7 +717,7 @@ BEYOND = (
         "sync.value_mappings.labels.2.local",
         f'sync.value_mappings.labels.2.local: "bug" stands in row 1 as well, {ONE_ROW}',
     ),
-    # Rule 927, where a sync config is at fault twice: the labels of create_with are judged after the states of the
+    # Rule 938, where a sync config is at fault twice: the labels of create_with are judged after the states of the
     # rows and before the paths of the files; the side of GitHub before the local side, each label in all three ways
     # before the next, and every label of both sides before the filter of both sides, whose values are judged in the
     # order of the file, each for the side of GitHub first.
@@ -915,7 +915,7 @@ BEYOND = (
     ),
     Beyond("a parent issue for a folder of files, with a repository for a new twin", FORMAT + PROJECT_FILES_TABLE + PARENT_GITHUB + 'create_in = "acme/launch"\n', "project.github.parent", "project.github.parent: a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under project.coduck, or a GitHub Project under project.github.project"),
     Beyond("a parent issue for a project of CoDuck", PARENT),
-    # Rule 929.
+    # Rule 940.
     Beyond("a parent issue to create under an issue, for a folder of files", FORMAT + PROJECT_FILES_TABLE + CREATE_UNDER, "project.github.create_parent_under", f"project.github.create_parent_under: {NO_ISSUE_OF_FILES}"),
     Beyond("a parent issue to create in a repository, for a folder of files", FORMAT + PROJECT_FILES_TABLE + CREATE_IN, "project.github.create_parent_in", f"project.github.create_parent_in: {NO_ISSUE_OF_FILES}"),
     Beyond(
@@ -1070,7 +1070,7 @@ MEANINGS = (
     Meaning("the children of an issue and what blocks it synced, in a project sync with a parent issue", PARENT + BOTH_RELATIONS, {"relations": frozenset({"children", "blocked-by"}), "parent": "acme/launch#128", "fields": EVERY}),
     Meaning("relations that name none", PRODUCT + "\n[sync]\nrelations = []\n", {"relations": frozenset()}),
     Meaning("a project sync that names no relations", PROJECT, {"relations": frozenset()}),
-    # Rule 927.
+    # Rule 938.
     Meaning(
         "the labels of create_with of each side, in the order of the file",
         PRODUCT + 'create_with = { labels = ["Python", "needs triage"] }\n' + LABEL_LOCALLY.format(side="product.coduck"),
@@ -1078,12 +1078,12 @@ MEANINGS = (
     ),
     Meaning("create_with of the files alone, which gives the side of GitHub no label", PROJECT_FILES + LABEL_LOCALLY.format(side="project.files"), {"create_with": {"github": (), "local": ("from-github",)}}),
     Meaning("create_with of the side of GitHub alone, in a project sync with a parent issue", PARENT + LABEL_ON_GITHUB, {"create_with": {"github": ("Python",), "local": ()}}),
-    # Rule 928.
+    # Rule 939.
     Meaning("issues selected on both sides, written out", PRODUCT + '\n[sync]\nselect = "both"\n', {"select": "both"}),
     Meaning("issues selected locally alone", PRODUCT + '\n[sync]\nselect = "local"\n', {"select": "local"}),
     Meaning("issues selected on GitHub alone", PRODUCT + '\n[sync]\nselect = "remote"\n', {"select": "remote"}),
     Meaning("a project sync that names no select", PROJECT, {"select": "both"}),
-    # Rule 929.
+    # Rule 940.
     Meaning(
         "a parent issue to create under an issue, which is created in the repository of that issue",
         FORMAT + PROJECT_CODUCK + CREATE_UNDER,

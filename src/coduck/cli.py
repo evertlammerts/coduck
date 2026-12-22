@@ -37,6 +37,7 @@ from coduck import (
     server,
     state,
     synccommands,
+    syncsetup,
     upgrade,
     watch,
     wrappers,
@@ -2531,7 +2532,7 @@ COMMANDS = (
     # The rows of the commands of coduck gh sync, in the order of its help. None runs the recovery of the log of
     # actions as it starts: a sync config for files reads and writes no state repository, rule 720, and what reads the
     # state repository of a sync config for CoDuck runs that recovery itself.
-    Command(("gh", "sync", "setup"), "build a sync config by questions and register it", synccommands.setup_arguments, synccommands.setup_command, loop=True, recovers=False, first=gh.gh_on_path),
+    Command(("gh", "sync", "setup"), "set up a sync by a few questions, and offer its first sync run", syncsetup.arguments, syncsetup.command, loop=True, recovers=False, first=gh.gh_on_path),
     Command(("gh", "sync", "new"), "register a sync config", synccommands.new_arguments, synccommands.new_command, recovers=False, first=gh.gh_on_path),
     Command(("gh", "sync", "list"), "list the sync configs", synccommands.list_arguments, synccommands.list_command, recovers=False),
     Command(("gh", "sync", "show"), "show a sync config as it was registered", synccommands.show_arguments, synccommands.show_command, names=False, recovers=False),

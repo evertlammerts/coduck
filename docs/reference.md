@@ -2839,7 +2839,12 @@ login`, with their own words in front.
   ```
 
   Where the branch has none, it prints `no pull request for OWNER:BRANCH in OWNER/NAME` and `state: none`. A check
-  counts by its run that started last. The last line, `state: STATE`, is twelve characters of a digest of what is
+  counts by its run that started last. It counts as failed where that run ended in a result that GitHub changes no
+  more and that is no success: a failure, an error, a time out, a cancellation, a start that failed, an action that
+  is required, and a run that GitHub marked stale because it took too long, for which a new result comes only with a
+  new run. It counts as passed where the run succeeded, was skipped or is neutral, and as running otherwise, as while
+  it is queued, pending or expected. The checks are all finished once none of them runs and one at least failed or
+  passed. The last line, `state: STATE`, is twelve characters of a digest of what is
   news: a pull request that appeared, was merged or closed, another head, another set of failed checks, its checks
   all finished, a review or a comment; a check that passes while others still run is none. Without `-s` it prints
   how the pull request stands and exits 0. With `-s STATE`, the value of a last line or the line itself, it looks

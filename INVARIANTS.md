@@ -945,6 +945,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   are null is read by its state. A review
   whose state is none of `gh.REVIEWED`, as one that is pending, says how it stands and is left out as before
   (`tests/oracle/test_gh.py`, `tests/test_gh_built_more.py`).
+- A check of a pull request counts as failed where what it came to is a result that GitHub changes no more and that
+  is no success (`gh.FAILED`, rule 919), a run that GitHub marked stale among them: `STALE` is a conclusion, which
+  GitHub alone sets, on a check run that completed, and a new result comes only with a new run of the check, which
+  is then the one the check counts by (`gh.latest`). Such a check is named among the failed ones and does not count
+  as running, so that the checks of its pull request are finished once nothing else runs, and a watch that waits
+  for that ends. What is in neither `gh.FAILED` nor `gh.PASSED` counts as running: of the states of a status
+  context `PENDING` and `EXPECTED`, which GitHub still changes, and a value CoDuck does not know, until a rule says
+  how it counts (`tests/oracle/test_gh.py`).
 - `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of
   `discussions/` alone, runs neither git nor herdr, and its row runs no recovery of the log and reads no screen names
   (rule 550), so that it never takes the lock of the log. A round of the marks that cannot read the server's listing,

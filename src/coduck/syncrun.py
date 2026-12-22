@@ -676,13 +676,14 @@ def out_of_merge(db: syncdb.Db, store_key: str, config: Config) -> dict[str, tup
     the same pairs by one sync base (rule 626), so a label that one of them gives to what it creates and that
     another carried would reach the other side or not by which of the two ran first. A sync config that is retired
     gives none, nor does one whose file cannot be read as it was registered: no sync run is made for either, so
-    neither creates an issue."""
+    neither creates an issue, and a file that is gone, changed or not to be read is a problem of its own sync
+    config alone (rule 725), which stops no command of another."""
     found = [config]
     for row in db.configs():
         if row["store_key"] == store_key and row["retired"] is None:
             try:
                 found.append(db.config(row["name"])[1])
-            except common.Refused:
+            except (common.Refused, OSError):
                 continue
     return labels_of(found)
 

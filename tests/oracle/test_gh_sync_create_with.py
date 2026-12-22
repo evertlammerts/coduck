@@ -212,17 +212,20 @@ def test_the_labels_out_of_the_merge_are_those_of_every_sync_config_of_the_store
     """The labels that are out of the merge of labels for a local issue store are those that its sync configs name
     under create_with, each side by itself and a label once in any case, in the spelling that was met first: those
     of the sync config given, which may not be registered yet, and of every registered one of the store. A sync
-    config of another local issue store gives none, nor does one that is retired or one whose file is gone, for
-    which no sync run is made."""
+    config of another local issue store gives none, nor does one that is retired, one whose file is gone or one
+    whose file cannot be read, for which no sync run is made."""
     folder = tmp_path / "issues"
     db = syncdb.Db()
     gs.kept("naming", gs.coduck_config(more=BOTH), "default")
     gs.kept("more", gs.coduck_config(repo=OTHER, more='[product.github.create_with]\nlabels = ["python", "triage"]\n'), "default")
     gs.kept("retired", gs.coduck_config(more='[product.github.create_with]\nlabels = ["gone"]\n'), "default")
     gs.kept("lost", gs.coduck_config(more='[product.coduck.create_with]\nlabels = ["lost"]\n'), "default")
+    gs.kept("unread", gs.coduck_config(more='[product.github.create_with]\nlabels = ["unread"]\n'), "default")
     gs.kept("files", gs.files_config(folder, more='[product.files.create_with]\nlabels = ["of-files"]\n'))
     db.retire("retired")
     db.file_of("lost").unlink()
+    db.file_of("unread").unlink()
+    db.file_of("unread").mkdir()
     new = read(gs.coduck_config(more='[product.coduck.create_with]\nlabels = ["From-GitHub", "new"]\n'))
     files = db.config("files")[1]
 

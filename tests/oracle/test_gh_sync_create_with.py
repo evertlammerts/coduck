@@ -20,9 +20,10 @@ A plan says in a line after the line of the creates which labels each new issue 
 `create_with` only where the sync config names labels; the first entry of a create in the sync log holds the
 labels, and `coduck gh sync diff` lists no difference for one.
 
-The first tests hold the functions to their values, with no repository, no database and no GitHub; the others run
-the commands, each in the child Python of tests/ghsyncfixtures.py with no pause after a write, against the stand-in
-for GitHub of tests/ghapi.py: no test reaches GitHub."""
+The first tests hold the functions to their values, with no repository and no GitHub, and with no database but for
+the one of the labels of a local issue store, which registers its sync configs by hand; the others run the commands,
+each in the child Python of tests/ghsyncfixtures.py with no pause after a write, against the stand-in for GitHub of
+tests/ghapi.py: no test reaches GitHub."""
 
 from __future__ import annotations
 
@@ -554,7 +555,7 @@ def test_the_log_holds_the_labels_of_a_create_and_diff_shows_no_difference(sync,
     """The first entry of a create in the sync log holds what the issue was created with, the labels of create_with
     among it. The report of the sync run, status and list are as for any create. diff lists no difference for a
     pair whose issues differ in such a label alone, and with labels it prints both sets as they are, with the sync
-    base. show prints the file of the sync config, with the key."""
+    base, as its help says. show prints the file of the sync config, with the key."""
     sync.github.repo(REPO)
     arriving = sync.github.issue(REPO, "Search is slow", labels=["bug"])
     started(sync, isolated, {"1-fold-accents": issue("Fold accents", labels=["search"])})
@@ -565,6 +566,7 @@ def test_the_log_holds_the_labels_of_a_create_and_diff_shows_no_difference(sync,
     differs = [sync.run(tmp_path, "gh", "sync", "diff", name) for name in ("1-fold-accents", "2-search-is-slow")]
     labels = [sync.run(tmp_path, "gh", "sync", "diff", name, "labels") for name in ("1-fold-accents", "2-search-is-slow")]
     status, listed, shown = (sync.run(tmp_path, "gh", "sync", *words) for words in (("status", NAME), ("list", twin), ("show", NAME)))
+    helped = " ".join(sync.run(tmp_path, "gh", "sync", "diff", "-h").out.split())
 
     assert begun == {"create-github": ["Python", "search"], "create-local": ["bug", "from-github"]}
     assert (found["created"], left(found)[2:]) == ({"local": [{"local": "2-search-is-slow", "github": arriving, "where": PRODUCT}], "github": [{"local": "1-fold-accents", "github": twin, "where": REPO}]}, NOTHING[2:])
@@ -575,6 +577,7 @@ def test_the_log_holds_the_labels_of_a_create_and_diff_shows_no_difference(sync,
     ]
     assert (status.status, status.out.splitlines()[0], listed.status, "in gh" in listed.out) == (0, f"sync config {NAME}: no open items", 0, True)
     assert (shown.status, shown.out.endswith(gs.coduck_config(more=BOTH))) == (0, True)
+    assert "names under create_with has no counterpart, so two sets of labels that differ in such labels alone do not differ; with labels as ATTRIBUTE both sets are printed as they are." in helped
 
 
 # ==== beside another sync config of the local issue store

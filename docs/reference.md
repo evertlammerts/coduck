@@ -3399,7 +3399,8 @@ that ask GitHub nothing first:
   locally` for a label of the local side and `the filter of both sides of the other names it` for the filter. The
   labels of this sync config are judged before those of the other, those of GitHub before the local ones, and
   the rows before the filter. Two sync configs that name the same label under `create_with` are taken, and so is
-  one whose filter of one side, or whose row on the other side, names the label;
+  one whose filter of one side names the label. A row that names the label on the other side is not refused by
+  this check, and the check before it takes such a row only where both sync configs hold it;
 - gh reads the login it runs as. For a project sync with a GitHub Project that login has the scope `project`, where
   the answers of GitHub name its scopes, gh reads the GitHub Project, and GitHub says that the login may change it;
   for one with a parent issue, gh reads that issue, which is there, in the repository the sync config names and no
@@ -3675,12 +3676,17 @@ request of its create, and a local issue, in CoDuck or as a file, is made with t
 of `create_with` of its side; both get them also where the sync config does not sync `labels`, and the first
 entry of the create in the sync log holds them. They are given at a create and nowhere else: a pair that the sync
 found gets none, and a create that an earlier sync run began is finished with what its request held. A label of
-`create_with` has no counterpart on the other side, for every sync config of the local issue store that is not
-retired: it is carried in neither direction, a label of that name on the other issue of a pair, in any case, is
-not carried either, it is removed from neither side and not put back where a person took it off, and it is no
-conflict, no open item and no line `stays local`, also in a pair with no sync base. The sync base of labels holds
-it in the half of its own side while its issue holds it, for a new pair from the transaction of its create, and
-`coduck gh sync diff` lists no difference for it. The sync asks no repository whether it has the label.
+`create_with` has no counterpart on the other side: it is carried in neither direction, a label of that name on
+the other issue of a pair, in any case, is not carried either, it is removed from neither side and not put back
+where a person took it off, and it is no conflict, no open item and no line `stays local`, also in a pair with no
+sync base. The labels that any sync config of a local issue store names under `create_with` are so out of the
+merge of labels for every sync config of that store, but for the labels of one that is retired or whose file
+cannot be read as it was registered: no sync run is made for such a sync config, and the others carry its labels
+as any label. The sync base of labels holds a label of `create_with` in the half of its own side while its issue
+holds it, for a new pair from the transaction of its create, also where a sync run finishes a create that an
+earlier one began and whose twin a colleague gave another label since: the other labels of that pair are merged
+as they are without the key. `coduck gh sync diff` lists no difference for such a label. The sync asks no
+repository whether it has the label.
 Labels and assignees go as additions and removals, and a
 milestone by its number; a login that GitHub cannot assign and a milestone that the repository lacks are never sent
 (see "Assignees and milestone"). Before a write to a twin it reads the twin again by its number, with the tag of its

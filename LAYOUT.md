@@ -311,7 +311,8 @@ page file or fixtures file an entry of its own.
   the labels of `create_with` (rule 938): those that a new issue of each side is created with (`sending`,
   `arriving`), those that are out of the merge of labels for a local issue store (`labels_of`, `out_of_merge`,
   `Sides.out_of_merge`), and the attribute value mapping in which they have no counterpart
-  (`without_counterparts`, through `maps_of`);
+  (`without_counterparts`, through `maps_of`), the one by which a sync run, a look and `coduck gh sync list` map
+  the labels of a store;
   also the registration of a sync config (`register`), the loop of `coduck gh sync watch`
   (`watch`), with what starts a sync run of it (`heard`), its one sync run (`turn`), the database that prints each
   entry of the sync log as it is written (`Told`), the output it prints to, which keeps that it was closed
@@ -678,10 +679,13 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   (rule 938): first the functions by their values, the mapping of labels, what a new issue is given, the labels
   of a local issue store, the check of two sync configs of one store as a table, and the lines and the document of
   a plan; then the commands end to end, a create on each side, in CoDuck and as a file, with and without `labels`
-  synced, an issue that the sync did not create, a label that is carried in neither direction, the sync base of a
-  new pair, a label that was taken off, a pair with no sync base, the plan, the sync log and `diff`, two sync
-  configs of one store in either order, the refusals of `coduck gh sync new`, a sync config that takes the place
-  of another, a filter by the label and a project sync.
+  synced, an issue that the sync did not create, a create that was cut off and whose twin was labelled since, a
+  label that is carried in neither direction, the sync base of a new pair, a label that was taken off, a pair with
+  no sync base, the plan, the sync log and `diff` with its help, two sync configs of one store in either order,
+  the one of them that names no label on each path of the merge, a look and `coduck gh sync list` by the one
+  mapping of the store, for a product sync and a project sync beside a sync config registered by hand, the
+  refusals of `coduck gh sync new`, a sync config that takes the place of another, a filter by the label and a
+  project sync.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

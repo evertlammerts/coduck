@@ -1107,24 +1107,30 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   label in the half of its own side while its issue holds it, and never in the other half: a new pair has that
   sync base from the transaction of its create, since two sets that differ only in values without a counterpart
   are equal; where a person takes the label off, that half moves and nothing is written, so no sync run puts it
-  back; and it is no conflict, no open item and no line `stays local`, also in a pair with no sync base.
+  back; and it is no conflict, no open item and no line `stays local`, also in a pair with no sync base. Nor does
+  it keep the other labels of its issue from being merged: where a sync run finishes a create that an earlier one
+  began and the twin holds another label since, the sync base of what the twin was made with (`syncrun.as_made`)
+  holds the label of `create_with` in the half of GitHub alone and the counterparts of the other labels in the
+  local half, so that the local labels read as changed and are written, as they are without the key.
   The labels that are out of the merge are those of the local issue store, not of one sync config, since every
   sync config of a store merges the same pairs by one sync base (rule 626): `syncrun.out_of_merge` gives, for
   each side, the labels that the sync config itself and every registered sync config of its store name under
   `create_with`, but for one that is retired and one whose file does not read as registered, for which no sync
-  run is made. `Sides.maps`, by which a sync run and its plan merge a pair and create an issue, and
-  `syncrun.differences`, by which `coduck gh sync diff` compares one, map by those labels, which a command reads
-  once (`Sides.out_of_merge`). So a label reaches the other side or not by no order in which sync configs run.
-  `syncrun.maps_of` given no labels holds out those of its own sync config, which is what the lists of a look,
-  `kept_issues`, `kept_items`, the sets of `coduck gh sync list` (`sets_as_last_read`) and setup are made by:
-  they read the mapping for the filter of both sides alone, and no sync config is registered whose filter of both
-  sides stands for such a label of its store, so the two mappings answer the same there. That is the check of
-  `syncconfig.label_clash`, which `syncrun.registration` makes through `alike`, after `syncconfig.clash` and
-  before GitHub is asked: of two sync configs of a store that are not retired, neither gives a counterpart to a
-  label that the other names under `create_with`, by a row of its labels that names the label on that side, in
-  any case, or by a value of its filter of both sides that stands for it there, which is what
-  `labels_of_create_with` holds one sync config to; the words name the label with its side and are the same
-  whichever of the two names it, and two that name one label are not at odds. A sync config that takes the place
+  run is made. A local issue store has that one mapping of labels, whatever reads it for one of its sync configs:
+  `Sides.maps`, by which a sync run and its plan merge a pair and create an issue; the lists of a look
+  (`asked_of`, `item_queries`) and what a look takes from the database (`kept_issues`, `kept_items`), which read
+  the labels once for a command (`Sides.out_of_merge`); the sets of `coduck gh sync list` (`sets_as_last_read`),
+  for which `holding` reads them once for each store; and `syncrun.differences`, by which `coduck gh sync diff`
+  compares a pair. So a label reaches the other side or not by no order in which sync configs run, and a look
+  and `list` select as the plan does. `syncrun.maps_of` given no labels holds out those of its own sync config,
+  which is for a sync config that is not registered: setup counts by it what the first sync run of a project
+  that is not made yet would bring in. `syncrun.registration` checks two sync configs of a store against each
+  other with `syncconfig.label_clash`, through `alike`, after `syncconfig.clash` and before GitHub is asked: of
+  two sync configs of a store that are not retired, neither gives a counterpart to a label that the other names
+  under `create_with`, by a row of its labels that names the label on that side, in any case, or by a value of
+  its filter of both sides that stands for it there, which is what `labels_of_create_with` holds one sync config
+  to; the words name the label with its side and are the same whichever of the two names it, and two that name
+  one label are not at odds. A sync config that takes the place
   of another is handed nothing for the key (`handed_over`): the sync base of labels is the store's, and a retired
   sync config gives no label. A plan says what a new issue gets: `syncplan.plan_json` holds `create_with`, the
   labels of each side as lists in the order of the file, only where the sync config names labels, so that the
@@ -1658,7 +1664,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   value that is None. A new pair has the sync base of each sync attribute in which the twin holds what the local
   issue holds; where a new twin holds another value, as the state of a twin that GitHub made open, its sync base
   is what the twin was made with (`syncrun.as_made`), so that the local value reads as changed and is written by a
-  step of its own, also by the next sync run where this one stops first, and never reads as a conflict. Just
+  step of its own, also by the next sync run where this one stops first, and never reads as a conflict. Of
+  labels and assignees that sync base holds what the twin holds in the half of GitHub, and in the local half the
+  counterpart of each of those values that has one: a value with no local counterpart stays in the half of its
+  own side (rule 638), and the others are merged all the same. Just
   before a write to a twin the sync run reads the twin by its number, with the tag of its last read
   (`Run.read_again`, rule 746), and merges the pair again where it changed. A twin that moved, was deleted or
   cannot be read is taken out of what the database holds of GitHub (`syncrun.forget`), since a look takes the

@@ -94,7 +94,9 @@ name, in any case, that a person gives to the other issue of a pair; where a per
 and no sync run puts it back; and it is no conflict and nothing that waits for you, also in a pair that the sync
 finds with the label on it. That holds for every sync config of the same local issue store, since they share the
 pairs: a label that one of them names under `create_with` is carried by none of them, whichever makes its sync run
-first. `coduck gh sync diff` lists no difference for it.
+first. Only a sync config that is retired, or whose file cannot be read as it was registered, names no label any
+more: no sync run is made for it, and the others carry its labels as any label. `coduck gh sync diff` lists no
+difference for a label of `create_with`.
 
 The filter of a side compares a label as it is written, so one by the label selects what the sync created:
 

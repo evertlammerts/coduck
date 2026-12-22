@@ -189,8 +189,8 @@ The pages of CoDuck's documentation are in `docs/` and ship with the package: `c
   pins, the stars, the search, the lists and the way back.
 - [The GitHub sync](https://github.com/evertlammerts/coduck/blob/main/docs/sync.md): keeping the issues of a product,
   the board of a project, or the Markdown files of a folder, equal to the issues of a repository, of a GitHub
-  Project or to the sub-issues of a parent issue with `coduck gh sync`: a sync config, setting one up by questions
-  with `coduck gh sync setup`,
+  Project or to the sub-issues of a parent issue with `coduck gh sync`: a sync config, setting a sync up by a few
+  questions with `coduck gh sync setup`, which takes the address of an issue, a repository or a GitHub Project,
   registering, listing, reading and retiring one, a sync run with its plan, its report and its log, what a sync run
   leaves for you to settle, a project sync, a project synced with a parent issue, the children of an issue, what
   blocks an issue, assignees and milestones, the watch that makes a sync run whenever something changed, and the comments of a

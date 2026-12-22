@@ -2992,15 +2992,62 @@ sets a sync up by a few questions: it builds a sync config from the answers, sho
 summary, and after a yes saves the sync config and offers the first sync run.
 [Setting a sync up by questions](sync.md#setting-a-sync-up-by-questions) shows a whole run. It needs gh on the PATH.
 
+**Two forms.** `setup` prints in one of two forms, which ask the same questions, take the same answers and write
+the same: the questions, the lists, the results and the summary are handed to one part of `setup` that prints them
+and reads the answers, and what is asked and written does not depend on how that part prints. It takes the drawn
+form where its standard input and its standard output are both a terminal, `TERM` is not `dumb` and the terminal
+has 40 columns or more, and the plain form everywhere else: in a pipe, for an agent or a script, with `TERM=dumb`
+and on a narrower terminal. The sections below give each line as the plain form prints it; the drawn form prints
+the same words behind its markers.
+
 **The plain form.** A question starts in column 1, on a line of its own, and everything else is indented by two
 blanks or more: the rows of a list, each with its number, a result, which starts with `ok:`, a warning, which starts
 with `warning:`, an answer that is not taken, which starts with `not taken:`, a step of progress, which ends with
-` ...`, and the summary. The answer is a line at the prompt `> `. A text is broken between words so that no line
+` ...`, and the summary. The answer is a line at the prompt `> `. A list names in its question the row that the
+return key takes, as `(a number, or Enter for 2)`. A text is broken between words so that no line
 of it is wider than 78 columns; a title is cut after 40 characters, and an address, a row of a list and a line of
 the sync config never. Input that is no terminal is read line by line, and each answer is
-printed after its prompt, so that what a pipe holds reads as a terminal shows it. The questions, the lists, the
-results and the summary are handed to one part of `setup` that prints them and reads the answers, and what is asked
-and written does not depend on how that part prints.
+printed after its prompt, so that what a pipe holds reads as a terminal shows it.
+
+**The drawn form** opens with a banner of three lines: a duck, beside it `CoDuck VERSION   sync setup` with the
+version that runs, and `Ctrl-C leaves at any moment, and nothing is written before your yes.`
+[Setting a sync up by questions](sync.md#setting-a-sync-up-by-questions) shows a whole run of it.
+
+- A marker stands in column 1 and everything else is indented: `?` before a question, `›` where you type, `✓`
+  before what was read or done, `!` before a warning and `✗` before an answer that was not taken.
+- A short answer is typed on the line of its question, as a yes or a no, a title, a name or the number of a line
+  at `Set it up?`: such a question takes one line, has no rows below it and ends with a question mark or with what
+  the return key takes in brackets. Any other answer, as an address, is typed at `›` on the line below the
+  question, and so is every answer after one that was not taken. A text answer is a line that the terminal itself
+  reads, so paste, the backspace key and Ctrl-U work as in a shell.
+- A list names its keys in its question, `(↑ ↓ and Enter, or a number)`, and has `›` before the number of its
+  marked row. `↑` and `↓` move the mark, and the return key takes the marked row; a number or a name that you type
+  is shown at `›` and wins over the mark at the return key. With no default the mark starts on no row: the return
+  key alone asks again, `↓` puts the mark on the first row and `↑` on the last. At either end of the list the mark
+  stays where it is. The list is drawn once and the mark moves in place, also after an answer that was not taken.
+  A list with as many rows as the terminal has lines cannot be drawn so: its question says what the plain form
+  says, and its answer is a number or a name on a line, or the return key for the marked row.
+- While GitHub is read, one line shows what is read behind a spinner of ten frames, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, ten frames a
+  second. The next line that `setup` prints stands in its place, as the `✓` line of what was read, so no frame
+  stays on the terminal, also where `setup` is stopped meanwhile. What is read is cut where it would not fit the
+  line.
+- The summary starts after an empty line and stands between the rules `┌─ What would be set up`, `├─ The first
+  sync run` and `└`, behind a gutter `│` and with no border on the right, so that a long address breaks none. A
+  changed line has a star after its number, and the first line below the second rule starts with `would create`.
+- Nothing is drawn wider than 80 columns: a rule is 78 wide, and a text is broken between words within 78. On a
+  narrower terminal both are two columns narrower than the terminal. A title is cut after 40 characters with `…`;
+  an address, a row of a list and a line of the sync config never.
+- Where the locale is not UTF-8, `>`, `+` and `x` stand for `›`, `✓` and `✗`, the cut is `...`, the spinner has
+  the frames `|`, `/`, `-` and `\`, a list names its keys as `(up, down and Enter, or a number)`, and the rules
+  are of `+`, `=` and `|`.
+- With colour, the duck and `!` are yellow, `✓` green, `✗` red, and `?`, `›` and the marked row cyan; the
+  questions, the labels of the summary, the headings in its rules and the numbers of the first sync run are bold;
+  the line on Ctrl-C, the keys in the question of a list, the rules, the gutter and the lines below the summary
+  are dim. No colour and no weight says what a marker or a word does not say too, and all are left out where
+  `NO_COLOR` is set and not empty.
+- Ctrl-C at any question, a list among them, and the end of the input leave `setup` with 1 and its one line, at
+  the start of a line. `setup` changes the settings of the terminal for a list alone, to read each key as it is
+  typed, and puts them back whatever ends the list.
 
 **The first question** is `What do you want to sync? Paste its address on GitHub:`, with a row for each thing
 that can be pasted and what it becomes in CoDuck.
@@ -3036,8 +3083,8 @@ pasted, and `a new project, about a new product`; for a repository `the product 
 number of its issues and `synced with OWNER/NAME` where a sync config syncs it already, `a new product`, and
 `a folder of Markdown files, outside CoDuck`, which is a row for a GitHub Project too. A row is taken by its number,
 by its text, or by the name, the id or the words of its product or project. The question names the row that the
-return key takes, the product that is synced with the same repository, else the only product; without one the
-return key is not taken. Three things settle it without the list, each in one line: a project whose twin field
+return key takes, and the drawn form marks it: the product that is synced with the same repository, else the only
+product; without one the return key is not taken. Three things settle it without the list, each in one line: a project whose twin field
 names the issue; the project of a sync config, not retired, that syncs the same issue or GitHub Project, after
 which `setup` goes on as the replacement of that sync config and says so in a warning; and, for an issue, a CoDuck
 without a product, where a warning says what a product is and `What is that software called?` asks for its title.

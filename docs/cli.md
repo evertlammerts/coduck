@@ -238,7 +238,10 @@ without the program, a command that runs it says so, and everything else works a
   and with `blocked-by` among its `relations` the issues that block an issue to those that block its twin.
   `coduck gh sync setup` builds one by a few questions: you paste the address of an issue, a repository or a
   GitHub Project, say where it lands in CoDuck, and after your yes it saves the sync config and offers the first
-  sync run; its arguments answer the questions beforehand, as `coduck gh sync setup acme/work#128 -p 2 -y`.
+  sync run; its arguments answer the questions beforehand, as `coduck gh sync setup acme/work#128 -p 2 -y`. At a
+  terminal it draws: a banner, a marker before each question and each result, a list that the arrow keys walk,
+  and the summary between rules; in a pipe, with `TERM=dumb` and on a terminal of fewer than 40 columns it prints
+  the same questions plain.
   `coduck gh sync new NAME FILE` checks one that you wrote against both sides and registers it under a name,
   writing nothing to either side; `coduck gh sync list` and `coduck gh sync show NAME` print what is registered,
   `coduck gh sync list ISSUE` says which sync configs select an issue, and `coduck gh sync retire NAME` ends one.

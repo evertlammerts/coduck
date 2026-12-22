@@ -310,13 +310,15 @@ page file or fixtures file an entry of its own.
   `take` and `retry` take (`attributes`); and the write of the database of the GitHub sync by a command, refused
   in words where another process holds it (`writing`). `cli.py` holds only their rows.
 - `src/coduck/syncsetup.py`: `coduck gh sync setup`, the guided way to a sync config (rules 805 to 809 and 919 to
-  924): its arguments and the function that runs it (`arguments`, `command`); what an answer names on GitHub
+  929): its arguments and the function that runs it (`arguments`, `command`); what an answer names on GitHub
   (`named`, `Thing`); the questions, where it lands, the summary of seven numbered lines with what the first sync
   run would create, what each line opens, the checks before and after the yes, what is made and saved after it,
   and the offer of the first sync run (`Setup`); the text of a sync config as a function of its data (`toml_of`);
-  and the one part that prints the lines of the wizard and reads the answers, the plain form (`Plain`), which a
-  drawn form would stand beside without a change of any question. `WIDTH`, `TEXT`, `LARGE`, `SHOWN` and `CUT` are
-  read from the module at each use. None of the
+  and the one part that prints the lines of the wizard and reads the answers, in its two forms, between which
+  `chosen` decides: the plain form (`Plain`), and the drawn form of a terminal (`Drawn`), with its two sets of
+  characters (`Signs`, `UTF8`, `ASCII`), its line of progress, which a thread turns, and the keys of a list
+  (`pressed`), for which alone it changes the settings of the terminal. `WIDTH`, `TEXT`, `LARGE`, `SHOWN`, `CUT`,
+  `TICK` and `ESCAPE` are read from the module at each use. None of the
   nine modules of the GitHub sync starts a program of its own: git they run through `git.py`, as every module does,
   and gh through `gh.api` alone (rule 580). No module of the server imports one of them (rule 581).
 - `src/coduck/herdr.py`: the integration with herdr (rule 547), the one module that runs herdr, the program
@@ -567,6 +569,14 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   words of the refusal. A test that gives the ready signal first sets the clone's record of the remote branch with
   `gitfixtures.pushed`, as a plain push leaves it, since the signal is refused until a remote branch holds the approved
   commit and CoDuck never pushes.
+- `tests/system.py` also holds the pseudo terminal of a test: one of a size (`terminal`), the lines of Python by
+  which a child takes it as the terminal that controls it, so that the key of an interrupt reaches the child as its
+  signal (`OWN_TERMINAL`), and a locale of UTF-8 that the machine has (`utf8_locale`). The tests of the drawn form of
+  `coduck gh sync setup`, `tests/oracle/test_gh_sync_setup_look.py`, run the command at such a terminal as its
+  standard input, output and error (`Terminal`), wait for a question to stand on it before they type, and read
+  what the terminal shows of what was written to it (`shown`), which fails on a sequence that the drawn form does
+  not use. A test that sends the key of an interrupt or ends the input reads what the terminal shows without
+  those keys (`unkeyed`), since each system shows them in its own way.
 - `tests/gitstarts.py` is the one stand-in for git of the tests: first on the path of a command or a server under test,
   it notes each start of git with its process id, its parent's and its arguments and then becomes git as that same
   process, as it was asked, or refuses the one git command a test names (`Starts.refuse`); and it counts the starts of

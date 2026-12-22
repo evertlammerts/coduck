@@ -10,7 +10,8 @@ and the prompt again, and setup ends only by a no, by an interrupt or by the end
 terminal is read line by line, and an argument answers its question. Rule 923: before the yes nothing is read from
 GitHub twice. Rule 918: a question that nobody can read counts as answered with no.
 
-The tests drive the plain form, the one form there is. Most run the command with its answers on a pipe, which setup
+The tests drive the plain form, which setup takes wherever its output is no terminal; those of the drawn form are
+in test_gh_sync_setup_look.py. Most run the command with its answers on a pipe, which setup
 echoes, so that a test holds the whole text as a terminal shows it; a test that changes GitHub or CoDuck between two
 answers runs it at a pseudo terminal, in the child Python of ghfixtures.syncing or in one that syncs every sync
 attribute, reads each question before it answers, and gives up, killing the child, where a question does not come

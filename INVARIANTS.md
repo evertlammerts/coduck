@@ -2242,8 +2242,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   machine without a state repository sets up a sync of files.
 - The plain form of setup, and how it ends (rule 919). The wizard hands its lines to one part that prints them and
   reads the answers, `syncsetup.Plain`: a question, a list with its rows and its marked row, a result, a warning,
-  a refusal, the summary and a step of progress. The wizard decides nothing by how they look, so another form of
-  that part changes no question, no answer and nothing that is written. In the plain form a question starts in
+  a refusal, the summary and a step of progress. The wizard decides nothing by how they look, so the other form of
+  that part, the drawn form of rule 925, changes no question, no answer and nothing that is written. In the plain form a question starts in
   column 1 and everything else is indented; an answer is a line at `> `; the markers are the words `ok:`,
   `warning:` and `not taken:`; a list names the row that the return key takes in its question, since it draws no
   mark; a text is broken between words so that no line of it is wider than `syncsetup.WIDTH`, a title is cut after
@@ -2257,6 +2257,76 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   agreement recorded as that command records it. Where it ended with 0, setup says in one line what it created;
   where it failed or left open items, setup prints its report as `coduck gh sync run` prints it and ends with its
   exit status. A no at that offer ends with 0.
+- The two forms of setup, and which one it takes (rule 925). `syncsetup.chosen` gives the form and `command` hands
+  it to `Setup`: the drawn form, `syncsetup.Drawn`, where standard input and standard output are both a terminal,
+  `TERM` is not `dumb` and the terminal has `syncsetup.NARROW` columns, 40, or more; the plain form,
+  `syncsetup.Plain`, everywhere else, so that a pipe, an agent and every test that reads a pipe see the plain form.
+  A `TERM` that is not set is not `dumb`. The drawn form takes the characters of UTF-8 (`syncsetup.UTF8`) where the
+  encoding of the locale is UTF-8, as `locale.getencoding` gives it, which Python's UTF-8 mode does not change, so
+  that `LC_ALL=C` gives the characters of ASCII (`syncsetup.ASCII`) though Python would write UTF-8 there; and it
+  has colour unless `NO_COLOR` is set and not empty. The drawn form changes no question, no answer and nothing
+  that is written: the wizard calls on it what it calls on the plain form, and three things more that are of the
+  look alone, `opened` before the first question, `cut` for a title and `left` where setup is stopped, while
+  `command` calls `still` however setup ends; the plain form answers each with nothing or with what it did before.
+  The drawn form adds no word and takes none away, but for four places where it has the words of the design: the
+  question of a list names its keys, where the plain form names the row that the return key takes; `The first sync
+  run` stands in a rule of the summary, so the first line below that rule starts with `would create`; the heading
+  of the summary has no colon; and a step of progress has no ` ...`. No other module of CoDuck knows of the two
+  forms, and the drawn form uses the standard library alone.
+- The lines of the drawn form (rule 926). It opens with a banner of three lines and an empty one (`Drawn.opened`):
+  a duck of ASCII, beside it `CoDuck VERSION   sync setup` with the version of the package, and `Ctrl-C leaves at
+  any moment, and nothing is written before your yes.` A marker stands in column 1 and all else is indented: `?`
+  before a question, `›` where the user types, `✓` before what was read or done, `!` before a warning and `✗`
+  before an answer that was not taken. A short answer is typed on the line of its question, which the form tells
+  from the question alone: it takes one line, has no rows below it and ends with a question mark or with a
+  bracket, as `[Y/n]` and `[the-split-view]`. Any other answer, as an address, is typed at `›` on a line below the
+  question, and so is every answer after one that was not taken. A list prints its rows as the plain form does
+  (`syncsetup.numbered`), with `›` in the place of a blank before the number of the marked row. The summary starts
+  after an empty line and stands between three rules, `┌─ What would be set up`, `├─ The first sync run` and `└`,
+  behind a gutter `│` and with no border on the right, so that an address that is wider than a line breaks none; a
+  changed line has a star after its number. Nothing is drawn wider than `syncsetup.WIDE` columns, 80: a rule is 78
+  wide, and a text is broken between words within 78, the text of a line of the summary within `syncsetup.TEXT`.
+  On a narrower terminal a rule and a text are two columns narrower than the terminal (`Drawn.width`), whose size
+  is asked at each use. A row of a list, a line that the wizard hands over as it is and an address are never
+  broken or cut by the form; a title is cut after `syncsetup.CUT` characters, with `…`. Where the locale is not
+  UTF-8 (`syncsetup.Signs`), `>`, `+` and `x` stand for `›`, `✓` and `✗`, the cut is three full stops, the spinner
+  has the four frames `|`, `/`, `-` and `\`, the question of a list names its keys as `up, down`, and the rules are
+  of `+`, `=` and `|`: a rule of ASCII is of `=`, since no source and no document holds a run of hyphens.
+- The line of progress (rule 927). In the drawn form a step of progress is one line, a frame of the spinner, a
+  blank and what is read (`Drawn.progress`), over which a thread draws the next frame from the start of the line
+  every `syncsetup.TICK` seconds, a tenth (`Drawn.turn`): the ten frames `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`. Whatever the form prints or
+  reads next first ends that line (`Drawn.still`): the thread is told to stop and has ended, and then the line is
+  erased from its start, so that the next line stands in its place, as the `✓` line of what was read or the `✗`
+  line of why it was not, and no frame stays on the terminal. Where setup is stopped while the line turns, the
+  line goes the same way (`Drawn.left`), and `command` ends it however setup ends. What is read is cut where it
+  would not fit the line, since a line that the terminal breaks cannot be drawn over; that is the one place where
+  the form cuts an address, and the line that follows names it whole.
+- The keys of a list, the settings of the terminal and how the drawn form is left (rule 928). A text answer is a
+  line that the terminal itself reads, in the settings it has, so that paste and its own editing work as in a
+  shell. The answer of a list alone is read key by key (`Drawn.keyed`, `syncsetup.pressed`): `↑` and `↓` move the
+  mark and the return key takes the marked row; a number or a name that is typed is shown where the user types, is
+  mended with the keys of the terminal that erase a character and the line, and wins over the mark at the return
+  key. With no default the mark starts on no row: the return key alone then asks again, the down key puts the mark
+  on the first row and the up key on the last; at either end of the list the mark stays where it is. The list is
+  drawn once. A move draws the row that the mark left and the row it came to where they stand, also below the
+  lines of answers that were not taken, and puts the cursor back (`Drawn.marks`), for which the form counts the
+  lines of the terminal that it printed under the list (`Drawn.below`, `Drawn.tall`). So the keys are those of a
+  list whose rows the terminal shows whole above the cursor: a list with as many rows as the terminal has lines
+  says in its question what the plain form says, and such a list, as one that moved out of reach under lines of
+  answers that were not taken, is answered by a line: a number, a name, or the return key for the marked row. For
+  the keys the terminal hands over each key at once and shows none (`tty.setcbreak`), with its key of an interrupt
+  left on. These settings are changed in `Drawn.keyed` alone, without a loss of what was typed before, and before
+  the prompt is printed; they are put back in its one `finally`, whatever ends the list: an answer, an interrupt,
+  the end of the input or an error. Ctrl-C at any question, a list among them, and the end of the input leave
+  setup as rule 919 says, with 1 and one line; the form first ends the line of progress and the line that the
+  cursor stood in (`Drawn.left`), so that this line starts at the start of a line of the terminal.
+- Colour and weight in the drawn form (rule 929, `Drawn.styled`). Yellow are the duck and `!`, green `✓`, red `✗`,
+  and cyan `?`, `›` and the marked row; bold are the questions, the labels of the summary, the headings in its
+  rules and the numbers of the first sync run (`syncsetup.COUNT`), which are those of its sentences and none of a
+  name or an address; dim are the line of the banner on Ctrl-C, the keys in the question of a list, the rules,
+  the gutter and the lines below the summary. Each code is closed where its text ends. None carries a meaning
+  alone: without the codes the drawn form prints the same characters. All are left out where `NO_COLOR` is set
+  and not empty.
 - What an address names (rule 920). `syncsetup.named` reads one answer as a thing on GitHub and asks GitHub
   nothing: an issue as `OWNER/NAME#N` or by its page, with whatever a browser adds; a repository as `OWNER/NAME`,
   by its page, by the page of a label, by a search of its issues, or with `label:NAME` after it; a GitHub Project

@@ -1847,8 +1847,9 @@ projects and a folder of Markdown files, and then asks where on GitHub it goes, 
 
 **Where it lands** is one list, which is always shown. For an issue and a GitHub Project it holds a new project
 about each product, each open project, and a new project about a new product; for a repository each product, a new
-product, and a folder of Markdown files, outside CoDuck, which a GitHub Project can go to as well. The list names the
-row that the return key takes: the product that is synced with the same repository already, else the only product.
+product, and a folder of Markdown files, outside CoDuck, which a GitHub Project can go to as well. The list marks
+the row that the return key takes, or names it in the plain form: the product that is synced with the same
+repository already, else the only product.
 The row of a product that is synced already says with which repository, and the row of a project that is paired
 with another thing on GitHub says with what: such a project is not taken when you pick it, in a line that names the
 commands that free it, and the list stays. A project whose twin field names the issue already settles it in one
@@ -1933,8 +1934,83 @@ GitHub's list can carry, and again only after a change of line 1 or of line 3. T
 repository are read when the rule that names them is opened. Each read that asks GitHub says so in a line. After
 the yes the checks ask GitHub anew, each thing once.
 
+**At a terminal `setup` draws.** Where its standard input and its standard output are both a terminal, `TERM` is
+not `dumb` and the terminal has 40 columns or more, `setup` opens with a banner and puts a marker in column 1: `?`
+before a question, `›` where you type, `✓` before what was read or done, `!` before a warning and `✗` before an
+answer that was not taken. A short answer, as a yes, a title or the number of a line, is typed on the line of its
+question, and an address or a row at `›` below it. In a list `↑` and `↓` move the mark and the return key takes the
+marked row; a number or a name and the return key take that row. While GitHub is read one line turns, and the line
+of what was read then stands in its place. The summary stands between rules. Colour and weight go with a marker or
+a word and say nothing alone, and `NO_COLOR`, set and not empty, takes them away. Where the locale is not UTF-8,
+`>`, `+` and `x` stand for `›`, `✓` and `✗`, and the rules are of `+`, `=` and `|`. Ctrl-C leaves at any question.
+
+Everywhere else, as in a pipe, for an agent or a script, with `TERM=dumb` and on a terminal of fewer than 40
+columns, `setup` takes the plain form, which asks and writes the same without the banner, the drawing and the keys:
+a question starts in column 1 and everything else is indented, the answer is a line at `> `, and the markers are
+the words `ok:`, `warning:` and `not taken:`. [The reference](reference.md#coduck-gh-sync-setup) describes both
+forms.
+
+A whole run at a terminal, where `VERSION` stands for the version that runs, the user pasted the address, typed
+`2`, and pressed the return key twice:
+
 ```
 $ coduck gh sync setup
+   _
+ >(.)__   CoDuck VERSION   sync setup
+  (___/   Ctrl-C leaves at any moment, and nothing is written before your yes.
+
+? What do you want to sync? Paste its address on GitHub:
+    an issue (an epic)  becomes a project in CoDuck, its sub-issues the board
+    a repository        its issues go to a product in CoDuck; add label:NAME
+                        after it for only the issues that carry that label
+    a GitHub Project    its issues become the board of a project in CoDuck
+  Or press Enter to start from what is on this machine.
+› https://github.com/acme/work/issues/128
+✓ acme/work#128 "The split view", open, 12 sub-issues
+? Where does it go in CoDuck?  (↑ ↓ and Enter, or a number)
+    1  a new project, about 1-engine
+    2  a new project, about 2-python-client
+    3  a new project, about 3-docs
+    4  the project 4-parser-rewrite    3 issues on its board
+    5  the project 6-docs-site         1 issue on its board
+    6  a new project, about a new product
+› 2
+✓ a new project "The split view", about 2-python-client
+
+┌─ What would be set up ──────────────────────────────────────────────────────
+│ 1  On GitHub     the issue acme/work#128 "The split view"
+│ 2  In CoDuck     a new project "The split view", about 2-python-client
+│ 3  Which issues  all 12 sub-issues of #128
+│ 4  New issues    created on both sides; one you put on the board goes to
+│                  acme/work, under #128, once it is in todo or further
+│ 5  Kept equal    title, text, state, labels, assignees, milestone,
+│                  comments; of the project and #128 the title, the text
+│                  and open or closed; no relations between issues
+│ 6  Name          the-split-view
+│ 7  Other         GitHub is asked every 5 minutes; Ada is octocat there
+├─ The first sync run ────────────────────────────────────────────────────────
+│ would create 12 issues in CoDuck and none on GitHub.
+│ See them first:
+│   https://github.com/acme/work/issues/128
+└─────────────────────────────────────────────────────────────────────────────
+  Nothing is written yet. A number changes that line (several: 3 5); file
+  shows the sync config, the small file that holds all of this.
+? Set it up? [Y/n]
+✓ created the project 7-the-split-view, with the title and the text of #128
+✓ saved the sync config the-split-view
+  The first sync run creates 12 issues in CoDuck and none on GitHub.
+? Run it now? [Y/n]
+✓ created 12 issues in CoDuck, on the board of 7-the-split-view
+
+  From here:
+    coduck gh sync watch the-split-view   keeps both sides equal while it runs
+    coduck gh sync run the-split-view     one sync run, when you want one
+```
+
+The start of the same run in the plain form, as a pipe holds it:
+
+```
+$ coduck gh sync setup | cat
 What do you want to sync? Paste its address on GitHub:
     an issue (an epic)  becomes a project in CoDuck, its sub-issues the board
     a repository        its issues go to a product in CoDuck; add label:NAME
@@ -1946,41 +2022,4 @@ What do you want to sync? Paste its address on GitHub:
   ok: acme/work#128 "The split view", open, 12 sub-issues
 Where does it go in CoDuck?  (a number)
     1  a new project, about 1-engine
-    2  a new project, about 2-python-client
-    3  a new project, about 3-docs
-    4  the project 4-parser-rewrite    3 issues on its board
-    5  the project 6-docs-site         1 issue on its board
-    6  a new project, about a new product
-> 2
-  ok: a new project "The split view", about 2-python-client
-  What would be set up:
-  1  On GitHub     the issue acme/work#128 "The split view"
-  2  In CoDuck     a new project "The split view", about 2-python-client
-  3  Which issues  all 12 sub-issues of #128
-  4  New issues    created on both sides; one you put on the board goes to
-                   acme/work, under #128, once it is in todo or further
-  5  Kept equal    title, text, state, labels, assignees, milestone,
-                   comments; of the project and #128 the title, the text
-                   and open or closed; no relations between issues
-  6  Name          the-split-view
-  7  Other         GitHub is asked every 5 minutes; Ada is octocat there
-  The first sync run would create 12 issues in CoDuck and none on GitHub.
-  See them first:
-    https://github.com/acme/work/issues/128
-  Nothing is written yet. A number changes that line (several: 3 5); file
-  shows the sync config, the small file that holds all of this.
-Set it up? [Y/n]
->
-  ok: created the project 7-the-split-view, with the title and the text of
-  #128
-  ok: saved the sync config the-split-view
-  The first sync run creates 12 issues in CoDuck and none on GitHub.
-Run it now? [Y/n]
->
-  Running the first sync run of the-split-view ...
-  ok: created 12 issues in CoDuck, on the board of 7-the-split-view
-
-  From here:
-    coduck gh sync watch the-split-view   keeps both sides equal while it runs
-    coduck gh sync run the-split-view     one sync run, when you want one
 ```

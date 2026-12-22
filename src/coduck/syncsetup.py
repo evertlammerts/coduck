@@ -1,27 +1,39 @@
-"""coduck gh sync setup, the guided way to a sync config (rules 805 to 809 and 919 to 924): the function that adds
+"""coduck gh sync setup, the guided way to a sync config (rules 805 to 809 and 919 to 929): the function that adds
 its arguments and the one that runs it, the questions (`Setup`), the address on GitHub that an answer names
 (`named`), the summary of seven numbered lines with what the first sync run would create, what each line opens,
-what follows the yes, and the one part that prints the lines and reads the answers (`Plain`), which is the plain
-form: a question starts in column 1, all else is indented, an answer is a line at the prompt, and the markers are
-the words ok, warning and not taken. The wizard hands that part its lines, a question, a list with its rows and its
-marked row, a result, a warning, a refusal, the summary and a step of progress, and decides nothing by how they
-look. `LARGE`, `SHOWN` and `CUT` are read from the module at each use."""
+what follows the yes, and the one part that prints the lines and reads the answers, in its two forms. `Plain` is
+the plain form: a question starts in column 1, all else is indented, an answer is a line at the prompt, and the
+markers are the words ok, warning and not taken. `Drawn` is the drawn form, which setup takes at a terminal
+(`chosen`): a banner, a marker in column 1, the summary between rules, one line of progress that a thread turns,
+and a list whose mark the arrow keys move in place, in one of two sets of characters (`Signs`). The wizard hands
+that part its lines, a question, a list with its rows and its marked row, a result, a warning, a refusal, the
+summary and a step of progress, and decides nothing by how they look. `LARGE`, `SHOWN`, `CUT`, `TICK` and `ESCAPE`
+are read from the module at each use."""
 
 from __future__ import annotations
 
 import argparse
+import codecs
 import io
 import json
+import locale
 import os
 import re
+import select
 import shlex
+import shutil
 import sys
+import termios
 import textwrap
+import threading
 import tomllib
+import tty
+import unicodedata
 import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +65,29 @@ PROMPT = "> "
 # Rule 919: no line of the plain form is wider than this, and the text of a line of the summary no wider than `TEXT`.
 WIDTH = 78
 TEXT = 55
+# Rule 925: a terminal of fewer columns than this gets the plain form, and the drawn form draws nothing wider than
+# `WIDE` columns.
+NARROW = 40
+WIDE = 80
+# Rule 927: the seconds between two frames of the line of progress.
+TICK = 0.1
+# Rule 928: the seconds a list waits for the rest of a key that starts with an escape.
+ESCAPE = 0.05
+# The headings of the two parts of the summary.
+SUMMARY = "What would be set up"
+FIRST_RUN = "The first sync run"
+# Rule 926: the banner of the drawn form: the duck, and the line beside its foot.
+DUCK = ("   _", " >(.)__", "  (___/")
+LEAVES = "Ctrl-C leaves at any moment, and nothing is written before your yes."
+# Rule 929: the codes of the colours and the weights, and the sequence of a terminal that holds such codes.
+RED, GREEN, YELLOW, CYAN, BOLD, DIM = "31", "32", "33", "36", "1", "2"
+STYLE = re.compile(r"\x1b\[[0-9;]*m")
+# Rule 929: a number of the first sync run, as 12 and 2,140, which is no part of a name or an address.
+COUNT = re.compile(r"(?<![^\s(])\d+(?:,\d{3})*(?=[\s.,;:)]|$)")
+# Rule 928: the keys of a list that are no character, and the two forms a terminal sends an arrow key in.
+UP, DOWN, ENTER, ERASE, KILL, END = "up", "down", "enter", "erase", "kill", "end"
+ARROWS = {b"[A": UP, b"OA": UP, b"[B": DOWN, b"OB": DOWN}
+NO_BREAK = "\xa0"
 # Rule 921: above this many selected issues of a repository, setup asks which issues before it reads them.
 LARGE = 1000
 # How many labels, milestones and files that are no issue files setup shows before it counts the rest.
@@ -138,9 +173,10 @@ def joined(names: Sequence[str], word: str = "and") -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {word} {names[-1]}"
 
 
-def cut(title: str) -> str:
-    """Rule 919: a title as setup shows it, cut after `CUT` characters; an address is never cut."""
-    return title if len(title) <= CUT else f"{title[:CUT].rstrip()}..."
+def cut(title: str, sign: str = "...") -> str:
+    """Rules 919 and 926: a title as setup shows it, cut after `CUT` characters, with the sign of a cut behind
+    it; an address is never cut."""
+    return title if len(title) <= CUT else f"{title[:CUT].rstrip()}{sign}"
 
 
 def wrapped(text: str, width: int, first: str = "", rest: str = "") -> list[str]:
@@ -384,7 +420,71 @@ def named(answer: str) -> Thing:
     return found
 
 
-# ==== the one part that prints the lines of setup and reads the answers
+# ==== the one part that prints the lines of setup and reads the answers, in its two forms
+
+
+def numbered(rows: Sequence[tuple[str, str]]) -> list[str]:
+    """The rows of a list as both forms print them: each numbered from 1, with what stands beside it in one
+    column, after the widest row that has something beside it."""
+    width = max((len(label) for label, beside in rows if beside), default=0)
+    digits = len(str(len(rows)))
+    return [f"    {at:>{digits}}  {label.ljust(width)}    {beside}" if beside else f"    {at:>{digits}}  {label}" for at, (label, beside) in enumerate(rows, start=1)]
+
+
+def hinted(marked: int | None) -> str:
+    """What the question of a list says of its answer where no key moves a mark: a number, and the row that the
+    return key takes."""
+    return f"(a number{f', or Enter for {marked + 1}' if marked is not None else ''})"
+
+
+def cells(text: str) -> int:
+    """How many columns of a terminal a text takes: two for a wide character, and none for one that joins the
+    character before it."""
+    return sum(0 if unicodedata.combining(char) else 2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
+
+
+def pressed(number: int, decoder: codecs.IncrementalDecoder) -> str:
+    """Rule 928: one key of a list, read from the terminal as it is typed: a character, `UP` or `DOWN` for an
+    arrow key, and nothing for any other key that starts with an escape and for a character that is not whole
+    yet. One byte is read at a time, so that what is typed after the list stays with the terminal. An input that
+    ended is EOFError."""
+    byte = os.read(number, 1)
+    if not byte:
+        raise EOFError
+    if byte != b"\x1b":
+        return decoder.decode(byte)
+    sent = b""
+    while select.select([number], [], [], ESCAPE)[0]:
+        byte = os.read(number, 1)
+        if not byte:
+            raise EOFError
+        sent += byte
+        # A terminal ends such a key with a byte from @ to ~, and one of two bytes with any byte but [ and O.
+        if (len(sent) == 1 and byte not in b"[O") or (len(sent) > 1 and 0x40 <= byte[0] <= 0x7E):
+            break
+    return ARROWS.get(sent, "")
+
+
+@dataclass(frozen=True)
+class Signs:
+    """Rule 926: one set of the characters of the drawn form: where the user types and the mark of a list, the
+    markers of what was read or done and of what was not taken, the frames of the line of progress, the cut of a
+    title, the three corners of the rules of the summary, the character a rule is made of and the gutter, and
+    the arrow keys as the question of a list names them."""
+
+    prompt: str
+    done: str
+    refused: str
+    frames: str
+    cut: str
+    corners: str
+    rule: str
+    gutter: str
+    keys: str
+
+
+UTF8 = Signs("›", "✓", "✗", "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", "…", "┌├└", "─", "│", "↑ ↓")
+ASCII = Signs(">", "+", "x", "|/-\\", "...", "+++", "=", "|", "up, down")
 
 
 class Plain:
@@ -392,6 +492,19 @@ class Plain:
     column 1, all else is indented, the answer is a line at the prompt, and the markers are words. It prints to
     standard output as it is at each line, and echoes an answer that came from an input that is no terminal, so
     that what it printed reads as a terminal shows it."""
+
+    def opened(self) -> None:
+        """What a form prints before the first question, which is nothing in the plain form."""
+
+    def cut(self, title: str) -> str:
+        return cut(title)
+
+    def left(self) -> None:
+        """Ends the line of the prompt at which setup was stopped."""
+        print()
+
+    def still(self) -> None:
+        """Ends what a form still draws by itself, which is nothing in the plain form."""
 
     def lines(self, text: str, first: str = "  ", rest: str = "  ") -> None:
         print("\n".join(wrapped(text, WIDTH, first, rest)))
@@ -424,17 +537,14 @@ class Plain:
     def listing(self, text: str, rows: Sequence[tuple[str, str]], marked: int | None) -> None:
         """A question with its rows, each numbered from 1 with what stands beside it in one column, after the widest
         row that has something beside it. The plain form draws no mark, so the question names the marked row."""
-        hint = f"(a number{f', or Enter for {marked + 1}' if marked is not None else ''})"
+        hint = hinted(marked)
         self.lines(f"{text}  {hint}" if len(text) + len(hint) + 2 <= WIDTH else f"{text} {hint}", "", "  ")
-        width = max((len(label) for label, beside in rows if beside), default=0)
-        digits = len(str(len(rows)))
-        for at, (label, beside) in enumerate(rows, start=1):
-            print(f"    {at:>{digits}}  {label.ljust(width)}    {beside}" if beside else f"    {at:>{digits}}  {label}")
+        self.shown(numbered(rows))
 
     def summary(self, lines: Sequence[tuple[int, str, str, bool]], run: Sequence[str], below: str) -> None:
         """Rule 921: the summary: its numbered lines, each with a star after its number where it was changed, then
         what the first sync run would do, of which a line that is indented is printed as it is, and the line below."""
-        print("  What would be set up:")
+        print(f"  {SUMMARY}:")
         for at, label, text, changed in lines:
             head = f"  {at}{'*' if changed else ' '} {label:<12}  "
             print("\n".join(wrapped(text, len(head) + TEXT, head, " " * len(head))))
@@ -457,6 +567,290 @@ class Plain:
         if not sys.stdin.isatty():
             print(line.rstrip("\n"))
         return line.strip()
+
+
+class Drawn(Plain):
+    """Rules 925 to 929: the drawn form of setup, which prints the lines that the wizard hands it as a terminal
+    can show them: a banner, a marker in column 1 and all else indented, the summary between rules, one line of
+    progress that a thread turns, and a list whose mark the arrow keys move in place. It asks and writes nothing
+    that the plain form does not. `half` says that the cursor stands behind a question or a prompt, not at the
+    start of a line; `listed` holds the rows of the list that is asked, `mark` the place of its marked row and
+    `below` how many lines of the terminal were printed under it; `turns` says that the line of progress is on
+    the terminal, and `turning` is the thread that draws its frames. The size of the terminal is asked at each
+    use, unless one was given."""
+
+    def __init__(self, signs: Signs = UTF8, colour: bool = True, size: tuple[int, int] | None = None) -> None:
+        self.signs, self.colour, self.fixed = signs, colour, size
+        self.half = False
+        self.listed: list[str] = []
+        self.mark: int | None = None
+        self.below = 0
+        self.turns = False
+        self.turning: threading.Thread | None = None
+        self.stop = threading.Event()
+
+    def size(self) -> tuple[int, int]:
+        """The columns and the lines of the terminal."""
+        if self.fixed is not None:
+            return self.fixed
+        found = shutil.get_terminal_size()
+        return found.columns, found.lines
+
+    def width(self) -> int:
+        """Rule 926: how wide a rule and a text are: 78 columns on a terminal of 80 or more, and two fewer than
+        a narrower terminal has."""
+        return max(NARROW, min(WIDE, self.size()[0])) - 2
+
+    def tall(self, lines: Sequence[str]) -> int:
+        """How many lines of the terminal the lines take: one each, and one more each time the terminal breaks
+        one."""
+        columns = self.size()[0]
+        return sum(max(1, -(-cells(STYLE.sub("", line)) // columns)) for line in lines)
+
+    def styled(self, text: str, *codes: str) -> str:
+        """Rule 929: a text in a colour or a weight, where the form has colour."""
+        return f"\x1b[{';'.join(codes)}m{text}\x1b[0m" if self.colour and text else text
+
+    def put(self, text: str) -> None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    def printed(self, lines: Sequence[str]) -> None:
+        """Prints whole lines, after the line of progress went and the line that the cursor stood in ended, and
+        counts the lines of the terminal that they take under a list."""
+        self.still()
+        ended, self.half = "\n" if self.half else "", False
+        self.below += self.tall(lines)
+        self.put(ended + "".join(f"{line}\n" for line in lines))
+
+    def marked(self, sign: str, colour: str, text: str) -> None:
+        """Rule 926: a text behind its marker in column 1, the lines after its first indented."""
+        first, *rest = wrapped(text, self.width() - 2)
+        self.printed([f"{self.styled(sign, colour)} {first}", *(f"  {line}" for line in rest)])
+
+    def opened(self) -> None:
+        """Rule 926: the banner: the duck, beside it CoDuck with the version that runs and what this is, and the
+        line that says how to leave."""
+        version = common.package_version()
+        texts = ["", f"CoDuck {version}   sync setup" if version else "CoDuck   sync setup", *wrapped(LEAVES, self.width() - 10)]
+        lines = [f"{self.styled(duck, YELLOW)}{' ' * (10 - len(duck))}{self.styled(text, DIM) if at > 1 else text}".rstrip() for at, (duck, text) in enumerate(zip_longest(DUCK, texts, fillvalue=""))]
+        self.printed([*lines, ""])
+
+    def cut(self, title: str) -> str:
+        return cut(title, self.signs.cut)
+
+    def left(self) -> None:
+        """Rule 928: where setup was stopped, the line of progress goes and the line that the cursor stood in
+        ends, so that what follows starts at the start of a line."""
+        self.printed([])
+
+    def still(self) -> None:
+        """Rule 927: ends the line of progress: the thread that draws it ends first, and then the line is erased
+        from its start, so that the next line stands in its place."""
+        if not self.turns:
+            return
+        self.stop.set()
+        if self.turning is not None:
+            self.turning.join()
+            self.turning = None
+        self.put("\r\x1b[K")
+        self.turns = False
+
+    def said(self, text: str) -> None:
+        self.printed(wrapped(text, self.width(), "  ", "  "))
+
+    def shown(self, lines: Sequence[str]) -> None:
+        self.printed(lines)
+
+    def result(self, text: str) -> None:
+        self.marked(self.signs.done, GREEN, text)
+
+    def warning(self, text: str) -> None:
+        self.marked("!", YELLOW, text)
+
+    def refusal(self, text: str) -> None:
+        self.marked(self.signs.refused, RED, text)
+
+    def progress(self, text: str) -> None:
+        """Rule 927: one line of progress, a frame of the spinner before what is read, which a thread draws anew
+        every `TICK` seconds until anything else is printed. A text that would not fit the line is cut, since a
+        line that the terminal breaks cannot be drawn over."""
+        self.printed([])
+        room = self.width() - 2
+        said = text if len(text) <= room else f"{text[: room - len(self.signs.cut)].rstrip()}{self.signs.cut}"
+        self.stop, self.turns = threading.Event(), True
+        self.put(f"{self.signs.frames[0]} {said}")
+        self.turning = threading.Thread(target=self.turn, args=(said, self.stop, sys.stdout), daemon=True)
+        self.turning.start()
+
+    def turn(self, said: str, stop: threading.Event, out: Any) -> None:
+        """Rule 927: draws the next frame over the line of progress every `TICK` seconds until it is told to
+        stop, or until the terminal went."""
+        frames = self.signs.frames
+        at = 0
+        while not stop.wait(TICK):
+            at += 1
+            try:
+                out.write(f"\r{frames[at % len(frames)]} {said}")
+                out.flush()
+            except (OSError, ValueError):
+                return
+
+    def question(self, text: str, below: Sequence[str] = ()) -> None:
+        """Rule 926: a question behind its marker, with its rows below it. A short answer is typed on the line
+        of its question: the question takes one line, has no rows and ends with a question mark or with what
+        the return key takes. Any other is typed below the question, where the user types."""
+        first, *rest = wrapped(text, self.width() - 2)
+        lines = [f"{self.styled('?', CYAN)} {self.styled(first, BOLD)}", *(f"  {self.styled(line, BOLD)}" for line in rest), *below]
+        self.listed = []
+        if below or rest or not text.endswith(("?", "]")):
+            self.printed(lines)
+            return
+        self.printed([])
+        self.put(f"{lines[0]} ")
+        self.half = True
+
+    def row(self, at: int) -> str:
+        """Rule 926: a row of the list that is asked, with the mark in the place of a blank where it is the
+        marked row."""
+        return self.styled(f"  {self.signs.prompt} {self.listed[at][4:]}", CYAN) if at == self.mark else self.listed[at]
+
+    def listing(self, text: str, rows: Sequence[tuple[str, str]], marked: int | None) -> None:
+        """Rules 926 and 928: a question with its rows, the marked row with the mark. The question names the
+        keys of a list, unless the terminal has too few lines to show the list whole above the line where the
+        user types: the mark cannot move then, and the question says what the plain form says."""
+        self.listed, self.mark = numbered(rows), marked
+        hint = f"({self.signs.keys} and Enter, or a number)" if self.tall(self.listed) < self.size()[1] else hinted(marked)
+        width = self.width() - 2
+        asked = wrapped(f"{text}{'  ' if len(text) + len(hint) + 2 <= width else ' '}{hint.replace(' ', NO_BREAK)}", width)
+        words = asked[-1][: len(asked[-1]) - len(hint)]
+        asked = [*(self.styled(line, BOLD) for line in asked[:-1]), f"{self.styled(words.rstrip(), BOLD)}{words[len(words.rstrip()) :]}{self.styled(hint, DIM)}"]
+        self.printed([f"{self.styled('?', CYAN)} {asked[0]}", *(f"  {line}" for line in asked[1:]), *(self.row(at) for at in range(len(self.listed)))])
+        self.below = 0
+
+    def ruled(self, at: int, heading: str) -> str:
+        """Rule 926: a rule of the summary that holds a heading, as wide as a text may be."""
+        signs = self.signs
+        return f"{self.styled(signs.corners[at] + signs.rule, DIM)} {self.styled(heading, BOLD)} {self.styled(signs.rule * (self.width() - len(heading) - 4), DIM)}"
+
+    def summary(self, lines: Sequence[tuple[int, str, str, bool]], run: Sequence[str], below: str) -> None:
+        """Rules 921 and 926: the summary after an empty line, between rules and behind a gutter, with no border
+        on the right: its numbered lines, each with a star after its number where it was changed, then under a
+        rule of its own what the first sync run would do, whose first line leaves out the words that the rule
+        holds and of which a line that is indented is printed as it is, and below the last rule the line that
+        says what a number and the word file do."""
+        signs, width = self.signs, self.width()
+        gutter = self.styled(signs.gutter, DIM)
+        drawn = ["", self.ruled(0, SUMMARY)]
+        for at, label, text, changed in lines:
+            first, *rest = wrapped(text, min(TEXT, width - 19))
+            drawn.append(f"{gutter} {at}{'*' if changed else ' '} {self.styled(label, BOLD)}{' ' * max(2, 14 - len(label))}{first}")
+            drawn += [f"{gutter} {' ' * 17}{line}" for line in rest]
+        if run:
+            drawn.append(self.ruled(1, FIRST_RUN))
+        for line in [run[0].removeprefix(f"{FIRST_RUN} "), *run[1:]] if run else []:
+            drawn += [f"{gutter} {line}"] if line.startswith(" ") else [f"{gutter} {COUNT.sub(lambda found: self.styled(found[0], BOLD), part)}" for part in wrapped(line, width - 2)]
+        drawn.append(self.styled(f"{signs.corners[2]}{signs.rule * (width - 1)}", DIM))
+        self.printed([*drawn, *(f"  {self.styled(line, DIM)}" for line in wrapped(below, width - 2))])
+
+    def answer(self) -> str:
+        """Rules 926 and 928: the answer to the question that was printed last. That of a list is read key by
+        key while the terminal shows the list whole above the cursor. Any other is a line that the terminal
+        itself reads and shows, with its own editing, behind the question where the cursor waits there and
+        else where the user types; of a list the return key alone then takes the marked row."""
+        self.still()
+        if self.listed and self.below + self.tall(self.listed) < self.size()[1]:
+            return self.keyed()
+        if not self.half:
+            self.put(f"{self.styled(self.signs.prompt, CYAN)} ")
+            self.half = True
+        line = watching.answer(sys.stdout)
+        if line is None:
+            raise Unread
+        if not line:
+            raise EOFError
+        self.half = not line.endswith("\n")
+        return line.strip() or ("" if not self.listed or self.mark is None else str(self.mark + 1))
+
+    def keyed(self) -> str:
+        """Rule 928: the answer of a list, read key by key: an arrow key moves the mark, a character is typed
+        where the user types, as far as the line has room, the keys of the terminal that erase a character and
+        the line do so, and the return key takes what was typed, a number or a name, or else the marked row,
+        by its number. The key that ends the input ends it where nothing is typed. The settings of the terminal
+        are changed here alone, to hand over each key at once and to show none, and are put back in one place,
+        whatever ends the list; the prompt is printed after the change, so that no key typed at it is shown
+        twice."""
+        sys.stdout.flush()
+        if watching.closed(sys.stdout):
+            raise Unread
+        prompt = f"{self.styled(self.signs.prompt, CYAN)} "
+        room = self.size()[0] - 3
+        typed = ""
+        number = sys.stdin.fileno()
+        before = termios.tcgetattr(number)
+        keys = {held.decode("latin-1"): key for at, key in ((termios.VERASE, ERASE), (termios.VKILL, KILL), (termios.VEOF, END)) if isinstance(held := before[6][at], bytes)}
+        keys |= {"\b": ERASE, "\x7f": ERASE, "\n": ENTER, "\r": ENTER}
+        decoder = codecs.getincrementaldecoder(sys.stdin.encoding or "utf-8")("replace")
+        try:
+            tty.setcbreak(number, termios.TCSADRAIN)
+            self.put(prompt)
+            self.half = True
+            while True:
+                key = pressed(number, decoder)
+                key, was = keys.get(key, key), typed
+                if key == ENTER:
+                    break
+                if key in (UP, DOWN):
+                    self.marks(key)
+                elif key == END and not typed:
+                    raise EOFError
+                elif key in (ERASE, KILL):
+                    typed = typed[:-1] if key == ERASE else ""
+                elif len(key) == 1 and key.isprintable() and cells(typed + key) <= room:
+                    typed += key
+                if typed != was:
+                    self.put(f"\r{prompt}{typed}\x1b[K")
+        finally:
+            try:
+                termios.tcsetattr(number, termios.TCSADRAIN, before)
+            except termios.error:
+                pass
+        self.put("\n")
+        self.half = False
+        self.below += 1
+        return typed.strip() or ("" if self.mark is None else str(self.mark + 1))
+
+    def marks(self, key: str) -> None:
+        """Rule 928: moves the mark of the list one row up or down, from no row to the last or to the first, and
+        leaves it where it is at either end. The row it left and the row it came to are drawn again where they
+        stand, and the cursor comes back to where it was."""
+        last = len(self.listed) - 1
+        if key == UP:
+            to = last if self.mark is None else max(0, self.mark - 1)
+        else:
+            to = 0 if self.mark is None else min(last, self.mark + 1)
+        if to == self.mark:
+            return
+        was, self.mark = self.mark, to
+        self.put("".join(f"\x1b7\r\x1b[{self.below + self.tall(self.listed[at:])}A{self.row(at)}\x1b8" for at in (was, to) if at is not None))
+
+
+def chosen() -> Plain:
+    """Rule 925: the form that setup takes: the drawn form where its standard input and its standard output are
+    both a terminal, TERM is not dumb and the terminal has `NARROW` columns or more, in the characters of UTF-8
+    where the locale is UTF-8 and in those of ASCII where it is not, with colour unless NO_COLOR is set and not
+    empty; and the plain form everywhere else."""
+    try:
+        terminal = all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout))
+    except ValueError:
+        terminal = False
+    if not terminal or os.environ.get("TERM") == "dumb" or shutil.get_terminal_size().columns < NARROW:
+        return Plain()
+    try:
+        utf8 = codecs.lookup(locale.getencoding()).name == "utf-8"
+    except LookupError:
+        utf8 = False
+    return Drawn(UTF8 if utf8 else ASCII, not os.environ.get("NO_COLOR"))
 
 
 # ==== the questions, the summary and what follows the yes
@@ -627,7 +1021,7 @@ class Setup:
         address = thing.address
         read = self.read(address, lambda: self.github.issue(address, None))
         if read.title is not None or thing.kind == "pull":
-            raise Again(f"That is a pull request, {address}{f' "{cut(read.title)}"' if read.title else ''}. {PASTE}")
+            raise Again(f"That is a pull request, {address}{f' "{self.form.cut(read.title)}"' if read.title else ''}. {PASTE}")
         if read.kind == "moved":
             raise Again(f"{address} moved to {read.moved_to} on GitHub. Paste it where it is now.")
         if read.kind == "gone":
@@ -644,7 +1038,7 @@ class Setup:
         thing.title, thing.text, thing.closed = str(found["title"]), str(found["text"]), found["state"] == issues.PROJECT_STATES[1]
         held = Counter(syncplan.repository(issue.address) for issue in listing.issues)
         thing.total, thing.board, thing.children = held.total(), dict(sorted(held.items(), key=lambda one: (-one[1], one[0]))), listing.issues
-        self.form.result(f'{address} "{cut(thing.title)}", {"closed" if thing.closed else "open"}, {counted(thing.total, "sub-issue", none=" yet")}')
+        self.form.result(f'{address} "{self.form.cut(thing.title)}", {"closed" if thing.closed else "open"}, {counted(thing.total, "sub-issue", none=" yet")}')
 
     def counted_repository(self, thing: Thing) -> None:
         """Rule 853: a repository is shown with the number of its issues, which one search gives, and with how many
@@ -679,7 +1073,7 @@ class Setup:
         kinds = Counter(item.kind if item.kind in ("pull request", "draft") else "hidden" for item in items if item.kind != "issue" or item.address is None)
         out = [counted(kinds["pull request"], "pull request"), counted(kinds["draft"], "draft"), f"{counted(kinds['hidden'], 'item')} that {login} may not see"]
         left = [words for words, kind in zip(out, ("pull request", "draft", "hidden"), strict=True) if kinds[kind]]
-        self.form.result(f'{spec} "{cut(title)}", {counted(thing.total, "issue", none=" yet")}' + (f"; {joined(left)} {'is' if kinds.total() == 1 else 'are'} left out" if left else ""))
+        self.form.result(f'{spec} "{self.form.cut(title)}", {counted(thing.total, "issue", none=" yet")}' + (f"; {joined(left)} {'is' if kinds.total() == 1 else 'are'} left out" if left else ""))
 
     def public(self) -> bool:
         """Whether the repository in which the sync creates issues is public, as it was last read."""
@@ -977,7 +1371,7 @@ class Setup:
         self.new_project = issues.title_value(thing.title)
         self.root, self.local["project"] = "project", self.next_name("project", self.new_project)
         self.local_product = name
-        self.form.result(f'a new project "{cut(self.new_project)}", about {f'a new product "{self.new_product}"' if self.new_product else name}')
+        self.form.result(f'a new project "{self.form.cut(self.new_project)}", about {f'a new product "{self.new_product}"' if self.new_product else name}')
         return None
 
     def folder(self) -> None:
@@ -1400,9 +1794,9 @@ class Setup:
         thing = self.thing
         assert thing is not None
         if thing.kind == "issue":
-            return f'the issue {thing.address} "{cut(thing.title)}"'
+            return f'the issue {thing.address} "{self.form.cut(thing.title)}"'
         if thing.kind == "project":
-            return f'the GitHub Project {thing.address} "{cut(thing.title)}"'
+            return f'the GitHub Project {thing.address} "{self.form.cut(thing.title)}"'
         return f"the repository {thing.address}, {'private' if self.seen[thing.address].private else 'public'}, {counted(thing.total, 'issue', none=' yet')}"
 
     def in_coduck(self, config: Config) -> str:
@@ -1415,7 +1809,7 @@ class Setup:
             also = [f"{repo}, by {other}" for other, repo in self.synced_with(name) if other != self.replaces]
             return f"the product {name}, {counted(len(self.rooted(config)), 'issue')}" + (f"; also synced with {joined(also)}" if also else "")
         if self.new_project is not None:
-            return f'a new project "{cut(self.new_project)}", about {f'a new product "{self.new_product}"' if self.new_product else self.local_product}'
+            return f'a new project "{self.form.cut(self.new_project)}", about {f'a new product "{self.new_product}"' if self.new_product else self.local_product}'
         return f"the project {self.local['project']}, {counted(len(self.rooted(config)), 'issue')} on its board"
 
     def which_issues(self, config: Config) -> str:
@@ -2192,11 +2586,13 @@ class Setup:
         return f"created {', and '.join(parts)}" if parts else "the first sync run created no issue: both sides were equal already"
 
     def run(self) -> int:
-        """Rules 805, 806, 918 and 919: the questions, the summary and what follows the yes. A no at the last
-        question ends setup with 0 and the line that nothing was written, and so does a question that nobody can
-        read. An interrupt and the end of the input end it with 1 and one line: before the yes that nothing was
-        written, after it what was made and the command that finishes."""
+        """Rules 805, 806, 918 and 919: what the form opens with, the questions, the summary and what follows the
+        yes. A no at the last question ends setup with 0 and the line that nothing was written, and so does a
+        question that nobody can read. An interrupt and the end of the input end it with 1 and one line, which
+        the form lets start at the start of a line: before the yes that nothing was written, after it what was
+        made and the command that finishes."""
         try:
+            self.form.opened()
             self.start()
             if not self.agreed_to():
                 self.form.said(NOTHING)
@@ -2205,7 +2601,7 @@ class Setup:
             self.form.said(NOTHING)
             return 0
         except (EOFError, KeyboardInterrupt):
-            print()
+            self.form.left()
             raise common.Refused(STOPPED) from None
         except Again as again:
             raise common.Refused(f"{again} Nothing was written.") from None
@@ -2213,7 +2609,7 @@ class Setup:
             self.make()
             return self.first_run()
         except (EOFError, KeyboardInterrupt):
-            print()
+            self.form.left()
             raise common.Refused(f"coduck gh sync setup was stopped after your yes: {self.left()}") from None
         except common.Refused as refused:
             raise common.Refused(f"{refused}; {self.left()}") from None
@@ -2239,7 +2635,12 @@ def arguments(sub: argparse.ArgumentParser) -> None:
 
 
 def command(args: argparse.Namespace) -> int:
-    """Rules 805 to 809 and 919 to 924: coduck gh sync setup."""
+    """Rules 805 to 809 and 919 to 929: coduck gh sync setup, in the form that its terminal can show, whose line
+    of progress has gone however setup ends."""
     address = " ".join(shlex.quote(word) for word in ([args.address] if args.address else []) + list(args.labels))
     given = {"address": address, "product": args.product, "title": args.title, "project": args.project, "folder": args.folder, "name": args.name, "yes": args.yes}
-    return Setup(given, args.caller).run()
+    form = chosen()
+    try:
+        return Setup(given, args.caller, form).run()
+    finally:
+        form.still()

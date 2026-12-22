@@ -2,6 +2,8 @@
 zombie, a group and a socket that the test makes itself."""
 
 import os
+import select
+import signal
 import socket
 import subprocess
 import sys
@@ -229,3 +231,42 @@ def test_a_connected_socket_is_not_a_listening_one():
         port = found.getsockname()[1]
         with socket.create_connection(("127.0.0.1", port)):
             assert system.listening(port) == [("tcp", "127.0.0.1")]
+
+
+def test_a_pseudo_terminal_has_the_size_it_was_asked_for():
+    screen, own = system.terminal(60, 20)
+    try:
+        assert (os.isatty(own), tuple(os.get_terminal_size(own))) == (True, (60, 20))
+    finally:
+        os.close(screen)
+        os.close(own)
+
+
+def test_a_locale_of_utf8_is_one_that_a_child_reads_as_utf8():
+    name = system.utf8_locale()
+    assert name in system.UTF8_LOCALES
+
+    ran = subprocess.run([sys.executable, "-c", "import locale; print(locale.getencoding())"], env={**os.environ, "LC_ALL": name}, capture_output=True, text=True, timeout=30, check=False)
+
+    assert ran.stdout.strip().lower().replace("-", "") == "utf8"
+
+
+def test_the_key_of_an_interrupt_reaches_a_child_that_took_its_terminal(children):
+    """A child that leads its session and took the pseudo terminal as its own gets the signal of an interrupt when
+    the key is typed at that terminal, as a command that a shell started does."""
+    screen, own = system.terminal(80, 24)
+    try:
+        code = system.OWN_TERMINAL + "import sys, time\nsys.stdout.write('ready')\nsys.stdout.flush()\ntime.sleep(60)\n"
+        child = subprocess.Popen([sys.executable, "-c", code], stdin=own, stdout=own, stderr=subprocess.DEVNULL, start_new_session=True)
+        children.append(child)
+        ready = b""
+        while b"ready" not in ready and select.select([screen], [], [], 30)[0]:
+            ready += os.read(screen, 1024)
+
+        os.write(screen, b"\x03")
+
+        assert b"ready" in ready
+        assert child.wait(timeout=30) == -signal.SIGINT
+    finally:
+        os.close(screen)
+        os.close(own)

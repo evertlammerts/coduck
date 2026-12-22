@@ -3073,8 +3073,12 @@ that can be pasted and what it becomes in CoDuck.
 A repository that is public gets `warning: OWNER/NAME is public: anyone can read what a sync writes there.` when it
 is read. A repository that gh cannot read, one whose issues are turned off, one in which the login may neither
 push nor triage issues, and a GitHub Project that the login may not change are not taken, in a line that ends with
-`Enter reads it again`: `setup` forgets what it read, the login and its scopes among it, and the return key reads
-the same address again.
+`Enter reads it again`: the return key reads the same address again. `setup` forgets only the answer that it could
+not use, and for a scope that the login lacks the login itself, whose answer names the scopes, so that nothing else
+is asked for a second time. The return key reads again wherever a line says so: at any question whose answer made
+`setup` read GitHub, as the repository of line 4, it gives the same answer again. Where the read was for the rows
+of a question, as the labels of a repository, the prompt comes alone: the return key reads again, and then the
+question comes; any other answer leaves the line as it was, or, before the summary, brings the question again.
 
 **Where it lands** is the list `Where does it go in CoDuck?`, or for a repository `Where do its issues go in
 CoDuck?`: for an issue and a GitHub Project `a new project, about PRODUCT` for each product, `the project NAME` for
@@ -3134,8 +3138,9 @@ that are no issue files, and under `See them first:` the links of `coduck gh syn
 For a project that is not made yet, whose board no look can read, the number is that of the sub-issues that were
 read and that the rules pass. Where the plan cannot be made just then, a line says so and names
 `coduck gh sync plan NAME`. The name is made by `setup`: for a project the words of its title, cut at the last
-whole word within 24 characters; for a product the name of the repository, then the labels of the address; with
-`-2`, `-3` and so on after it where a sync config has that name, retired or not.
+whole word within 24 characters, and where its first word alone is longer, the first 24 characters of that word;
+for a product the name of the repository, then the labels of the address; with `-2`, `-3` and so on after it where
+a sync config has that name, retired or not.
 
 To make the summary `setup` runs the checks of `new` on the sync config of the answers, with a product and a
 project that it is about to make taken as there, and makes the plan of a first sync run, which writes nothing but
@@ -3153,16 +3158,24 @@ the question again. In the questions of a line the return key keeps what the lin
 into the sync config also where it says what holds without it, and `none` takes it out.
 
 - Line 1 asks for the address again, and line 2 prints the list of where it lands again; what the other lines hold
-  stays where the sync config can still hold it.
+  stays where the sync config can still hold it. With another address the side of GitHub keeps the rules of line 3
+  that were asked for on GitHub and the repository of line 4; of its filter only the labels that the address
+  before carried go, and the labels of the new address are written in their place. From this machine, with a
+  folder of files, line 1 takes a repository and a GitHub Project alike: the files become those of a product sync
+  or of a project sync, the second with the folder `archive`.
 - Line 3 lists the rules, `leave it so` first: `only the open ones on GitHub`, `only those with a label`, `in a
-  milestone`, `assigned to someone`, `in a state`, `opened by someone on GitHub`, `in a GitHub Project` and `changed
-  since a date`. A rule asks for its values, with the values in use in CoDuck and, for a label and a milestone,
-  those of the repository, which are read then; several values are separated by commas, `all:` before them asks
-  for every one, and a value that holds a comma is typed as TOML writes a string or a list. `Where must an issue
-  carry it?` then asks for the side, `on both sides`, `on GitHub` or `in CoDuck`, which is the filter that the rule
-  is written as: `[sync.filters]`, the `filters` of the side of GitHub, or those of the local side. The state of a
-  rule on GitHub holds statuses, which are named, and no other name is taken there, so its side is asked first.
-  After a rule `setup` says how many issues in CoDuck pass it, and asks `Another rule for which issues? [y/N]`.
+  milestone`, `assigned to someone`, `in a state`, `opened by someone on GitHub`, `in a project or a GitHub
+  Project`, which for files is `in a GitHub Project`, and `changed since a date`. A rule asks for its values, with
+  the values in use in CoDuck and, for a label and a milestone, those of the repository, which are read then;
+  several values are separated by commas, `all:` before them asks for every one, and a value that holds a comma is
+  typed as TOML writes a string or a list. `Where must an issue carry it?` then asks for the side, `on both sides`,
+  `on GitHub` or `in CoDuck`, which is the filter that the rule is written as: `[sync.filters]`, the `filters` of
+  the side of GitHub, or those of the local side. Two rules ask for their side first, since the side says what
+  their values are. The state of a rule on GitHub holds statuses, which are named, and no other name is taken
+  there. The project of a rule is a GitHub Project on GitHub, as `orgs/NAME/projects/N`, and in CoDuck a project
+  that CoDuck holds, by its name, its id or its words, with the open projects shown below the question; a name
+  that is no project of CoDuck is not taken there. After a rule `setup` says how many issues in CoDuck pass it, and
+  asks `Another rule for which issues? [y/N]`.
 - Line 4 asks for the repository of a new issue on GitHub (`create_in` of the side of GitHub), which is read and
   shown; for a product in CoDuck for the product of a new issue there (`create_in` of the local side); and for
   files for the path of a new file and, with a GitHub Project, the folder `archive`.
@@ -3179,13 +3192,17 @@ into the sync config also where it says what holds without it, and `none` takes 
   that the reviewer's name stands for (`username`), and whether a text changed on both sides that merges by lines
   is written or waits (`text_merge`).
 
-Every key that a sync config of format 1 can hold is set through one of these lines.
+Every key that a sync config of format 1 can hold is set through one of these lines, but for `username` of a sync
+config for files, where it does nothing, since for files nothing stands for a login.
 
-**After the yes** `setup` runs the checks of `new` once more, through requests of their own, so that GitHub is
-asked anew, each thing once. Where they refuse the sync config then, where the repository in which the sync creates
-issues turned public since the summary, or where a file came to be at the path of the copy, nothing is written:
-one line above the summary says so with the number of its line, the summary is made anew from what both sides hold
-now, and the last question comes again. Then `setup` makes the product that it was asked for, as `coduck product
+**After the yes** `setup` first gives a product and a project that it is about to make the names that are free
+then: where another one was made in CoDuck since the summary, the sync config holds the new name, nothing is
+made, and one line above the summary says so at line 2, as `not taken: line 2: a project was made in CoDuck
+meanwhile, so the new project becomes NAME`. It then runs the checks of `new` once more, through requests of their
+own, so that GitHub is asked anew, each thing once. Where they refuse the sync config then, where the repository
+in which the sync creates issues turned public since the summary, or where a file came to be at the path of the
+copy, nothing is written: one line above the summary says so with the number of its line, the summary is made anew
+from what both sides hold now, and the last question comes again. Then `setup` makes the product that it was asked for, as `coduck product
 new` makes one, with its title alone; the project, as `coduck project new` makes one, for an issue with the title of
 that issue, its text as the brief, written by the maker of `project text`, and closed where the issue is, by the
 maker of `project set`, so that the first sync run has nothing to settle; and saves the sync config, by the write
@@ -3208,22 +3225,31 @@ answers where it lands with that product: for a repository the product itself, f
 a new project about it; `-i PROJECT` with a project that exists; `-t TITLE` with a new product of that title; `-f
 FOLDER` with a folder of files. Only one of the four is taken, and two are a usage error. After the return key at
 the first question, `-p`, `-i` and `-f` answer `What on this machine?`. `-a NAME` gives the name, and `-y` the yes
-to `Set it up?`, also for a public repository; with it no first sync run is offered. An argument that cannot be
-used is not taken, in one line, and its question is asked. What no argument answers is asked on standard input.
+to `Set it up?`, also for a public repository; with it no first sync run is offered, and where the checks refuse
+the sync config the question is asked all the same. An argument that cannot be used is not taken, in one line, and
+its question is asked. An argument for where it lands whose question does not come is not taken either, in one
+line that says why, as `not taken: -f names a folder of Markdown files, and an issue becomes a project in CoDuck:
+FOLDER is not used.`: `-f` with an issue; any of the four where a project that names the issue settles where it
+lands; `-p` and `-i` for an issue where CoDuck holds no product; and what names a thing of CoDuck where CoDuck
+cannot be read or holds nothing to start from. `setup` then goes on, and a `-y` that was given still holds. What
+no argument answers is asked on standard input.
 
 **How it ends.** A no at `Set it up?` prints `Nothing was set up, and nothing was written.` and ends with 0. An
 interrupt or the end of the input before the yes ends with 1 and `coduck gh sync setup was stopped before your
 yes, so nothing was written`; after the yes with 1 and one line that says what was made and names the command
 that finishes: `coduck gh sync run NAME` where the sync config is saved, and `coduck gh sync setup ADDRESS -i
-PROJECT`, or `-p PRODUCT`, where a project or a product was made and the sync config was not saved. A no at `Run
-it now?` ends with 0. A question that nobody can read, since the reader of standard output went before it, counts
+PROJECT`, or `-p PRODUCT` where no project was made, where a project or a product was made and the sync config was
+not saved, with the labels of the address as they were given and with `-a NAME` where the name was given. A no at
+`Run it now?` ends with 0. A question that nobody can read, since the reader of standard output went before it, counts
 as answered with no, at whichever question.
 
 Before the yes `setup` asks GitHub for nothing twice: it holds what GitHub answered each request that reads, a
 list, a search and a count among them, for its questions, for the checks of `new` and for the plan of a first sync
-run alike, until an answer was not taken because of what a read said, after which everything is read anew. A read
-that asks GitHub says so in a line of progress, as `Reading acme/work#128 as octocat ...`, and one that is answered
-from what `setup` holds says nothing. The text of the sync config is a function of its data alone: `format`, then
+run alike. Where an answer is not taken because of what a read said, `setup` forgets that one answer, which the
+return key then asks for again, and keeps every other; only a yes that the checks did not take has both sides read
+anew. A read that asks GitHub says so in a line of progress, as `Reading acme/work#128 as octocat ...`, and for the
+plan of an issue, whose sub-issues were read at its address, `Reading what the first sync run needs from GitHub
+...`; one that is answered from what `setup` holds says nothing. The text of the sync config is a function of its data alone: `format`, then
 the table of the local side and the table of the side of GitHub, each followed by its filter, then `[sync]`, the
 rows of the attribute value mappings, and the filter of both sides, every key in the order the schema names it.
 `setup` makes no repository and no GitHub Project, reads the screen names where it reads CoDuck, and before the

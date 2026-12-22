@@ -1991,9 +1991,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   request that reads, a list, a search and a count among them (`Remembered(every=True)`, `syncgithub.reads`), so
   that before the yes nothing is read twice. Where `setup` does not take an answer because of what a read said,
   it forgets that one answer and keeps every other (`Setup.read`, `Remembered.forget` with the keys of what that
-  read added, rule 922): the user may mend that on GitHub, as a right that the login lacks, and the return key
-  reads the same thing again, while the login, a repository read before and a list of issues are not sent a second
-  time. A request that GitHub refused left no answer to forget. For a scope that the login lacks it forgets the
+  read used, which `Remembered.noting` gives, rule 922): the user may mend that on GitHub, as a right that the
+  login lacks, and the return key reads the same thing again, while the login, a repository read before and a list
+  of issues are not sent a second time. What a read used is what it asked the call for, sent or answered from what
+  the call held: so an answer that setup held before the read is forgotten too, as that of a repository in which
+  the login may not write and which the checks of the summary read after a yes that they did not take. With the
+  keys that the read added alone, that answer would stay, and the return key would get it again. A request that
+  GitHub refused left no answer to forget. For a scope that the login lacks it forgets the
   login, whose answer names the scopes (`syncgithub.ACCOUNT`). An address that names a pull request or an issue
   that moved stays one whatever is mended on GitHub, and gets no such offer. Everything is forgotten only after a
   yes that the checks did not take (`Setup.forgotten`), so that the summary is made anew from what both sides hold
@@ -2391,7 +2395,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the summary comes again, while the question of a large selection before the summary is asked until it is
   answered, and the read for a state word of the files, whose question has no default, is made again whatever
   the answer. So the return key after such a line is never the yes of the last question. Setup forgets only the
-  answer that it could not use (rule 923). A project whose twin
+  answer that it could not use (rule 923), whether that read added it or setup held it before, as after a yes
+  that the checks did not take: there the summary was made with it, so its checks run anew on what the return key
+  read (`Setup.unlearned`), and a refusal that was mended on GitHub no longer stands above it. A project whose twin
   field names another thing than what was pasted is not taken when it is picked, in a line that names the sync
   config that pairs it, where one does (`syncrun.pairing`), and the commands that free it; the project is read
   again at each pick. A yes while a refusal of the checks stands reads both sides again. Setup ends only by a no,
@@ -2404,7 +2410,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   repository. At a line, when it is opened, it reads the labels or the milestones of the repository, or another
   repository. Before the yes nothing is read twice (`Remembered(every=True)`), also where the summary is made
   again and after an answer that was not taken because of what a read said: `Setup.read` forgets the answers
-  that this one read added and could not use, and no other, and a request that GitHub refused left none. A read
+  that this one read used and could not use, and no other, and a request that GitHub refused left none. A read
   that sends a request says so in one step of progress, which `Setup.reaching` prints before
   the first request of a group and not where every answer came from what setup holds; the plan of an issue,
   whose sub-issues were read at its address, has a step in words of its own (`syncsetup.READING_THE_REST`), for

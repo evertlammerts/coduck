@@ -3247,7 +3247,11 @@ Before the yes `setup` asks GitHub for nothing twice: it holds what GitHub answe
 list, a search and a count among them, for its questions, for the checks of `new` and for the plan of a first sync
 run alike. Where an answer is not taken because of what a read said, `setup` forgets that one answer, which the
 return key then asks for again, and keeps every other; only a yes that the checks did not take has both sides read
-anew. A read that asks GitHub says so in a line of progress, as `Reading acme/work#128 as octocat ...`, and for the
+anew. After such a yes `setup` holds what GitHub answered then: an address that is typed at a line again, as the
+repository of line 4 once the login may write there, is first not taken from that answer, with no request, and
+the return key reads it again; the summary that follows is then checked anew, so the refusal that was mended no
+longer stands above it. A read that asks GitHub says so in a line of progress, as `Reading acme/work#128 as
+octocat ...`, and for the
 plan of an issue, whose sub-issues were read at its address, `Reading what the first sync run needs from GitHub
 ...`; one that is answered from what `setup` holds says nothing. The text of the sync config is a function of its data alone: `format`, then
 the table of the local side and the table of the side of GitHub, each followed by its filter, then `[sync]`, the

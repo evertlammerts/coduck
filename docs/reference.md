@@ -3032,7 +3032,8 @@ version that runs, and `Ctrl-C leaves at any moment, and nothing is written befo
   question, and so is every answer after one that was not taken. A text answer is a line that the terminal itself
   reads, so paste, the backspace key and Ctrl-U work as in a shell.
 - A list names its keys in its question, `(↑ ↓ and Enter, or a number)`, and has `›` before the number of its
-  marked row. `↑` and `↓` move the mark, and the return key takes the marked row; a number or a name that you type
+  marked row. `↑` and `↓` move the mark, and the return key takes the marked row, whose number is then shown at
+  `›`, so that no `›` stays alone under the list; a number or a name that you type
   is shown at `›` and wins over the mark at the return key. With no default the mark starts on no row: the return
   key alone asks again, `↓` puts the mark on the first row and `↑` on the last. At either end of the list the mark
   stays where it is. The list is drawn once and the mark moves in place, also after an answer that was not taken.
@@ -3079,7 +3080,11 @@ that can be pasted and what it becomes in CoDuck.
   Where the answers of GitHub name the scopes of the login and `project` is none of them, it reads nothing of the
   GitHub Project and says so in the sentence of `new`, which names `gh auth refresh -s project`.
 - A pull request, an owner, a page of a repository that names no issues and any other text are not taken, each in
-  one line that says what it is.
+  one line that says what it is. An owner is named by its page or by its name with a slash after it, as `acme/`,
+  and gets `That is acme, a user or an organization.` A word alone, as `hello`, names no account: what is none of
+  the things that can be pasted gets `That is no address on GitHub that setup knows.` with the forms that can, an
+  issue as `OWNER/NAME#N`, a repository as `OWNER/NAME`, a GitHub Project as `orgs/NAME/projects/N`, or the
+  address of the page of one.
 
 A repository that is public gets `warning: OWNER/NAME is public: anyone can read what a sync writes there.` when it
 is read. A repository that gh cannot read, one whose issues are turned off, one in which the login may neither
@@ -3133,10 +3138,15 @@ of the pattern would not match the pattern. And above 1000 issues of a repositor
 2. `In CoDuck`, or `In files`, where it lands, for a product that is synced already with `also synced with
    OWNER/NAME, by NAME`;
 3. `Which issues`, each side with its number: of GitHub the issues that the plan of a first sync run selects, of
-   a repository with `closed ones too`; of CoDuck the issues in todo or further, with how many in inbox or
+   a repository with `closed ones too`, or, with the rule of the open ones, with `only the open ones` and in
+   brackets the statuses that the rule is saved as, as `only the open ones (Draft, Backlog, Todo, In progress or
+   In review)`; of CoDuck the issues in todo or further, with how many in inbox or
    proposed stay behind, or, where some of them have an issue on GitHub already, those that are nowhere on GitHub
    yet; the side that was named first stands first;
-4. `New issues`, where a new issue is created on each side;
+4. `New issues`, where a new issue is created on each side; where the filter on GitHub names labels, as those
+   of the address, with `with the labels it has in CoDuck; NAME is not added`, since a new issue on GitHub
+   carries the labels of its issue in CoDuck and no other, or with `without the label NAME` where the labels are
+   not kept equal;
 5. `Kept equal`, the values, the relations between issues, the values that are left out, for a project with an
    issue the title, the text and open or closed of the two, each other name of a value on GitHub, and each status
    on GitHub that no state stands for;
@@ -3144,8 +3154,17 @@ of the pattern would not match the pattern. And above 1000 issues of a repositor
 7. `Other`, how often GitHub is asked, the login that the reviewer's name stands for, and a text that waits.
 
 Below the lines it says what the first sync run would create on each side, the side that gets issues first, as
-`The first sync run would create 12 issues in CoDuck and none on GitHub.`, what it would leave to settle, the files
-that are no issue files, and under `See them first:` the links of `coduck gh sync plan`, the page on GitHub first.
+`The first sync run would create 12 issues in CoDuck and none on GitHub.`, where issues are on both sides already
+and the sync config syncs the comments `It would also bring the comments of the issues that are on both sides.`,
+what it would leave to settle, the files that are no issue files, and under `See them first:` the links of
+`coduck gh sync plan`, the page on GitHub first. For a repository that page is a search of its issues, and
+`setup` has it follow the rules of line 3 where GitHub's search can say them: beside the labels, one author and
+one milestone, which the link of a plan holds, `is:open` for the rule of the open ones and `assignee:LOGIN` for an
+assignee, one or every one of several, an assignee of both sides by the login that the name stands for. Where a
+rule cannot be said there, a line below the address says so, as `(it also shows issues left out by the rule for
+a state)`: a state that is not the open ones, a GitHub Project, a date, one of several milestones, assignees or
+authors, and on the page of an issue or of a GitHub Project every rule. With both addresses that line starts
+with `(the first also shows`, as the line below the address of CoDuck's page starts with `(the second also shows`.
 For a project that is not made yet, whose board no look can read, the number is that of the sub-issues that were
 read and that the rules pass. Where the plan cannot be made just then, a line says so and names
 `coduck gh sync plan NAME`. The name is made by `setup`: for a project the words of its title, cut at the last
@@ -3156,6 +3175,8 @@ a sync config has that name, retired or not.
 To make the summary `setup` runs the checks of `new` on the sync config of the answers, with a product and a
 project that it is about to make taken as there, and makes the plan of a first sync run, which writes nothing but
 what GitHub answered about the assignees and the milestones it can take, kept in the database of the GitHub sync.
+That plan is made without the comments, so `setup` reads no comments before the yes and its summary names no
+message and no comment: the first sync run reads them.
 A sync config that the checks refuse ends nothing: the refusal stands above the summary as `not taken: line N:
 WORDS`, N being the line that holds what was refused, and the summary says nothing of a first sync run. A yes
 while a refusal stands writes nothing: both sides are read again and the summary is made anew.
@@ -3176,7 +3197,9 @@ into the sync config also where it says what holds without it, and `none` takes 
   or of a project sync, the second with the folder `archive`.
 - Line 3 lists the rules, `leave it so` first: `only the open ones on GitHub`, `only those with a label`, `in a
   milestone`, `assigned to someone`, `in a state`, `opened by someone on GitHub`, `in a project or a GitHub
-  Project`, which for files is `in a GitHub Project`, and `changed since a date`. A rule asks for its values, with
+  Project`, which for files is `in a GitHub Project`, and `changed since a date`. The open ones are saved as the
+  `state` of the filter on GitHub, with the statuses of the repository whose issues are open, or `open` in a
+  repository without statuses; a status that its owner makes later is none of them. A rule asks for its values, with
   the values in use in CoDuck and, for a label and a milestone, those of the repository, which are read then;
   several values are separated by commas, `all:` before them asks for every one, and a value that holds a comma is
   typed as TOML writes a string or a list. `Where must an issue carry it?` then asks for the side, `on both sides`,
@@ -3194,7 +3217,9 @@ into the sync config also where it says what holds without it, and `none` takes 
   which relations between issues are kept equal as well (`relations`), `children` and `blocked-by`, and for each
   status that no state stands for which state means the same, with none as the default: a state that is chosen gets
   a row by which the status arrives as that state and nothing else changes, but for `paused`, which is written as
-  that status from then on, and `setup` says what the row changed. It then asks whether a label, an assignee, a
+  that status from then on, and `setup` says what the row changed. Its first question names the values that line
+  5 names, and their number, as `Enter keeps all seven: title, text, state, labels, assignees, milestone,
+  comments.`, for a product and a project alike, and six for files, which have no comments. It then asks whether a label, an assignee, a
   milestone or a state has another name on GitHub, and for each the kind of value, its name in CoDuck and its name
   on GitHub (`value_mappings`); `none` there takes every such name out.
 - Line 6 asks for the name, and for the path of a copy of the sync config, which is refused where a file is there or
@@ -3228,15 +3253,17 @@ nothing. The run is the sync run of `coduck gh sync run NAME -y`, with the agree
 as that command records it, so that `coduck gh sync watch NAME` creates issues after it. Where the run ended with
 0, `setup` prints one line, as `ok: created 12 issues in CoDuck, on the board of NAME`; where it ended otherwise,
 `setup` prints its report as `coduck gh sync run` prints it and ends with its exit status. The last lines, under
-`From here:`, name `coduck gh sync watch NAME` and `coduck gh sync run NAME`, the one that is needed first on top;
-for files the second alone.
+`From here:`, name `coduck gh sync watch NAME` and `coduck gh sync run NAME`, the one that is needed first on top,
+each with what it does beside it; for files the second alone. Where such a line would pass 80 columns, as with a
+long name, the words of every command stand on the line below it, indented.
 
 **The arguments.** ADDRESS, with the words `label:NAME` after it, answers the first question. `-p PRODUCT`
 answers where it lands with that product: for a repository the product itself, for an issue and a GitHub Project
 a new project about it; `-i PROJECT` with a project that exists; `-t TITLE` with a new product of that title; `-f
 FOLDER` with a folder of files. Only one of the four is taken, and two are a usage error. After the return key at
 the first question, `-p`, `-i` and `-f` answer `What on this machine?`. `-a NAME` gives the name, and `-y` the yes
-to `Set it up?`, also for a public repository; with it no first sync run is offered, and where the checks refuse
+to `Set it up?`, also for a public repository; with it no first sync run is offered, the summary has no lines
+below it that say how to answer, since no question follows, and where the checks refuse
 the sync config the question is asked all the same. An argument that cannot be used is not taken, in one line, and
 its question is asked. An argument for where it lands whose question does not come is not taken either, in one
 line that says why, as `not taken: -f names a folder of Markdown files, and an issue becomes a project in CoDuck:
@@ -3246,8 +3273,9 @@ cannot be read or holds nothing to start from. `setup` then goes on, and a `-y` 
 no argument answers is asked on standard input.
 
 **How it ends.** A no at `Set it up?` prints `Nothing was set up, and nothing was written.` and ends with 0. An
-interrupt or the end of the input before the yes ends with 1 and `coduck gh sync setup was stopped before your
-yes, so nothing was written`; after the yes with 1 and one line that says what was made and names the command
+interrupt or the end of the input before the yes ends with 1 and `coduck: gh sync setup was stopped before your
+yes, so nothing was written`, on a line of its own below the prompt; after the yes with 1 and one line that says
+what was made and names the command
 that finishes: `coduck gh sync run NAME` where the sync config is saved, and `coduck gh sync setup ADDRESS -i
 PROJECT`, or `-p PRODUCT` where no project was made, where a project or a product was made and the sync config was
 not saved, with the labels of the address as they were given and with `-a NAME` where the name was given. A no at
@@ -3256,7 +3284,8 @@ as answered with no, at whichever question.
 
 Before the yes `setup` asks GitHub for nothing twice: it holds what GitHub answered each request that reads, a
 list, a search and a count among them, for its questions, for the checks of `new` and for the plan of a first sync
-run alike. Where an answer is not taken because of what a read said, `setup` forgets that one answer, which the
+run alike. It asks for no comments, also not for those of a product that another sync config pairs already.
+Where an answer is not taken because of what a read said, `setup` forgets that one answer, which the
 return key then asks for again, and keeps every other; only a yes that the checks did not take has both sides read
 anew. After such a yes `setup` holds what GitHub answered then: an address that is typed at a line again, as the
 repository of line 4 once the login may write there, is first not taken from that answer, with no request, and

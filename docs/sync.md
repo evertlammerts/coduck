@@ -1930,7 +1930,8 @@ where it lands in CoDuck, and read one summary. Nothing is written before your y
 - A GitHub Project, as `orgs/acme/projects/7` or the address of its page, becomes a project in CoDuck too.
 
 Anything else, as a pull request or the page of an organization, gets one line that says what it is, and the prompt
-again. The return key at the first question starts from this machine instead: `setup` lists the products, the open
+again; a word that is no address, as `hello`, gets the forms that can be pasted. The return key at the first
+question starts from this machine instead: `setup` lists the products, the open
 projects and a folder of Markdown files, and then asks where on GitHub it goes, as an address.
 
 **Where it lands** is one list, which is always shown. For an issue and a GitHub Project it holds a new project
@@ -1951,14 +1952,23 @@ your yes, as `coduck product new` makes one; a new project takes the title of it
 1. On GitHub: what you pasted.
 2. In CoDuck: where it lands, with the other sync config of a product that has one.
 3. Which issues: of GitHub and of CoDuck, each with its number. Of CoDuck these are the issues in `todo` or further,
-   with how many in `inbox` or `proposed` stay behind. Closed issues of a repository come along.
-4. New issues: where an issue that starts on one side is created on the other.
+   with how many in `inbox` or `proposed` stay behind. Closed issues of a repository come along, unless a rule says
+   `only the open ones`, which the line then says, with the statuses that the rule is saved as in brackets.
+4. New issues: where an issue that starts on one side is created on the other. For a repository that you gave with
+   a label it says that a new issue on GitHub carries the labels it has in CoDuck, and that the label of the
+   address is not added to it.
 5. Kept equal: the values that the sync keeps equal on both sides, the relations between issues, and the names
    that differ on GitHub. A status that the owner of the repository made and that no state stands for is named here.
 6. Name: the name of the sync config, which `setup` makes: for a project the words of its title, cut at the last
    whole word within 24 characters, for a product the name of the repository and then the label of the address,
    with a number after it where the name is taken.
 7. Other: how often GitHub is asked, which login your name in CoDuck stands for, and a text that waits.
+
+Under `See them first:` stand the addresses of the issues that the first sync run would create from. The one on
+GitHub follows the rules of line 3 where GitHub's search can say them: a label, the open ones, a milestone, an
+assignee and an author. Where a rule cannot be said there, as a state or a date, a line below the address says
+that it also shows issues left out by that rule, as the line below the address of CoDuck's page says how many
+issues it shows that the run would not create.
 
 At `Set it up?` the return key takes the capital, which is a no where the repository in which the sync creates
 issues is public: a line above the question says so. A number opens the questions of that line, and several numbers,
@@ -2004,7 +2014,8 @@ that you asked for, saves the sync config, writes the copy that you asked for, a
 `Run it now?` has the capital Y where the run creates nothing on GitHub and the capital N where it does, so that
 the return key never creates an issue there. The run is the one of `coduck gh sync run NAME -y`. Where it left
 nothing to settle, one line says what it created; where it left open items or failed, `setup` prints its report
-and ends with its exit status. The last lines name the commands that come next.
+and ends with its exit status. The last lines name the commands that come next, each with what it does beside
+it, or on the line below it where the name of the sync config is long.
 
 **Nothing in the way ends it.** An answer that `setup` cannot use gets one line that says what it is and what to
 do, and the prompt again, without the question. After a read that GitHub refused, as for a login that lacks a scope
@@ -2013,7 +2024,8 @@ address, the same repository of line 4, or the labels that a rule of line 3 show
 that read, the prompt comes alone, and any other answer than the return key leaves the line as it was. `setup`
 forgets only the answer that it could not use, so nothing else is read a second time. It ends only by a no, which ends
 it with 0 and nothing written; by an interrupt or the end of its input, which end it with 1 and one line that says
-that nothing was written, or, after the yes, what was made and the command that finishes; and by its last line. A
+that nothing was written, `coduck: gh sync setup was stopped before your yes, so nothing was written`, or, after
+the yes, what was made and the command that finishes; and by its last line. A
 question that nobody can read, since the reader of what `setup` prints went before it, counts as answered with no.
 
 **Arguments** answer the questions beforehand, each its own: `coduck gh sync setup [-p PRODUCT | -t TITLE |
@@ -2021,7 +2033,8 @@ question that nobody can read, since the reader of what `setup` prints went befo
 after a repository; `-p` is the product,
 for an issue the one that a new project is about; `-t` the title of a new product; `-i` a project that exists; `-f`
 a folder of files; `-a` the name; and `-y` the yes, also for a public repository, after which no first sync run is
-offered. What is left is asked, and an argument that cannot be used gets its line and its question. One whose
+offered and the summary ends without the two lines that say how to answer its question. What is left is asked,
+and an argument that cannot be used gets its line and its question. One whose
 question does not come, as `-f` with an issue, or `-p` where a project that names the issue already settles where
 it lands, gets a line that says why it is not used, and `setup` goes on. Input that is
 no terminal is read line by line, and each answer is printed after its prompt; at its end `setup` ends with 1. So
@@ -2032,7 +2045,10 @@ Before the yes `setup` reads nothing from GitHub twice. At the address it reads 
 with its repository, its issue statuses and its sub-issues; a repository with its issue statuses and the number of
 its issues, which one search gives, and one more search for those that carry a label; a GitHub Project with its
 items. For the summary it reads the issues that would be synced, a request for each hundred, with the rules that
-GitHub's list can carry, and again only after a change of line 1 or of line 3. The labels and the milestones of a
+GitHub's list can carry, and again only after a change of line 1 or of line 3. It reads no comments: the first
+sync run reads those of the issues that are on both sides, and where some are already, as in a product that
+another sync config pairs, the summary says `It would also bring the comments of the issues that are on both
+sides.` The labels and the milestones of a
 repository are read when the rule that names them is opened. Each read that asks GitHub says so in a line. After
 the yes the checks ask GitHub anew, each thing once; where they refuse, both sides are read anew for the summary
 that follows.
@@ -2042,7 +2058,8 @@ not `dumb` and the terminal has 40 columns or more, `setup` opens with a banner 
 before a question, `›` where you type, `✓` before what was read or done, `!` before a warning and `✗` before an
 answer that was not taken. A short answer, as a yes, a title or the number of a line, is typed on the line of its
 question, and an address or a row at `›` below it. In a list `↑` and `↓` move the mark and the return key takes the
-marked row; a number or a name and the return key take that row. While GitHub is read one line turns, and the line
+marked row, whose number then stands at `›`; a number or a name and the return key take that row. While GitHub is
+read one line turns, and the line
 of what was read then stands in its place. The summary stands between rules. Colour and weight go with a marker or
 a word and say nothing alone, and `NO_COLOR`, set and not empty, takes them away. Where the locale is not UTF-8,
 `>`, `+` and `x` stand for `›`, `✓` and `✗`, and the rules are of `+`, `=` and `|`. Ctrl-C leaves at any question.

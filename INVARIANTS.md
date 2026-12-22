@@ -2246,7 +2246,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   database of the GitHub sync: no file, no product, no project, no sync config, and no request that writes to
   GitHub. For its summary it runs `syncrun.registration`, the checks of `new` and no others, on the text it built,
   and makes the plan of a first sync run (`syncrun.first_plan`), which writes nothing as `plan_of` writes nothing
-  and keeps in the database what `plan_of` keeps there. A product and a project that the user asked for are not
+  and keeps in the database what `plan_of` keeps there; it makes that plan of the sync config without its
+  comments, so that the look reads none (rule 931). A product and a project that the user asked for are not
   there when those checks run, so `registration` is given their names (`making`), and the checks that they are
   there take them as there (`syncrun.state_repository`); no look can read the board of a project that is not
   there, so for one the plan is counted from the sub-issues that were read at the address and that the rules pass
@@ -2311,17 +2312,24 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   mark; a text is broken between words so that no line of it is wider than `syncsetup.WIDTH`, a title is cut after
   `syncsetup.CUT` characters and an address never; and an answer that came from an input that is no terminal is printed after its prompt. A no at `Set it
   up?` ends setup with 0 and the line that nothing was written. An interrupt or the end of the input ends it with
-  1 and one line: before the yes that nothing was written, after it what was made and the command that finishes
+  1 and one line, which names the command once, as `gh sync setup` behind the `coduck:` that every refusal starts
+  with: before the yes that nothing was written (`syncsetup.STOPPED`), a line of 73 columns, after it what was
+  made and the command that finishes
   (`Setup.left`), `coduck gh sync run NAME` once the sync config is saved, and else setup again with what the user
   gave and what was made: the address with its labels as `named` reads them back (`Thing.typed`, one word with
   commas where an issue carries any one of them), the project that was made, or the product where no project was,
   and `-a NAME` where the user gave the name. What was made is kept by its names (`Setup.made_as`), never read
-  back from the words of a line. After the yes setup offers the first sync run, whose capital is a yes where the plan
+  back from the words of a line. That one line starts on a line of its own: where setup is stopped at a prompt,
+  the form ends the line of the prompt and hands it over at once (`Plain.left`), so that the line on standard
+  error stands below it also where standard output and standard error are one pipe.
+  After the yes setup offers the first sync run, whose capital is a yes where the plan
   creates nothing on GitHub and a no where it does or is not known, so that the return key never creates an issue
   there; with `-y` it is not offered. That run is `syncrun.run` as `coduck gh sync run NAME -y` makes it, with the
   agreement recorded as that command records it. Where it ended with 0, setup says in one line what it created;
   where it failed or left open items, setup prints its report as `coduck gh sync run` prints it and ends with its
-  exit status. A no at that offer ends with 0.
+  exit status. A no at that offer ends with 0. The last lines name the commands that come next, each with what
+  it does beside it (`Setup.from_here`); where such a line would pass `syncsetup.WIDE` columns, 80, as with a long
+  name of the sync config, the words of every command stand on the line below it, indented.
 - The two forms of setup, and which one it takes (rule 933). `syncsetup.chosen` gives the form and `command` hands
   it to `Setup`: the drawn form, `syncsetup.Drawn`, where standard input and standard output are both a terminal,
   `TERM` is not `dumb` and the terminal has `syncsetup.NARROW` columns, 40, or more; the plain form,
@@ -2371,7 +2379,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - The keys of a list, the settings of the terminal and how the drawn form is left (rule 936). A text answer is a
   line that the terminal itself reads, in the settings it has, so that paste and its own editing work as in a
   shell. The answer of a list alone is read key by key (`Drawn.keyed`, `syncsetup.pressed`): `↑` and `↓` move the
-  mark and the return key takes the marked row; a number or a name that is typed is shown where the user types, is
+  mark and the return key takes the marked row, whose number is then shown where the user types, as a number
+  that was typed is, so that no prompt stays alone under a list whose row was taken; a number or a name that is
+  typed is shown where the user types, is
   mended with the keys of the terminal that erase a character and the line, and wins over the mark at the return
   key. With no default the mark starts on no row: the return key alone then asks again, the down key puts the mark
   on the first row and the up key on the last; at either end of the list the mark stays where it is. The list is
@@ -2401,11 +2411,21 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   product sync, and a GitHub Project a project sync, so nothing asks which. Labels that each stand in a word of
   their own are all asked for, as GitHub reads a search, and several in one word with commas any one; of a search
   the labels are taken and the other words are named and left out. The labels are written as the filter on
-  GitHub. A pull request and an owner are read as what they are, which setup then says, and any other text is not
-  taken in a line that says what it is. The host is that of `links.default_forge`.
+  GitHub. A pull request and an owner are read as what they are, which setup then says; an owner is named by its
+  page or by its name with a slash after it, as `NAME/`. Any other text is not taken in a line that says what it
+  is: a word alone, as `hello`, names no account, and what is none of the things that can be pasted gets one
+  line with the forms that can (`syncsetup.NO_ADDRESS`). The host is that of `links.default_forge`.
 - The summary of setup (rule 929). It has seven numbered lines in the order of the user's concern, `Setup.lines`:
   on GitHub, in CoDuck, which issues, new issues, kept equal, the name, and the other settings; below them what the
-  first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). The numbers
+  first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). The address
+  on GitHub among those links follows the rules of line 3 where GitHub's search can say them (`Setup.page`): for a
+  repository the link of the plan is a search that holds the labels, one author and one milestone, and setup adds
+  `is:open` for the rule of the open ones and `assignee:LOGIN` for an assignee, one or every one of several, an
+  assignee of both sides by the login that the name stands for (`Setup.login_of`). What the address cannot say, a
+  state that is not the open ones, a GitHub Project, a date, one of several milestones, assignees or authors, and
+  on the page of an issue or of a GitHub Project every rule, is named in a line below it, which says that the
+  address also shows issues left out by those rules, as the line below the address of CoDuck's page says how many
+  issues it shows that the run would not create. The numbers
   of GitHub are those of the plan, and those of CoDuck are counted on the local issues as a sync run reads them
   (`Setup.rooted`, `syncplan.selected_locally`). The name is no question (`Setup.default_name`): for a project the
   words of its title, cut at the last whole word within 24 characters, and where the first word alone is longer
@@ -2417,7 +2437,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   with a star at each line whose text changed; `file` prints the sync config. A rule of line 3 is one narrowing,
   written as one of the three filters by the side it is asked for; its row names what it can be asked for, so the
   rule of a project reads `in a project or a GitHub Project` for issues in CoDuck and `in a GitHub Project` for
-  files (`Setup.rules_offered`). After a change of line 1 or of line 2 the other
+  files (`Setup.rules_offered`). The rule of the open ones on GitHub is saved as the state of the filter on GitHub,
+  with the statuses of the repository whose issues are open, or the word `open` in a repository without statuses
+  (`Setup.open_statuses`); line 3 and the question of line 3 say `only the open ones` of a state that names exactly
+  those, with the statuses in brackets after it, behind the other rules on GitHub (`Setup.there_words`). The first
+  question of line 5 names the values that line 5 names, and their number, for a product and a project alike:
+  `projects`, the board of a project, is none of them. After a change of line 1 or of line 2 the other
   lines keep what the sync config can still hold (`Setup.fitted`). With another address the side of GitHub keeps
   what the user gave it at a line (`Setup.settled`): the rules of line 3 that were asked for on GitHub and the
   repository of line 4 (`Setup.repo_typed`); only the labels that the address before carried go, where the filter
@@ -2428,7 +2453,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the row of the product, in the line of the pick and in line 2, with a warning that a new issue goes to whichever
   of the two runs first; a sync config of the same issue or GitHub Project is replaced. Until a sync config can
   say where the sync may create issues and what a new issue gets, line 4 reads created on both sides, and says of
-  the labels of the GitHub filter that a new issue on GitHub gets none of them.
+  the labels of the GitHub filter, as those of the address, what is true of a new issue on GitHub
+  (`Setup.new_issues`): it carries the labels that its issue has in CoDuck, or its file, and those of the filter
+  are not added to it; where the labels are not kept equal, it comes without them.
 - Nothing in the way ends setup (rule 930). An answer that it cannot use, one that a check of a sync config
   refuses, an argument that it cannot use and a row that cannot be picked each get one line that starts with `not
   taken:`, in the words of the question and without the key of the file (`syncsetup.in_words`), and the prompt
@@ -2453,7 +2480,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   issue statuses, the number of its issues and, with labels, the number of those that carry them; a GitHub Project
   with its items. For the summary the plan reads the issues that are selected, with the rules that the list of
   GitHub can carry, and what else a look needs that nothing asked for yet, as the issue statuses of another
-  repository. At a line, when it is opened, it reads the labels or the milestones of the repository, or another
+  repository. It reads no comments, which would be a request for each issue that is on both sides, as for a
+  product that another sync config pairs already: the plan is made of the sync config without its comments
+  (`Setup.summarized`), so it holds no step of them, and where issues are on both sides and the sync config
+  syncs the comments, one line of the second part of the summary says that the first sync run also brings the
+  comments of those issues (`syncsetup.ALSO_COMMENTS`).
+  At a line, when it is opened, it reads the labels or the milestones of the repository, or another
   repository. Before the yes nothing is read twice (`Remembered(every=True)`), also where the summary is made
   again and after an answer that was not taken because of what a read said: `Setup.read` forgets the answers
   that this one read used and could not use, and no other, and a request that GitHub refused left none. A read
@@ -2465,7 +2497,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - The arguments of setup (rule 932). Each answers the question it is for, once, when that question comes
   (`Setup.given`): ADDRESS with its `label:NAME` words the first question; `-p`, `-t`, `-i` and `-f`, of which the
   parser takes one, where it lands or what on this machine; `-a` the name; `-y` the last question, a public
-  repository included, after which no first sync run is offered. An argument that cannot be used is not taken, in
+  repository included, after which no first sync run is offered; the summary then has no lines below it that
+  say how to answer the question, since none follows. An argument that cannot be used is not taken, in
   one line, and its question is asked. No argument is dropped without a word: one for where it lands whose
   question does not come is not taken either, in one line that says why (`Setup.unused`, `syncsetup.ARGUMENTS`),
   at each place where the list is not asked: a folder for an issue, any of the four where a project settles

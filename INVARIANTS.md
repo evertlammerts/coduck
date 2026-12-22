@@ -3492,11 +3492,49 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   address of a thread shows short by the review's short form (`CoDuck.idOf`). What the page keeps of a review in the
   browser is keyed by its opening version, `opening`, the action id of its first commit or, opened before 1.5.0,
   that commit's id, never by its name.
-- In a row of one line, `.ck-line` on Issues and Home and `.r-top` on the Reviews list, the title's column is as
-  wide as the title (`max-content`) and the chip of the name after it (`num`) takes the rest (`1fr`), down to the
-  least width of `ui.css`, so the chip is cut before the title is: the grid gives its room to columns of content
-  first and to a flexible one last, which no weights of flex do exactly. A new row of one line keeps the two columns
-  so, and `tests/test_page_home_more.py` holds them on a long branch.
+- A row of a list keeps its title: the title is one line, cut with an ellipsis, and in a list of 480 px or wider it is
+  never narrower than 200 px, or than its own text where that is shorter, and nothing of a row stands past the right
+  edge of its list. A row of one line, `.ck-line` on Issues and Home, holds its tools and its state and then
+  `.ck-line-main`, which wraps: `.ck-line-tl`, the title and the chip of its name (`num`) in two columns, the title's
+  as wide as the title (`max-content`) and the chip's taking the rest (`1fr`), down to the least width of `ui.css`, so
+  that the chip is cut before the title is, as in `.r-top` on the Reviews list: the grid gives its room to columns of
+  content first and to a flexible one last, which no weights of flex do exactly; and `.ck-line-rest`, which holds the
+  parts (`.ck-line-where`), then the marks, then the time. `.ck-line-tl` has a flex basis of 240 px, the least title
+  and room for a short id, so the rest stands beside the title while it fits beside that basis, whole, and under the
+  title otherwise: no part is cut to keep a row on one line, and the rest is one item that does not wrap, so a row is
+  never three lines high. A mark and the time never give way: the marks, what is new for you in a review among them,
+  stand after the box of the parts and not in it, since that box clips what a short line cannot hold. On a line that
+  is too short the parts give way in their order, by flex shrink weights a million apart, since nearer weights cut two
+  at once: the chip of the project first, down to twelve letters and its ellipsis, then that of the product, down to
+  eight, then the labels, which such a row cuts at sixteen letters wherever it stands (`cut` of `chip.label`, whose
+  tooltip starts with the label) and on a short line shorter, while the count of the others stays; what still does not
+  fit is clipped at the end of the box of the parts. The card of a list, `.ck-lcard`, is a size container (`container:
+  rows / inline-size`), and what a row says follows the width of that card, never of the window, in one step: under
+  860 px of the card, which a query writes as 858 px, the width inside the card's two borders, a row of one line says
+  its labels as their number (`label-count`), its marks as an icon and a number, and its product beside a project as its
+  icon, and leaves out the words "no product" of a product that no file holds, which no short line can cut and which the
+  page of the thing says; a box of the parts in which nothing shows then, as one that holds those words alone or with
+  the words that nothing is new in a review, leaves the row too, so that no gap stands before the marks and the time,
+  and a new part that a narrow row leaves out is named in that rule; on a line that is too short it cuts the words of a
+  chip alone, of the project and of a product that stands alone, down to one letter and the ellipsis and whether the
+  builder marked the chip `cut` or not: a line of 480 px with two marks and the widest words of a time, as "23 minutes
+  ago", has room for no more, the icon of a product and the number of the labels have no shorter form, and what a line
+  cannot hold even so is clipped at the end of the box of the parts; a row of the Reviews list puts what is new and
+  when on a line of its own under the title
+  and keeps every line under it one line, its counts first and its end fading; both cut the words beside a review's
+  state of how the code here stands to 12 letters; a row of the list of projects is two lines, the title with the time
+  and then its product and labels, the bar and the blocked count, and the row of a file CoDuck cannot read is its
+  title's line and its problem; and a row of a board In order gives its title the whole first line: Accept stands
+  under it, at the end of the line of the marks, and a level sets a row in by 10 px, no row more than 20 px, in the
+  place of the 24 px a level of a wide board. The line under the title of a row of a board and of a row of the inbox
+  and the line of a project's product and labels are one line that fades at its end at every width. On the first two
+  what waits on the reader stands first at every width, then the other marks, and what only describes after them,
+  since a label can be as long as the line; in the inbox the author stands before the marks, cut at sixteen letters.
+  The path of a file CoDuck cannot read gives way before its title does. The two lists of a project's card on Home
+  stand in no such card: they keep their words at every width, and cut the words of how the code here stands at every
+  width. What leaves a row stays in the `title` of what stands there or on the page of the thing. A new row and a new
+  part keep this; `tests/oracle/test_page_row_widths.py` holds every list at 1400, 1100, 900, 700 and 480 px, and
+  `tests/test_page_home_more.py` the two columns on a long branch.
 - `.ck-tl` is the line a title shares with the short form of a name after it (`num`): a short id stands beside the
   title and is never cut (`flex: none`). The short form of a review named by its branch, which `num` marks
   `by-branch`, can be as long as a title. In the two rows that show a review's title on such a line, the Reviews of an

@@ -236,13 +236,14 @@ const offeredOf = (r) => {
 
 // A review's row, rule 180: its star, its state, title and id; its product, author, the first two of its projects and
 // how many more, the branch into its base, what waits on it and its labels; the issues that name it, or that nothing
-// does; a clone that is missing; its newest note.
+// does; a clone that is missing; its newest note. The title and the branch say themselves whole in their tooltips,
+// since a narrow list cuts both.
 function listRowHtml(r) {
   const meta = [chip.product(r.product), `<span class="r-by" data-cd="author" title="Opened by ${esc(r.author)}"><span class="r-bot" title="Agent">${I.bot}</span>${esc(r.author)}</span>`];
   const projects = r.projects;
   for (const p of projects.slice(0, 2)) meta.push(chip.project({ name: p, title: titleOf(p) }));
   if (projects.length > 2) meta.push(`<span class="ck-more" data-cd="project-more" title="${esc(projects.slice(2).map(titleOf).join(", "))}">+${projects.length - 2}</span>`);
-  meta.push(`<code class="ref" data-cd="branch">${esc(r.branch)}</code><span>into</span>${baseRef(r.baseRef || r.base)}`);
+  meta.push(`<code class="ref" data-cd="branch" title="${esc(r.branch)}">${esc(r.branch)}</code><span>into</span>${baseRef(r.baseRef || r.base)}`);
   if (r.openThreads) meta.push(`<span class="chip chip-th">${I.comment}${plural(r.openThreads, "open thread")}</span>`);
   if (r.drafts) meta.push(`<span class="chip chip-draft" title="Drafts you have not posted">${plural(r.drafts, "draft")}</span>`);
   const left = r.state === "open" ? "Your edits, waiting for the agent to take them in" : "Your edits that were pending when the review finished, never taken in";
@@ -251,7 +252,7 @@ function listRowHtml(r) {
   if (r.labels.length) meta.push(`<span class="ck-labels">${r.labels.map((l) => chip.label(l, { offered: offeredOf(r), href: labelHref(l), filter: true })).join("")}</span>`);
   const mark = r.state === "open" ? `<span class="wait" data-cd="new-mark" hidden>${I.clock}<span class="wait-t"></span></span>` : "";
   const href = reviewUrl(r.name);
-  return `<div class="cd-row" data-cd="row" data-name="${esc(r.name)}" data-review="${esc(r.name)}" data-keep="review:${esc(r.name)}" data-href="${href}"${r.name === cursor ? ' aria-current="true"' : ""}>${star("review", r.name, { on: starred.names.has(r.name), problem: starred.problem })}<div class="r-top">${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}<a class="r-t" href="${href}">${esc(r.title)}</a>${num(r.name)}</div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${partHtml(r)}${cloneHtml(r)}${rowNoteHtml(r)}</div>`;
+  return `<div class="cd-row" data-cd="row" data-name="${esc(r.name)}" data-review="${esc(r.name)}" data-keep="review:${esc(r.name)}" data-href="${href}"${r.name === cursor ? ' aria-current="true"' : ""}>${star("review", r.name, { on: starred.names.has(r.name), problem: starred.problem })}<div class="r-top">${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}<a class="r-t" href="${href}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}</div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${partHtml(r)}${cloneHtml(r)}${rowNoteHtml(r)}</div>`;
 }
 
 function partHtml(r) {

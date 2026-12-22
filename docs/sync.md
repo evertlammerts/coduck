@@ -1696,8 +1696,9 @@ sub-issues of an issue that was deleted was not seen: where it refuses such a li
 `projects` of the issue, which `coduck gh sync status` lists. For one that moved: `coduck project set PROJECT twin
 ADDRESS`, with the address it has now.
 
-A whole sync run that creates a parent issue was made against the stand-in for GitHub alone, so try it first on a
-project and a repository you can afford to mend by hand.
+A sync run that creates a parent issue under an issue of the same repository, with its board, was made against
+GitHub. A link under an issue of another repository or of another owner, and a parent issue in a public repository,
+were not tried there, so try those first on a project and a repository you can afford to mend by hand.
 
 ## The children of an issue
 

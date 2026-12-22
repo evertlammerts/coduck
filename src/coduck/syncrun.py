@@ -830,8 +830,9 @@ def out_of_merge(db: syncdb.Db, store_key: str, config: Config) -> dict[str, tup
     the same pairs by one sync base (rule 626), so a label that one of them gives to what it creates and that
     another carried would reach the other side or not by which of the two ran first. A sync config that is retired
     gives none, nor does one whose file cannot be read as it was registered: no sync run is made for either, so
-    neither creates an issue, and a file that is gone, changed or not to be read is a problem of its own sync
-    config alone (rule 725), which stops no command of another."""
+    neither creates an issue. Such a file keeps no plan and no sync run of another sync config from going on, but
+    while it stands `registration`, so coduck gh sync new and setup, and `differences`, so coduck gh sync diff,
+    are refused for the store, since each reads every sync config of the store that is not retired."""
     found = [config]
     for row in db.configs():
         if row["store_key"] == store_key and row["retired"] is None:
@@ -1326,7 +1327,9 @@ def reached(config: Config, github: GitHub, projects: dict[str, str]) -> str:
 def read_side(config: Config) -> str:
     """What a look reads of GitHub for a sync config, as a refusal of that look names it: its side of GitHub
     (`github_side`), and for a sync config that creates its parent issue and has none yet the repository in
-    which it creates twins, of which alone its look reads anything (rule 941)."""
+    which it creates twins (rule 941). Such a look reads no parent issue and no list of sub-issues: it asks about
+    that repository, and reads by its number the twin that an issue of the board has already, with its comments
+    where the sync config syncs them."""
     return config.create_repo if config.root == "project" and syncplan.awaits_parent(config) else github_side(config)
 
 

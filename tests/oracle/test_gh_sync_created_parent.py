@@ -850,9 +850,10 @@ def test_a_twin_field_that_changed_since_the_command_started_holds_for_its_look(
 
 def test_a_look_that_github_refuses_names_the_repository_of_new_twins_while_the_project_names_no_issue(sync, isolated, tmp_path):
     """Rule 941: while the project names no issue, the side of GitHub of the sync config is an issue that is not
-    there yet, and a look reads nothing of GitHub but what it asks about the repository in which the sync config
-    creates twins. So a plan and a sync run that GitHub refuses name that repository as what gh cannot reach, and
-    nothing is written."""
+    there yet, and a look reads no parent issue and no list of sub-issues: it asks about the repository in which
+    the sync config creates twins, and reads by its number the twin that an issue of the board has already, with
+    its comments where the sync config syncs them. So a plan and a sync run that GitHub refuses name that
+    repository as what gh cannot reach, and nothing is written."""
     store = started(sync, isolated, {}, (), config=creating(into=NOTES, create_in=WORK))
     before = (sf.main(store), sync.github.holds())
 
@@ -869,7 +870,8 @@ def test_a_look_that_github_refuses_names_the_repository_of_new_twins_while_the_
 def test_new_checks_where_the_parent_issue_is_created_and_what_it_hangs_under_and_writes_nothing(sync, isolated, tmp_path):
     """Rule 947: new registers a sync config that creates its parent issue and creates nothing: it reads the issue
     to create under by its number and the repository of the new issue, each request once, also for the plan of a
-    first sync run that it prints, whose look reads nothing more while the project names no issue. The line of the
+    first sync run that it prints, whose look reads nothing more, since the project names no issue and no issue of
+    its board has a twin. The line of the
     registration names the side of GitHub as the new issue that a sync run creates, and the plan follows."""
     hub(sync)
     store = seeded(isolated, {"1-fold-accents": issue("Fold accents")}, ("1-fold-accents",), project=board("1-fold-accents", twin=None))

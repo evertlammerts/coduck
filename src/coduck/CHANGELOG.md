@@ -113,7 +113,8 @@ as the points below say.
   none; with `local` the local issues go out, and an issue on GitHub that no twin field names gets no local issue.
   Every pair is synced both ways as ever, with its comments, its place in a project and its relations. Its use is the
   public repository of a piece of software, from which issues come in and where the sync creates nothing. Another
-  value is refused, `remote` among them: `sync.select must be "both", "local" or "github": "remote"`.
+  value is refused with the key `sync.select`, in the words `sync.select must be "both", "local" or "github"` and
+  the value.
 - An issue of the side that picks nothing, which passes the filters, has no counterpart and was last changed on or
   after `since`, is in no step and no open item and changes no exit status. A plan counts it in a line after the line
   of the creates, as `3 local issues stay without a twin: this sync config selects issues on GitHub alone.` or `2

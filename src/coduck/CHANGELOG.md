@@ -3,6 +3,219 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.11.0, 2026-12-22
+
+`coduck gh sync setup` is built anew: it starts from one address on GitHub, shows everything else on one summary of
+seven numbered lines that you change by their numbers, writes nothing before your yes, offers the first sync run
+after it, reads input that is no terminal, and draws at a terminal. A sync config can hold three new keys, each off
+unless it names it: `select`, on which side issues are picked for the sync; `create_with`, the labels that every
+issue the sync creates on a side gets; and `create_parent_under` with `create_parent_in`, a parent issue that a
+project sync creates. And every list of the page keeps the title of each row. Nothing is to be done after the
+upgrade. No format changed: the state repository and its reviews are as they were, the database of the sync stays at
+its format 1 with the same tables and columns, a sync config stays at format 1, and the JSON documents of `-j` keep
+their format 1, with the keys that the points below name added. Only a sync config that holds one of the new keys is
+for 1.11.0 alone, also one with `select = "both"`: a version before it refuses such a file by that key, as
+`product.github.create_with is no key of a sync config of format 1`, at `coduck gh sync new` and each time it reads
+one that is registered. So after going back to such a version, as 1.10.2, `plan`, `run` and `watch` of such a sync
+config are refused, `coduck gh sync list` shows it with `its file is no sync config that this version reads`, and
+`show`, `status`, `log` and `retire` work. While it is registered and not retired, that version also refuses `coduck
+gh sync new` and `setup` of every sync config of the same local issue store, for CoDuck its state repository, and
+`coduck gh sync diff` of every issue of it, since they read each sync config of that store: retire it, or register a
+file without the key in its place with `coduck gh sync new -r NAME NEWNAME FILE`. `setup` writes such keys by itself,
+as the points below say.
+
+**`coduck gh sync setup`, built anew:**
+
+- It starts from one address, at `What do you want to sync? Paste its address on GitHub:`. An issue, as
+  `OWNER/NAME#N` or the address of its page, becomes a project whose board holds its sub-issues; a repository, as
+  `OWNER/NAME`, by the address of its page, by the page of a label, by the address of a search of its issues, or with
+  `label:NAME` after it, feeds a product; a GitHub Project becomes a project. The return key there starts from this
+  machine instead: `What on this machine?` lists the products, the open projects and a folder of Markdown files, and
+  the next question asks where on GitHub it goes. 1.10.2 asked its questions one after another, from the side you
+  started from, before it showed anything.
+- Where it lands in CoDuck is one list, `Where does it go in CoDuck?`: for an issue or a GitHub Project a new project
+  about each product, each open project and a new project about a new product; for a repository each product, a new
+  product and a folder of Markdown files. A project whose `twin` names the issue already, and the project of a sync
+  config that syncs the same issue or GitHub Project, settle it in one line, and that sync config is replaced after
+  the yes, as `coduck gh sync new -r OLD` replaces one. For an issue in a CoDuck that holds no product, `setup` asks
+  `What is that software called?` and makes the product after the yes.
+- Everything else is a default on one summary of seven numbered lines, `On GitHub`, `In CoDuck`, `Which issues`, `New
+  issues`, `Kept equal`, `Name` and `Other`, which ends with what the first sync run would create and, under `See
+  them first:`, the links of `coduck gh sync plan`. At `Set it up? [Y/n]` a number opens the questions of its line,
+  several numbers, as `3 5`, those of several lines, and `file` prints the sync config; the summary then comes again,
+  with a `*` at each line that changed. Every key that a sync config of format 1 can hold is set through a line, but
+  for `username` of a sync config for files and `create_with` of a side on which nothing is created, which do
+  nothing. The name of the sync config is made from the title of the project, or from the name of the repository and
+  the label of the address, with a number after it where it is taken; line 6 changes it, and `-a NAME` gives it.
+- Nothing is written before the yes, and no file is written after it unless line 6 names a path for a copy: CoDuck
+  keeps the sync config beside the database of the sync, and `coduck gh sync show NAME` prints it. 1.10.2 asked for a
+  file and wrote the sync config there. After the yes the checks of `coduck gh sync new` run once more; then `setup`
+  makes the product and the project you asked for, saves the sync config and offers the first sync run, the one of
+  `coduck gh sync run NAME -y`: `Run it now? [Y/n]`, or `[y/N]` where that run would create an issue on GitHub or its
+  plan is not known. The last lines, under `From here:`, name `coduck gh sync watch NAME` and `coduck gh sync run
+  NAME`.
+- A sync config that the checks refuse no longer ends `setup`, which 1.10.2 ended with 1: the refusal stands above
+  the summary as `not taken: line N: WORDS`, N being the line that holds what was refused, and `Set it up?` comes
+  again. Nor does an answer that it cannot use: it gets one line that says what is wrong and the prompt again, and
+  after a read that GitHub refused, as for a login that lacks a scope, the return key reads the same thing again once
+  you mended it.
+- Arguments answer the questions beforehand: `coduck gh sync setup [-p PRODUCT | -t TITLE | -i PROJECT | -f FOLDER]
+  [-u ISSUE] [-a NAME] [-y] [ADDRESS] [label:NAME ...]`. ADDRESS answers the first question; `-p` names the product,
+  for an issue the one that a new project is about; `-t` the title of a new product; `-i` a project that exists; `-f`
+  a folder of Markdown files; `-u` the issue under which the sync creates a new issue for a project; `-a` the name;
+  and `-y` the yes, also for a public repository, after which no first sync run is offered. What is left is asked,
+  so `coduck gh sync setup acme/work#128 -p 2-python-client -y` asks nothing. An argument that cannot be used gets a
+  line `not taken:` and its question; one whose question does not come, as `-f` with an issue, gets a line that says
+  why, and `setup` goes on, with a `-y` that was given still holding.
+- Input that is no terminal is read line by line, each answer printed after its prompt, so an agent or a script can
+  drive `setup`; 1.10.2 refused to run without a terminal. The questions and their order are all new, so a script
+  that typed the answers of 1.10.2 at a pseudo terminal must be written anew: pass the address and the arguments,
+  with `-y`, or type the answers to the summary on standard input; a script that writes the sync config itself
+  registers it with `coduck gh sync new NAME FILE`, as before. A no at `Set it up?` ends with 0 and `Nothing was set
+  up, and nothing was written.`; an interrupt or the end of the input ends with 1, before the yes with `coduck: gh
+  sync setup was stopped before your yes, so nothing was written`, and after it with a line that says what was made
+  and the command that finishes.
+- Before the yes `setup` reads nothing from GitHub twice and no comments at all, also not those of a product that
+  another sync config pairs already: the first sync run reads them, which the summary says where issues are on both
+  sides already. After the yes the checks ask GitHub anew, each thing once.
+- At a terminal `setup` draws: where its standard input and its standard output are both a terminal, `TERM` is not
+  `dumb` and the terminal has 40 columns or more. It opens with a banner, `CoDuck VERSION   sync setup`, puts a
+  marker in column 1 (`?` a question, `›` where you type, `✓` what was read or done, `!` a warning, `✗` an answer not
+  taken), draws the summary between rules no wider than 80 columns, turns a spinner while GitHub is read, and in a
+  list `↑` and `↓` move the mark and the return key takes the marked row. Where the locale is not UTF-8 it draws in
+  ASCII, and `NO_COLOR`, set and not empty, takes the colours away. Everywhere else, as in a pipe, with `TERM=dumb` or
+  on a narrower terminal, it takes the plain form, which asks and writes the same, with the words `ok:`, `warning:`
+  and `not taken:`.
+- `setup` asks for the three new keys. Line 3 first asks `3 Where are issues picked for the sync?` (`select`), with
+  the rows `on both sides`, `on GitHub alone: its issues come in, and none of PRODUCT goes out` and `in CoDuck alone:
+  its issues go out, and none of OWNER/NAME comes in`; the return key keeps what holds. Line 4 asks, for each side on
+  which issues are created, `What does each new issue on GitHub get? A label, or several with commas; none for
+  nothing.` (`create_with`), and the same for a new issue in CoDuck and a new file. From this machine, for a project
+  whose `twin` is empty, `Where on GitHub does it go?` also takes the row `to a new issue, which the sync creates
+  from the project`, after which `setup` asks `Under which issue is the new one created? Paste its address; Enter for
+  none.` and, after the return key, `In which repository is it created? Paste its address.`; `-u ISSUE` answers the
+  first, so `coduck gh sync setup -i PROJECT -u ISSUE -y` asks nothing.
+- Two keys come as defaults. A repository that is public starts as picked on GitHub alone, `select = "github"`,
+  so that the sync creates no issue there, and line 4 reads `only in CoDuck, since OWNER/NAME is public`: with `-y`,
+  `setup` of a public repository saves a sync config that creates no issue on GitHub, and `on both sides` at line 3
+  gives the sync both ways. And a repository given with a label gives that label to each new issue on GitHub,
+  `create_with = { labels = ["NAME"] }` under its side of GitHub, which line 4 says as `each with the label NAME` and
+  line 5 as `not the label NAME, which each new issue on GitHub gets: no sync of this CoDuck carries it to the other
+  side`. `none` at line 4 takes it out. It is given only while the filter on GitHub holds the label as the address
+  wrote it: not once a rule of line 3 gives that filter other labels, takes its labels out or names the label on both
+  sides, once a row of line 5 gives the label another name, or where another sync config of the state repository
+  gives it a counterpart; line 4 then says that the label is not added.
+
+**`coduck gh sync`, on which side issues are picked: `select`:**
+
+- `select` under `[sync]` says on which side issues are picked for the sync: `both`, the default, `github` or
+  `local`. With `github` the issues on GitHub that pass the filters come in, and a local issue that has no twin gets
+  none; with `local` the local issues go out, and an issue on GitHub that no twin field names gets no local issue.
+  Every pair is synced both ways as ever, with its comments, its place in a project and its relations. Its use is the
+  public repository of a piece of software, from which issues come in and where the sync creates nothing. Another
+  value is refused, `remote` among them: `sync.select must be "both", "local" or "github": "remote"`.
+- An issue of the side that picks nothing, which passes the filters, has no counterpart and was last changed on or
+  after `since`, is in no step and no open item and changes no exit status. A plan counts it in a line after the line
+  of the creates, as `3 local issues stay without a twin: this sync config selects issues on GitHub alone.` or `2
+  issues on GitHub stay without a local issue: this sync config selects local issues alone.`, and `plan -j` names
+  each under `not_selected`, a key that the document holds only where `select` is not `both`. A report has neither,
+  and `coduck gh sync list ISSUE` names such an issue in none of the sets of that sync config.
+- With `github`, which creates no twin, `coduck gh sync new` asks the agreement `-y` for the repository whose issues
+  the sync config syncs, `repo` of a product sync also where `create_in` names another, and refuses without it in
+  the words `the repository OWNER/NAME, whose issues the sync config writes, is public, so anyone can read everything
+  that is synced there; agree to that with -y`. `new` checks `select` against no other sync config, and `new -r`
+  hands nothing over for it.
+
+**`coduck gh sync`, what each new issue gets: `create_with`:**
+
+- Each side of a sync config, `github`, `coduck` and `files` of a product sync and of a project sync, can name the
+  labels that every issue the sync creates there gets, as `create_with = { labels = ["Python"] }` under
+  `[product.github]`. A new twin is created with those of the side of GitHub, in the one request of its create and
+  beside the labels of its local issue, and a new local issue or file with those of the local side, both also where
+  the sync config does not sync `labels`. Nothing else gets them: a pair that the sync found gets none, and a create
+  that an earlier sync run began is finished with what its request held.
+- Such a label is out of the merge of labels for every sync config of the same local issue store, which for CoDuck is
+  the whole state repository: also for the sync config of another product, which names no `create_with` itself. Once
+  one sync config of a state repository is registered with a label there, no sync config of that state repository
+  carries a label of that name, in any case of its letters, to the other side, takes it off either side, puts it
+  back where a person took it off, or finds a conflict in it, and `coduck gh sync diff` lists no difference for it.
+  So a label of that name that your issues carry in CoDuck no longer reaches GitHub, and the other way round. Only a
+  sync config that is retired, or whose file cannot be read as it was registered, names no label any more.
+- A plan says what a new issue gets, in a line after the count of its creates, as `Each issue created on GitHub gets
+  the label Python.`, and with `-j` its document holds `create_with`, with `github` and `local`, only where the sync
+  config names labels there. A filter of one side by such a label selects what the sync created.
+- `coduck gh sync new` refuses a label of `create_with` that stands in its list twice in another case, that is no one
+  line or has a blank at an end, or that a row of `sync.value_mappings.labels` names on its side, each by its own
+  key, as `product.github.create_with.labels.1: "Python" stands in row 1 of sync.value_mappings.labels as well, and a
+  label of create_with is out of the merge of labels, so no row gives it a counterpart`; and a label of the filter of
+  both sides that stands for one, which belongs under the filter of a side. It also refuses a sync config that gives
+  a label of `create_with` of another sync config of the same local issue store a counterpart, by a row of its labels
+  or by its filter of both sides, in words that say `is a label of create_with in one of the two, which no merge
+  carries`.
+
+**`coduck gh sync`, a project sync that creates its parent issue:**
+
+- Under `[project.github]`, in the place of `project` or `parent`, a project sync can name a parent issue that the
+  sync creates: `create_parent_under = "OWNER/NAME#N"`, the issue under which it is created, `create_parent_in =
+  "OWNER/NAME"`, the repository of one that hangs under no issue, or both. Its parent issue is the issue that the
+  `twin` field of its project names. While that field is empty, the first sync run creates the issue from the title
+  and the brief of the project, writes it into the field, links it once under the issue of `create_parent_under`, and
+  creates the twins of the board under it, all in one round. From then on it is a project sync with a parent issue,
+  as 1.9.0 brought them. A `twin` that a person set names the parent issue too, and then nothing is created.
+- A plan holds that create as the first of its creates, `create on GitHub  project:NAME  in OWNER/NAME`, with `link
+  under OWNER/NAME#N  project:NAME` after it. `coduck gh sync new` names the side of GitHub as `a new issue in
+  OWNER/NAME under OWNER/NAME#N`, reads the issue to create under and refuses one that is gone, moved, a pull request
+  or holds a hundred sub-issues, and asks the agreement `-y` also for a public repository of the new issue or of the
+  issue above it. `coduck gh sync list`, which reads no state repository, names that side as `the issue that its
+  project names, or else a new issue in OWNER/NAME under OWNER/NAME#N` until a sync run paired the project.
+- A parent issue that a person unlinked or moved later is left where it is. A link that fails, as one that GitHub
+  refuses or one under an issue that is gone by then, leaves the new issue as the parent issue, with the board synced
+  under it, and is a failure of `parent` of `project:NAME`, which stays until `coduck gh sync retry project:NAME
+  parent`.
+- No sync run of a sync config that holds one of the three keys was made against GitHub: they ran against a stand-in
+  for GitHub alone. `coduck docs sync` says all of it under "On which side issues are selected" and "What a new issue
+  gets", in "A sync config", and under "A parent issue that the sync creates" and "Setting a sync up by questions".
+
+**`coduck gh sync`, every sync config:**
+
+- A `[project.github]` that names no thing on GitHub, or two, is refused with the same key in other words:
+  `project.github names one thing on GitHub, project, parent, or a parent issue to create with create_parent_under or
+  create_parent_in, and this one names project and parent`, or `and this one names none`. 1.10.2 said `project.github
+  holds one of project and parent, and this one holds both`, or `neither`.
+- A twin that GitHub refused to create is an open item, and `coduck gh sync retry` of it a try again, only of a sync
+  config whose local sync set holds its local issue. 1.10.2 could list such a failure among the open items of another
+  sync config of the same state repository whose filters do not pass that issue, as the sync config of another
+  product, and a `retry` there took the try away from the sync config that creates the twin. Where no sync config
+  selects the issue any more, the failure and its try wait until one does.
+- The line of `coduck gh sync status` that says how an `F` is settled names the link of a parent issue that the sync
+  created: `Take its cause away: the link of a twin that is a sub-issue of another issue is then tried again by
+  itself, while the link of a parent issue that the sync created waits for coduck gh sync retry project:NAME parent,
+  and a failure of blocked-by goes once ...`, the rest as in 1.10.2.
+- `coduck gh sync list` gained the words above for a sync config that creates its parent issue, in its line and as
+  `github` of `-j`, and a plan the lines of `create_with` and of the issues that are not selected, with the keys
+  `create_with` and `not_selected` of `-j`. For a sync config that names none of the three keys both print what
+  1.10.2 printed. The one line of `setup` in `coduck gh sync -h` is now `set up a sync by a few questions, and offer
+  its first sync run`.
+
+**The page:**
+
+- A row of Issues, of Home, of the Reviews list, of the list of projects, of a board In order and of the inbox keeps
+  its title: the title is one line, cut with an ellipsis, and in a list of 480 pixels or wider it is at least 200
+  pixels wide unless it shows whole. What does not fit beside it stands under it, so that a row of Issues and of
+  Home is then two lines, never three, and nothing of a row stands past the edge of its list. Before, every other
+  part of a row kept its whole width, and in a narrow list, as Issues beside its filters in a small window, the
+  title of a row could get no room at all.
+- What a row says follows the width of its list, not of the window. In a list narrower than 860 pixels the labels of
+  an issue show as a tag with their number, the threads that wait and the problems as their icon and their number,
+  and a product beside a project as its icon alone; on Home a review's row says what is new as a clock with its age,
+  and on the Reviews list what is new, when the review was updated and "N new" stand on a line of their own under
+  the title. A label of more than sixteen letters is cut at every width; "N threads waiting", "N problems" and the
+  time are never cut, and a tooltip says what a row cut or left out.
+- The id of an issue stands right after its title, where 1.10.2 put it at the right end of the room of the title.
+- On a board In order "N waiting for you" stands first on the line under the title, before the other marks and the
+  labels, and the inbox starts that line with who reported the issue, then the marks, then the project and the
+  labels. In 1.10.2 the labels stood before the marks there, and long labels could push the marks out of the row.
+
 ## 1.10.2, 2026-12-22
 
 1.10.2 is a release of fixes alone. The GitHub sync says more of a relation between issues that failed: the report

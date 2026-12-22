@@ -59,7 +59,7 @@ ONE_LINES = {
     ("gh", "pr"): {"checkout": "check out a pull request with gh and open its review", "link": "print the address that opens a pull request filled in", "watch": "say how a branch's pull request stands, or wait for news on it"},
     # The one lines of the commands of coduck gh sync, all in the entry of their one group, in the order of its help.
     ("gh", "sync"): {
-        "setup": "build a sync config by questions and register it",
+        "setup": "set up a sync by a few questions, and offer its first sync run",
         "new": "register a sync config",
         "list": "list the sync configs",
         "show": "show a sync config as it was registered",
@@ -77,7 +77,7 @@ ONE_LINES = {
     ("herdr", "marks"): {"watch": "keep the marks of the reviews in herdr current", "once": "set the marks once", "line": "print the reviews of a session for its status line"},
 }
 # The modules of the GitHub sync in the order they may import each other, and the pure ones among them.
-SYNC = ("syncconfig", "syncvalues", "syncplan", "syncdb", "syncstores", "syncgithub", "syncrun", "synccommands")
+SYNC = ("syncconfig", "syncvalues", "syncplan", "syncdb", "syncstores", "syncgithub", "syncrun", "synccommands", "syncsetup")
 PURE = ("syncconfig", "syncvalues", "syncplan")
 # What starts a process or looks a program up, by the start of its dotted name: modules of the standard library,
 # functions of os and of shutil, and the two functions of git.py that run a program their caller names.

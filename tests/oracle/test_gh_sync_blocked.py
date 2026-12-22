@@ -23,7 +23,16 @@ import ghapi
 import ghfixtures as gh
 import ghsyncfixtures as gs
 import statefixtures as sf
-from coduck import cli, synccommands, syncconfig, syncdb, syncgithub, syncplan, syncrun
+from coduck import (
+    cli,
+    synccommands,
+    syncconfig,
+    syncdb,
+    syncgithub,
+    syncplan,
+    syncrun,
+    syncsetup,
+)
 from coduck import gh as coduck_gh
 from coduck.syncvalues import Base
 from conftest import Result
@@ -242,18 +251,19 @@ def test_new_refuses_blocked_by_for_a_folder_of_files_and_registers_it_for_coduc
     assert syncdb.Db().config(NAME)[1].relations == frozenset({"blocked-by"})
 
 
-def test_setup_offers_blocked_by_where_it_asks_which_relations_are_synced(monkeypatch, capsys):
-    """Rule 913: where the user makes a choice of what is synced, for issues in CoDuck, setup asks which relations
-    between issues are synced and names both; the answer enters the sync config as `relations`, in the order
-    typed."""
-    setup = synccommands.Setup()
-    setup.root, setup.store, setup.local, setup.remote = "product", "coduck", {"product": ONE}, {"repo": WORK}
-    monkeypatch.setattr("sys.stdin", io.StringIO("2\n\n\nblocked-by, children\n"))
+def test_setup_offers_blocked_by_where_it_asks_which_relations_are_kept_equal(monkeypatch, capsys):
+    """Rule 913: line 5 of the summary of setup opens what is kept equal, and asks, for issues in CoDuck, which
+    relations between issues are kept equal as well, with a row for each of the two; the answer enters the sync
+    config as `relations`, in the order typed."""
+    setup = syncsetup.Setup()
+    setup.thing = syncsetup.Thing("repository", WORK)
+    setup.root, setup.store, setup.local, setup.remote, setup.statuses = "product", "coduck", {"product": ONE}, {"repo": WORK}, {WORK: None}
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n\nblocked-by, children\n\n"))
 
-    setup.what_is_synced()
+    setup.line_5()
 
     said = capsys.readouterr().out
-    assert "Which relations between issues are synced? This version syncs children, the children of an issue with the sub-issues of its twin, and blocked-by, the issues that block an issue with those that block its twin. Separate them with commas; nothing for none." in said
+    assert "Keep relations between issues equal as well? One, or both with a comma; Enter\n  for none.\n    children    the children of an issue, as its sub-issues on GitHub\n    blocked-by  the issues that block an issue\n" in said
     assert setup.sync == {"relations": ["blocked-by", "children"]}
     assert setup.config().relations == frozenset({"children", "blocked-by"})
 

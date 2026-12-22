@@ -50,8 +50,8 @@ sections with their lines. A change of any file of the page, whichever it is, al
   no program; `test_integrations`, `test_worktree_command`, `test_clone_command`, `test_pr_command`, `test_gh`,
   `test_herdr_marks`, `test_herdr_discuss`.
 - **The GitHub sync**: `syncconfig.py`, `syncvalues.py`, `syncplan.py`, `syncdb.py`, `syncstores.py`, `syncgithub.py`,
-  `syncrun.py`, `synccommands.py`, and `gh.py` for its `api`; `test_integrations`, and the tests whose names start
-  with `test_gh_sync_`.
+  `syncrun.py`, `synccommands.py`, `syncsetup.py`, and `gh.py` for its `api`; `test_integrations`, and the tests
+  whose names start with `test_gh_sync_`.
 - **`coduck upgrade`**: `upgrade.py`; `test_upgrade`; root: `deploy/install.md`.
 - **The page: structure**: `page/app.js`, `page/router.js`, `page/shell.js`, `page/state.js`, `page/ui.js`,
   `page/way.js`; `test_page_shell`, `test_page_review_shell`, `test_page_lists`, `test_page_names_by_branch`,

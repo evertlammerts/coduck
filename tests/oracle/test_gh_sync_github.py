@@ -258,7 +258,7 @@ def test_the_github_sync_names_no_credential():
     words = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "Authorization", "auth token", "hosts.yml")
     texts = {path.name: path.read_text() for path in sorted(MODULES.glob("sync*.py"))} | {"gh.api": inspect.getsource(coduck_gh.api)}
 
-    assert len(texts) == 9
+    assert len(texts) == 10
     assert {name: found for name, text in texts.items() if (found := [word for word in words if word.casefold() in text.casefold()])} == {}
 
 
@@ -754,6 +754,32 @@ def test_a_call_that_remembers_keeps_no_answer_of_graphql_that_holds_an_error(hu
 
     assert found is not None and found == again
     assert [(one.op, one.status) for one in hub.requests()] == [("statuses", 200), ("statuses", 200)]
+
+
+def test_a_call_that_remembers_notes_what_the_requests_of_a_block_asked_for(hub):
+    """Rules 893 and 930: inside `noting` the call notes the key of each request that it answers once, whether it
+    sent that request or answered it from what it held before the block, and none of a request that it sends each
+    time, as a list. A block inside another gives what it noted to the outer one too, and after the block nothing
+    is noted. A caller that forgets the keys of a block has those requests sent again, and no other."""
+    once = syncgithub.Remembered()
+    first, second = syncgithub.GitHub(once), syncgithub.GitHub(once)
+    first.login()
+    first.repository(REPO)
+
+    with once.noting() as outer:
+        first.repository(REPO)
+        with once.noting() as inner:
+            first.statuses(REPO)
+        first.changed(REPO, None, None)
+    asked = len(hub.requests())
+    once.forget(outer)
+    second.login()
+    second.repository(REPO)
+    second.statuses(REPO)
+
+    assert (len(inner), outer - inner, once.noted) == (1, {once.key(f"repos/{REPO}")}, None)
+    assert [one.op for one in hub.requests()[:asked]] == ["user", "repository", "statuses", "issues"]
+    assert [one.op for one in hub.requests()[asked:]] == ["repository", "statuses"]
 
 
 def test_a_refusal_of_graphql_is_said_without_a_status_and_one_of_the_rest_api_with_the_status_github_gave(hub, github):

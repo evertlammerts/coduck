@@ -600,8 +600,13 @@ program, where that is installed, and the rest of CoDuck works without it.
 
 - When the user asks you to set a sync up, write the sync config, a TOML file, as that page shows, and register it
   with `coduck gh sync new NAME FILE`. The command checks the file against both sides, says why where it refuses,
-  and writes nothing to either side. Never run `coduck gh sync setup`: it asks its questions of a person at a
-  terminal and is refused without one.
+  and writes nothing to either side. `coduck gh sync setup` is the guided way for a person: it asks its questions
+  and, after a yes, makes a project or a product, saves the sync config and offers a first sync run that writes to
+  GitHub. Run it only where the user asked for exactly that sync, with every answer given as an argument, as
+  `coduck gh sync setup OWNER/NAME#N -p PRODUCT -y`: with `-y` it asks nothing and makes no sync run, and where a
+  question is left it ends with 1 at the end of its input, with nothing written. Read what it printed: a line
+  that starts with `not taken:` names an argument that it did not use, as `-p` where a project that names the
+  issue already settles where it lands, and the yes of `-y` holds all the same.
 - `coduck gh sync list` prints the sync configs of the machine, and `coduck gh sync show NAME` one as it was
   registered. A sync config never changes: to change one, write a new file and register it with `-r OLD`. That is
   refused while OLD has a step that a sync run began and did not complete: the refusal names it, and a sync run of

@@ -437,7 +437,7 @@ def about(part: str) -> Generator[None]:
     try:
         yield
     except common.Refused as refused:
-        refused.__dict__.setdefault("part", part)
+        refused.part = refused.part or part
         raise
 
 

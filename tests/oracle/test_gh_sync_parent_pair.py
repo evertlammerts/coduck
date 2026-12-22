@@ -840,10 +840,10 @@ def test_setup_takes_a_parent_issue_into_a_project_that_exists(sync, setup_of, i
 
 def test_setup_reads_each_thing_of_a_project_sync_with_a_parent_issue_once(sync, setup_of, isolated, tmp_path):
     """Rules 893 and 923: for an issue the first question reads the login, the issue, the issue statuses of its
-    repository, that repository and the list of the sub-issues. The checks of new and the plan of a first sync
-    run, which ask for all of these again, send none of them: before the yes the plan sends only what nothing
-    asked for yet, the issue statuses of the other repository that the list brings. After the yes the checks send
-    each of theirs once more."""
+    repository, that repository, the list of the sub-issues, and the issue statuses of the other repository that
+    the list brings. The checks of new and the plan of a first sync run, which ask for all of these again, send
+    none of them, so the plan sends nothing here and says nothing. After the yes the checks send each of theirs
+    once more."""
     parent_hub(sync, isolated)
     setup = setup_of("-a", NAME)
 
@@ -859,6 +859,7 @@ def test_setup_reads_each_thing_of_a_project_sync_with_a_parent_issue_once(sync,
     assert [one.body["variables"]["name"] for one in before if one.op == "statuses" and isinstance(one.body, dict)] == ["work", "notes"]
     assert [(one.op, one.address) for one in after] == [("user", None), ("issue", PARENT), ("statuses", None), ("repository", None)]
     assert (su.sent_twice(before), su.sent_twice(after), sorted(su.registered())) == ([], [], [NAME])
+    assert ran.out.count("  Reading ") == 1
 
 
 def test_setup_makes_a_project_with_the_title_and_the_text_of_the_parent_issue(sync, setup_of, isolated, tmp_path):

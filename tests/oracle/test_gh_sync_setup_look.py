@@ -61,6 +61,8 @@ PICKED = f'a new project "{TITLE}", about {CLIENT}'
 # one, and runs the command as cli.main runs it, with the seconds between two frames of the line of progress that
 # the test gives.
 CHILD = system.OWN_TERMINAL + "import sys\nfrom coduck import cli, syncrun, syncsetup\nsyncrun.WRITE_PAUSE = 0\nsyncrun.DOUBT_SECONDS = 0\nsyncsetup.TICK = {tick}\nsys.exit(cli.main(sys.argv[1:]))\n"
+# What holds the lock of a sync run until a line comes on its standard input.
+HOLDER = "import sys\nfrom coduck import syncdb\nwith syncdb.lock(False):\n    print('held', flush=True)\n    sys.stdin.readline()\n"
 
 
 @dataclass(frozen=True)
@@ -432,6 +434,25 @@ def test_a_list_that_the_terminal_cannot_show_whole_names_no_keys(capsys):
     assert tall.splitlines()[0] == "? Where do its issues go in CoDuck?  (a number, or Enter for 3)"
     assert whole.splitlines()[0] == "? Where do its issues go in CoDuck?  (↑ ↓ and Enter, or a number)"
     assert tall.splitlines()[1:] == whole.splitlines()[1:] and whole.splitlines()[3] == "  › 3  the product 3-engine"
+
+
+@BOTH
+def test_the_prompt_alone_is_answered_by_a_line_below_a_list_too(capsys, monkeypatch, look):
+    """Where GitHub refused a read that no answer asked for, the prompt comes alone, below the line that says so,
+    and the return key reads again. Its answer is a line, also below a list whose row was taken before: the
+    return key there is the return key and not the marked row of that list, and any other answer is none."""
+    typing(monkeypatch, "", "no")
+    form = drawn(look)
+
+    form.listing("3 Which issues? Now: every issue.", [("leave it so", ""), ("only those with a label", "")], 0)
+    capsys.readouterr()
+    form.refusal("gh cannot read the labels of acme/work now. Enter reads it again.")
+    answers = [form.again(), form.again()]
+    typing(monkeypatch, "", "no")
+    plain = [syncsetup.Plain().again(), syncsetup.Plain().again()]
+
+    assert (answers, plain) == ([True, False], [True, False])
+    assert capsys.readouterr().out == look.of("✗ gh cannot read the labels of acme/work now. Enter reads it again.\n› › ") + "> \n> no\n"
 
 
 @BOTH
@@ -846,6 +867,52 @@ def test_an_interrupt_while_github_is_read_leaves_no_line_of_progress_behind(syn
     assert "Reading" not in ran.screen and not set(UTF8.frames) & set(ran.screen)
 
 
+def test_a_refusal_while_the_line_of_progress_turns_leaves_no_frame_before_its_line(sync, isolated, terminal):
+    """However setup ends, its line of progress has gone first. Where the first sync run is refused while that
+    line turns, here since another process holds the lock of a sync run, setup ends with 1 and the line of the
+    refusal, which starts at the start of a line and names what was made: the terminal shows no frame and no
+    word of the line of progress."""
+    su.design(isolated, sync)
+    setup = terminal(EPIC, "-p", CLIENT)
+    holder = subprocess.Popen([sys.executable, "-c", HOLDER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    try:
+        assert holder.stdout is not None and holder.stdout.readline() == "held\n"
+        setup.asked("? Set it up? [Y/n] ")
+        setup.type("\n")
+        setup.asked("? Run it now? [Y/n] ")
+        setup.type("\n")
+        ran = setup.ended()
+    finally:
+        holder.communicate("\n", timeout=LIMIT)
+
+    refused = (
+        "coduck: another sync run goes on this machine, and one goes at a time; run this one once it has ended; "
+        f"setup created the project {MADE} and saved the sync config {NAME}, and coduck gh sync run {NAME} makes the first sync run"
+    )
+    broken = "".join(f"{refused[at : at + 80].rstrip()}\n" for at in range(0, len(refused), 80))
+    assert (ran.status, sorted(su.registered())) == (1, [NAME])
+    assert ran.screen.endswith("? Run it now? [Y/n]\n" + broken)
+    assert "Running" not in ran.screen and not set(UTF8.frames) & set(ran.screen)
+
+
+def test_a_key_typed_before_a_list_is_asked_takes_its_row(sync, isolated, terminal):
+    """The settings of the terminal change for a list without a loss of what was typed before: the number of a
+    row that is typed together with the address, while the list is not on the terminal yet, takes that row once
+    the list is asked, and is shown where the user types."""
+    su.design(isolated, sync)
+    setup = terminal()
+
+    setup.asked("› ", "What do you want to sync?")
+    setup.type(f"{EPIC_PAGE}\n2\n")
+    setup.asked("? Set it up? [Y/n] ", f"{UTF8.done} {PICKED}")
+    setup.type(END)
+    ran = setup.ended()
+
+    assert ran.status == 1
+    assert WHERE + f"› 2\n✓ {PICKED}\n" in ran.screen
+
+
 @pytest.mark.parametrize("how", ["an answer", "an interrupt", "the end of the input"])
 def test_the_settings_of_the_terminal_are_changed_for_a_list_alone_and_put_back(sync, isolated, terminal, how):
     """A text answer is a line that the terminal itself reads, so at such a question its settings are as they
@@ -913,7 +980,7 @@ def test_setup_takes_the_plain_form_at_a_terminal_that_cannot_draw(sync, isolate
     setup.type(END)
     ran = setup.ended(columns=80)
 
-    assert ran.screen == su.FIRST + f"> {EPIC_PAGE}\n  Reading {EPIC} as {LOGIN} ...\n  ok: {READ}\n" + su.WHERE + ">\n" + STOPPED
+    assert unkeyed(ran.screen) == su.FIRST + f"> {EPIC_PAGE}\n  Reading {EPIC} as {LOGIN} ...\n  ok: {READ}\n" + su.WHERE + ">\n" + STOPPED
     assert (ran.status, ESC in ran.written) == (1, False)
 
 

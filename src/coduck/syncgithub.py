@@ -40,7 +40,7 @@ import json
 import re
 import time
 import urllib.parse
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from dataclasses import dataclass
 
 from coduck import gh
@@ -58,6 +58,8 @@ LINKED = re.compile(r"<([^>]*)>([^<]*)")
 # Rule 893: the addresses of GitHub's REST API that name one thing which a check of a registration reads: the login,
 # a repository, and an issue by its number. An address with a query names a list or a search.
 NAMED = re.compile(r"user|repos/[^/?]+/[^/?]+(?:/issues/[0-9]+)?")
+# The address that gives the login of gh, with the scopes of that login in the headers of its answer.
+ACCOUNT = "user"
 PER_PAGE = 100
 # The node ids that one query for the update times of issues carries at most, which is what GitHub takes.
 NODES = 100
@@ -323,9 +325,10 @@ class Remembered:
     query of GraphQL that failed with 200 too, a body that holds no errors. Every other request is sent: one that
     writes, a list, a search, a read with a tag, and one that failed before. What it remembers is what GitHub held
     when it was asked, which may be another thing by now: so one is shared by the checks of a command that follow
-    each other, checks that are there to find what changed take a new one, and `forget` empties it. Rule 923: with
-    `every`, it answers so every request that reads and carries no tag, a list, a search and a count among them,
-    which is for coduck gh sync setup before its yes, where nothing is read twice."""
+    each other, checks that are there to find what changed take a new one, and `forget` empties it, or forgets the
+    answers that a caller names alone. Rule 923: with `every`, it answers so every request that reads and carries
+    no tag, a list, a search and a count among them, which is for coduck gh sync setup before its yes, where
+    nothing is read twice."""
 
     def __init__(self, call: Callable[..., ApiAnswer] = gh.api, every: bool = False) -> None:
         self.call = call
@@ -335,7 +338,7 @@ class Remembered:
     def __call__(self, method: str, path: str, body: object | None = None, headers: Mapping[str, str] | None = None) -> ApiAnswer:
         if headers or not (names_one_thing(method, path, body) or (self.every and reads(method, path, body))):
             return self.call(method, path, body, headers)
-        asked = json.dumps([path, body], sort_keys=True)
+        asked = self.key(path, body)
         if asked not in self.answers:
             answer = self.call(method, path, body, headers)
             if answer.status >= 300 or (isinstance(answer.body, dict) and answer.body.get("errors")):
@@ -343,9 +346,16 @@ class Remembered:
             self.answers[asked] = answer
         return self.answers[asked]
 
-    def forget(self) -> None:
-        """Forgets every answer, so that each request is sent once more."""
-        self.answers.clear()
+    @staticmethod
+    def key(path: str, body: object | None = None) -> str:
+        """The key of `answers` under which the answer to a request of that address and body is kept."""
+        return json.dumps([path, body], sort_keys=True)
+
+    def forget(self, asked: Collection[str] | None = None) -> None:
+        """Forgets every answer, so that each request is sent once more; or, of the answers it holds, those alone
+        that the caller names by their keys in `answers`, so that nothing else is sent a second time."""
+        for one in list(self.answers) if asked is None else asked:
+            self.answers.pop(one, None)
 
 
 @contextlib.contextmanager
@@ -512,7 +522,7 @@ class GitHub:
     def login(self) -> str:
         """The login gh runs as, asked once."""
         if self.account is None:
-            answer = self.sent("GET", "user")
+            answer = self.sent("GET", ACCOUNT)
             scopes = answer.headers.get("x-oauth-scopes")
             with reading(answer.status):
                 self.account = (str(held(answer)["login"]), None if scopes is None else frozenset(scope.strip() for scope in scopes.split(",") if scope.strip()))

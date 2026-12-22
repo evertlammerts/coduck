@@ -1898,7 +1898,6 @@ def status_json(name: str, folder: str | None, items: Sequence[Mapping]) -> dict
     `by_blocker` gives it, also holds that blocker, with its local issue and its twin, and the words it failed
     with, as `answer`."""
 
-
     def more(item: Mapping) -> dict:
         return ({"message": item["message"]} if item.get("message") else {}) | ({"blocker": dict(item["blocker"]), "answer": item.get("answer")} if item.get("blocker") else {})
 

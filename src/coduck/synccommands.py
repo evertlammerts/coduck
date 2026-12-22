@@ -1197,7 +1197,7 @@ def new_arguments(sub: argparse.ArgumentParser) -> None:
         "One for CoDuck belongs to the state repository that is current now, and one for files reads and writes no state repository. "
         "It needs gh, GitHub's command line program, on the PATH, with a login for GitHub: without one it is refused in words that name gh auth login."
     )
-    sub.add_argument("-r", dest="replaces", metavar="OLD", help="the sync config that NAME takes the place of: OLD is retired, and NAME goes on from the time up to which OLD read GitHub, and where both sync the children of an issue from what OLD kept of the parent of each pair, and where both sync blocked-by from what OLD kept of the issues that block each pair")
+    sub.add_argument("-r", dest="replaces", metavar="OLD", help="the sync config that NAME takes the place of: OLD is retired, and NAME goes on from the time up to which OLD read GitHub, and where both sync the children of an issue from what OLD kept of the parent of each pair, where both sync blocked-by from what OLD kept of the issues that block each pair, and where NAME syncs the comments from the last read of the comments of each twin by a sync run of OLD")
     sub.add_argument("-y", dest="public", action="store_true", help="register it though the repository in which it creates twins is public, where anyone can read everything that is synced")
     sub.add_argument("name", metavar="NAME", help="the name of the sync config: a to z, digits and single hyphens, at most 40 characters")
     sub.add_argument("file", metavar="FILE", help="the sync config, a TOML file")
@@ -1348,7 +1348,8 @@ def plan_arguments(sub: argparse.ArgumentParser) -> None:
         "for a sync config that syncs the children of an issue, relations = [\"children\"] under [sync], each twin it would link under the twin of another pair or unlink from it, and each local issue it would add to the children of another or take out of them, with the sync attribute parent; "
         "for one that syncs what blocks an issue, relations = [\"blocked-by\"], each twin it would have blocked by the twin of another pair or not blocked by it any more, and each local issue it would do the same for, with the sync attribute blocked-by; "
         "and for issues in CoDuck each message of a mirrored thread it would post and each comment of a twin it would bring in. "
-        "After the steps it lists the open items a sync run would leave, as a conflict or a merged text that waits, each in the line the report of a sync run prints for it, and it ends with 0 also where it lists one. "
+        "After the steps it says how many issues a sync run would create on each side, where it holds a step of a relation between issues how many relations a sync run would change on GitHub and how many locally, and how many messages it would post and how many comments it would bring in. "
+        "Then it lists the open items a sync run would leave, as a conflict or a merged text that waits, each in the line the report of a sync run prints for it, and it ends with 0 also where it lists one. "
         "A link that GitHub would refuse, since the twin is a sub-issue of an issue outside the pairs, is no step: it is listed there as the failure that a sync run would make of it, with the words of that failure after its line. "
         "Where it would create issues, it prints a link for each side to look at them first: for issues in CoDuck the Issues list of CoDuck's page at http://localhost:8090 with the product and the labels of the sync config, "
         "which can show more than a sync run would create, as proposed issues and issues that have a twin, and it says how many; for issues on GitHub the list of the repository's issues with a search text of the filters. For files there is no link, and the paths are printed. "
@@ -1400,7 +1401,7 @@ def run_arguments(sub: argparse.ArgumentParser) -> None:
         action="store_true",
         help="print JSON, one document: where the sync run printed its plan and wrote nothing, that of coduck gh sync plan -j; else its report, with format, config, run, status, pushed and pulled, each with local, github, attribute, from and to, an issue status by its name, "
         "created, with local and github, each a list with local, github and where, edited, the edits of comments taken into their messages, posted and received, each with local, github, comment and message, conflicts, stays_local, with local, github, attribute and value, left, local_parents, the local parents left alone, each with local, github and parent, edits, moved, renamed, dropped, skipped, not_issue_files, open_items, "
-        "failures, each with local, github, attribute, step and answer, and for a post that failed message, the id of its message, creates_left and folder. "
+        "failures, each with local, github, attribute, step and answer, for a post that failed message, the id of its message, and for a step of what blocks a pair blocker, or of the parent of a pair parent, each of the two with local and github, the local issue and the twin of that blocker or parent, creates_left and folder. "
         "At a terminal the plan and the question then go to standard error",
     )
     sub.add_argument("-y", dest="yes", action="store_true", help="write without asking, and go round until nothing is left to write")
@@ -1493,6 +1494,7 @@ def attributes(valued: bool, settled: bool = False) -> list[str]:
 def status_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
         "Print what waits for you in the sync config NAME: each open item that its last sync run left, a line each, with its mark, the local issue, its twin, the sync attribute, or a hyphen, for a post that GitHub refused the id of its message, and since when it waits; "
+        "a failure of blocked-by is that of one blocker, so it is listed and counted once for each blocker that failed, with the local issue of that blocker and its twin after the sync attribute and the time at which that blocker failed; "
         "then the folder of open items, which that sync run wrote, or that there is none where no sync run wrote one, and how each kind among them is settled. "
         "The marks: C, a conflict, a sync attribute that both sides changed to different values or that differs in a pair with no sync base; W, a text that merged by lines and waits, with text_merge = \"confirm\"; "
         "F, a failure that stays, a write that GitHub or the local issue store refused, a message of a mirrored thread that GitHub refused to take, or a twin that gh may not read; G, a twin that is gone; "
@@ -1500,7 +1502,7 @@ def status_arguments(sub: argparse.ArgumentParser) -> None:
         "The folder holds the file STATUS, a line for each open item and for each thing that sync run wrote or created, and for each pair whose text is open a folder with local.md, github.md, base.md and merged.md. "
         f"Exit 3 while an open item remains, and 0 otherwise. {READS_ONLY}"
     )
-    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, config, folder, the path of the folder of open items, or null where no sync run wrote one, and open_items, each with kind (conflict, waits, failure, gone, not-issue-file or named-twice), local, github, attribute and since, the time it arose, and for a post that GitHub refused message, the id of its message")
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, config, folder, the path of the folder of open items, or null where no sync run wrote one, and open_items, each with kind (conflict, waits, failure, gone, not-issue-file or named-twice), local, github, attribute and since, the time it arose, for a post that GitHub refused message, the id of its message, and for a failure of blocked-by, one for each blocker that failed, blocker, with local and github, the local issue of the blocker and its twin, and answer, the words it failed with")
     sub.add_argument("name", metavar="NAME", help="the sync config, by its name")
 
 
@@ -1543,9 +1545,10 @@ def diff_arguments(sub: argparse.ArgumentParser) -> None:
         "For a sync config that syncs what blocks an issue, the sync attribute blocked-by is the set of issues that block the pair, among the issues that the sync config pairs: "
         "locally the local issues that the field blocked-by of the local issue names, and on GitHub the issues that blocked the twin when the GitHub sync last read it, by their addresses. "
         "With parent or blocked-by as ATTRIBUTE it is refused until a sync run of a sync config that syncs it has read it from GitHub for the pair, in words that name that sync config. "
+        "Without ATTRIBUTE such a relation is not compared, and the last line says so in those words, one line for the relations that the same sync configs sync: where it stands, no sync attribute differs says nothing of them. "
         f"{READS_ONLY}"
     )
-    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, local, github, and attributes, each with attribute, local, github and base, null or its local and its github, the values in full, a set as a sorted list, an issue status by its name, a parent as a local issue or an address, or null, and what blocks the pair as a sorted list of local issues or of addresses; a text also with merged, the merge by lines, and clashes")
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, local, github, and attributes, each with attribute, local, github and base, null or its local and its github, the values in full, a set as a sorted list, an issue status by its name, a parent as a local issue or an address, or null, and what blocks the pair as a sorted list of local issues or of addresses; a text also with merged, the merge by lines, and clashes; and where no ATTRIBUTE is named and a relation was not compared since no sync run has read it yet, not_read, the list of those relations, parent, blocked-by or both")
     sub.add_argument("issue", metavar="ISSUE", help=ISSUE)
     sub.add_argument("attribute", nargs="?", metavar="ATTRIBUTE", choices=attributes(True), help=f"the sync attribute to print, one of {', '.join(attributes(True))}")
 

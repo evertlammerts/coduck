@@ -1232,7 +1232,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   as a colleague would goes by the same rule, so the stand-in never holds a label in two cases.
 - A request that fails is `Passing` where the failure goes away by itself, a gh that got no answer, a status of
   500 or more, 429, and a 403 or an error of GraphQL that names a rate limit, and a `Refusal` with the status and
-  GitHub's words for any other. An answer that a method reads is neither: the 304 of a tag (`changed`, `issue`),
+  GitHub's words for any other. A refusal is said without a status that GitHub never gave (rule 922). GitHub
+  answers a request of its GraphQL API that it refuses with 200 and an error, and the status of such a `Refusal`
+  is the one that the type of its error stands for (`syncgithub.REFUSED`, 422 for any other), by which the sync
+  judges it as it judges every refusal: it is not `stated`, and its words are `GitHub refused:` and what GitHub
+  said, with no number. A refusal that came with its status, as every one of the REST API, is `GitHub answered
+  STATUS:` and those words. `Refusal.said` gives either, and every place that words a refusal takes it from
+  there: the answer of a step that failed, in the report and the sync log, and the refusal of a command that
+  could not read or reach what the sync config names. Which refusals stay, which pass and which are tried again
+  is as it was. An answer that a method reads is neither: the 304 of a tag (`changed`, `issue`),
   the 301, 403, 404 and 410 of a read by number, which `issue` answers as `moved`, `unreadable` and `gone` (rules
   688 to 690), and the 404 of a login that cannot be assigned. A transfer shows as a 301 or, since gh follows
   GitHub, as an issue of another repository than the one asked for; two addresses that differ in case alone are
@@ -1543,7 +1551,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`Run.post`), a `Refusal` of 301: nothing was written, the step has failed, and no failure is kept to wait for a
   change or a try again, so that the next look reads the twin by its number and follows it, and the message is
   posted where the twin is. An issue status is the one write that reaches a twin which moved, since it goes by the node id of
-  the issue, which GitHub takes wherever the issue is (`Run.send`): where its read back by the number answers the
+  the issue, which GitHub takes wherever the issue is (`Run.send`), where an issue keeps its node id when it is
+  transferred. A check of a transfer on GitHub showed a new node id, and so does the stand-in, whose answer for
+  the node id that an issue had is that it names nothing, which was not seen on GitHub: there the write is refused
+  as one of an id that GitHub cannot resolve, and the two tests of this case are expected to fail, with that
+  reason. Where its read back by the number answers the
   twin at another place, the twin is forgotten as well, and the value it holds there is compared as every answer
   is, so that the step is done where GitHub holds what was sent; the database is then not given the twin again at
   the place it left (`Paired.moved`). Where the twin cannot be read at its new place, nobody knows whether it holds
@@ -1557,7 +1569,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   user can settle: a `conflict`, a merged text that `waits`, a `failure` that stays, a twin that is `gone`, a paired
   file that is a `not-issue-file`, and a twin that is `named-twice`. A sync run finishes every pair before it asks
   anything, keeps the open items it leaves in the table `open_items`, replaced whole when it ends, and ends with 3
-  while one remains; `coduck gh sync status` reads that table alone and ends the same way. A file that is no issue
+  while one remains; `coduck gh sync status` reads that table and ends the same way, and takes from the failures
+  that stay only what names an open item further: the message of a post that GitHub refused (rule 833) and the
+  blocker of each failure of `blocked-by` (rule 920). A file that is no issue
   file and has no twin is named in the plan and the report and is no open item. The folder of open items,
   `open/NAME/`, is written whole at the end of every sync run that carried a plan out (`syncdb.write_open_folder`):
   built beside its place and renamed into it, so that a stop leaves the old folder or none and never a part of the new
@@ -1675,8 +1689,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   also where its local issue is in no sync set and no read by number asks for its twin: one function does that for the
   items of a GitHub Project and for the issues of a repository (`syncrun.known_again`). The address a twin left is taken
   out of the database once its field followed (`Run.follow`), and not by the look, which could not know the twin again
-  at a later look without it. That an issue keeps its node id and its item when it is transferred is the stand-in's.
-  Of the node id it is not what GitHub was seen to do: a check of a transfer on GitHub showed a new node id, so there
+  at a later look without it. That an issue keeps its item when it is transferred is the stand-in's. Its node id it
+  does not keep: a check of a transfer on GitHub showed a new node id, and the stand-in gives one, so
   the look knows no twin again by it, a transferred twin is followed only where a look reads its old address by its
   number, and one that no look reads so gets a second local issue. The two name one twin for the plan only once a
   read by its number found the old address moved (`syncplan.read_where`), so the sync reports that twin as named
@@ -2176,7 +2190,17 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
 - What the database adds to the comments is only when to read: under the source `syncrun.comments_of` of a twin,
   `reads` keeps for a sync config the update time of the twin at which its comments were read and every step they
   gave was done, and a look reads the comments of a twin whose update time is another (rule 698); so a sync run
-  that stopped before those steps reads them again, and a database that was lost costs one read of each twin. A
+  that stopped before those steps reads them again, and a database that was lost costs one read of each twin.
+  Only a sync run keeps that time (`Run.converse`), since a plan writes nothing but the answers of rule 895: so
+  every plan of a sync config that made no sync run yet reads the comments of each twin of its pairs. A sync
+  config that takes the place of another of the same local issue store, and that syncs the comments, is handed
+  the times that the old one kept, in the transaction of its registration (rule 924, `syncrun.handed_over`): a
+  mirrored thread is that of a local issue, whichever sync config carried it, so the new one goes on as a sync
+  run of the old one would, and the plan of its registration and each plan before its first sync run read the
+  comments of a twin only where it changed since. A sync config that takes the place of none and finds pairs, as
+  where another sync config of the store made them, still reads the comments of each twin at every plan until its
+  first sync run: sparing it would take a look that reads the time another sync config of the store kept, or a
+  plan that keeps the comments it read. A
   comment that arrives is written under the login of its author, as `common.Writer(login, common.AGENT)`, which is
   why `coduck watch` names it though the sync wrote it; an address and an edit are written as `syncstores.WRITER`.
 - `coduck gh sync setup` is the guided way to a sync config, for a person at a terminal (rules 805 to 809): it is
@@ -2289,8 +2313,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   it holds a twin that a read by its number found moved, and the plan follows it. The address it left stays in
   the database until then, since it alone ties the field to the node id: `Run.follow` takes it out in the
   transaction that commits the pair at its new place. The sync knows a twin again so where GitHub keeps the node
-  id of an issue that is transferred, as the stand-in for GitHub does, whose docstring says that this is not what
-  GitHub was seen to do: a check of a transfer on GitHub showed a new node id. There `known_again` finds nothing,
+  id of an issue that is transferred, which is not what GitHub was seen to do: a check of a transfer on GitHub
+  showed a new node id, and the stand-in for GitHub gives one too. So the tests that hold a twin known again by
+  its node id are expected to fail, each with that reason. There `known_again` finds nothing,
   a transferred twin is followed only where a look reads its old address by its number, and one that no look
   reads so does get a second local issue. The sync reports the two as naming one twin twice (rule 656) once a look
   reads the old address by its number, as when the first local issue comes into a sync set, and not before.
@@ -2610,8 +2635,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   another form is nothing kept. Where a sync config syncs the relation and its last look that was kept holds
   nothing of the twin, as before its first sync run, `diff ISSUE blocked-by` is refused in the words of
   `syncrun.NOT_READ_YET`, which name that sync config and say that a sync run of it reads it, and so is `diff ISSUE
-  parent` (rule 904); the words that no sync config syncs it are for the case where none does. Nothing is kept of
-  the blockers that a sync run itself wrote: a look takes what GitHub answers, where rule 904 takes a link as made
+  parent` (rule 904); the words that no sync config syncs it are for the case where none does. `diff ISSUE` with
+  no sync attribute is not refused there and does not compare such a relation, so it says so (rule 921): after
+  what it prints as ever, a line in those same words for the relations that were not read, one line for the
+  relations that the same sync configs sync, which names each (`syncrun.not_read_yet`, the last of what
+  `differences` answers), and with -j `not_read`, the list of those relations, which the document holds only
+  then. So `no sync attribute differs` never stands alone for a pair whose relations were not compared. Nothing
+  is kept of the blockers that a sync run itself wrote: a look takes what GitHub answers, where rule 904 takes a link as made
   for some seconds. GitHub was seen to answer this request with a blocker right after `addBlockedBy` answered, and
   without it right after `removeBlockedBy`. These requests are kept twice, built in `syncgithub.py` and answered
   in `tests/ghapi.py`. The request for the twins and the two writes of rule 916 were tried on GitHub by
@@ -2619,8 +2649,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `blocked-by` alone; not for a project sync, and not the request for one issue in pages. The update time of an
   issue stays where one of its blockers changes, so no list names it as changed; but GitHub was seen to answer the
   list of the issues of a repository anew after such a change, since each entry of that list holds a count of what
-  blocks its issue, so a look after it costs one request for that list. The stand-in holds no such count and
-  answers that list as not modified.
+  blocks its issue, so a look after it costs one request for that list. The JSON of an issue in the stand-in
+  holds that count, the issues that block the issue and those it blocks, so it answers that list anew as well.
 - The steps of what blocks a pair are `block` and `unblock`, which write GitHub, and `add-blocker` and
   `remove-blocker`, which write the local issue (rule 916, `syncplan.BLOCKING`, `BLOCKING_ON_GITHUB`,
   `blocking_steps`), each of one blocker: the step holds that blocker as its value after an addition or before a
@@ -2671,8 +2701,33 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   stand-in does the same; CoDuck lets both stand among the local issues. While a failure stays, `blocking` merges
   nothing for that one blocker, and the sync base keeps what it held of it; the other blockers of the pair are
   merged, and so is every other pair. The pair is one open item, however many of its blockers failed
-  (`syncplan.failures` over `World.failed`), and a report and the sync log name each blocker. A sync config that
+  (`syncplan.failures` over `World.failed`), and a report and the sync log name each blocker: the sync log in the
+  entry of its step, by the value that the step was to add or remove, and the report in the line of the step that
+  failed (rule 919). `coduck gh sync status` and the file `STATUS` list that open item once for each blocker whose
+  failure the database keeps (rule 920). A sync config that
   takes the place of another is handed these failures under its own name (`syncrun.renamed`, rule 914).
+- A failure of a step of a relation between issues names the other issue of that relation (rule 919). The report
+  of a sync run holds it in the failure, as `blocker` for a step of what blocks a pair and as `parent` for a step
+  of the parent of a pair, each with `local` and `github`: the entry of the step holds one of the two in `where`,
+  the twin for a step that writes GitHub and the local issue for one that writes locally, and the plan gives the
+  other, null where it holds no local issue with that twin (`syncplan.named_beside`, by the addresses as they are
+  written). The line of the failure names it after the sync attribute, by its local issue and its twin, each where
+  there is one (`syncplan.related_words`), as `failed block LOCAL TWIN blocked-by BLOCKER BLOCKERTWIN: WORDS`.
+  No other failure holds either key.
+- `coduck gh sync status` names the blocker of a failure of `blocked-by` (rule 920). The table `open_items` holds
+  the pair once, and gains no column: `syncrun.refused_blockers` reads the failures that the database keeps for
+  the sync config, each that of one blocker, with the local issue of the blocker, the twin it failed with, the
+  words it failed with and the time it failed at, and `syncplan.by_blocker` gives the open item once for each,
+  in the order of the names of the blockers, and as it is where none is kept. `status` lists and counts those: a
+  line names the blocker after the sync attribute, with the time at which that blocker failed as `since`, and -j
+  holds `blocker`, with `local` and `github`, and `answer`. The file `STATUS` of the folder of open items holds
+  the same lines (`syncrun.folder_written`, `syncplan.status_lines`). The report of a sync run, the plan and
+  `coduck gh sync list` count the pair once.
+- The last lines of a plan count the relations (rule 923). Where the steps of a plan hold a step of a relation
+  between issues, one of `syncplan.KIN` or `BLOCKING`, `syncplan.summary_lines` says in one line how many relations
+  a sync run would change on GitHub and how many locally, each such step being one, after the line that counts
+  the issues it would create and before the one of the comments. The line of the creates stays as it is, and a
+  plan with no such step holds no such line.
 
 ## `coduck upgrade`
 

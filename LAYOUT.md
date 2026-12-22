@@ -225,7 +225,10 @@ page file or fixtures file an entry of its own.
   the pairs whose twins a look asks about for a relation, `related_pairs`), the sets of
   comments of a mirrored thread, and
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
-  a plan and a report are printed as (`plan_lines`, `report_lines`), whether a report says that something is
+  a plan and a report are printed as (`plan_lines`, `report_lines`, and `summary_lines` for the last lines of a
+  plan), the blocker or the parent that a failed step of a relation names (`named_beside`, `related_words`), the
+  open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`),
+  whether a report says that something is
   left (`left_over`), the lines of the file `STATUS` of the folder of open items (`status_lines`) and the four
   texts of a pair whose text is open (`text_sides`). It is pure as the two before it are, which it may import.
 - `src/coduck/syncdb.py`: what the GitHub sync keeps on a machine, in `gh-sync/` of the state folder (`home`),
@@ -249,7 +252,8 @@ page file or fixtures file an entry of its own.
 - `src/coduck/syncgithub.py`: the side of GitHub (`GitHub`): every request the GitHub sync sends, built and parsed
   here and run through `gh.api`, with what it reads (`Read`, `Listing`, `Comment`, `Item`, `Membership`,
   `Repository`), the query that a list of the items of a GitHub Project is asked with (`item_query`), and how a
-  request fails, for good (`Refusal`) or in a way that goes away (`Passing`); what a list of issues is asked with
+  request fails, for good (`Refusal`, whose words `said` gives, without a status where GitHub gave none) or in a
+  way that goes away (`Passing`); what a list of issues is asked with
   beside a time (`Selection`, and `WHOLE` for the whole list); the update times of issues by their node ids
   (`update_times`, `NODES` in a request), the number of issues of a repository (`count`) and its labels
   (`labels`); the direct sub-issues of an issue (`sub_issues`), the parent an issue has (`parent_of`), which the
@@ -300,7 +304,9 @@ page file or fixtures file an entry of its own.
   entry of the sync log as it is written (`Told`), the output it prints to, which keeps that it was closed
   (`Output`), and the lines of an entry and of an open item (`entry_line`, `item_line`), the issue that a command
   names (`located`, and `found` with its pair), what `coduck gh sync diff` shows of a pair (`differences`, with
-  `kin_differences` for its parent and `blocker_differences` for what blocks it), and the
+  `kin_differences` for its parent and `blocker_differences` for what blocks it, and `not_read_yet` for the words
+  of a relation that no sync run has read), the blockers whose failure the database keeps, for `status`
+  (`refused_blockers`), and the
   recording of a choice or a try again for an open item (`take`, `retry`), with what a sync run does with them and
   the folder of open items it leaves.
   `MAX_ROUNDS`, `CREATES_PER_HOUR`, `WRITE_PAUSE`, `DOUBT_SECONDS`, `ANSWER_SECONDS`, `MARGIN_SECONDS`, `SPLIT`,
@@ -597,7 +603,9 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   holds what blocks an issue as GitHub was seen to (`block`, `unblock`, `blockers`), answers it for the issues of
   node ids, with their parents or alone, and for one issue in pages (`blocked_by`), and refuses a blocker that the
   issue has already and one that the issue itself blocks, in GitHub's words, while it takes one that closes a
-  longer cycle, as GitHub was seen to,
+  longer cycle, as GitHub was seen to, and holds in the answer of an issue the count of what blocks it and of
+  what it blocks (`blocking`), so that the list of a repository's issues is answered anew after a blocker changed,
+  gives an issue that is transferred a new node id, as GitHub was seen to (`transfer`),
   and notes each request in `requests.jsonl`, with why under `failed` for a start that is no request as
   the GitHub sync makes one and for a request it failed on. It is run by its path and imports nothing of the tests.
 - `tests/ghsyncfixtures.py` holds what the tests of the GitHub sync share: a state repository with a product and

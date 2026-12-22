@@ -684,11 +684,14 @@ program, where that is installed, and the rest of CoDuck works without it.
   conflict: a blocker added on each side stays on both, and `coduck gh sync take` does not take `blocked-by`.
   GitHub was seen to refuse a blocker of an issue that the blocker is itself blocked by, two issues that block
   each other, and to take a longer cycle: that is a failure of `blocked-by` for that one blocker, which `coduck
-  gh sync status NAME` names by its pair and which stays while the local issue is blocked by that blocker and the
-  twin is not; the other blockers of the pair are synced as ever. Tell the user, who takes that blocker out of the
-  local issue, or says `coduck gh sync retry ISSUE blocked-by` once the two block each other no more on GitHub.
-  `coduck gh sync diff ISSUE blocked-by` prints the two sets and the sync base, once a sync run of the sync config
-  read what blocks the twin.
+  gh sync status NAME` lists in a line of its own, with the blocker after `blocked-by`, by its local issue and its
+  twin, and with `-j` with GitHub's words as `answer`; it stays while the local issue is blocked by that blocker
+  and the twin is not, and the other blockers of the pair are synced as ever. Tell the user, who takes that
+  blocker out of the local issue, or says `coduck gh sync retry ISSUE blocked-by` once the two block each other no
+  more on GitHub. `coduck gh sync diff ISSUE blocked-by` prints the two sets and the sync base, once a sync run of
+  the sync config read what blocks the twin. Before that, `coduck gh sync diff ISSUE` with no ATTRIBUTE ends with
+  a line that says which relations no sync run has read yet: it did not compare those, so do not read `no sync
+  attribute differs` above such a line as the two sides being equal.
 - A project sync writes what its sync config names on GitHub, the GitHub Project or the parent issue, into the
   field `twin` of its project at its first sync run, as a step `pair the project` of its plan. Where that field
   names something else, `new`, `plan` and `run` are refused: tell the user, who empties it with

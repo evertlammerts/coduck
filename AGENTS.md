@@ -44,6 +44,7 @@ sections with their lines. A change of any file of the page, whichever it is, al
   `test_git_starts`.
 - **Settings, screen names and addresses**: `common.py`, `issues.py`, `links.py`, `cli.py`, `page/core.js`,
   `page/products.js`; `test_settings`, `test_names`, `test_linked_files`, `test_link_command`.
+- **The filter language**: `filters.py`, `stored/filter/`; `test_filters`; root: `docs/filters.md`.
 - **The server, the network and runs**: `server.py`, `runs.py`, `driver.py`, `page/blocks.js`; `test_server`,
   `test_runs`, `test_runtimes`, `test_page_blocks`.
 - **Integrations: gh and herdr**: `wrappers.py`, `gh.py`, `herdr.py`, and the modules of the GitHub sync, which run

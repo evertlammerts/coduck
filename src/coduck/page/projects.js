@@ -221,12 +221,14 @@ function row(p) {
   </div>`;
 }
 
+// The row of a file CoDuck cannot read. Its path gives way to its title and says itself whole in its tooltip, and
+// the tooltip of its problem says the problem whole and what a narrow list leaves out of the row.
 function badRow(p) {
   const what = said.get(p.path) || "CoDuck cannot read this file.";
   return `<div class="projects-row problem" data-cd="project-row" data-do="project-open" data-name="${esc(p.name)}" data-state="" data-keep="project:${esc(p.name)}"${current(p.name)}>
     <div class="projects-main">
-      <div class="projects-top ck-tl"><a class="projects-t" data-cd="row-title" href="${esc(href("project", p.name))}" title="${esc(p.title)}">${esc(p.title)}</a>${num(p.name)}${pill.project(null, { name: p.name })}<code class="ck-id">${esc(p.path)}</code></div>
-      <div class="projects-meta"><span class="ck-mark bad">${IC.alert}${esc(what)}</span></div>
+      <div class="projects-top ck-tl"><a class="projects-t" data-cd="row-title" href="${esc(href("project", p.name))}" title="${esc(p.title)}">${esc(p.title)}</a>${num(p.name)}${pill.project(null, { name: p.name })}<code class="ck-id" title="${esc(p.path)}">${esc(p.path)}</code></div>
+      <div class="projects-meta"><span class="ck-mark bad" title="${esc(`${what} ${UNREADABLE}`)}">${IC.alert}${esc(what)}</span></div>
     </div>
     <div class="projects-span">${UNREADABLE}</div>
   </div>`;

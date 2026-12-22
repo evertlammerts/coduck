@@ -471,7 +471,7 @@
 
 .inbox-m > .pchip.cut {
   flex: 0 1 auto;
-  min-width: 15ch;
+  min-width: calc(13.5ch + 37px);
   overflow: hidden;
 }
 
@@ -480,9 +480,15 @@
   color: #46525f;
 }
 
+/* The name is cut at sixteen letters, with an ellipsis, so that the marks after it keep their room; the tooltip
+   says it whole. */
 .inbox-by .ck-person b {
+  max-width: 16ch;
+  overflow: hidden;
   color: inherit;
   font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inbox-by .av.xs {

@@ -200,7 +200,7 @@ a.projects-tile-t:hover {
 
 .projects-row {
   display: grid;
-  grid-template-columns: minmax(340px, 1fr) minmax(120px, 320px) 110px 150px;
+  grid-template-columns: minmax(330px, 1fr) minmax(120px, 320px) 110px 150px;
   gap: 4px 18px;
   align-items: center;
   padding: 10px 14px;
@@ -236,6 +236,15 @@ a.projects-tile-t:hover {
 .projects-row.problem {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   background: #fffafa;
+}
+
+/* The path of a file CoDuck cannot read gives way before its title does, down to nothing. */
+.projects-row.problem .projects-top > .ck-id {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .projects-main {
@@ -386,8 +395,14 @@ a.projects-t:hover {
 
   .projects-row .projects-counts,
   .projects-row .projects-by,
-  .projects-row .projects-none {
+  .projects-row .projects-none,
+  .projects-row.problem > .projects-span {
     display: none;
+  }
+
+  /* The row of a file CoDuck cannot read is its title's line and its problem. */
+  .projects-row.problem {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

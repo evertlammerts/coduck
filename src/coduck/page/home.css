@@ -283,3 +283,11 @@ a.home-card-t:hover span {
 .home-sub .ck-line-where {
   white-space: nowrap;
 }
+
+/* A card's lists stand in no card of a list, so their rows have no step: the words of how the code here stands,
+   beside the state, are cut at every width, since whole they leave a title under 200px in a list of 480px. */
+.home-sub .ck-rel {
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

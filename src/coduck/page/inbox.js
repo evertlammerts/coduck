@@ -353,7 +353,7 @@ function rowsHtml(groups, list) {
 function rowHtml(r) {
   const meta = [];
   if (!grouped() && !f.product) meta.push(chip.product(r.product, { link: false }));
-  meta.push(`<span class="inbox-by">${person(byOf(r), { role: r.created ? r.created.role : null })}</span>`);
+  meta.push(`<span class="inbox-by">${person(byOf(r), { role: r.created ? r.created.role : null, title: byOf(r) ? `Reported by ${byOf(r)}` : "" })}</span>`);
   const ps = r.partOf.projects;
   if (ps.length) meta.push(`${chip.project(projectRef(ps[0]), { cut: true, max: 40 })}${ps.length > 1 ? `<span class="ck-more" title="${esc(ps.slice(1).map((n) => projectRef(n).title || n).join(", "))}">+${ps.length - 1}</span>` : ""}`);
   if (r.problems) meta.push(`<span class="ck-mark bad" title="What does not fit in its file">${IC.alert}${plural(r.problems, "problem")}</span>`);

@@ -43,6 +43,12 @@ WORST_TITLE = "Nightly builds of a release branch are published from main and re
 PLAIN = "13-the-guide-names-a-function"
 PLAIN_TITLE = "The guide to the relational calculator names a function that was removed three releases ago"
 SHORT = "12-update-the-guide"
+# A row with every part at once: a product, a project, ten labels, the first two of forty letters, two threads that
+# wait and a problem, a child that no file holds.
+FULL = "284-every-part-a-row-can-hold-at-once"
+FULL_TITLE = "Every part a row can hold at once stands behind two labels of forty letters"
+LONG_LABELS = ["a-label-of-forty-letters-for-the-builds", "another-label-of-forty-letters-for-tests", *LABELS, "docs", "page", "core"]
+MISSING = "999-never-written"
 # The worst row of the Reviews list: a title of 84 letters, a branch of 63 letters as its id, two projects and five
 # labels.
 BRANCH = "fix/nightly-builds-publish-from-the-release-branch-and-not-main"
@@ -81,6 +87,41 @@ BOXES = """(row, selectors) => row.isConnected ? selectors.map((selector) => [..
   const box = el.getBoundingClientRect();
   return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, text: el.innerText.trim(), tip: el.getAttribute("title") || "", cut: el.scrollWidth > el.clientWidth };
 })) : null"""
+# How many px of each part that the selector finds do not show: cut off by a box of the row that clips, the row
+# itself among them, or under the last 28 px of a line that fades at its end.
+HIDDEN = """(row, selector) => row.isConnected ? [...row.querySelectorAll(selector)].filter((el) => el.getClientRects().length > 0).map((el) => {
+  const box = el.getBoundingClientRect();
+  let hidden = 0;
+  for (let up = el.parentElement; up; up = up === row ? null : up.parentElement) {
+    const style = getComputedStyle(up);
+    const fades = (style.maskImage || style.webkitMaskImage || "none") !== "none";
+    if (up !== row && style.overflowX === "visible" && !fades) continue;
+    const around = up.getBoundingClientRect();
+    hidden = Math.max(hidden, box.right - (around.right - (fades ? 28 : 0)), around.left - box.left);
+  }
+  return Math.max(0, Math.round(hidden));
+}) : null"""
+# The boxes between a part and its row that clip what they hold: none around a part that no short line may cut.
+CLIPPED_BY = """(row, selector) => row.isConnected ? [...row.querySelectorAll(selector)].flatMap((el) => {
+  const found = [];
+  for (let up = el.parentElement; up && up !== row; up = up.parentElement) if (getComputedStyle(up).overflowX !== "visible") found.push(up.className);
+  return found;
+}) : null"""
+# The room of a text that is cut, beside the width of its first letters with the ellipsis that follows them.
+LETTERS = """(row, [selector, count]) => {
+  const el = row.isConnected && row.querySelector(selector);
+  if (!el) return null;
+  const range = document.createRange();
+  range.setStart(el.firstChild, 0);
+  range.setEnd(el.firstChild, count);
+  const dots = document.createElement("span");
+  dots.textContent = "\u2026";
+  dots.style.cssText = "position: absolute; visibility: hidden";
+  el.parentElement.append(dots);
+  const found = { room: el.clientWidth, letters: range.getBoundingClientRect().width + dots.getBoundingClientRect().width, cut: el.scrollWidth > el.clientWidth };
+  dots.remove();
+  return found;
+}"""
 INNER_RIGHT = "(row) => (row.isConnected ? row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) : null)"
 SIZE = """([selector, width]) => {
   let rule = document.getElementById("list-width");
@@ -126,6 +167,17 @@ def inner_right(row: Locator) -> float:
     return read(row, INNER_RIGHT)
 
 
+def hidden(row: Locator, selector: str) -> list[int]:
+    """How many px of each part the selector finds are cut off or fade: none of a part that shows whole."""
+    return read(row, HIDDEN, selector)
+
+
+def first_letters(row: Locator, selector: str, count: int) -> dict:
+    """The room of a text that is cut, the width of its first count letters with an ellipsis after them, and
+    whether it is cut."""
+    return read(row, LETTERS, [selector, count])
+
+
 def one(row: Locator, selector: str) -> dict:
     found = boxes(row, selector)[0]
     assert len(found) == 1, f"{selector} shows {len(found)} times in the row"
@@ -156,6 +208,11 @@ def under(row: Locator, lower: str, upper: str) -> bool:
     return one(row, lower)["top"] >= one(row, upper)["bottom"] - 1
 
 
+def beside(row: Locator, right: str, left: str) -> bool:
+    """The first part starts where the second ends, or further right."""
+    return one(row, right)["left"] >= one(row, left)["right"] - 1
+
+
 # ==== Issues
 
 
@@ -163,11 +220,13 @@ ISSUE_PARTS = [cd(hook) for hook in ("row-check", "star", "issue-state", "row-ti
 ISSUE_HOOKS = ["row-check", "star", "issue-state", "row-title", "num", "product-pill", "project-ref", "label", "label", "waiting-mark", "when"]
 ORDER = "(row, hooks) => (row.isConnected ? [...row.querySelectorAll(hooks)].filter((el) => el.getClientRects().length > 0).map((el) => [el.dataset.cd, el.getBoundingClientRect().left]) : null)"
 ISSUE_FILES = PRODUCTS | {
-    f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE, issues=[WORST]),
+    f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE, issues=[WORST, FULL]),
     f"issues/{WORST}.md": sf.issue(WORST_TITLE, state="paused", labels=LABELS),
     f"issues/{PLAIN}.md": sf.issue(PLAIN_TITLE, state="todo"),
     f"issues/{SHORT}.md": sf.issue("Update the guide", state="todo"),
+    f"issues/{FULL}.md": sf.issue(FULL_TITLE, state="in progress", labels=LONG_LABELS, children=[MISSING]),
 }
+MARKS = [cd("waiting-mark"), cd("problems-mark")]
 
 
 def waiting(coduck, note, tmp_path, name: str, count: int) -> None:
@@ -177,15 +236,44 @@ def waiting(coduck, note, tmp_path, name: str, count: int) -> None:
 
 
 def issues_page(coduck, note, server, isolated, tab, tmp_path) -> tuple[Locator, Locator, Locator]:
-    """Issues with its worst row, a plain row and a row with a short title, in a wide window."""
+    """Issues with its worst row, a plain row and a row with a short title, in a wide window; the row with every
+    part at once is there too."""
     sf.seed(isolated, ISSUE_FILES)
     waiting(coduck, note, tmp_path, WORST, 4)
+    waiting(coduck, note, tmp_path, FULL, 2)
     tab.set_viewport_size(WINDOW)
     tab.goto(server.url("/issues"))
     worst, plain, short = (tab.locator(cd("issue-row", name=name)) for name in (WORST, PLAIN, SHORT))
     expect(worst.locator(cd("waiting-mark"))).to_have_attribute("data-n", "4")
+    expect(tab.locator(cd("issue-row", name=FULL)).locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
     expect(plain).to_be_visible()
     return worst, plain, short
+
+
+def says_every_mark(full: Locator, width: int, what: str) -> None:
+    """The row with every part at once shows each of its marks whole, in words in a wide list, however long its
+    labels are: a label gives way, cut with an ellipsis and whole in its tooltip, and a mark never does."""
+    for mark in MARKS:
+        assert hidden(full, mark) == [0], f"{mark} of {what} does not show whole at {width}"
+        assert read(full, CLIPPED_BY, mark) == [], f"{mark} of {what} stands in a box that clips what a short line cannot hold"
+    waits, problem = (one(full, mark) for mark in MARKS)
+    assert not waits["cut"] and not problem["cut"], f"a mark of {what} is cut at {width}"
+    assert waits["tip"].startswith("2 threads waiting") and problem["tip"].startswith("1 problem")
+    if width < STEP:
+        assert (waits["text"], problem["text"]) == ("2", "1")
+        count, pill = one(full, cd("label-count")), one(full, cd("product-pill"))
+        assert count["text"] == "10" and hidden(full, cd("label-count")) == [0], f"the number of the labels of {what} is clipped at {width}"
+        assert 20 <= pill["width"] <= 24 and hidden(full, cd("product-pill")) == [0], f"the icon of the product of {what} is squeezed at {width}: {pill}"
+        assert hidden(full, cd("project-ref")) == [0] and one(full, cd("project-ref"))["width"] >= 80, f"the project of {what} is clipped at {width}"
+        return
+    assert (waits["text"], problem["text"]) == ("2 threads waiting", "1 problem")
+    labels = boxes(full, cd("label"))[0]
+    assert len(labels) == 2 and hidden(full, cd("label")) == [0, 0], f"a label of {what} is clipped at {width}, not cut with its ellipsis"
+    for label in labels:
+        assert label["cut"] and label["tip"].startswith(label["text"]), f"a label of forty letters of {what} is not cut, or does not say itself whole: {label}"
+        assert label["width"] <= 125, f"a label of {what} is {label['width']} px wide at {width}, more than sixteen letters"
+    more = one(full, ".ck-labels > .ck-more:not(.all)")
+    assert more["text"] == "+8" and hidden(full, ".ck-labels > .ck-more:not(.all)") == [0], f"how many more labels {what} has does not show at {width}"
 
 
 def issue_line(row: Locator) -> dict:
@@ -198,12 +286,14 @@ def test_a_row_of_issues_keeps_its_title_and_stays_inside_its_list(coduck, note,
 
     sized(tab, ".ck-sec-card", width)
 
-    for row, what in ((worst, "the worst row"), (plain, "the plain row"), (short, "the row with a short title")):
+    full = tab.locator(cd("issue-row", name=FULL))
+    for row, what in ((worst, "the worst row"), (plain, "the plain row"), (short, "the row with a short title"), (full, "the row with every part")):
         keeps_its_title(issue_line(row), width, 64, what)
-    for row in (worst, plain, short):
+    for row in (worst, plain, short, full):
         for hook in ("row-check", "star", "issue-state", "row-title", "num", "when"):
             expect(row.locator(cd(hook))).to_be_visible()
     expect(worst.locator(cd("waiting-mark"))).to_be_visible()
+    says_every_mark(full, width, "the row with every part")
 
 
 def test_at_1400_the_worst_row_of_issues_is_one_line_and_an_id_follows_its_title(coduck, note, server, isolated, tab, tmp_path):
@@ -247,6 +337,18 @@ def test_in_a_wide_list_the_worst_row_of_issues_takes_a_second_line_and_says_eve
     assert issue_line(plain)["height"] <= 40
 
 
+def test_on_a_line_that_is_too_short_the_project_gives_way_before_the_product(coduck, note, server, isolated, tab, tmp_path):
+    worst, _, _ = issues_page(coduck, note, server, isolated, tab, tmp_path)
+
+    # Between 1100 and 900: the line is too short for the project and still holds the product whole.
+    sized(tab, ".ck-sec-card", 960)
+
+    assert under(worst, cd("product-pill"), cd("row-title"))
+    assert one(worst, f"{cd('project-ref')} {cd('chip-title')}")["cut"], "the project is whole at 960, so the row does not test the order"
+    assert not one(worst, ".ck-product-t")["cut"], "the product is cut while the project can still give way"
+    assert hidden(worst, cd("label")) == [0, 0] and not any(label["cut"] for label in boxes(worst, cd("label"))[0])
+
+
 @pytest.mark.parametrize("width", NARROW)
 def test_a_narrow_list_of_issues_says_labels_as_their_number_and_a_mark_as_a_number(coduck, note, server, isolated, tab, tmp_path, width):
     worst, plain, _ = issues_page(coduck, note, server, isolated, tab, tmp_path)
@@ -273,18 +375,38 @@ def test_a_narrow_list_of_issues_says_labels_as_their_number_and_a_mark_as_a_num
     assert abs(one(worst, cd("when"))["right"] - inner_right(worst)) <= 1
 
 
-def test_a_list_says_its_rows_short_under_860_px_of_its_card_and_whole_from_there(coduck, note, server, isolated, tab, tmp_path):
+def test_a_list_of_issues_says_its_rows_short_under_860_px_of_its_card_and_whole_from_there(coduck, note, server, isolated, tab, tmp_path):
     worst, _, _ = issues_page(coduck, note, server, isolated, tab, tmp_path)
+    full = tab.locator(cd("issue-row", name=FULL))
 
     sized(tab, ".ck-sec-card", STEP)
 
     assert len(boxes(worst, cd("label"))[0]) == 2 and boxes(worst, cd("label-count"))[0] == []
     assert one(worst, cd("waiting-mark"))["text"] == "4 threads waiting"
+    # The narrowest wide list: the project of the worst row is at its least, and the product gives way before a label.
+    assert one(worst, ".ck-product-t")["cut"], "the product of the worst row is whole at 860, so the row does not test the order"
+    assert not any(label["cut"] for label in boxes(worst, cd("label"))[0]), "a label of the worst row gives way before its product has"
+    keeps_its_title(issue_line(full), STEP, 64, "the row with every part")
+    says_every_mark(full, STEP, "the row with every part")
 
     sized(tab, ".ck-sec-card", STEP - 1)
 
     assert boxes(worst, cd("label"))[0] == [] and one(worst, cd("label-count"))["text"] == "5"
     assert one(worst, cd("waiting-mark"))["text"] == "4"
+    says_every_mark(full, STEP - 1, "the row with every part")
+
+
+def test_a_chip_that_gives_way_keeps_eight_letters_of_a_product_and_twelve_of_a_project(coduck, note, server, isolated, tab, tmp_path):
+    issues_page(coduck, note, server, isolated, tab, tmp_path)
+    full = tab.locator(cd("issue-row", name=FULL))
+
+    sized(tab, ".ck-sec-card", STEP)
+
+    for what, selector, count in (("product", ".ck-product-t", 8), ("project", f"{cd('project-ref')} {cd('chip-title')}", 12)):
+        found = first_letters(full, selector, count)
+        assert found["cut"], f"the {what} of the row with every part is whole at {STEP}, so the row does not test its least"
+        assert found["room"] >= found["letters"], f"the {what} has room for {found['room']} px of its title, less than its first {count} letters take: {found}"
+    assert PRODUCT_TITLE in one(full, cd("product-pill"))["tip"] and PROJECT_TITLE in one(full, cd("project-ref"))["tip"]
 
 
 # ==== Home
@@ -310,6 +432,7 @@ def home_page(repo, coduck, note, server, isolated, tab, tmp_path) -> str:
     rp.seeded(isolated, HOME_FILES)
     review, _ = rp.branch_review(repo, coduck, note, BRANCH, REVIEW_TITLE, "-i", PROJECT, "-i", OTHER, *(part for label in LABELS for part in ("-l", label)))
     waiting(coduck, note, tmp_path, WORST, 4)
+    waiting(coduck, note, tmp_path, FULL, 2)
     waiting(coduck, note, tmp_path, CARDED, 2)
     server.put(f"/api/pins/{CARD}", {}).expect_ok()
     tab.set_viewport_size(WINDOW)
@@ -324,15 +447,18 @@ def others(tab: Page, kind: str) -> Locator:
 @pytest.mark.parametrize("width", WIDTHS)
 def test_a_row_of_homes_lists_keeps_its_title_and_stays_inside_its_list(repo, coduck, note, server, isolated, tab, tmp_path, width):
     review = home_page(repo, coduck, note, server, isolated, tab, tmp_path)
-    worst, plain = (others(tab, "issue").locator(cd("issue-row", name=name)) for name in (WORST, PLAIN))
+    worst, plain, full = (others(tab, "issue").locator(cd("issue-row", name=name)) for name in (WORST, PLAIN, FULL))
     line = others(tab, "review").locator(cd("review-line", name=review))
     expect(worst.locator(cd("waiting-mark"))).to_have_attribute("data-n", "4")
+    expect(full.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
     expect(line.locator(cd("new-mark"))).to_be_visible()
 
     sized(tab, ".home-segs", width)
 
-    for row, what in ((worst, "the worst issue"), (plain, "the plain issue"), (line, "the review")):
+    for row, what in ((worst, "the worst issue"), (plain, "the plain issue"), (full, "the issue with every part"), (line, "the review")):
         keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), HOME_PARTS), width, 64, what)
+    says_every_mark(full, width, "the issue with every part")
+    assert hidden(line, cd("new-mark")) == [0], f"what is new for you in the review does not show whole at {width}"
     expect(line.locator(cd("num"))).to_have_text(BRANCH)
     expect(line.locator(cd("num"))).to_have_attribute("title", f"Its name: {review}")
     mark, words = one(worst, cd("waiting-mark")), one(line, cd("new-mark"))
@@ -347,6 +473,46 @@ def test_a_row_of_homes_lists_keeps_its_title_and_stays_inside_its_list(repo, co
         expect(worst.locator(cd("label-count"))).to_have_attribute("data-n", "5")
         assert one(worst, cd("product-pill"))["width"] <= 24
         assert one(line, cd("product-pill"))["width"] <= 24
+
+
+HOME_ISSUE_HOOKS = ISSUE_HOOKS[1:]
+HOME_REVIEW_HOOKS = ["star", "review-state", "row-title", "num", "product-pill", "project-ref", "new-mark", "when"]
+# Whether the parts of a row stand under its title, by the width of the list: they fit beside a title of 200 px at
+# 1400 and do not at 900. A review has no labels, so at 1100 its parts are a few px from fitting, and the row is
+# held to whichever of the two it draws.
+SECOND_LINE = {"the worst issue": {1400: False, 1100: True, 900: True}, "the review": {1400: False, 900: True}}
+
+
+@pytest.mark.parametrize("width", WIDE)
+def test_in_a_wide_list_of_home_a_row_is_one_line_while_its_parts_fit_and_takes_a_second_line_when_not(repo, coduck, note, server, isolated, tab, tmp_path, width):
+    review = home_page(repo, coduck, note, server, isolated, tab, tmp_path)
+    worst, plain = (others(tab, "issue").locator(cd("issue-row", name=name)) for name in (WORST, PLAIN))
+    line = others(tab, "review").locator(cd("review-line", name=review))
+    expect(worst.locator(cd("waiting-mark"))).to_have_attribute("data-n", "4")
+    expect(line.locator(cd("new-mark"))).to_be_visible()
+
+    sized(tab, ".home-segs", width)
+
+    for row, hooks, what in ((worst, HOME_ISSUE_HOOKS, "the worst issue"), (line, HOME_REVIEW_HOOKS, "the review")):
+        found = read(row, ORDER, ", ".join(cd(hook) for hook in dict.fromkeys(hooks)))
+        assert [hook for hook, _ in found] == hooks, f"the parts of {what} are not those of its row at {width}"
+        first, second = [cd(hook) for hook in hooks[:4]], [cd(hook) for hook in dict.fromkeys(hooks[4:])]
+        assert on_one_line(row, *first) and on_one_line(row, *second)
+        second_line = under(row, cd("product-pill"), cd("row-title"))
+        assert second_line == SECOND_LINE[what].get(width, second_line), f"{what} is {'two lines' if second_line else 'one line'} at {width}"
+        if not second_line:
+            assert one(row, cd("row-title"))["width"] >= LEAST
+            assert [left for _, left in found] == sorted(left for _, left in found), f"the parts of {what} do not stand in their order: {found}"
+            assert on_one_line(row, *first, *second), f"{what} takes a second line at {width}"
+            assert measured(row, ".ck-lcard", cd("row-title"), HOME_PARTS)["height"] <= 40
+        else:
+            assert one(row, cd("product-pill"))["left"] >= one(row, cd("row-title"))["left"] - 1, "the second line does not start under the title"
+            assert not one(row, ".ck-product-t")["cut"], f"the product of {what} is cut at {width}"
+        assert abs(one(row, cd("when"))["right"] - inner_right(row)) <= 1, f"the time does not end {what} at {width}"
+    assert one(worst, cd("waiting-mark"))["text"] == "4 threads waiting"
+    assert one(line, cd("new-mark"))["text"].startswith("Not reviewed yet, ")
+    assert on_one_line(plain, cd("row-title"), cd("num"), cd("product-pill"), cd("when")), "the plain issue takes a second line"
+    assert measured(plain, ".ck-lcard", cd("row-title"), HOME_PARTS)["height"] <= 40
 
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -379,9 +545,11 @@ LINES = (".r-top", ".r-side", ".r-meta", ".rl-part")
 
 
 def reviews_page(repo, coduck, note, server, isolated, tab) -> tuple[Locator, Locator]:
-    """The Reviews list with its worst row, which an issue names too, and a plain one."""
+    """The Reviews list with its worst row, which an issue names too and which has an open thread, and a plain
+    one."""
     rp.seeded(isolated, REVIEW_FILES)
-    review, _ = rp.branch_review(repo, coduck, note, BRANCH, REVIEW_TITLE, "-i", PROJECT, "-i", OTHER, "-c", SHORT, *(part for label in LABELS for part in ("-l", label)))
+    review, worktree = rp.branch_review(repo, coduck, note, BRANCH, REVIEW_TITLE, "-i", PROJECT, "-i", OTHER, "-c", SHORT, *(part for label in LABELS for part in ("-l", label)))
+    coduck.ok(worktree, "review", "comment", f"{BRANCH}.txt:1", note("A question about the build."))
     plain, _ = rp.branch_review(repo, coduck, note, "guide", "Update the guide")
     tab.set_viewport_size(WINDOW)
     tab.goto(server.url("/reviews"))
@@ -399,11 +567,17 @@ def test_a_row_of_the_reviews_list_keeps_its_title_and_no_line_of_a_narrow_one_b
 
     for row, what in ((worst, "the worst row"), (plain, "the plain row")):
         keeps_its_title(measured(row, ".ck-lcard", "a.r-t", REVIEW_PARTS), width, 400, what)
-        on_title_line = on_one_line(row, "a.r-t", cd("new-mark"))
+        on_title_line = beside(row, cd("new-mark"), "a.r-t")
         assert on_title_line == (width >= STEP), f"what is new for you stands {'beside' if on_title_line else 'under'} the title of {what} at {width}"
     expect(worst.locator(cd("branch"))).to_have_attribute("title", BRANCH)
+    expect(worst.locator(".chip-th")).to_have_text("1 open thread")
     if width >= STEP:
+        assert not one(worst, cd("branch"))["cut"], "the branch is cut in a wide list"
         return
+    count, branch = one(worst, ".chip-th"), one(worst, cd("branch"))
+    assert count["left"] <= min(one(worst, f".r-meta {selector}")["left"] for selector in (cd("product-pill"), cd("author"), cd("branch"))), "the open threads do not stand first on their line"
+    assert hidden(worst, ".chip-th") == [0]
+    assert branch["cut"] and branch["text"] == BRANCH, f"the branch is not cut at {width}: {branch}"
     for row, what in ((worst, "the worst row"), (plain, "the plain row")):
         assert under(row, cd("new-mark"), "a.r-t")
         assert on_one_line(row, cd("new-mark"), ".when")
@@ -413,18 +587,36 @@ def test_a_row_of_the_reviews_list_keeps_its_title_and_no_line_of_a_narrow_one_b
     assert measured(worst, ".ck-lcard", "a.r-t", REVIEW_PARTS)["height"] <= 125, "the four lines of the worst row take more than four lines"
 
 
-@pytest.mark.parametrize(("address", "card", "hook", "title"), [("/reviews", ".ck-sec-card", "row", "a.r-t"), ("/", ".home-segs", "review-line", cd("row-title"))])
+def test_the_reviews_list_takes_its_narrow_form_under_860_px_of_its_card(repo, coduck, note, server, isolated, tab):
+    worst, _ = reviews_page(repo, coduck, note, server, isolated, tab)
+
+    sized(tab, ".ck-sec-card", STEP)
+
+    assert beside(worst, cd("new-mark"), "a.r-t") and not one(worst, cd("branch"))["cut"]
+
+    sized(tab, ".ck-sec-card", STEP - 1)
+
+    assert under(worst, cd("new-mark"), "a.r-t") and one(worst, cd("branch"))["cut"]
+
+
+@pytest.mark.parametrize(("address", "card", "hook", "title"), [("/reviews", ".ck-sec-card", "row", "a.r-t"), ("/", ".home-segs", "review-line", cd("row-title")), ("/", ".home-sub", "review-line", cd("row-title"))])
 def test_a_review_behind_its_recorded_head_keeps_its_title_in_a_narrow_list(repo, coduck, note, server, isolated, tab, address, card, hook, title):
+    in_card = card == ".home-sub"
     review = rel.arranged("behind", repo, coduck, note, server, isolated).name
+    if in_card:
+        sf.hand_commit(sf.state_path(isolated), {f"projects/{CARD}.md": sf.project("The release", reviews=[review])})
+        g.move_signal(sf.state_path(isolated))
+        server.put(f"/api/pins/{CARD}", {}).expect_ok()
     tab.set_viewport_size(WINDOW)
     tab.goto(server.url(address))
-    row = tab.locator(cd(hook, name=review))
+    row = (tab.locator(cd("home-project", name=CARD)) if in_card else tab).locator(cd(hook, name=review))
     expect(row.locator(cd("relation-mark"))).to_have_text("behind the recorded head")
-    assert not one(row, cd("relation-mark"))["cut"], "the words of the relation are cut in a wide list"
+    # A card's lists have no step: their rows cut the words at every width.
+    assert one(row, cd("relation-mark"))["cut"] == in_card, "the words of the relation are cut in a wide list"
 
     sized(tab, card, 480)
 
-    keeps_its_title(measured(row, ".ck-lcard", title, [cd("star"), cd("review-state"), title, cd("num")]), 480, 400, "the row of a review behind its recorded head")
+    keeps_its_title(measured(row, card if in_card else ".ck-lcard", title, [cd("star"), cd("review-state"), title, cd("num")]), 480, 400, "the row of a review behind its recorded head")
     words = one(row, cd("relation-mark"))
     assert words["cut"] and words["tip"] == "Behind the recorded head", f"the words of the relation do not give way to the title: {words}"
     assert one(row, title)["cut"], "the title of the review is too short to be cut"
@@ -433,10 +625,16 @@ def test_a_review_behind_its_recorded_head_keeps_its_title_in_a_narrow_list(repo
 # ==== the list of projects
 
 
-PROJECT_PARTS = [cd(hook) for hook in ("row-title", "num", "pin", "blocked-link", "when")]
+PROJECT_PARTS = [cd(hook) for hook in ("row-title", "num", "project-state", "pin", "blocked-link", "when")]
+# A closed project, whose row holds Closed too, with an id of three digits, and a file with no header, which
+# CoDuck cannot read: its row shows its name as its title, 66 letters.
+CLOSED = "148-nightly-builds-published-from-a-release-branch"
+UNREAD = "9-nightly-builds-publish-from-main-and-a-release-branch-of-each-one"
 PROJECT_FILES = PRODUCTS | {
     f"projects/{BOARD}.md": sf.project(BOARD_TITLE, labels=LABELS, issues=[BLOCKED, BLOCKER, THIRD]),
     f"projects/{QUIET}.md": sf.project("The guide", issues=[SHORT]),
+    f"projects/{CLOSED}.md": sf.project(BOARD_TITLE, state="closed", labels=LABELS),
+    f"projects/{UNREAD}.md": "Nightly builds, in a file that opens with no header.\n",
     f"issues/{BLOCKED}.md": sf.issue("Sign the build", state="todo", blocked_by=[BLOCKER]),
     f"issues/{BLOCKER}.md": sf.issue("Make the key", state="in progress"),
     f"issues/{THIRD}.md": sf.issue("Upload the build", state="paused"),
@@ -486,47 +684,151 @@ def test_a_row_of_the_list_of_projects_keeps_its_title_and_stays_inside_its_list
         assert on_one_line(worst, cd("product-pill"), cd("progress"), cd("blocked-link"))
 
 
+def test_the_list_of_projects_takes_its_narrow_form_under_860_px_of_its_card(server, isolated, tab):
+    worst, _ = projects_page(server, isolated, tab)
+
+    sized(tab, ".projects-list", STEP)
+
+    assert len(boxes(worst, cd("progress-counts"))[0]) == 1 and not under(worst, cd("progress"), cd("row-title"))
+
+    sized(tab, ".projects-list", STEP - 1)
+
+    assert boxes(worst, cd("progress-counts"))[0] == [] and under(worst, cd("progress"), cd("row-title"))
+
+
+@pytest.mark.parametrize("width", [*WIDTHS, STEP])
+def test_a_closed_project_keeps_its_title_beside_its_state_and_an_id_of_three_digits(server, isolated, tab, width):
+    sf.seed(isolated, PROJECT_FILES, author=pf.AGENT)
+    tab.set_viewport_size(WINDOW)
+    tab.goto(server.url("/projects?state=closed"))
+    row = tab.locator(cd("project-row", name=CLOSED))
+    expect(row.locator(cd("project-state"))).to_have_text("Closed")
+
+    sized(tab, ".projects-list", width)
+
+    keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), PROJECT_PARTS), width, 74, "the row of a closed project")
+    assert one(row, cd("num"))["text"] == "148"
+    assert on_one_line(row, cd("row-title"), cd("num"), cd("project-state"), cd("pin"))
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_the_row_of_a_project_coduck_cannot_read_keeps_its_title_and_says_its_problem(server, isolated, tab, width):
+    projects_page(server, isolated, tab)
+    row = tab.locator(cd("project-row", name=UNREAD))
+    expect(row.locator(cd("project-state"))).to_have_text("cannot be read")
+
+    sized(tab, ".projects-list", width)
+
+    keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), [cd("row-title"), cd("num"), cd("project-state")]), width, 74, "the row of a file CoDuck cannot read")
+    assert one(row, cd("row-title"))["text"] == UNREAD
+    assert on_one_line(row, cd("row-title"), cd("num"), cd("project-state"))
+    assert hidden(row, cd("project-state")) == [0], "the state of the file does not show whole"
+    assert one(row, ".ck-id")["tip"] == f"projects/{UNREAD}.md", "the path of the file is not whole in its tooltip"
+    problem = one(row, ".ck-mark")
+    assert under(row, ".ck-mark", cd("row-title")) and problem["height"] <= 26, f"the problem of the file is not one line under its title: {problem}"
+    assert "header" in problem["text"] and problem["text"] in problem["tip"]
+    words = boxes(row, ".projects-span")[0]
+    if width >= STEP:
+        assert len(words) == 1 and words[0]["text"].startswith("CoDuck cannot read this file")
+    else:
+        assert words == [] and "CoDuck cannot read this file" in problem["tip"], "what a narrow row leaves out is not in the tooltip of its problem"
+
+
 # ==== a board In order
 
 
-BOARD_PARTS = [cd(hook) for hook in ("row-check", "board-fold", "issue-state", "row-title", "num", "board-grip", "waiting-mark")]
+BOARD_PARTS = [cd(hook) for hook in ("row-check", "board-fold", "issue-state", "row-title", "num", "accept", "board-grip", "waiting-mark")]
+BOARD_MARKS = [cd(hook) for hook in ("blocked-mark", "children-mark", "problems-mark", "threads-mark")]
+# Three proposed issues one under another, the deepest with an id of three digits, and one at the top of the board.
+CHILD, GRAND, GREAT = "50-type-hints-of-the-calculator", "51-the-return-of-a-function", "152-the-argument-of-a-function"
+TOP = "160-wheels-of-the-free-threaded-build"
 BOARD_FILES = PRODUCTS | {
-    f"projects/{BOARD}.md": sf.project(BOARD_TITLE, issues=[WORST, SHORT, BLOCKER]),
+    f"projects/{BOARD}.md": sf.project(BOARD_TITLE, issues=[WORST, SHORT, BLOCKER, FULL, TOP]),
     f"issues/{WORST}.md": sf.issue(WORST_TITLE, state="paused", labels=LABELS[:4], blocked_by=[BLOCKER]),
     f"issues/{SHORT}.md": sf.issue("Update the guide", state="todo", labels=["ci"]),
     f"issues/{BLOCKER}.md": sf.issue("Make the key", state="in progress"),
+    f"issues/{FULL}.md": sf.issue(FULL_TITLE, state="todo", labels=LONG_LABELS, blocked_by=[BLOCKER], children=[CHILD, MISSING]),
+    f"issues/{CHILD}.md": sf.issue("Type hints of the relational calculator disagree with what its functions return", state="proposed", children=[GRAND]),
+    f"issues/{GRAND}.md": sf.issue("The return of a function of the relational calculator is typed as its argument", state="proposed", children=[GREAT]),
+    f"issues/{GREAT}.md": sf.issue("The argument of a function of the relational calculator is typed as its return", state="proposed"),
+    f"issues/{TOP}.md": sf.issue("Wheels of the free threaded build fail their import test on every platform but one", state="proposed"),
 }
+PROPOSED = ((TOP, 0), (CHILD, 1), (GRAND, 2), (GREAT, 3))
 
 
 def board_page(coduck, note, server, isolated, tab, tmp_path) -> tuple[Locator, Locator]:
     """A board In order with its worst row, blocked by one issue, with four labels and two threads that wait, and a
-    plain row with one label."""
+    plain row with one label; the row with every part at once and the proposed issues are there too."""
     sf.seed(isolated, BOARD_FILES)
     waiting(coduck, note, tmp_path, WORST, 2)
+    waiting(coduck, note, tmp_path, FULL, 2)
     tab.set_viewport_size(WINDOW)
     tab.goto(server.url(f"/projects/{BOARD}"))
     worst, plain = (tab.locator(cd("board-row", name=name)) for name in (WORST, SHORT))
     expect(worst.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
+    expect(tab.locator(cd("board-row", name=FULL)).locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
     expect(worst.locator(cd("blocked-mark"))).to_be_visible()
     return worst, plain
+
+
+def indent(row: Locator) -> float:
+    """How far the row of an issue stands in from the left edge of its place in the list."""
+    return row.evaluate("(node) => node.querySelector('.ck-row').getBoundingClientRect().left - node.getBoundingClientRect().left")
 
 
 @pytest.mark.parametrize("width", WIDTHS)
 def test_a_row_of_a_board_in_order_keeps_its_title_on_one_line_and_its_marks_first(coduck, note, server, isolated, tab, tmp_path, width):
     worst, plain = board_page(coduck, note, server, isolated, tab, tmp_path)
+    full = tab.locator(cd("board-row", name=FULL))
 
     sized(tab, ".board-list", width)
 
-    for row, what in ((worst, "the worst row"), (plain, "the plain row")):
+    for row, what in ((worst, "the worst row"), (plain, "the plain row"), (full, "the row with every part")):
         keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), BOARD_PARTS), width, 66, what)
-    assert under(worst, cd("waiting-mark"), cd("row-title"))
-    assert on_one_line(worst, cd("waiting-mark"), cd("blocked-mark"))
-    mark, labels = one(worst, cd("waiting-mark")), boxes(worst, cd("label"))[0]
-    assert mark["text"] == "2 waiting for you"
     assert one(plain, cd("label"))["text"] == "ci"
-    if width < STEP:
-        assert labels and all(mark["right"] <= label["left"] for label in labels), f"the threads that wait do not stand before the labels at {width}"
-        assert mark["right"] <= one(worst, cd("blocked-mark"))["left"], "the threads that wait do not stand first"
+    for row, what in ((worst, "the worst row"), (full, "the row with every part")):
+        assert under(row, cd("waiting-mark"), cd("row-title"))
+        assert on_one_line(row, cd("waiting-mark"), cd("blocked-mark"))
+        mark, labels = one(row, cd("waiting-mark")), boxes(row, cd("label"))[0]
+        marks = [box for found in boxes(row, *BOARD_MARKS) for box in found]
+        assert mark["text"] == "2 waiting for you" and hidden(row, cd("waiting-mark")) == [0], f"the threads that wait on {what} do not show whole at {width}"
+        assert all(mark["right"] <= other["left"] for other in marks), f"the threads that wait do not stand first on {what} at {width}"
+        assert labels and all(other["right"] <= label["left"] for other in [mark, *marks] for label in labels), f"the marks of {what} do not stand before its labels at {width}"
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_a_proposed_row_of_a_board_keeps_its_title_at_every_depth_with_accept_in_its_words(coduck, note, server, isolated, tab, tmp_path, width):
+    board_page(coduck, note, server, isolated, tab, tmp_path)
+    rows = [(tab.locator(cd("board-row", name=name)), depth) for name, depth in PROPOSED]
+
+    sized(tab, ".board-list", width)
+
+    for row, depth in rows:
+        what = f"a proposed row {depth} deep"
+        keeps_its_title(measured(row, ".ck-lcard", cd("row-title"), BOARD_PARTS), width, 66, what)
+        accept = one(row, cd("accept"))
+        assert accept["text"] == "Accept" and hidden(row, cd("accept")) == [0], f"Accept of {what} does not show whole at {width}"
+        assert on_one_line(row, cd("row-title"), cd("num"), cd("issue-state"), cd("board-grip"))
+        if width >= STEP:
+            assert on_one_line(row, cd("row-title"), cd("accept")), f"Accept of {what} left the line of its title at {width}"
+            assert indent(row) == 24 * depth
+        else:
+            assert under(row, cd("accept"), cd("row-title")), f"Accept of {what} takes room from its title at {width}"
+            assert indent(row) == min(10 * depth, 20), f"{what} stands {indent(row)} px in at {width}"
+        row.locator(cd("accept")).click(trial=True)
+
+
+def test_a_board_takes_its_narrow_form_under_860_px_of_its_card(coduck, note, server, isolated, tab, tmp_path):
+    board_page(coduck, note, server, isolated, tab, tmp_path)
+    top, child = (tab.locator(cd("board-row", name=name)) for name in (TOP, CHILD))
+
+    sized(tab, ".board-list", STEP)
+
+    assert on_one_line(top, cd("row-title"), cd("accept")) and indent(child) == 24
+
+    sized(tab, ".board-list", STEP - 1)
+
+    assert under(top, cd("accept"), cd("row-title")) and indent(child) == 10
 
 
 # ==== the inbox
@@ -536,21 +838,27 @@ INBOX_PARTS = [cd("row-check"), ".inbox-t", cd("num"), cd("time"), cd("waiting-m
 REPORT = "301-a-report-on-the-nightly-build"
 REPORT_TITLE = "A report that the nightly build of the release branch replaced the stable build of last week"
 INBOX_FILES = PRODUCTS | {
-    f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE, issues=[REPORT]),
+    f"projects/{PROJECT}.md": sf.project(PROJECT_TITLE, issues=[REPORT, FULL]),
     f"issues/{REPORT}.md": sf.issue(REPORT_TITLE, labels=LABELS),
     f"issues/{SHORT}.md": sf.issue("Update the guide"),
 }
+# Who reported the row with every part at once: a name of 45 letters.
+LONG_AUTHOR = "an-author-whose-name-is-long-enough-to-matter"
 
 
 def inbox_page(coduck, note, server, isolated, tab, tmp_path) -> tuple[Locator, Locator]:
     """The inbox with its worst row, a report by an agent that a project names, with five labels and two threads
-    that wait, and a plain row."""
+    that wait, and a plain row; the row with every part at once, reported under a long name, is there too."""
     sf.seed(isolated, INBOX_FILES, author=pf.AGENT)
+    sf.hand_commit(sf.state_path(isolated), {f"issues/{FULL}.md": sf.issue(FULL_TITLE, labels=LONG_LABELS, children=[MISSING])}, author=LONG_AUTHOR)
+    g.move_signal(sf.state_path(isolated))
     waiting(coduck, note, tmp_path, REPORT, 2)
+    waiting(coduck, note, tmp_path, FULL, 2)
     tab.set_viewport_size(WINDOW)
     tab.goto(server.url("/inbox"))
     worst, plain = (tab.locator(cd("inbox-row", name=name)) for name in (REPORT, SHORT))
     expect(worst.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
+    expect(tab.locator(cd("inbox-row", name=FULL)).locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
     expect(plain).to_be_visible()
     return worst, plain
 
@@ -570,3 +878,27 @@ def test_a_row_of_the_inbox_keeps_its_title_and_its_marks_before_its_labels(codu
     assert pf.AGENT in author["text"] and author["right"] <= mark["left"], "the author does not stand first"
     assert on_one_line(worst, cd("person"), cd("waiting-mark"), cd("threads-mark"), cd("project-ref"))
     assert PROJECT_TITLE in one(worst, cd("project-ref"))["tip"]
+    assert not one(worst, f"{cd('person')} b")["cut"], "a name of twelve letters is cut"
+    if width == 480:
+        chip = first_letters(worst, f"{cd('project-ref')} {cd('chip-title')}", 12)
+        assert chip["cut"] and chip["room"] >= chip["letters"], f"the project of the worst row does not give way down to twelve letters: {chip}"
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_a_long_name_in_the_inbox_is_cut_and_every_mark_after_it_shows_whole(coduck, note, server, isolated, tab, tmp_path, width):
+    inbox_page(coduck, note, server, isolated, tab, tmp_path)
+    full = tab.locator(cd("inbox-row", name=FULL))
+
+    sized(tab, ".inbox-list", width)
+
+    keeps_its_title(measured(full, ".inbox-list", ".inbox-t", INBOX_PARTS), width, 60, "the row with every part")
+    author, name = one(full, cd("person")), one(full, f"{cd('person')} b")
+    assert name["cut"] and name["text"] == LONG_AUTHOR and LONG_AUTHOR in author["tip"], f"the name is not cut, or not whole in its tooltip: {author}"
+    assert name["width"] <= 130, f"the name takes {name['width']} px, more than sixteen letters"
+    mark = one(full, cd("waiting-mark"))
+    assert author["right"] <= mark["left"], "the author does not stand first"
+    # In a list of 480 px the last of three marks, the open threads, fades at the end of the line.
+    for selector in (cd("waiting-mark"), ".ck-mark.bad", *([cd("threads-mark")] if width > 480 else [])):
+        assert hidden(full, selector) == [0], f"{selector} does not show whole behind a long name at {width}"
+    labels = boxes(full, cd("label"))[0]
+    assert all(mark["right"] <= label["left"] for label in labels)

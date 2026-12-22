@@ -196,11 +196,13 @@ function reviewRow(list, r, card) {
   const first = r.projects[0];
   if (!card) where.push(chip.product(r.product, { cut: true }));
   if (!card && first) where.push(chip.project({ name: first, title: d.titles.get(first) || first }, { cut: true, max: 40 }));
-  where.push(waits(r));
+  // What is new for you is a mark, which no short line cuts; the words that nothing is new give way as a part does.
+  const news = r.state === "open" && r.new.length > 0;
+  if (!news) where.push(waits(r));
   const keep = keyOf(list, "review", r.name);
   const cls = ["ck-line", "home-line", r.state === "open" ? "" : "closed", marked("review", r.name).trim()].filter(Boolean).join(" ");
   const when = `<span class="ck-line-when" data-cd="when" title="Latest activity ${esc(fmtDate(r.activity))}">${time(r.activity)}</span>`;
-  return `<div class="${cls}" data-cd="review-line" data-name="${esc(r.name)}" data-state="${esc(r.state)}" data-keep="${esc(keep)}" data-href="${esc(to)}"${cursor === keep ? ' aria-current="true"' : ""}>${star("review", r.name, { on: isStarred("review", r.name), problem: d.problem })}${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}${lineMain(to, r.title, r.name, where, when)}</div>`;
+  return `<div class="${cls}" data-cd="review-line" data-name="${esc(r.name)}" data-state="${esc(r.state)}" data-keep="${esc(keep)}" data-href="${esc(to)}"${cursor === keep ? ' aria-current="true"' : ""}>${star("review", r.name, { on: isStarred("review", r.name), problem: d.problem })}${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}${lineMain(to, r.title, r.name, where, news ? [waits(r)] : [], when)}</div>`;
 }
 
 // ==== the lists

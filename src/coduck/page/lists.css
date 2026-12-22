@@ -561,7 +561,8 @@
 }
 
 /* One item, so that the time never falls to a third line; alone on the second line it fills it, and the time ends
-   it. */
+   it. It holds the parts, then the marks, then the time: the parts give way on a line that is too short, and a
+   mark and the time never do. */
 .ck-line-rest {
   display: flex;
   flex: 1 1 auto;
@@ -570,6 +571,11 @@
   min-width: 0;
   max-width: 100%;
   min-height: 23px;
+}
+
+.ck-line-rest > .ck-mark,
+.ck-line-rest > .wait {
+  flex: none;
 }
 
 .ck-sec-card > .ck-line:first-child {
@@ -621,6 +627,10 @@
   white-space: nowrap;
 }
 
+.ck-line-where:empty {
+  display: none;
+}
+
 .ck-line-where > * {
   flex: none;
 }
@@ -629,18 +639,25 @@
   flex-wrap: nowrap;
 }
 
-/* On a line that is too short the project gives way first and the product after it: nearer weights would cut both
-   at once. What still does not fit is clipped at the end of the line. */
+/* On a line that is too short the project gives way first, the product after it and the labels last, by weights a
+   million apart: nearer weights would cut two at once. A chip keeps its icon and room for twelve and for eight
+   letters with the ellipsis after them, and each label is cut shorter while the count after them stays. What still
+   does not fit is clipped at the end of the box of the parts, before the marks. */
 .ck-line-where > .pchip.cut {
-  flex: 0 1000000 auto;
-  min-width: 15ch;
+  flex: 0 1000000000000 auto;
+  min-width: calc(13.5ch + 37px);
   overflow: hidden;
 }
 
 .ck-line-where > .ck-product.cut {
-  flex: 0 1 auto;
-  min-width: 11ch;
+  flex: 0 1000000 auto;
+  min-width: calc(9.5ch + 28px);
   overflow: hidden;
+}
+
+.ck-line-where > .ck-labels {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .ck-product-t {
@@ -676,6 +693,12 @@
   .ck-line-where:has(> .pchip) > .ck-product {
     min-width: 0;
     padding: 0 5px;
+  }
+
+  /* The project gives way further than in a wide list, down to six letters: a row of 480px with two marks has no
+     room for twelve, and the short forms beside it must show whole. */
+  .ck-line-where > .pchip.cut {
+    min-width: calc(7.5ch + 37px);
   }
 
   .ck-line-when {

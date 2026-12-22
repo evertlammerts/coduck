@@ -580,6 +580,14 @@ button.ck-pstate:hover {
   padding-right: 3px;
 }
 
+/* A label that a row cuts at sixteen letters, with an ellipsis; its tooltip starts with the label. */
+.ck-label.cut {
+  display: block;
+  max-width: calc(16ch + 18px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ck-label button {
   display: grid;
   place-items: center;

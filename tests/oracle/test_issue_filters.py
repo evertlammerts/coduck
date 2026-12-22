@@ -25,9 +25,13 @@ PAGE = ROOT / "docs" / "filters.md"
 P1, P2 = "1-lantern", "2-beacon"
 PROJECT = "3-the-list-bar"
 EVERY = fc.NAMES
-FOLD, PLAN, FIX, MEASURE, SORT, DRAW, UNFOLD, KEEP, PAUSE, COUNT, REPORT, SAY = EVERY
-# The issues of the world in the order of the list: by the seven states, each newest created first.
-LISTED = fc.named(420, 414, 417, 415, 412, 418, 413, 411, 410, 416, 419, 421)
+FOLD, PLAN, FIX, MEASURE, SORT, DRAW, UNFOLD, KEEP, PAUSE, COUNT, REPORT, SAY, DROP, CARRY = EVERY
+# The issues of the world in the order of the list: by the seven states, each newest created first, and the one
+# that a merge alone brought in, which has no time created, last in its state.
+LISTED = fc.named(420, 422, 414, 417, 415, 412, 418, 423, 413, 411, 410, 416, 419, 421)
+# The child and the blocker of an issue of the world that lead nowhere, and the problems that they are.
+GONE_PART, GONE_BLOCKER = "408-a-part-that-is-gone", "409-a-blocker-that-is-gone"
+NOWHERE = [(DROP, f"children names {GONE_PART}, which is no issue"), (DROP, f"blocked-by names {GONE_BLOCKER}, which is no issue")]
 NAMES = "a filter names assignee, author, blocked-by, blocks, child, created, is, label, milestone, parent, product, project, pull-request, review, state, twin and updated"
 ALONE = "-q takes no -p, -s, -l or -a beside it, since the filter says all of it: write product:, state: and label: in the filter, a product in full or by its id, as product:1, and is:open to leave the closed issues out, which a filter lists too"
 ONCE = '-q stands once, since one filter says all of it: write two as one, as -q "label:core label:p1" for the issues that carry both labels'
@@ -78,50 +82,46 @@ def sections(text: str) -> dict[str, str]:
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-def merged_in(store: Path, files: dict[str, str], when: int) -> str:
-    """Adds the files to main by a merge alone, of main and a commit that changes nothing, so that no commit but a
-    merge ever added them and they have no stamp."""
-    old = g.commit_of(store, sf.MAIN)
-    entries = sf.entries_at(store, old)
-    side = sf.make_commit(store, sf.tree_of(store, entries), [old], "Keep the files as they are\n", sf.HAND, when)
-    merge = sf.make_commit(store, sf.tree_of(store, sf.with_files(store, entries, files)), [old, side], "Merge a side line\n", sf.HAND, when)
-    g.update_ref(store, sf.MAIN, merge, old)
-    return merge
-
-
 # Rule 969: the file of cases.
 
 
 def test_the_file_holds_a_small_world_of_issues():
     """Rule 969: the world stands beside the cases, an object of its products, its projects and its issues: two
-    products, one project and twelve issues, each issue with its name, its title, its product and its state first,
-    then the fields of its header that it holds, and last its author and its times created and updated, in UTC. It
-    holds a twin on two issues, assignees, a milestone, a child of a child on the board of the project, a blocker
-    that is open and one that is closed, labels that differ only in case, and every one of the seven states."""
+    products, one project and fourteen issues, each issue with its name, its title, its product and its state
+    first, then the fields of its header that it holds, and last its author and its times created and updated, in
+    UTC, all three or, for the one issue that a merge alone brought in, none of them. It holds a twin on two
+    issues, assignees, a milestone, a child of a child on the board of the project, a blocker that is open and one
+    that is closed, a child and a blocker that lead nowhere, labels that differ only in case, and every one of the
+    seven states."""
     world = fc.WORLD
     held = fc.ISSUES
     labels = [label for one in world["issues"] for label in one.get("labels", [])]
     (project,) = world["projects"]
-    blockers = {name: [held[blocker]["state"] in issues.OPEN for blocker in one.get("blocked-by", [])] for name, one in held.items()}
+    blockers = {name: [held[blocker]["state"] in issues.OPEN for blocker in one.get("blocked-by", []) if blocker in held] for name, one in held.items()}
+    nowhere = {name: [item for key in ("children", "blocked-by") for item in one.get(key, []) if item not in held] for name, one in held.items()}
+    stamped = {name: [key for key in one if key in fc.STAMPED] for name, one in held.items()}
 
     assert list(fc.STORED) == ["format", "world", "cases"]
     assert list(world) == ["products", "projects", "issues"]
     assert [list(one) for one in world["products"]] == [["name", "title"]] * 2
     assert list(project) == ["name", "title", "product", "state", "issues"]
-    assert len(held) == len(world["issues"]) == 12
-    assert [name for name, one in held.items() if list(one)[:4] != ["name", "title", "product", "state"] or list(one)[-3:] != ["author", "created", "updated"]] == []
-    assert [name for name, one in held.items() if [key for key in list(one)[4:-3] if key not in fc.FIELDS]] == []
+    assert len(held) == len(world["issues"]) == 14
+    assert [name for name, one in held.items() if list(one)[:4] != ["name", "title", "product", "state"] or list(one)[len(one) - len(stamped[name]) :] != stamped[name]] == []
+    assert {name: found for name, found in stamped.items() if found != list(fc.STAMPED)} == {CARRY: []}
+    assert [name for name, one in held.items() if [key for key in list(one)[4:] if key not in fc.FIELDS + fc.STAMPED]] == []
     assert [name for name in [*held, project["name"], *(one["name"] for one in world["products"])] if issues.id_of(name) is None] == []
     assert {one["product"] for one in world["issues"]} == {one["name"] for one in world["products"]} == {P1, P2}
     assert {one["state"] for one in world["issues"]} == set(issues.ISSUE_STATES)
-    assert [name for name, one in held.items() if not (one["created"].endswith("+00:00") and one["updated"].endswith("+00:00") and fc.seconds(one["created"]) <= fc.seconds(one["updated"]))] == []
+    assert [name for name, one in held.items() if stamped[name] and not (one["created"].endswith("+00:00") and one["updated"].endswith("+00:00") and fc.seconds(one["created"]) <= fc.seconds(one["updated"]))] == []
+    assert {name: found for name, found in nowhere.items() if found} == {DROP: [GONE_PART, GONE_BLOCKER]}
+    assert list(held[CARRY]) == ["name", "title", "product", "state"]
     assert [name for name, one in held.items() if "twin" in one] == [PLAN, COUNT]
     assert {assignee for one in world["issues"] for assignee in one.get("assignees", [])} == {"ada", "grace"}
     assert {one["milestone"] for one in world["issues"] if "milestone" in one} == {"1.12.0", "1.13.0"}
     assert {"core", "Core"} <= set(labels)
     assert (project["issues"], held[FOLD]["children"], held[FIX]["children"], held[UNFOLD]["children"]) == ([FOLD], [FIX], [SORT, UNFOLD], [KEEP])
     assert {name: found for name, found in blockers.items() if found} == {FIX: [True], DRAW: [True, False], PAUSE: [False], SAY: [True]}
-    assert EVERY == list(held) == fc.named(*range(410, 422))
+    assert EVERY == list(held) == fc.named(*range(410, 424))
 
 
 def test_every_case_with_a_tree_holds_its_issues_or_the_refusal_of_the_check():
@@ -137,19 +137,23 @@ def test_every_case_with_a_tree_holds_its_issues_or_the_refusal_of_the_check():
     assert {name: found for name, found in fits.items() if len(found) != 1} == {}
     assert [words for words in CHECK_REFUSALS if words not in used] == []
     assert [case["name"] for case in fc.REFUSED if f" at {case['refused']['place']}" not in case["refused"]["words"]] == []
-    assert (len(fc.KEPT), len(fc.REFUSED)) == (108, 15)
+    assert (len(fc.KEPT), len(fc.REFUSED)) == (209, 15)
+    assert len({case["text"] for case in fc.CASES}) == len({case["name"] for case in fc.CASES}) == len(fc.CASES)
 
 
 def test_the_world_is_made_a_state_repository_with_its_fixed_days(isolated):
     """Rule 969: the state repository of the world gives each issue its fields, its maker, its time created and
-    its latest activity as the world says them, and no problem."""
+    its latest activity as the world says them, and none of the three to the issue that the world gives none; its
+    problems are the child and the blocker that lead nowhere, and nothing else."""
     fc.seed(isolated)
     cat = issues.catalog(state.read())
     rows = {row["name"]: row for row in issues.listing("issue", cat)["issues"]}
+    stamps = {name: (row["created"] and (row["created"]["by"], row["created"]["at"]), row["changed"] and row["changed"]["at"], row["activity"] and row["activity"]["at"]) for name, row in rows.items()}
 
-    assert cat.problems == []
+    assert [(problem.name, problem.words) for problem in cat.problems] == NOWHERE
     assert list(rows) == LISTED
-    assert {name: (row["created"]["by"], row["created"]["at"], row["activity"]["at"]) for name, row in rows.items()} == {name: (one["author"], one["created"], one["updated"]) for name, one in fc.ISSUES.items()}
+    assert stamps == {name: ((one["author"], one["created"]), one["updated"], one["updated"]) if "created" in one else (None, None, None) for name, one in fc.ISSUES.items()}
+    assert stamps[CARRY] == (None, None, None)
     assert {name: (row["title"], row["product"]["name"], row["state"], row["labels"]) for name, row in rows.items()} == {name: (one["title"], one["product"], one["state"], one.get("labels", [])) for name, one in fc.ISSUES.items()}
     assert {name for name, row in rows.items() if row["projects"]} == set(fc.named(410, 412, 414, 416, 417))
 
@@ -282,6 +286,19 @@ def test_one_attribute_of_one_issue_is_read_from_the_catalog_the_stamps_and_the_
         "is": ["open"],
     }
     assert (read(FOLD)["review"], read(COUNT)["is"], read(SAY)["is"], read(COUNT)["blocks"]) == (["1-lantern:fold-the-list"], ["closed"], ["closed", "blocked"], [DRAW, PAUSE])
+    assert {name: found for name, found in read(DROP).items() if found} == {
+        "text": [DROP, "Drop what is gone"],
+        "state": "proposed",
+        "product": P1,
+        "author": "scout",
+        "child": [GONE_PART],
+        "blocked-by": [GONE_BLOCKER],
+        "created": moment("2026-12-15 14:00:00"),
+        "updated": moment("2026-12-15 14:00:00"),
+        "is": ["open"],
+    }
+    assert {name: found for name, found in read(CARRY).items() if found} == {"text": [CARRY, "Carry the old notes over"], "state": "todo", "product": P2, "is": ["open"]}
+    assert (read(CARRY)["author"], read(CARRY)["created"], read(CARRY)["updated"]) == (None, None, None)
     with pytest.raises(KeyError):
         issues.attribute(cat, cat.things["issue"][FIX], "lable", said)
 
@@ -290,21 +307,21 @@ def test_one_attribute_of_one_issue_is_read_from_the_catalog_the_stamps_and_the_
 # the attribute is never empty, so that has: and no: are refused.
 EACH = [
     ("state", "state:paused", fc.named(416), None),
-    ("product", "product:2-beacon", fc.named(418, 419, 420, 421), None),
+    ("product", "product:2-beacon", fc.named(418, 419, 420, 421, 423), None),
     ("project", "project:3-the-list-bar", fc.named(410, 412, 414, 416, 417), fc.named(410, 412, 414, 416, 417)),
-    ("label", "label:page", fc.named(413, 421), fc.others(420)),
+    ("label", "label:page", fc.named(413, 421), fc.others(420, 422, 423)),
     ("assignee", "assignee:grace", fc.named(413, 416), fc.named(411, 413, 416)),
     ("milestone", "milestone:1.13.0", fc.named(413), fc.named(411, 413, 414)),
     ("twin", "twin:acme/work#15", fc.named(419), fc.named(411, 419)),
-    ("author", "author:ada", fc.named(412, 413, 415), EVERY),
+    ("author", "author:ada", fc.named(412, 413, 415), fc.others(423)),
     ("parent", "parent:416-unfold-the-menu-on-a-click", fc.named(417), fc.named(412, 414, 416, 417)),
-    ("child", "child:417-keep-the-mark-on-a-reload", fc.named(416), fc.named(410, 412, 416)),
-    ("blocked-by", "blocked-by:419-count-the-rows-twice", fc.named(415, 418), fc.named(412, 415, 418, 421)),
+    ("child", "child:417-keep-the-mark-on-a-reload", fc.named(416), fc.named(410, 412, 416, 422)),
+    ("blocked-by", "blocked-by:419-count-the-rows-twice", fc.named(415, 418), fc.named(412, 415, 418, 421, 422)),
     ("blocks", "blocks:415-draw-the-page-bar", fc.named(412, 419), fc.named(410, 412, 413, 419)),
     ("review", "review:1-lantern:fold-the-list", fc.named(410), fc.named(410)),
     ("pull-request", "pull-request:acme/work#9", fc.named(411), fc.named(411, 419)),
-    ("created", "created:2026-12-10", fc.named(416), EVERY),
-    ("updated", "updated:2026-12-05", fc.named(413, 415), EVERY),
+    ("created", "created:2026-12-10", fc.named(416), fc.others(423)),
+    ("updated", "updated:2026-12-05", fc.named(413, 415), fc.others(423)),
     ("is", "is:closed", fc.named(419, 421), None),
 ]
 
@@ -359,22 +376,48 @@ def test_a_condition_on_a_value_that_is_not_there_is_false_and_its_negation_true
     assert kept("no:milestone -milestone:1.12.0", cat) == fc.others(411, 413, 414)
 
 
-def test_an_issue_that_no_commit_added_has_no_maker_and_no_day_of_creation(coduck, isolated, note, tmp_path):
-    """Rules 963 and 966: an issue that a merge alone brought in has no stamp, so no author and no time created,
-    and no activity until a comment gives it one: a condition on each is false and its negation true, and no: keeps
-    the issue."""
+# A condition on the author, the time created and the activity, and whether it is true of an issue that has none
+# of the three.
+UNSTAMPED = {
+    "no:author": True,
+    "no:created": True,
+    "no:updated": True,
+    "author:grace": False,
+    "-author:grace": True,
+    "created:>=1970-01-01": False,
+    "-created:>=1970-01-01": True,
+    "updated:<=2100-01-01": False,
+    "-updated:<=2100-01-01": True,
+}
+
+
+def test_an_issue_that_no_commit_added_has_no_maker_no_day_of_creation_and_no_activity(coduck, isolated, note, tmp_path):
+    """Rules 963 and 966: an issue that a merge alone brought in, the one of the world and a second, has no stamp,
+    so no author, no time created and no activity: a condition on each is false and its negation true, and no:
+    keeps the issue. A change of its file gives it none of the three. A comment gives it an activity, and so does a
+    file attached to it, and neither gives it an author or a time created; the filter and the row of the list
+    agree."""
     fc.seed(isolated)
     store = sf.state_path(isolated)
-    merged = "440-brought-in-by-a-merge"
-    merged_in(store, {f"issues/{merged}.md": sf.issue("Brought in by a merge", product=P1, state="todo")}, moment("2026-12-23 09:00:00"))
-    before = {text: merged in kept(text) for text in ("no:author", "no:created", "no:updated", "author:grace", "-author:grace", "created:>=1970-01-01", "-created:>=1970-01-01", "updated:<=2100-01-01")}
+    other = "440-brought-in-by-a-merge"
+    fc.merged_in(store, {f"issues/{other}.md": sf.issue("Brought in by a merge", product=P1, state="todo")}, moment("2026-12-23 09:00:00"))
+    both = [CARRY, other]
+    before = {text: [name for name in kept(text) if name in both] for text in UNSTAMPED}
+    notes = tmp_path / "notes.txt"
+    notes.write_text("The old notes.\n")
 
-    coduck.ok(tmp_path, "issue", "comment", merged, note("Where did this issue come from?"), env=g.dated(moment("2026-12-24 10:00:00")))
+    coduck.ok(tmp_path, "issue", "set", CARRY, "state", "in progress", env=g.dated(moment("2026-12-23 10:00:00")))
+    changed = (kept("no:author"), kept("no:created"), kept("no:updated"), kept("state:todo no:created"))
+    coduck.ok(tmp_path, "issue", "comment", CARRY, note("Where did this issue come from?"), env=g.dated(moment("2026-12-24 10:00:00")))
+    coduck.ok(tmp_path, "issue", "attach", other, notes, env=g.dated(moment("2026-12-25 00:00:00")))
+    rows = {row["name"]: row for row in issues.listing("issue")["issues"]}
 
-    assert before == {"no:author": True, "no:created": True, "no:updated": True, "author:grace": False, "-author:grace": True, "created:>=1970-01-01": False, "-created:>=1970-01-01": True, "updated:<=2100-01-01": False}
-    assert (kept("no:created"), kept("no:author"), kept("no:updated")) == ([merged], [merged], [])
-    assert kept("updated:2026-12-24") == [merged]
-    assert kept("has:author has:created") == EVERY
+    assert before == {text: both if true else [] for text, true in UNSTAMPED.items()}
+    assert changed == (both, both, both, [other])
+    assert (kept("no:created"), kept("no:author"), kept("no:updated")) == (both, both, [])
+    assert (kept("updated:2026-12-24"), kept("updated:2026-12-25"), kept("has:updated no:created")) == ([CARRY], [other], both)
+    assert [(rows[name]["created"], rows[name]["changed"], rows[name]["activity"]["at"]) for name in both] == [(None, None, "2026-12-24T10:00:00+00:00"), (None, None, "2026-12-25T00:00:00+00:00")]
+    assert kept("has:author has:created") == fc.others(423)
 
 
 def test_a_project_keeps_what_its_board_holds_through_a_parent_and_not_through_a_blocker(isolated):
@@ -403,7 +446,7 @@ def test_an_issue_is_blocked_while_an_issue_that_it_names_in_blocked_by_is_open(
     closed = kept("is:blocked")
     sf.hand_commit(store, {f"issues/{COUNT}.md": fc.issue_file(fc.ISSUES[COUNT] | {"state": "paused"})}, when=moment("2026-12-23 10:00:00"))
 
-    assert before == (fc.named(412, 415, 421), fc.others(412, 415, 421), [SAY], [PAUSE])
+    assert before == (fc.named(412, 415, 421), fc.others(412, 415, 421), [SAY], [PAUSE, DROP])
     assert closed == fc.named(415, 421)
     assert kept("is:blocked") == fc.named(415, 418, 421)
 
@@ -411,14 +454,14 @@ def test_an_issue_is_blocked_while_an_issue_that_it_names_in_blocked_by_is_open(
 # A filter on a day and the issues of the world that it keeps, by the second of their creation and their activity.
 DAYS = [
     ("created:2026-12-01", fc.named(412, 413)),
-    ("created:>=2026-12-01", fc.named(412, 413, 414, 415, 416, 417, 420)),
-    ("created:>2026-12-01", fc.named(414, 415, 416, 417, 420)),
+    ("created:>=2026-12-01", fc.named(412, 413, 414, 415, 416, 417, 420, 422)),
+    ("created:>2026-12-01", fc.named(414, 415, 416, 417, 420, 422)),
     ("created:<2026-12-01", fc.named(410, 411, 418, 419, 421)),
     ("created:<=2026-12-01", fc.named(410, 411, 412, 413, 418, 419, 421)),
     ("created:2026-11-30", fc.named(411)),
     ("created:2026-12-02", fc.named(414)),
     ("created:2026-12-21..2026-12-22", fc.named(417, 420)),
-    ("created:2026-12-02..2026-12-21", fc.named(414, 415, 416, 417)),
+    ("created:2026-12-02..2026-12-21", fc.named(414, 415, 416, 417, 422)),
     ("created:2026-12-22", fc.named(420)),
     ("updated:2026-12-21", fc.named(411, 417)),
     ("updated:>2026-12-21", fc.named(414, 420)),
@@ -426,7 +469,7 @@ DAYS = [
     ("updated:<2026-12-01", fc.named(418, 419, 421)),
     ("updated:2026-11-30..2026-12-01", fc.named(410, 412, 418)),
     ("updated:2026-12-01", fc.named(410, 412)),
-    ("updated:2026-12-01..2026-12-21", fc.named(410, 411, 412, 413, 415, 416, 417)),
+    ("updated:2026-12-01..2026-12-21", fc.named(410, 411, 412, 413, 415, 416, 417, 422)),
     ("created:2026-11-20 updated:2026-12-01", fc.named(410)),
 ]
 
@@ -437,7 +480,7 @@ def test_a_day_runs_from_its_first_second_to_its_last_in_utc(isolated):
     made a second before or after is not."""
     fc.seed(isolated)
     cat = issues.catalog(state.read())
-    seconds = {name: (one["created"][11:19], one["updated"][11:19]) for name, one in fc.ISSUES.items()}
+    seconds = {name: (one["created"][11:19], one["updated"][11:19]) for name, one in fc.ISSUES.items() if "created" in one}
 
     assert {text: kept(text, cat) for text, _ in DAYS} == dict(DAYS)
     assert (seconds[PLAN], seconds[FIX], seconds[MEASURE], seconds[SORT]) == (("23:59:59", "23:59:59"), ("00:00:00", "00:00:00"), ("23:59:59", "12:00:00"), ("00:00:00", "00:00:00"))
@@ -467,6 +510,25 @@ def test_updated_is_the_latest_activity_and_not_the_last_change_of_the_file(codu
     assert listed(coduck(tmp_path, "issue", "list", "-q", "updated:>=2026-12-24", "-j")) == [COUNT, SAY]
 
 
+def test_a_reply_a_resolve_and_a_reopen_are_an_activity_as_a_comment_is(coduck, isolated, note, tmp_path):
+    """Rule 966: updated: follows the newest commit of the comments ref of the issue, which a reply to a thread, a
+    resolve and a reopen of it each make, as a comment does: each moves the day of the issue to its own."""
+    fc.seed(isolated)
+    store = sf.state_path(isolated)
+    coduck.ok(tmp_path, "issue", "comment", COUNT, note("Are the rows counted twice?"), env=g.dated(moment("2026-12-24 10:00:00")))
+    (thread,) = sf.comment_threads(store, "issues", COUNT)
+    steps = {"2026-12-25": ("reply", thread, note("They are, by the bar and by the list.")), "2026-12-26": ("resolve", thread), "2026-12-27": ("reopen", thread)}
+    found = {"2026-12-24": (kept("updated:2026-12-24"), kept("updated:>2026-12-24"))}
+
+    for day, step in steps.items():
+        coduck.ok(tmp_path, "issue", step[0], COUNT, *step[1:], env=g.dated(moment(f"{day} 10:00:00")))
+        found[day] = (kept(f"updated:{day}"), kept(f"updated:>{day}"))
+
+    assert found == dict.fromkeys(["2026-12-24", *steps], ([COUNT], []))
+    assert kept("updated:2026-12-24..2026-12-26") == []
+    assert kept("created:2026-11-10 author:grace updated:2026-12-27") == [COUNT]
+
+
 def test_the_author_is_who_made_the_issue(isolated):
     """Rule 966: author: is the author of the commit that added the file of the issue, whoever changed it later,
     compared with no regard to case; a name with a blank stands in quotes."""
@@ -474,15 +536,15 @@ def test_the_author_is_who_made_the_issue(isolated):
     cat = issues.catalog(state.read())
 
     assert fc.ISSUES[FOLD]["updated"] != fc.ISSUES[FOLD]["created"]
-    assert kept("author:scout", cat) == kept("author:SCOUT", cat) == fc.named(410, 411, 414, 418)
-    assert kept("author:ada,grace", cat) == fc.others(410, 411, 414, 418)
+    assert kept("author:scout", cat) == kept("author:SCOUT", cat) == fc.named(410, 411, 414, 418, 422)
+    assert kept("author:ada,grace", cat) == fc.others(410, 411, 414, 418, 422, 423)
     assert kept(f'author:"{sf.HAND}"', cat) == []
 
 
 # A thing named in full and by its id, which keep the same issues.
 IN_FULL_AND_BY_ID = [
-    ("product:1-lantern", "product:1", fc.named(410, 411, 412, 413, 414, 415, 416, 417)),
-    ("product:2-BEACON", "product:2", fc.named(418, 419, 420, 421)),
+    ("product:1-lantern", "product:1", fc.named(410, 411, 412, 413, 414, 415, 416, 417, 422)),
+    ("product:2-BEACON", "product:2", fc.named(418, 419, 420, 421, 423)),
     ("project:3-the-list-bar", "project:3", fc.named(410, 412, 414, 416, 417)),
     ("parent:412-fix-the-bar", "parent:412", fc.named(414, 416)),
     ("child:417-keep-the-mark-on-a-reload", "child:417", fc.named(416)),
@@ -507,6 +569,80 @@ def test_a_thing_is_named_in_full_or_by_its_id(isolated):
     assert [text for text in NAMED_BY_NEITHER if kept(text, cat)] == []
     assert kept('label:"a,b"', cat) == [PAUSE]
     assert kept("review:1-LANTERN:fold-the-list", cat) == [FOLD]
+
+
+def test_a_name_that_leads_nowhere_counts_and_an_issue_that_cannot_be_read_names_nothing(isolated):
+    """Rule 966: child: and blocked-by: compare the names that the header of the issue holds, so a name that leads
+    nowhere is a child and a blocker of it, in full and by its id, and has: keeps the issue, which such a blocker
+    does not make blocked. parent: and blocks: are read from the issues that CoDuck can read, so an issue that one
+    which cannot be read names among its children and as what blocks it has no parent and blocks nothing."""
+    fc.seed(isolated)
+    unread = "432-names-two-and-has-no-state"
+    sf.hand_commit(sf.state_path(isolated), {f"issues/{unread}.md": sf.issue("Names two and has no state", product=P1, state=None, children=[PLAN], blocked_by=[PLAN])}, when=moment("2026-12-23 09:00:00"))
+    cat = issues.catalog(state.read())
+
+    assert (fc.ISSUES[DROP]["children"], fc.ISSUES[DROP]["blocked-by"]) == ([GONE_PART], [GONE_BLOCKER])
+    assert [name for name in cat.things["issue"] if issues.id_of(name) in ("408", "409")] == []
+    assert kept("child:408", cat) == kept(f"child:{GONE_PART}", cat) == kept(f"child:{GONE_PART.upper()},414 state:proposed", cat) == [DROP]
+    assert kept("blocked-by:409", cat) == kept(f"blocked-by:{GONE_BLOCKER}", cat) == [DROP]
+    assert (kept("has:child", cat), kept("has:blocked-by", cat)) == (fc.named(410, 412, 416, 422), fc.named(412, 415, 418, 421, 422))
+    assert (kept("is:blocked", cat), kept("has:blocked-by -is:blocked", cat)) == (fc.named(412, 415, 421), [PAUSE, DROP])
+    assert kept("parent:408 OR parent:422 OR blocks:409 OR blocks:422", cat) == []
+    assert (cat.things["issue"][unread].usable, cat.things["issue"][unread].header.get("children") is not None) == (False, True)
+    assert (issues.attribute(cat, cat.things["issue"][PLAN], "parent"), issues.attribute(cat, cat.things["issue"][PLAN], "blocks")) == ([], [])
+    assert PLAN in kept("no:parent", cat) and PLAN in kept("no:blocks", cat)
+    assert kept(f"parent:{unread} OR parent:432 OR blocks:{unread} OR blocks:432", cat) == []
+    assert (kept("has:parent", cat), kept("has:blocks", cat)) == (fc.named(412, 414, 416, 417), fc.named(410, 412, 413, 419))
+
+
+def test_an_attribute_of_several_values_holds_each_of_them(isolated):
+    """Rule 966: an attribute that an issue has several values of holds them all and not the first alone. An issue
+    is of each project whose board holds it, itself or through a parent, and of both where two parents stand on two
+    boards; it has each issue that names it among its children as a parent; and each of its reviews and each of
+    its pull requests names it."""
+    top, other, shared, both = "10-top", "11-other-top", "12-shared", "13-on-a-board-and-under-a-parent"
+    first, second = "2-first", "3-second"
+    files = {
+        f"products/{P1}.md": sf.product("Lantern"),
+        f"projects/{first}.md": sf.project("First", product=P1, issues=[top]),
+        f"projects/{second}.md": sf.project("Second", product=P1, issues=[other, both]),
+        f"issues/{top}.md": sf.issue("Top", product=P1, state="todo", children=[shared, both]),
+        f"issues/{other}.md": sf.issue("Other top", product=P1, state="todo", children=[shared]),
+        f"issues/{shared}.md": sf.issue("Shared", product=P1, state="todo", pull_requests=["acme/work#1", "acme/work#2"], reviews=["1-lantern:one", "1-lantern:two"]),
+        f"issues/{both}.md": sf.issue("On a board and under a parent", product=P1, state="todo"),
+    }
+    sf.seed(isolated, files)
+    cat = issues.catalog(state.read())
+    read = {name: issues.attribute(cat, cat.things["issue"][shared], name) for name in ("project", "parent", "review", "pull-request")}
+
+    assert cat.problems == []
+    assert read == {"project": [first, second], "parent": [top, other], "review": ["1-lantern:one", "1-lantern:two"], "pull-request": ["acme/work#1", "acme/work#2"]}
+    assert issues.attribute(cat, cat.things["issue"][both], "project") == [first, second]
+    assert (kept("project:2", cat), kept("project:3-second", cat), kept("project:2 project:3", cat)) == ([top, shared, both], [other, shared, both], [shared, both])
+    assert (kept("parent:10", cat), kept("parent:11-other-top", cat), kept("parent:10 parent:11", cat)) == ([shared, both], [shared], [shared])
+    assert kept("review:1-lantern:one", cat) == kept("review:1-lantern:two", cat) == kept("review:1-lantern:one review:1-lantern:two", cat) == [shared]
+    assert kept("pull-request:acme/work#1", cat) == kept("pull-request:acme/work#2", cat) == kept("pull-request:acme/work#1 pull-request:acme/work#2", cat) == [shared]
+
+
+def test_the_file_of_cases_holds_what_the_tables_of_this_module_hold():
+    """Rule 969: what the tables of this module say of the world, the file of cases says too, with the same issues,
+    so that another reader of the language is held to it: each attribute with a value, with has: and with no:; a
+    condition on a value that is not there and its negation; the days at their edges; a thing in full and by its
+    id; what names nothing; and the conditions on an issue without an author, a time created and an activity."""
+    in_file = {case["text"]: case["issues"] for case in fc.KEPT}
+    wanted = dict(DAYS) | {text: [] for text in NAMED_BY_NEITHER}
+    for name, text, with_value, with_any in EACH:
+        wanted[text] = with_value
+        if with_any is not None:
+            wanted |= {f"has:{name}": with_any, f"no:{name}": [issue for issue in EVERY if issue not in with_any]}
+    for full, by_id, names in IN_FULL_AND_BY_ID:
+        wanted |= {full: names, by_id: names}
+    negated = {text: (in_file.get(text), in_file.get(f"-{text}")) for text in MISSING}
+
+    assert {text: in_file.get(text) for text in wanted} == wanted
+    assert [text for text, (held, without) in negated.items() if held is None or without is None or REPORT in held or sorted(held + without, key=issues.order) != EVERY] == []
+    assert [text for text in ("no:author", "-author:grace", "no:created", "-created:>=2026-12-01", "no:updated", "-updated:2026-12-01..2026-12-21") if CARRY not in in_file.get(text, [])] == []
+    assert (in_file["child:408"], in_file[f"blocked-by:{GONE_BLOCKER}"], in_file["has:blocked-by -is:blocked"]) == ([DROP], [DROP], [PAUSE, DROP])
 
 
 def test_a_word_is_searched_in_the_name_and_the_title_of_an_issue(isolated):
@@ -584,7 +720,7 @@ def test_what_a_filter_needs_is_read_once_and_only_where_it_names_it(isolated, m
     again = (kept("project:3 OR parent:412 OR blocks:415 OR updated:2026-12-05", cat), dict(read))
 
     assert without == (fc.named(412), {"comments": 0, "attaches": 0, "boards": 0})
-    assert with_it == (fc.named(410, 411, 412, 414, 416, 417, 419, 420), {"comments": 1, "attaches": 1, "boards": 0})
+    assert with_it == (fc.named(410, 411, 412, 414, 416, 417, 419, 420, 422), {"comments": 1, "attaches": 1, "boards": 0})
     assert derived == (fc.named(410, 412, 413, 414, 415, 416, 417, 419), {"comments": 2, "attaches": 1, "boards": 3})
     assert again == (derived[0], {"comments": 3, "attaches": 1, "boards": 3})
 
@@ -619,7 +755,7 @@ def test_issue_list_q_prints_the_rows_of_the_list_in_its_form_and_its_order(codu
     as_columns = coduck(tmp_path, "issue", "list", "-q", "product:2 OR is:blocked")
     nothing = coduck(tmp_path, "issue", "list", "-q", "label:nothing")
     nothing_as_json = coduck(tmp_path, "issue", "list", "-j", "-q", "label:nothing")
-    wanted = fc.named(420, 415, 412, 418, 419, 421)
+    wanted = fc.named(420, 415, 412, 418, 423, 419, 421)
 
     assert list(filtered) == ["version", "issues"]
     assert filtered == {"version": every["version"], "issues": [row for row in every["issues"] if row["name"] in wanted]}
@@ -632,6 +768,7 @@ def test_issue_list_q_prints_the_rows_of_the_list_in_its_form_and_its_order(codu
                 (DRAW, "todo, blocked", P1, "Draw the page bar"),
                 (FIX, "todo, blocked", P1, "A quick fix, the bar jumps"),
                 (PAUSE, "todo", P2, "Pause the label work"),
+                (CARRY, "todo", P2, "Carry the old notes over"),
                 (COUNT, "complete", P2, "Count the rows twice"),
                 (SAY, "cancelled, blocked", P2, 'Say "fold" in the help'),
             ]
@@ -650,11 +787,13 @@ def test_issue_list_without_q_is_as_it_was(coduck, isolated, tmp_path):
     unreadable = [(NO_STATE, "unreadable", "no product", "An issue without its state"), (NO_TEXT, "unreadable", "no product", NO_TEXT)]
     rows = {
         REPORT: (REPORT, "inbox", P2, "Report from the page"),
+        DROP: (DROP, "proposed", P1, "Drop what is gone"),
         SORT: (SORT, "proposed", P1, "Sort the labels in the menu"),
         KEEP: (KEEP, "todo", P1, "Keep the mark on a reload"),
         DRAW: (DRAW, "todo, blocked", P1, "Draw the page bar"),
         FIX: (FIX, "todo, blocked", P1, "A quick fix, the bar jumps"),
         PAUSE: (PAUSE, "todo", P2, "Pause the label work"),
+        CARRY: (CARRY, "todo", P2, "Carry the old notes over"),
         MEASURE: (MEASURE, "in progress", P1, "Measure the width of the bar"),
         PLAN: (PLAN, "in progress", P1, "Plan the list bar"),
         FOLD: (FOLD, "in progress", P1, "Fold a group of the list"),
@@ -673,7 +812,7 @@ def test_issue_list_without_q_is_as_it_was(coduck, isolated, tmp_path):
     assert list(rows) == LISTED
     assert sf.outcome(plain) == (0, sf.aligned([*(rows[name] for name in LISTED if name not in (COUNT, SAY)), *unreadable]), "")
     assert sf.outcome(with_closed) == (0, sf.aligned([*rows.values(), *unreadable]), "")
-    assert sf.outcome(of_a_product) == (0, sf.aligned([rows[REPORT], rows[PAUSE]]), "")
+    assert sf.outcome(of_a_product) == (0, sf.aligned([rows[REPORT], rows[PAUSE], rows[CARRY]]), "")
     assert sf.outcome(of_two_states) == (0, sf.aligned([rows[UNFOLD], rows[COUNT]]), "")
     assert sf.outcome(with_two_labels) == (0, sf.aligned([rows[PLAN]]), "")
     assert sf.outcome(of_all) == (0, sf.aligned([rows[MEASURE]]), "")

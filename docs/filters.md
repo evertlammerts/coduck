@@ -155,17 +155,19 @@ An attribute that an issue can be without takes `has:` and `no:`. One that is ne
 - `twin` (one value): the issue on GitHub that it is paired with, as `owner/repo#N`. `twin:acme/work#12`; `no:twin`.
 - `author` (one value): who made the issue, the author of the commit that added its file. `author:scout`.
 - `parent` (things): each issue that names it among its children. `parent:412`.
-- `child` (things): each issue that it names among its children. `child:414`; `no:child`.
-- `blocked-by` (things): each issue that it names as blocking it, open or closed. `blocked-by:412`.
+- `child` (things): each name that it holds among its children, one that leads to no issue among them.
+  `child:414`; `no:child`.
+- `blocked-by` (things): each name that it holds as blocking it, of an issue that is open, of one that is closed
+  and one that leads to no issue alike. `blocked-by:412`.
 - `blocks` (things): each issue that names it as blocking. `blocks:412`.
 - `review` (several values): the reviews that it names, each by its whole name, since a review named by its branch
   has no id of its own. `review:1-lantern:fold-the-list`; `has:review`.
 - `pull-request` (several values): its pull requests, as `owner/repo#N`. `pull-request:acme/work#7`;
   `has:pull-request`.
 - `created` (a day): when its file was added. `created:>=2026-12-01`.
-- `updated` (a day): its latest activity, the time that a row of the Issues list shows: the newest of the last
-  change of its file, the newest comment on it and the newest file attached to it.
-  `updated:2026-12-01..2026-12-21`.
+- `updated` (a day): its latest activity, `activity` in a row of `coduck issue list -j`, which a row of the
+  Issues list shows under the sort Latest activity: the newest of the last change of its file, the newest comment,
+  reply, resolve or reopen on it and the newest file attached to it. `updated:2026-12-01..2026-12-21`.
 - `is` (properties): `open` for an issue in one of the first five states, `closed` for one that is `complete` or
   `cancelled`, and `blocked` while an issue that it names in `blocked-by` is open, whatever its own state; never
   empty. `is:open`, `is:blocked`.
@@ -174,7 +176,16 @@ A word alone, and words in quotes, are searched in the name of the issue and in 
 nothing else of it: no label, no product and no text below the title.
 
 An issue has an author and a time created from the commit that added its file. One that a merge alone brought in
-has neither, and no activity until someone comments on it, so `no:author` and `no:created` keep such an issue.
+has neither, and no activity until someone comments on it or attaches a file to it; a change of its file gives it
+none. So `no:author`, `no:created` and `no:updated` keep such an issue, and so does the negation of a condition on
+one of the three, as `-author:scout` and `-created:>=2026-12-01`.
+
+`child:` and `blocked-by:` compare the names that the issue holds and do not look whether an issue of that name is
+there. So a child or a blocker whose name leads to no issue still counts: `child:408` and `has:child` keep an issue
+that names `408-a-part-that-is-gone` among its children, though there is no such issue. `is:blocked` does look, at
+the state of each blocker, and a blocker that leads nowhere blocks nothing. `parent` and `blocks` are read from the
+issues that CoDuck can read: what an issue that cannot be read names among its children has no parent by it, and
+what it names as blocking it blocks nothing by it.
 
 The command lists exactly what the filter keeps, of every state, the closed ones among them, in the rows and the
 order of the list, and with `-j` as JSON:
@@ -357,15 +368,26 @@ The twenty examples of this page are cases, each under its number.
 - `issues`, each with its `name`, its `title`, its `product` and its `state`, then the fields of its header that it
   holds, under their names there, `labels`, `assignees`, `milestone`, `twin`, `children`, `blocked-by`,
   `pull-requests` and `reviews`, and last its `author` and the times `created` and `updated`, its latest activity,
-  each in UTC to the second.
+  each in UTC to the second. An issue holds all three or none: one without them has no author, no time created
+  and no activity, as an issue that a merge alone brought in.
 
 What a filter reads and the world does not say follows from it: the parents of an issue and what it blocks, the
 projects whose board holds it, and whether it is open or blocked. The world is small: two products, one project and
-twelve issues, among them a twin on two, assignees, two milestones, a child of a child on the board, a blocker that
-is open and one that is closed, labels that differ only in case, and issues made and last active in the first and
-the last second of a day.
+fourteen issues, among them a twin on two, assignees, two milestones, a child of a child on the board, a blocker
+that is open and one that is closed, an issue whose child and whose blocker lead to no issue, one without an
+author, a time created and an activity, labels that differ only in case, and issues made and last active in the
+first and the last second of a day.
+
+The cases hold each attribute with a value, with `has:` and with `no:`, a condition on a value that is not there
+with its negation, every comparison of a day at its edges, a thing in full and by its id, and a value in other
+case. Two rules they do not hold, since the world has no value for them, and a reader is tested on these apart: that
+a milestone is compared with no regard to case, the milestones of the world holding no letter; and that a label, a
+milestone, a twin and a pull request are compared whole where one starts as the name of a thing does, with an id
+and a hyphen, which none of the world does. Nor does the world hold an issue that cannot be read, or one with two
+projects, two parents, two reviews or two pull requests.
 
 A reader that keeps its issues elsewhere, as in a database, loads the world into its own store. CoDuck's tests make
 a state repository of it: the first commit holds the products and the project, then the file of each issue is added
 by a commit of its `author` at its time `created`, and an issue whose `updated` is later gains a text in a commit
-at that time, so that the history gives each issue its author, its day of creation and its day of activity.
+at that time, so that the history gives each issue its author, its day of creation and its day of activity. The
+issue without the three comes last, in a merge that brings its file in, which gives it none of them.

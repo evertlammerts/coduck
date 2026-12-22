@@ -1,7 +1,7 @@
 """The cases of the filter language as the package ships them, `src/coduck/stored/filter/1/cases.json`, and the
 world of issues that they are answered for, rule 969: the world read from the file, its issues by name and by the
 number of their id, the cases that keep issues and those that the check refuses, and `seed`, which makes a state
-repository of the world with its fixed days."""
+repository of the world with its fixed days, an issue that the world gives no day brought in by a merge alone."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+import gitfixtures as g
 import statefixtures as sf
 
 FILE = Path(__file__).resolve().parents[1] / "src" / "coduck" / "stored" / "filter" / "1" / "cases.json"
@@ -23,9 +24,13 @@ NAMES = sorted(ISSUES, key=lambda name: int(name.split("-")[0]))
 BY_NUMBER = {int(name.split("-")[0]): name for name in NAMES}
 # The fields of the header of an issue that the world may give, after its product and its state.
 FIELDS = ("labels", "assignees", "milestone", "twin", "children", "blocked-by", "pull-requests", "reviews")
+# What the history gives an issue, which the world says last of it: all three, or none for an issue that a merge
+# alone brought in.
+STAMPED = ("author", "created", "updated")
 # The text that the file of an issue gains with its latest activity, where that is later than its creation.
 LATER = "Seen again."
 SEEDED = "Bring in the products and the projects\n"
+MERGED = "Merge a side line\n"
 
 
 def seconds(when: str) -> int:
@@ -55,15 +60,31 @@ def files() -> dict[str, str]:
     return products | projects
 
 
+def merged_in(store: Path, added: dict[str, str], when: int) -> str:
+    """Adds the files to main by a merge alone, of main and a commit that changes nothing, so that no commit but a
+    merge ever added them and the history gives them no stamp. Answers the merge."""
+    old = g.commit_of(store, sf.MAIN)
+    entries = sf.entries_at(store, old)
+    side = sf.make_commit(store, sf.tree_of(store, entries), [old], "Keep the files as they are\n", sf.HAND, when)
+    merge = sf.make_commit(store, sf.tree_of(store, sf.with_files(store, entries, added)), [old, side], MERGED, sf.HAND, when)
+    g.update_ref(store, sf.MAIN, merge, old)
+    return merge
+
+
 def seed(isolated: sf.Isolated) -> str:
     """Rule 969: makes the state repository of the world. The first commit holds the products and the projects.
     Then the file of each issue is added by a commit of its author at its time created, and an issue whose latest
     activity is later gains a text in a commit at that time, the commits in the order of their times, so that the
-    history of main gives each issue its maker, its day of creation and its day of activity. Answers main."""
+    history of main gives each issue its maker, its day of creation and its day of activity. Last, a merge at the
+    latest of those times brings in the issues that the world gives no author and no time, so that the history
+    gives them none. Answers main."""
     commit = sf.seed(isolated, files(), message=SEEDED)
     path = sf.state_path(isolated)
-    made = [(seconds(one["created"]), 0, at, one, None) for at, one in enumerate(WORLD["issues"])]
-    changed = [(seconds(one["updated"]), 1, at, one, LATER) for at, one in enumerate(WORLD["issues"]) if one["updated"] != one["created"]]
-    for when, later, _, one, text in sorted(made + changed, key=lambda event: event[:3]):
+    dated = [one for one in WORLD["issues"] if "created" in one]
+    made = [(seconds(one["created"]), 0, at, one, None) for at, one in enumerate(dated)]
+    changed = [(seconds(one["updated"]), 1, at, one, LATER) for at, one in enumerate(dated) if one["updated"] != one["created"]]
+    events = sorted(made + changed, key=lambda event: event[:3])
+    for when, later, _, one, text in events:
         commit = sf.hand_commit(path, {f"issues/{one['name']}.md": issue_file(one, text)}, message=f"{'Change' if later else 'Write'} issue {one['name']}\n", author=sf.HAND if later else one["author"], when=when)
-    return commit
+    undated = {f"issues/{one['name']}.md": issue_file(one) for one in WORLD["issues"] if "created" not in one}
+    return merged_in(path, undated, events[-1][0]) if undated else commit

@@ -1031,13 +1031,16 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the Issues list and `coduck watch -i` mean, and not what blocks it or what it blocks. `label` and `assignee` are
   `SET`s and `milestone` and `twin` `ONE` value, as the header holds them. `author` is `ONE` value, the author of
   the commit that added the file, and `created` a `DAY`, the time of that commit; `updated` is a `DAY`, the latest
-  activity, the time a row of the Issues list shows (`issues.issue_activity`, rules 200 and 271): the newest of the
-  last change of the file, the newest commit of its comments ref and the newest attach. An issue that a merge alone
-  brought in has no author and no time created, and no activity until a comment or an attach gives it one, so all
-  three can be empty. `parent` is a `THING`, each usable issue that names it among its children, and `child` each
+  activity, `activity` of a row, which a row of the Issues list shows under the sort Latest activity and not under
+  Created (`issues.issue_activity`, rules 200, 201 and 271): the newest of the last change of the file, the newest
+  commit of its comments ref, a comment, a reply, a resolve or a reopen, and the newest attach. An issue that a
+  merge alone brought in has no author and no time created, and no activity until a comment or an attach gives it
+  one, a change of its file giving it none, so all three can be empty. `parent` is a `THING`, each usable issue that names it among its children, and `child` each
   issue that it names there; `blocked-by` is a `THING`, each issue that it names as blocking it, open or closed,
   and `blocks` each usable issue that names it so. A name of the header that leads nowhere still counts for
-  `child` and `blocked-by`, since a condition compares names and reads no other issue. `review` and `pull-request`
+  `child` and `blocked-by`, in full and by its id, since a condition compares names and reads no other issue; in a
+  query that is a comparison of the target of a relation and of the id that the target starts with, and no join to
+  the issues. An issue that cannot be read makes no `parent` and no `blocks`, since none of its fields is used. `review` and `pull-request`
   are `SET`s of what the header names, each compared whole: a review named by its branch, as
   `1-lantern:fold-the-list`, starts with the id of its product and has none of its own, so a `THING` would take
   every review of a product for the one with that id. `is` holds the `PROPERTIES` `open`, for one of `issues.OPEN`, `closed` for the other two states, and
@@ -1086,18 +1089,31 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `product`, `state` and `issues`, and `issues`, each with its `name`, `title`, `product` and `state`, then the
   fields of its header that it holds, under their names there, and last its `author` and the times `created` and
   `updated`, in UTC; what a filter reads and the world does not say, the parents, what an issue blocks, its
-  projects and whether it is open or blocked, follows from it. It holds two products, one project and twelve
-  issues, with a twin on two, assignees, two milestones, a child of a child on the board, a blocker that is open
-  and one that is closed, labels that differ only in case, every state, and issues made and last active in the
-  first and the last second of a day. Every case with a `tree` holds `issues` or `refused` and never both, and the
-  cases hold each refusal of the check against the table of an issue. `tests/filtercases.py` reads the file, and
-  its `seed` makes a state repository of the world: the products and the project in the first commit, then the
-  file of each issue added by a commit of its author at its time created, and for an issue whose latest activity is
-  later a commit at that time that gives its file a text, in the order of their times. Every case that keeps
-  issues is held to that state repository twice, by `issues.matching` and by `coduck issue list -q TEXT -j`, and
-  every refusal by `issues.issue_filter` and by the command. A change of the world changes the `issues` of its
-  cases with it, and another reader of the language, as one that answers a filter with a query, loads the same
-  world and must keep the same issues.
+  projects and whether it is open or blocked, follows from it. An issue holds its `author`, `created` and
+  `updated` all three or not at all, and one without them has no author, no time created and no activity. It holds
+  two products, one project and fourteen issues, with a twin on two, assignees, two milestones, a child of a child
+  on the board, a blocker that is open and one that is closed, an issue whose child and whose blocker lead nowhere,
+  one without an author, a time created and an activity, labels that differ only in case, every state, and issues
+  made and last active in the first and the last second of a day. Every case with a `tree` holds `issues` or
+  `refused` and never both, no two cases have one name or one text, and the cases hold each refusal of the check
+  against the table of an issue. `tests/filtercases.py` reads the file, and its `seed` makes a state repository of
+  the world: the products and the project in the first commit, then the file of each issue added by a commit of its
+  author at its time created, and for an issue whose latest activity is later a commit at that time that gives its
+  file a text, in the order of their times, and last a merge that brings in the issue without an author, which so
+  has no stamp. Every case that keeps issues is held to that state repository twice, by `issues.matching` and by
+  `coduck issue list -q TEXT -j`, and every refusal by `issues.issue_filter` and by the command. A change of the
+  world changes the `issues` of its cases with it, and another reader of the language, as one that answers a filter
+  with a query, loads the same world and must keep the same issues. So the cases, and not only the tests beside
+  them, hold what such a reader can get wrong: each attribute with a value, with `has:` and with `no:`; a
+  condition on a value that is not there and its negation, which a query answers with neither unless it is written
+  for it, the author and the two days among them; every comparison of a day at its edges; a thing in full and by
+  its id, and what names nothing; a value in other case; a name that leads nowhere; and a word held by no label, no
+  product, no author and not by the name and the title joined. `tests/oracle/test_issue_filters.py` holds the file
+  to the tables of the test, so that a case which goes is missed. What the cases do not hold, and a reader is
+  tested on apart: a milestone in other case, since those of the world hold no letter; that a label, a milestone, a
+  twin and a pull request which starts with an id and a hyphen is still compared whole, since none of the world
+  does; an issue that cannot be read; and an issue with two projects, two parents, two reviews or two pull
+  requests, which the test holds beyond the file.
 
 ## The server, the network and runs
 

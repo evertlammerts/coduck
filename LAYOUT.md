@@ -127,7 +127,7 @@ page file or fixtures file an entry of its own.
   either the tree, in its JSON form, and the text that the tree is written back as, or the error with its place and
   its words; `tests/oracle/test_filters.py` holds the parse, the writer and the JSON form to each. The file is an
   object of named parts and so is each case. Beside `cases` stands `world`, rule 969, the products, the project and
-  the twelve issues that the filters are answered for, and a case with a tree holds after its `canonical` either
+  the fourteen issues that the filters are answered for, and a case with a tree holds after its `canonical` either
   `issues`, the issues of that world that its filter keeps, or `refused`, the place and the words of the check's
   refusal of a text that parses; `tests/oracle/test_issue_filters.py` holds `issues.matching` and `coduck issue
   list -q` to each. Every case names the attributes of an issue alone.
@@ -645,19 +645,23 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   that they are answered for, rule 969: the issues of the world by name and by the number of their id (`ISSUES`,
   `NAMES`, `named`, `others`), the cases that keep issues and those that the check refuses (`KEPT`, `REFUSED`), and
   `seed`, which makes a state repository of the world: the products and the project in the first commit, then the
-  file of each issue added by a commit of its author at its time created, and for an issue whose latest activity is
-  later a commit at that time that gives its file a text. A test of another reader of filters, as a route or a
-  page, seeds the same world.
+  file of each issue added by a commit of its author at its time created, for an issue whose latest activity is
+  later a commit at that time that gives its file a text, and last a merge that brings in the issue that the world
+  gives no author and no time (`merged_in`, which a test also calls for an issue of its own). A test of another
+  reader of filters, as a route or a page, seeds the same world.
 - `tests/oracle/test_issue_filters.py` holds the issues that a filter keeps to rules 966 to 969: the world of the
   cases and the shape of what each case holds of it; every case that keeps issues through `issues.matching`, in one
   test over the state repository of the world, and through `coduck issue list -q TEXT -j`, a test for each case;
   every refusal of the check through `issues.issue_filter` and through the command; the table of an issue and what
   reads each attribute; and beyond the file each attribute with a value, with `has:` and with `no:` (`EACH`), a
-  value that is not there (`MISSING`), an issue that a merge alone brought in, a project through a parent, a
-  blocker that is open and one that is closed, the edges of a day (`DAYS`), a comment and an attach as the latest
-  activity, a thing in full and by its id, the order of names, an issue that cannot be read, what is read once,
-  `-q` beside each other option, a filter refused before anything is read, the command without `-q`, and what the
-  page, the reference and the skill say of it.
+  value that is not there (`MISSING`), an issue that a merge alone brought in (`UNSTAMPED`), a project through a
+  parent, a blocker that is open and one that is closed, the edges of a day (`DAYS`), a comment and an attach as
+  the latest activity, a thing in full and by its id, a name that leads nowhere and what an issue that cannot be
+  read names, an issue with two values of an attribute, in a state repository of the test's own, the order of
+  names, an issue that cannot be read, what is read once, `-q` beside each other option and twice, a filter that
+  starts with a minus (`AS_OPTIONS`), a filter refused before anything is read, the command without `-q`, and what
+  the page, the reference and the skill say of it. One test holds the file to those tables: every row of them is
+  a case of the file with the same issues.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

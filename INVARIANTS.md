@@ -2959,21 +2959,25 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   rows / inline-size`), and what a row says follows the width of that card, never of the window, in one step: under
   860 px of the card, which a query writes as 858 px, the width inside the card's two borders, a row of one line says
   its labels as their number (`label-count`), its marks as an icon and a number, and its product beside a project as
-  its icon, and its project gives way down to six letters; a row of the Reviews list puts what is new and when on a
-  line of its own under the title and keeps every line under it one line, its counts first and its end fading; both
-  cut the words beside a review's state of how the code here stands to 12 letters; a row of the list of projects is
-  two lines, the title with the time and then its product and labels, the bar and the blocked count, and the row of a
-  file CoDuck cannot read is its title's line and its problem; and a row of a board In order gives its title the whole
-  first line: Accept stands under it, at the end of the line of the marks, and a level sets a row in by 10 px, no row
-  more than 20 px, in the place of the 24 px a level of a wide board. The line under the title of a row of a board and
-  of a row of the inbox and the line of a project's product and labels are one line that fades at its end at every
-  width. On the first two what waits on the reader stands first at every width, then the other marks, and what only
-  describes after them, since a label can be as long as the line; in the inbox the author stands before the marks, cut
-  at sixteen letters. The path of a file CoDuck cannot read gives way before its title does. The two lists of a
-  project's card on Home stand in no such card: they keep their words at every width, and cut the words of how the
-  code here stands at every width. What leaves a row stays in the `title` of what stands there or on the page of the
-  thing. A new row and a new part keep this; `tests/oracle/test_page_row_widths.py` holds every list at 1400, 1100,
-  900, 700 and 480 px, and `tests/test_page_home_more.py` the two columns on a long branch.
+  its icon, and on a line that is too short it cuts the words of a chip alone, of the project and of a product that
+  stands alone, down to one letter and the ellipsis and whether the builder marked the chip `cut` or not: a line of
+  480 px with two marks and the widest words of a time, as "23 minutes ago", has room for no more, the icon of a
+  product and the number of the labels have no shorter form, and what a line cannot hold even so is clipped at the end
+  of the box of the parts; a row of the Reviews list puts what is new and when on a line of its own under the title
+  and keeps every line under it one line, its counts first and its end fading; both cut the words beside a review's
+  state of how the code here stands to 12 letters; a row of the list of projects is two lines, the title with the time
+  and then its product and labels, the bar and the blocked count, and the row of a file CoDuck cannot read is its
+  title's line and its problem; and a row of a board In order gives its title the whole first line: Accept stands
+  under it, at the end of the line of the marks, and a level sets a row in by 10 px, no row more than 20 px, in the
+  place of the 24 px a level of a wide board. The line under the title of a row of a board and of a row of the inbox
+  and the line of a project's product and labels are one line that fades at its end at every width. On the first two
+  what waits on the reader stands first at every width, then the other marks, and what only describes after them,
+  since a label can be as long as the line; in the inbox the author stands before the marks, cut at sixteen letters.
+  The path of a file CoDuck cannot read gives way before its title does. The two lists of a project's card on Home
+  stand in no such card: they keep their words at every width, and cut the words of how the code here stands at every
+  width. What leaves a row stays in the `title` of what stands there or on the page of the thing. A new row and a new
+  part keep this; `tests/oracle/test_page_row_widths.py` holds every list at 1400, 1100, 900, 700 and 480 px, and
+  `tests/test_page_home_more.py` the two columns on a long branch.
 - `.ck-tl` is the line a title shares with the short form of a name after it (`num`): a short id stands beside the
   title and is never cut (`flex: none`). The short form of a review named by its branch, which `num` marks
   `by-branch`, can be as long as a title. In the two rows that show a review's title on such a line, the Reviews of an

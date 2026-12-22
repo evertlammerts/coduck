@@ -1098,10 +1098,11 @@ project is cut first, then the product, and then the labels, each with an ellips
 problems" and the time are never cut. What a row says follows the width of its list, not of the window: in a list
 narrower than 860 pixels, as beside the filters in a small window, the labels show as a tag with their number, the
 threads that wait and the problems as their icon and their number, and the product beside a project as its icon
-alone. A tooltip says what a row cut or left out: the whole title, the names of the labels, "N threads waiting", the
-product and the project. A click on the row or its title opens the issue. An empty Starred says "No starred issue is
-kept by the filters. A star on a row, or s on the row under the cursor, puts it here.", an empty Everything else "No
-other issue is kept by the filters."
+alone; on a line that is still too short there, only the words of the project, or of a product that stands alone, are
+cut, down to one letter. A tooltip says what a row cut or left out: the whole title, the names of the labels, "N threads
+waiting", the product and the project. A click on the row or its title opens the issue. An empty Starred says "No
+starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here.", an empty
+Everything else "No other issue is kept by the filters."
 
 The keys: `j` and `k` move a mark over the rows shown, Starred before Everything else, and turn no page; `Enter`
 opens the issue marked, `x` checks it, `s` sets its star or takes it away, `/` goes to the search field and `n`

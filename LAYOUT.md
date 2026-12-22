@@ -549,8 +549,10 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   (`keeps_its_title`, `boxes`). Beside those two it draws the rows a list seldom holds: one with every part at once
   behind two labels of forty letters, whose marks must show whole (`hidden`, the px of a part that a box clips or a
   line fades), a report under a name of 45 letters, proposed issues three levels deep, a closed project with an id of
-  three digits and a project CoDuck cannot read; and it holds the step of each list at 860 and 859 px. It reads a row
-  through `read`, which waits out a redraw: a row that a redraw took out of the page answers nothing.
+  three digits and a project CoDuck cannot read; it holds the step of each list at 860 and 859 px; and on a page whose
+  clock is 23 minutes ahead (`tight_page`), so that a time reads its widest words, it holds the rows that leave the
+  parts of a narrow line the least room. It reads a row through `read`, which waits out a redraw: a row that a redraw
+  took out of the page answers nothing.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by write,
   each with the state the review machine must read after each of its commits.

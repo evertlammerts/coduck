@@ -673,6 +673,28 @@ def test_the_link_to_github_of_a_plan_names_a_label_and_a_milestone_as_github_ha
     assert (found["links"]["github"], printed[-1]) == (link, f"  on GitHub        {link}")
 
 
+def test_the_link_to_github_of_a_plan_leaves_out_what_the_search_of_github_cannot_say(sync, isolated, tmp_path):
+    """Rule 733: the link to GitHub of a plan names a label and a milestone of the filter of both sides only as
+    GitHub has them, never by their names in CoDuck, which mean something else there or nothing. Of the labels of
+    which an issue carries any one, one that has no name on GitHub, since a row gives that name to another label
+    of CoDuck, is left out of the search, which would else list issues that the plan does not count; and a
+    milestone that passes the filter by two names there is left out, since the search takes one. What the GitHub
+    filter names stays in the search as it is."""
+    sync.github.repo(REPO, milestones=("1.8.0", "1.9.0"))
+    arriving = sync.github.issue(REPO, "Search is slow", labels=["feature", "ui"], milestone="1.9.0")
+    sync.github.issue(REPO, "A defect in CoDuck", labels=["bug", "ui"], milestone="1.9.0")
+    filters = '[sync.filters]\nlabels = { any = ["bug", "feature"] }\nmilestone = ["next"]\n\n[product.github.filters]\nlabels = { any = ["ui"] }\n'
+    rows = '\n[[sync.value_mappings.labels]]\nlocal = "defect"\ngithub = "bug"\n\n[[sync.value_mappings.milestone]]\nlocal = "next"\ngithub = ["1.8.0", "1.9.0"]\n'
+    started(sync, isolated, {}, gs.coduck_config(more=filters + rows))
+
+    found = json.loads(sync.run(tmp_path, "gh", "sync", "plan", "-j", NAME).out)
+    printed = sync.run(tmp_path, "gh", "sync", "plan", NAME).out.splitlines()
+
+    link = f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22feature%22+label%3A%22ui%22"
+    assert [(step["step"], step["github"]) for step in found["steps"]] == [("create-local", arriving)]
+    assert (found["links"]["github"], printed[-1]) == (link, f"  on GitHub        {link}")
+
+
 def test_the_documents_of_plan_and_run_with_j(sync, isolated, tmp_path):
     """Rule 734: the document of plan -j, whole, for a pair to write and an issue to create on each side; and the
     report of run -j, which holds every list also where it is empty, a text as the number of its lines and its

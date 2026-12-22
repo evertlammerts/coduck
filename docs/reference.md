@@ -3075,7 +3075,10 @@ with `warning:`, an answer that is not taken, which starts with `not taken:`, a 
 ` ...`, and the summary. The answer is a line at the prompt `> `. A list names in its question the row that the
 return key takes, as `(a number, or Enter for 2)`. A text is broken between words so that no line
 of it is wider than 78 columns, and a row of a list that would pass 80 columns is broken at a blank: what stands
-beside a row goes on under where it starts, and a row with nothing beside it under its words. A title is cut after
+beside a row goes on under where it starts, and a row with nothing beside it under its words. Where a row would
+pass the 80 columns in that column, or take more lines than without it, as beside a long name, the row has no
+column: what stands beside it follows its words after four blanks, and the row goes on under its words. A title
+is cut after
 40 characters, and an address and a line of the sync config never. Where the first sync run left something to
 settle, its report is printed as `coduck gh sync run` prints it, each line as it is. Input that is no terminal is
 read line by line, and each answer is
@@ -3115,7 +3118,8 @@ version that runs, and `Ctrl-C leaves at any moment, and nothing is written befo
   changed line has a star after its number, and the first line below the second rule starts with `would create`.
 - Nothing is drawn wider than 80 columns: a rule is 78 wide, and a text is broken between words within 78. On a
   narrower terminal both are two columns narrower than the terminal. A row of a list that would pass 80 columns,
-  or the columns of a narrower terminal, is broken at a blank as the plain form breaks it; the mark stands at its
+  or the columns of a narrower terminal, is broken at a blank as the plain form breaks it, within the columns of
+  that terminal, where what stands beside a row leaves its column sooner; the mark stands at its
   first line, every line of the marked row has its colour, and the arrow keys move the mark over such a row in
   place. A title is cut after 40 characters with `…`; an address and a line of the sync config never.
 - The report of a first sync run that left something to settle is printed as `coduck gh sync run` prints it, but
@@ -3225,7 +3229,8 @@ an address beside a row, as its question says:
   issue above, where one is named; else the one in which the other sync configs of the product that the project is
   about create twins, where they name one, which are its product syncs and the project syncs of its projects, but
   for one that selects issues on GitHub alone; and else none. At line 1 it shows what the line holds, which is
-  the repository that was typed there where one was. The sync config then holds
+  the repository that was typed there where one was. A default that the return key took was not typed: where
+  line 1 then names an issue above, the question shows the repository of that issue. The sync config then holds
   `create_parent_under`, the issue, or `create_parent_in`, the repository, in the place of `parent`
   ([A parent issue that the sync creates](#a-parent-issue-that-the-sync-creates)), and no address
   names what it is synced with, so it is set up from this machine alone.
@@ -3267,7 +3272,8 @@ of the pattern would not match the pattern. And above 1000 issues of a repositor
    both ways`. Where issues are created on both sides, a new issue on GitHub gets no label and the filter on GitHub
    names labels, the line says `with the labels it has in CoDuck; NAME is not added`, since a new issue on GitHub then
    carries the labels of its issue in CoDuck and no other, or `without the label NAME` where the labels are
-   not kept equal. Wherever a new issue on GitHub does not get a label that the filter on GitHub asks for, of
+   not kept equal. Where issues are created on both sides and a new issue on GitHub does not get a label that the
+   filter on GitHub asks for, of
    labels of which an issue must carry all those that it does not get, and of labels of which it carries any one
    all of them where it gets none, such an issue stays synced as a pair and is not among the issues that the sync
    picks there. The line says so in one clause after what a new issue gets: `; a new issue stays synced without
@@ -3792,7 +3798,8 @@ issues, a request for each hundred at every look.
   `take out of` with the project, the local issue and its twin, and `move to` with the path a file is moved to,
   and for the comments `post to GitHub` with the id of the message, `bring in` with the address of the comment,
   and `take the edit` with both. One write of a sync run is no step of a plan: GitHub creates every issue open,
-  so the sync run writes the state of a twin right after it created it, as it closes the parent issue that it
+  and in a repository with issue statuses in Backlog, so the sync run writes the state of a twin right after it
+  created it, as it moves the twin of an issue in `todo` from Backlog to Todo and closes the parent issue that it
   creates for a closed project, and the plan shows the create alone;
 - `A sync run would create N issues on GitHub and M issues locally.`, or `A sync run would write nothing to either
   side.`; where it would create an issue on a side for which the sync config names labels under `create_with`,

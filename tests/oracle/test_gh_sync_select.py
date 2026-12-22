@@ -855,7 +855,10 @@ def test_the_documents_and_the_help_say_what_select_does(sync, tmp_path):
     """The page on the GitHub sync and the reference show the key with a value, the two lines by which a plan
     counts the issues that are not selected, as the plan prints them, and the key of its document; the skill names
     the key and that line; the help of coduck gh sync plan names the line and the key, and that of coduck gh sync
-    new what the refusal of a public repository says. No document says any more that nothing acts on the key."""
+    new what the refusal of a public repository says. No document says any more that nothing acts on the key.
+    Where the two pages give the first line of a plan, they say what it counts: that there can be more pairs than
+    local issues, since a pair is counted where one of its issues is in a sync set, and that an issue which is not
+    selected is in no sync set and in neither number."""
     pages = {name: said(ROOT / "docs" / name) for name in ("sync.md", "reference.md")}
     skill = said(ROOT / "src" / "coduck" / "SKILL.md")
     helped: dict[str, Result] = {verb: sync.run(tmp_path, "gh", "sync", verb, "-h") for verb in ("plan", "new")}
@@ -867,3 +870,8 @@ def test_the_documents_and_the_help_say_what_select_does(sync, tmp_path):
     assert [wanted for wanted in ('select = "github"', "without a twin: this sync config selects issues on GitHub alone") if wanted not in skill] == []
     assert [wanted for wanted in ("stay without a twin", "stay without a local issue", "not_selected") if wanted not in help_of["plan"]] == []
     assert "whose issues it writes" in help_of["new"]
+    counted = {
+        "sync.md": ("6 issues on GitHub and 2 local issues in its sync sets, 6 pairs", "A pair is merged where one of its issues is in a sync set, so there can be more pairs than local issues", "is in no sync set and in neither number"),
+        "reference.md": ("N issues on GitHub and M local issues in its sync sets, P pairs", "A pair is counted where one of its issues is in a sync set, so P can be more than M", "is in no sync set, and in neither number"),
+    }
+    assert [(name, wanted) for name, wants in counted.items() for wanted in wants if wanted not in pages[name]] == []

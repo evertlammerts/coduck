@@ -729,8 +729,9 @@ CoDuck: where an attribute value mapping gives one another name on GitHub, the s
 label by every name it has there, of which the search takes any one, and a milestone where it has one name there,
 so that the search lists the issues that the plan counts. For files there is no link: the plan prints the paths.
 The steps that `plan` prints are the exact ones, and the links are for looking. One write of a sync run is no step
-of a plan: GitHub creates every issue open, so a sync run writes the state of a twin right after it created it, as
-it closes the parent issue that it creates for a closed project, and the plan shows the create alone.
+of a plan: GitHub creates every issue open, and in a repository with issue statuses in Backlog, so a sync run
+writes the state of a twin right after it created it, as it moves the twin of an issue in `todo` from Backlog to
+Todo and closes the parent issue that it creates for a closed project, and the plan shows the create alone.
 
 With `-j`, `plan` prints one JSON document: `format`, 1; `config`; `sets`, with `gh`, `local`, `paired`,
 `missing_remote` and `missing_local`, each a list of issues, a local issue as `local` and an issue on GitHub as
@@ -2407,8 +2408,9 @@ your yes, as `coduck product new` makes one; a new project takes the title of it
    address is not added to it. What `setup` gives so, without a question, gives way to what you say: it is given
    while the filter on GitHub holds the label as the address wrote it, and no more once a rule of line 3 gives that
    filter another label or names the label on both sides, once a row of line 5 gives it another name, or where another
-   sync config of the same local issue store gives it a counterpart, which the checks would refuse. Where a new
-   issue on GitHub does not get a label that the filter on GitHub asks for, since it gets another label or none,
+   sync config of the same local issue store gives it a counterpart, which the checks would refuse. Where issues
+   are created on both sides and a new issue on GitHub does not get a label that the filter on GitHub asks for,
+   since it gets another label or none,
    such an issue stays synced as a pair and is not among the issues that the sync picks there: the line says so in
    one clause, `a new issue stays synced without it`, which names the label where the line did not yet, as `a new
    issue stays synced without the label bug, by which issues are picked there`.
@@ -2561,8 +2563,8 @@ Everywhere else, as in a pipe, for an agent or a script, with `TERM=dumb` and on
 columns, `setup` takes the plain form, which asks and writes the same without the banner, the drawing and the keys:
 a question starts in column 1 and everything else is indented, the answer is a line at `> `, and the markers are
 the words `ok:`, `warning:` and `not taken:`. A row of a list that would pass 80 columns is broken at a blank
-there too, with its further lines under its words. [The reference](reference.md#coduck-gh-sync-setup) describes
-both forms.
+there too: what stands beside a row goes on in its column while it has room there, and else the row goes on under
+its words. [The reference](reference.md#coduck-gh-sync-setup) describes both forms.
 
 A whole run at a terminal, where `VERSION` stands for the version that runs, the user pasted the address, typed
 `2`, and pressed the return key twice:

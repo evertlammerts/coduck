@@ -2665,7 +2665,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `warning:` and `not taken:`; a list names the row that the return key takes in its question, since it draws no
   mark; a text is broken between words so that no line of it is wider than `syncsetup.WIDTH`, a row of a list that
   would pass `syncsetup.WIDE` columns, 80, is broken at a blank, what stands beside it under where that starts and
-  a row with nothing beside it under its words (`syncsetup.numbered`), a title is cut after
+  a row with nothing beside it under its words, and a row that would pass the width in that column, or take more
+  lines than without it, as beside a long name, has no column: what stands beside it follows its words after four
+  blanks, and the row goes on under its words (`syncsetup.numbered`), a title is cut after
   `syncsetup.CUT` characters and an address never; and an answer that came from an input that is no terminal is printed after its prompt. A no at `Set it
   up?` ends setup with 0 and the line that nothing was written. An interrupt or the end of the input ends it with
   1 and one line, which names the command once, as `gh sync setup` behind the `coduck:` that every refusal starts
@@ -2725,7 +2727,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   wide, and a text is broken between words within 78, the text of a line of the summary within `syncsetup.TEXT`.
   On a narrower terminal a rule and a text are two columns narrower than the terminal (`Drawn.width`), whose size
   is asked at each use. A row of a list that would pass `syncsetup.WIDE` columns, or those of a narrower terminal,
-  is broken at a blank as the plain form breaks it (`syncsetup.numbered`), and `Drawn.listed` holds each row as
+  is broken at a blank as the plain form breaks it, within the columns of that terminal (`syncsetup.numbered`),
+  and `Drawn.listed` holds each row as
   its lines: the mark stands at the first line of the marked row, and every line of that row has the colour of
   the mark (`Drawn.row`). A line that the wizard hands over as it is and an address are never
   broken or cut by the form, but for the lines of the report of a first sync run (rule 927); a title is cut after `syncsetup.CUT` characters, with `…`. Where the locale is not
@@ -2894,7 +2897,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   wherever it is asked: the repository of the issue above, where one is named, else the one in which the other sync
   configs of the product that the project is about create twins, where they name one (`Setup.creates_in`: its
   product syncs and the project syncs of its projects, but for one that selects issues on GitHub alone), and else
-  none; at line 1 it is what the line holds, which the return key keeps (rule 809). Line 1
+  none; at line 1 it is what the line holds, which the return key keeps (rule 809). A default that the return key
+  took is no repository that the user named (`Thing.stated`): an issue above that line 1 names after it gives its
+  own repository, and the sync config then holds `create_parent_under` alone. Line 1
   says what the first sync run creates and where, with the labels of `create_with` of the side of GitHub, which that
   issue gets whatever `select` says; the second part of the summary names it among the issues that the run would create
   on GitHub and counts the others as its sub-issues (`Setup.creating`), and the line of what the run created names it by

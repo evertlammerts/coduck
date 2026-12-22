@@ -361,6 +361,23 @@ def test_a_plan_shows_the_create_of_an_issue_that_is_not_open_and_no_write_of_it
     assert (sync.github.state_of(MADE)["state"], sync.github.state_of(twin)["state"], found["status"]) == ("closed", "closed", 0)
 
 
+def test_the_documents_and_the_help_of_plan_say_which_write_of_a_sync_run_a_plan_does_not_show(sync, tmp_path):
+    """Rule 942: where the guide and the reference say that the steps of a plan are the exact ones, they say the
+    one write of a sync run that is no step of a plan, the state of a twin that the sync run creates, with the
+    reason: GitHub creates every issue open, and in a repository with issue statuses in Backlog. They name the
+    close of the parent issue that the sync creates for a closed project as such a write. The help of coduck gh
+    sync plan says the same in the sentence that calls its steps the exact ones."""
+    root = Path(__file__).resolve().parents[2]
+    pages = {name: " ".join((root / "docs" / name).read_text().split()) for name in ("sync.md", "reference.md")}
+    helped = " ".join(sync.run(tmp_path, "gh", "sync", "plan", "-h").out.split())
+
+    reason = "GitHub creates every issue open, and in a repository with issue statuses in Backlog"
+    wanted = (f"One write of a sync run is no step of a plan: {reason}, so", "closes the parent issue that it creates for a closed project, and the plan shows the create alone")
+    assert [(name, words) for name, page in pages.items() for words in wanted if words not in page] == []
+    assert "The steps that `plan` prints are the exact ones, and the links are for looking. One write of a sync run is no step of a plan" in pages["sync.md"]
+    assert f"The steps it prints are the exact ones, but for the state of a twin that a sync run creates, which it writes right after the create, since {reason}; the links are for looking." in helped
+
+
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_the_issue_of_a_closed_project_is_closed_by_the_sync_run_that_finishes_its_create(sync, isolated, tmp_path, when):
     """Rules 942 and 946: the pair of a project is merged by no attribute value mapping, also where a later sync

@@ -108,7 +108,8 @@ taken on, in `inbox` or `proposed`, keeps its pair while its twin passes the Git
 other side, on which nothing is created, is taken and not used: with `github` that of `[product.github]`, the
 repository of a new twin, and with `local` that of the local side. `create_in` of the side that selects nothing
 says as ever where an issue that comes over is created: with `github`, the product or the path of each issue
-that comes in.
+that comes in. `create_with` of the other side, below, is taken as well and gives its labels to no issue, while
+they stay out of the merge of labels.
 
 **What a new issue gets.** Each side, `github`, `coduck` and `files`, can hold `create_with`, a table with the one
 key `labels`: the labels that every issue the sync creates on that side gets, as `create_with = { labels =

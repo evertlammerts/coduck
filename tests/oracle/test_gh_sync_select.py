@@ -8,7 +8,8 @@ and has no counterpart is not selected: it leaves nothing to settle, a plan coun
 names it under `not_selected` of its document, `coduck gh sync list ISSUE` names no set of the sync config for it,
 and a look asks GitHub nothing for its sake. The failure of a create is left to a sync config that selects its
 issue. `coduck gh sync new` checks nothing of `select` against another sync config, hands nothing over for it with
-`-r`, and names in the refusal of a public repository what the sync config does there.
+`-r`, and names in the refusal of a public repository what the sync config does there. `create_with` of the side on
+which a sync config creates nothing gives its labels to no issue and keeps them out of the merge all the same.
 
 The first tests hold the sets and the plan with Worlds made by hand, of `tests/syncpaircases.py`; the rest run the
 commands in the child Python of `tests/ghsyncfixtures.py` against the stand-in for GitHub of `tests/ghapi.py`. No
@@ -762,6 +763,57 @@ def test_a_change_of_an_issue_that_is_not_selected_starts_no_sync_run_of_a_watch
     heard = [syncrun.heard(config, "default", frozenset(), [{"kind": "issue", "name": name}]) for config in configs for name in (FOLD, "2-sort-by-date")]
 
     assert heard == [False, True, True, True]
+
+
+# ==== where select meets create_with
+
+
+# For each value that creates nothing on one side: create_with of that side, the label it names, and the line of the
+# creates of the plan, which creates on the other side alone.
+NOWHERE = {
+    "github": ('[product.github.create_with]\nlabels = ["Python"]\n', "Python", "A sync run would create 0 issues on GitHub and 1 issue locally."),
+    "local": ('[product.coduck.create_with]\nlabels = ["from-github"]\n', "from-github", "A sync run would create 1 issue on GitHub and 0 issues locally."),
+}
+
+
+@pytest.mark.parametrize("select", list(NOWHERE))
+def test_create_with_of_a_side_that_creates_nothing_gives_its_labels_to_no_issue(sync, isolated, tmp_path, select):
+    """Rules 938 and 939: create_with of the side on which a sync config creates nothing, that of GitHub with
+    `github` and the local one with `local`, is taken and gives its labels to no issue, not even to one that the
+    sync config creates on the other side. Its labels stay out of the merge all the same: the issue that comes over
+    with the label is created without it, and where a person gives it with another label to an issue of a pair, the
+    other label is carried alone. The document of the plan holds create_with and then not_selected, and no line of
+    the plan names a label."""
+    sync.github.repo(WORK)
+    pair_twin = sync.github.issue(WORK, "Sort by date", status="Todo")
+    coming = sync.github.issue(WORK, "Search is slow", labels=["Python", "bug"])
+    table, label, creates = NOWHERE[select]
+    store = started(sync, isolated, {FOLD: issue("Fold accents", labels=["from-github", "search"]), "2-sort-by-date": issue("Sort by date", twin=pair_twin)}, gs.coduck_config(more=f"{table}\n{selecting(select)}"))
+
+    lines, document = printed(sync, tmp_path), planned(sync, tmp_path)
+    first = report(sync, tmp_path)
+    if select == "github":
+        sync.github.edit(pair_twin, labels=[label, "urgent"])
+    else:
+        sf.hand_commit(store, {"issues/2-sort-by-date.md": issue("Sort by date", labels=[label, "urgent"], twin=pair_twin)}, when=None)
+    second, third = report(sync, tmp_path), report(sync, tmp_path)
+
+    carried = [{"local": "2-sort-by-date", "github": pair_twin, "attribute": "labels", "from": [], "to": ["urgent"]}]
+    made = [body["labels"] for _, body in asked(sync.github, "create")]
+    assert (list(document), document["create_with"]) == ([*PLAN_KEYS, "create_with", "not_selected"], {"github": [label] if select == "github" else [], "local": [label] if select == "local" else []})
+    assert (lines[lines.index(creates) + 1], [line for line in lines if line.startswith("Each issue")]) == (WITHOUT_A_TWIN.format("1 local issue stays") if select == "github" else WITHOUT_A_LOCAL_ISSUE.format("1 issue on GitHub stays"), [])
+    if select == "github":
+        arrived = "3-search-is-slow"
+        assert (first["created"], made, document["not_selected"]) == ({"local": [{"local": arrived, "github": coming, "where": PRODUCT}], "github": []}, [], [{"local": FOLD}])
+        assert (files_of(store), text_of(store, arrived), text_of(store, "2-sort-by-date")) == ([FOLD, "2-sort-by-date", arrived], issue("Search is slow", "inbox", labels=["bug"], twin=coming), issue("Sort by date", twin=pair_twin, labels=["urgent"]))
+        assert (second["pulled"], second["pushed"], writes(sync.github)) == (carried, [], [])
+    else:
+        new_twin = f"{WORK}#3"
+        assert (first["created"], made, document["not_selected"]) == ({"local": [], "github": [{"local": FOLD, "github": new_twin, "where": WORK}]}, [["search"]], [{"github": coming}])
+        assert (files_of(store), [sync.github.state_of(twin)["labels"] for twin in (new_twin, pair_twin, coming)]) == ([FOLD, "2-sort-by-date"], [["search"], ["urgent"], ["Python", "bug"]])
+        assert (second["pushed"], second["pulled"], writes(sync.github)) == (carried, [], ["create None", f"set-status {new_twin}", f"add-labels {pair_twin}"])
+    assert [(one["status"], one["open_items"], one["conflicts"], one["stays_local"]) for one in (first, second, third)] == [(0, [], [], [])] * 3
+    assert (third["pushed"], third["pulled"], third["created"]) == ([], [], {"local": [], "github": []})
 
 
 # ==== the documents

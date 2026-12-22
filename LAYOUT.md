@@ -698,9 +698,9 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   its `select`, where no sync config selects it, and once its local issue cannot be read, what a look asks about
   assignees, two sync configs of one product in either order, a sync config that takes the place of another, a
   relation between two pairs, a project sync with a parent issue, the refusal of a public repository and which
-  repository it is about, what starts a sync run of a watch, and what the documents and the help say. It takes
-  its helpers for the comments, the children, a parent issue, a GitHub Project and an issue kept as last read
-  from the test files of those.
+  repository it is about, what starts a sync run of a watch, `create_with` of the side on which a sync config
+  creates nothing, and what the documents and the help say. It takes its helpers for the comments, the children,
+  a parent issue, a GitHub Project and an issue kept as last read from the test files of those.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

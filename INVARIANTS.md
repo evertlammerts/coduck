@@ -1158,7 +1158,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   side is left to get a counterpart, so no plan holds a create for one, whatever `since`, the cap on creates and a try
   again say. Nothing is then created on the other side, the one that selects, so `create_in` of that other side is taken
   and not used: that of `[product.github]` with `github`, and that of the local side with `local`; `create_in` of the
-  side that selects nothing says as ever where an issue that comes over is created. A relation between issues brings no
+  side that selects nothing says as ever where an issue that comes over is created. `create_with` of that other side
+  is taken too, with no branch for it: its labels go to no issue, not even to one created on the side that selects
+  nothing, and are out of the merge of labels as ever (rule 938). A relation between issues brings no
   issue into a sync set, as before. In a project sync the two sync sets are the board and the items or sub-issues, so
   `select` governs the issues without a counterpart there too, and the pair of the project, which is in no sync set, is
   merged whatever it says.

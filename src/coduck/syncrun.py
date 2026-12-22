@@ -202,19 +202,20 @@ def record_of(config: Config, name: str, twin: str | None, db: syncdb.Db, store_
     if config.store != "coduck" or config.project is None:
         return False
     if config.create_parent_in is not None:
-        root = None if twin is None or issues.TWIN.fullmatch(twin) else github_side(with_parent(config, None))
+        if twin is None or issues.TWIN.fullmatch(twin):
+            return False
+        root = github_side(with_parent(config, None))
     else:
         root = config.github_root
         if root is None:
             return False
         if twin is None:
             return True
-        root = None if syncgithub.same_place(twin, root) else root
-    if root is not None:
-        other = pairing(db, store_key, config.project, str(twin), name)
-        named = "" if other is None else f" {other} for the one that pairs it with {twin}"
-        raise common.Refused(ANOTHER_TWIN.format(project=config.project, twin=twin, name=name, root=root, other=named))
-    return False
+        if syncgithub.same_place(twin, root):
+            return False
+    other = pairing(db, store_key, config.project, twin, name)
+    named = "" if other is None else f" {other} for the one that pairs it with {twin}"
+    raise common.Refused(ANOTHER_TWIN.format(project=config.project, twin=twin, name=name, root=root, other=named))
 
 
 def no_parent(parent: str, read: Read, config: Config | None = None) -> str:
@@ -611,8 +612,11 @@ def registration(name: str, raw: bytes, replaces: str | None, making: Collection
         read = writable(github, login, repo)
     with about("new"):
         creates = read if config.create_repo == repo else writable(github, login, config.create_repo)
+    shown: list[str] = []
     with about("github"):
-        shown = [f"the repository {one}, {what}" for one, what in for_parent.items() if one != config.create_repo and not writable(github, login, one).private]
+        for one, what in for_parent.items():
+            if one != config.create_repo and not writable(github, login, one).private:
+                shown.append(f"the repository {one}, {what}")
         statuses = answered(f"the issue statuses of the repository {repo}", lambda: github.statuses(repo))
     with about("filter"):
         filter_states(config, repo, statuses)

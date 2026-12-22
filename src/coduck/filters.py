@@ -6,8 +6,9 @@ and the walk answers a checked tree for one thing, given a function that reads o
 (`matches`). Every refusal is an `Invalid`, with its place in the text.
 
 The module is pure: it runs no git and reads no file, no clock and no setting, and of CoDuck's modules it imports
-`common` alone, for the refusal that a request answers as malformed. `docs/filters.md` is the specification of
-the language, and `stored/filter/1/cases.json` holds the cases it is tested on."""
+`common` alone, for the refusal that a request answers as malformed and for the control characters, which no value
+of CoDuck holds. `docs/filters.md` is the specification of the language, and `stored/filter/1/cases.json` holds
+the cases it is tested on."""
 
 from __future__ import annotations
 
@@ -21,6 +22,10 @@ from coduck import common
 # Rule 950: the limits of a filter, in characters and in parentheses inside each other.
 LENGTH = 1000
 DEPTH = 8
+# The text of a tree keeps DEPTH only where its nodes stand no deeper than this: an or, an and and a not stand
+# inside each other without a parenthesis, each parenthesis lets three more, and a range or a no: under the last
+# not is two.
+NESTED = 3 * (DEPTH + 1) + 2
 NAME = re.compile(r"[a-z][a-z0-9.-]*")
 # The attribute of a search of the text, which no filter names, and the two words before a colon that ask whether
 # an attribute is there.
@@ -44,6 +49,9 @@ ID = re.compile(r"([a-z]*(?:0|[1-9][0-9]*))(?=-|$)")
 END = "end"
 TERM = "term"
 NO_TREE = "this is no tree of a filter: "
+TOO_DEEP = f"its text has parentheses more than {DEPTH} deep"
+# Text in quotes as the writer writes it, in which a parenthesis is a character.
+QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 A_NODE_IS = "a node is an and or an or of a list of nodes, a not of one node, or a condition of an attribute, an operator and its values, each of them text"
 UNFIT = "does not fit: after the colon stand values with commas between, or one comparison, or one range as a..b"
 
@@ -86,8 +94,8 @@ class Condition:
         takes = ("one value or more", count >= 1) if self.op == EQUALS else ("no value", count == 0) if self.op == HAS else ("one value", count == 1)
         if not takes[1]:
             raise Invalid(0, f'{NO_TREE}"{self.op}" takes {takes[0]}, and here are {count}')
-        if not all(value and "\n" not in value and "\r" not in value for value in self.values):
-            raise Invalid(0, f"{NO_TREE}a value is text of one line and holds a character or more")
+        if not all(value and _unheld(value) is None for value in self.values):
+            raise Invalid(0, f"{NO_TREE}a value holds a character or more, and no control character but the tab")
 
 
 @dataclass(frozen=True)
@@ -131,6 +139,12 @@ Node = And | Or | Not | Condition
 def _parts(nodes: tuple[Node, ...]) -> None:
     if any(isinstance(node, And) and not node.nodes for node in nodes):
         raise Invalid(0, f"{NO_TREE}an and of no node is a whole filter, the empty one, and no part of another")
+
+
+def _unheld(text: str) -> int | None:
+    """Where a text first holds a character that no filter holds, counted from 0: a control character other than
+    the tab, which is a blank; None where it holds none."""
+    return next((found.start() for found in common.CONTROL.finditer(text) if found[0] != "\t"), None)
 
 
 def all_of(nodes: Iterable[Node]) -> Node:
@@ -193,20 +207,30 @@ def as_json(tree: Node) -> dict:
     return {"and" if isinstance(tree, And) else "or": [as_json(node) for node in tree.nodes]}
 
 
-def tree_of(data: object) -> Node:
-    """Rule 951: the tree that a JSON value is the form of; what is none is refused, with the place 0."""
+def _node(data: object, deep: int) -> Node:
+    """The node that a JSON value is the form of, `deep` nodes down from the whole."""
+    if deep > NESTED:
+        raise Invalid(0, NO_TREE + TOO_DEEP)
     if isinstance(data, dict):
         keys = sorted(str(key) for key in data)
         held = data.get("and", data.get("or"))
         if keys in (["and"], ["or"]) and isinstance(held, list):
-            return (And if keys == ["and"] else Or)(tuple(tree_of(one) for one in held))
+            return (And if keys == ["and"] else Or)(tuple(_node(one, deep + 1) for one in held))
         if keys == ["not"] and isinstance(data["not"], dict):
-            return Not(tree_of(data["not"]))
+            return Not(_node(data["not"], deep + 1))
         values = data.get("values", [])
         texts = isinstance(data.get("attribute"), str) and isinstance(data.get("op"), str) and isinstance(values, list) and all(isinstance(value, str) for value in values)
         if texts and keys == (["attribute", "op"] if data["op"] == HAS else ["attribute", "op", "values"]):
             return Condition(data["attribute"], data["op"], tuple(values))
     raise Invalid(0, NO_TREE + A_NODE_IS)
+
+
+def tree_of(data: object) -> Node:
+    """Rule 951: the tree that a JSON value is the form of; what is none is refused, with the place 0, and so is a
+    tree whose text breaks the limits of a filter."""
+    tree = _node(data, 1)
+    _within(tree)
+    return tree
 
 
 @dataclass(frozen=True)
@@ -288,6 +312,8 @@ def _condition(text: str, start: int, name: str, at: int) -> tuple[Node, int]:
         named = text[at:end]
         if not named:
             raise Invalid(at + 1, f'the name of an attribute is missing at {at + 1}, after "{name}:"')
+        if (quote := named.find('"')) != -1:
+            raise Invalid(at + quote + 1, f'the quote at {at + quote + 1} stands after "{name}:", which takes one name, without quotes')
         if not NAME.fullmatch(named) or named in PRESENCE:
             raise Invalid(at + 1, f'"{named}" at {at + 1} is no name of an attribute, and "{name}:" takes one name')
         there = Condition(named, HAS, (), at + 1)
@@ -305,8 +331,9 @@ def _condition(text: str, start: int, name: str, at: int) -> tuple[Node, int]:
         join = "," if text.startswith(",", at) else ".." if text.startswith("..", at) else None
         if join is None:
             break
-        if op is not None or ".." in joins or (join == ".." and joins):
-            raise Invalid(at + 1, f'"{join}" at {at + 1} {UNFIT}')
+        dots = text.startswith("...", at)
+        if op is not None or ".." in joins or (join == ".." and joins) or dots:
+            raise Invalid(at + 1, f'"{"..." if dots else join}" at {at + 1} {UNFIT}')
         joins.append(join)
         after = "the comma" if join == "," else '".."'
         at += len(join)
@@ -318,6 +345,12 @@ def _condition(text: str, start: int, name: str, at: int) -> tuple[Node, int]:
     return Condition(name, EQUALS, tuple(values), start + 1, tuple(places)), at
 
 
+def _names(word: str) -> bool:
+    """Whether a bare term names an attribute and so is a condition, which the parse and the writer decide by this
+    one test: it starts with a letter and holds a colon."""
+    return word[0].isalpha() and ":" in word
+
+
 def _term(text: str, at: int) -> tuple[_Token, int]:
     """The token that starts at `at`, where no blank, parenthesis or minus stands, and where it ends: text in
     quotes, a condition, one of AND, OR and NOT, or a word."""
@@ -325,20 +358,16 @@ def _term(text: str, at: int) -> tuple[_Token, int]:
         value, end = _quoted(text, at)
         _ended(text, end)
         return _Token(TERM, at + 1, Condition(TEXT, HOLDS, (value,), at + 1, (at + 1,))), end
-    colon = _upto(text, at, ':",')
-    if text.startswith(":", colon) and text[at].isalpha():
-        name = text[at:colon]
+    end = _upto(text, at, '"')
+    word = text[at:end]
+    if _names(word):
+        name = word[: word.index(":")]
         if not NAME.fullmatch(name):
             raise Invalid(at + 1, f'"{name}" at {at + 1} is no name of an attribute, which holds lowercase letters, digits, hyphens and dots alone; a word with a colon stands in quotes')
-        node, end = _condition(text, at, name, colon + 1)
+        node, end = _condition(text, at, name, at + len(name) + 1)
         return _Token(TERM, at + 1, node), end
-    end = _upto(text, at)
-    for n in range(at, end):
-        if text[n] == '"':
-            raise _in_a_word(n)
-        if text[n] == ",":
-            raise Invalid(n + 1, f"the comma at {n + 1} joins no values of an attribute: a word with a comma stands in quotes")
-    word = text[at:end]
+    if text.startswith('"', end):
+        raise _in_a_word(end)
     return (_Token(word, at + 1) if word in KEYWORDS else _Token(TERM, at + 1, Condition(TEXT, HOLDS, (word,), at + 1, (at + 1,)))), end
 
 
@@ -419,21 +448,23 @@ class _Parse:
             return self.atom()
         sign = self.take()
         if self.next.kind in ("-", "NOT"):
-            raise Invalid(self.next.at, f"the term at {self.next.at} is negated twice")
+            second = "the minus" if self.next.kind == "-" else "NOT"
+            raise Invalid(self.next.at, f"{second} at {self.next.at} negates a negation: a negation that is negated stands in parentheses")
         if self.next.kind not in ("(", TERM):
             raise Invalid(sign.at, f"the minus at {sign.at} stands directly before no term" if sign.kind == "-" else f"NOT at {sign.at} has no term after it")
         return Not(self.atom())
 
     def atom(self) -> Node:
-        token = self.take()
-        if token.node is not None:
-            return token.node
+        token = self.next
         if token.kind in ("AND", "OR"):
             raise Invalid(token.at, f"{token.kind} at {token.at} has no term before it")
-        if token.kind != "(":
+        if token.kind not in ("(", TERM):
             raise Invalid(token.at, f"the parenthesis at {token.at} closes nothing")
-        if self.depth == DEPTH:
+        if token.kind == "(" and self.depth == DEPTH:
             raise Invalid(token.at, f"the parenthesis at {token.at} is more than {DEPTH} deep")
+        self.take()
+        if token.node is not None:
+            return token.node
         if self.next.kind == ")":
             raise Invalid(token.at, f"the parentheses at {token.at} hold nothing")
         self.depth += 1
@@ -447,20 +478,21 @@ class _Parse:
 
 def parsed(text: str) -> Node:
     """Rule 950: the tree of a filter, by the grammar of `docs/filters.md`; the parse knows no attribute. A text
-    of more than one line, of more than LENGTH characters or with parentheses more than DEPTH deep is refused, as
-    is one that the grammar does not take, each with its place; an empty one is the and of no node, which keeps
-    all."""
-    broken = next((at for at, char in enumerate(text, start=1) if char in "\n\r"), None)
-    if broken is not None:
-        raise Invalid(broken, f"a filter is one line, and this one breaks at {broken}")
+    of more than one line, with a control character other than the tab, of more than LENGTH characters or with
+    parentheses more than DEPTH deep is refused, as is one that the grammar does not take, each with its place; an
+    empty one is the and of no node, which keeps all."""
+    unheld = _unheld(text)
+    if unheld is not None:
+        broken = text[unheld] in "\n\r"
+        raise Invalid(unheld + 1, f"a filter is one line, and this one breaks at {unheld + 1}" if broken else f"the character at {unheld + 1} is a control character, and a filter holds none but the tab")
     if len(text) > LENGTH:
         raise Invalid(LENGTH + 1, f"the character at {LENGTH + 1} is one too many: a filter has at most {LENGTH}")
     return _Parse(text).whole()
 
 
-def _plain(text: str) -> bool:
-    """Whether a text holds only what a bare word and a bare value may hold."""
-    return not any(char.isspace() or char in '"(),' for char in text)
+def _bare(text: str) -> bool:
+    """Whether a text holds only what a bare word may hold."""
+    return not any(char.isspace() or char in '"()' for char in text)
 
 
 def _in_quotes(text: str) -> str:
@@ -469,15 +501,17 @@ def _in_quotes(text: str) -> str:
 
 def _as_word(text: str) -> str:
     """A text to search for, in quotes where the parse would read it bare as something else."""
-    bare = _plain(text) and text[0] != "-" and text not in KEYWORDS and not (text[0].isalpha() and ":" in text)
+    bare = _bare(text) and text[0] != "-" and text not in KEYWORDS and not _names(text)
     return text if bare else _in_quotes(text)
 
 
-def _as_value(text: str, op: str = EQUALS) -> str:
-    """A value, in quotes where the parse would read it bare as something else; after < and >, an equals sign
-    would be read as a part of the comparison."""
-    bare = _plain(text) and ".." not in text and text[0] not in "<>" and not (op in ("<", ">") and text[0] == "=")
-    return text if bare else _in_quotes(text)
+def _as_value(text: str, before: str = "", after: str = "") -> str:
+    """A value, in quotes where the parse would read it bare as something else, by itself or with what stands
+    directly `before` or `after` it: an equals sign after < or > would be read as a part of the comparison, and a
+    dot beside the two dots of a range would make three in a row."""
+    bare = _bare(text) and "," not in text and ".." not in text and text[0] not in "<>"
+    joined = (before in ("<", ">") and text[0] == "=") or (before == ".." and text[0] == ".") or (after == ".." and text[-1] == ".")
+    return text if bare and not joined else _in_quotes(text)
 
 
 def _range(node: Node) -> str | None:
@@ -486,7 +520,7 @@ def _range(node: Node) -> str | None:
     if isinstance(node, And) and len(node.nodes) == 2:
         first, last = node.nodes
         if isinstance(first, Condition) and isinstance(last, Condition) and (first.op, last.op) == (">=", "<=") and first.attribute == last.attribute:
-            return f"{first.attribute}:{_as_value(first.values[0])}..{_as_value(last.values[0])}"
+            return f"{first.attribute}:{_as_value(first.values[0], after='..')}..{_as_value(last.values[0], before='..')}"
     return None
 
 
@@ -497,7 +531,7 @@ def _single(node: Node) -> str:
             return _as_word(node.values[0])
         if node.op == HAS:
             return f"{HAS}:{node.attribute}"
-        return f"{node.attribute}:{'' if node.op == EQUALS else node.op}{','.join(_as_value(value, node.op) for value in node.values)}"
+        return f"{node.attribute}:{'' if node.op == EQUALS else node.op}{','.join(_as_value(value, before=node.op) for value in node.values)}"
     if isinstance(node, Not) and isinstance(node.node, Condition) and node.node.op == HAS:
         return f"no:{node.node.attribute}"
     return _range(node) or f"({written(node)})"
@@ -521,6 +555,21 @@ def written(tree: Node) -> str:
     if isinstance(tree, Or):
         return " OR ".join(written(node) if isinstance(node, And) else _one(node) for node in tree.nodes)
     return _one(tree)
+
+
+def _within(tree: Node) -> str:
+    """The text of a tree that keeps the limits of a filter; a tree whose text breaks one is no tree of a filter,
+    since no text says it."""
+    text = written(tree)
+    if len(text) > LENGTH:
+        raise Invalid(0, f"{NO_TREE}its text has {len(text)} characters, and a filter has at most {LENGTH}")
+    depth = deepest = 0
+    for char in QUOTED.sub("", text):
+        depth += (char == "(") - (char == ")")
+        deepest = max(deepest, depth)
+    if deepest > DEPTH:
+        raise Invalid(0, NO_TREE + TOO_DEEP)
+    return text
 
 
 @dataclass(frozen=True)
@@ -567,7 +616,7 @@ def _check(one: Condition, table: Table) -> None:
         raise Invalid(one.at, f'"{one.attribute}" at {one.at} is no day: only a day takes >, >=, <, <= and a..b')
     for value, place in zip(one.values, one.places, strict=True):
         if known.values and folded(value) not in {folded(each) for each in known.values}:
-            raise Invalid(place, f'"{value}" at {place} is no value of {one.attribute}: it takes {listed(known.values)}')
+            raise Invalid(place, f'"{value}" at {place} is no value of {one.attribute}: it takes {listed([_as_value(each) for each in known.values])}')
         if known.type == DAY and day_start(value) is None:
             raise Invalid(place, f'"{value}" at {place} is no day: a day is written as 2026-12-01')
 
@@ -576,8 +625,9 @@ def checked(tree: Node, table: Table) -> Node:
     """Rule 953: the tree, where the table takes every condition of it. Refused, with the place of what is wrong
     and the first such in the order of the text, are an attribute that the table lacks, has: and no: of one that
     is never empty, a comparison or a range of one that is no day, a value that a fixed list lacks, and a value of
-    a day that is no day. A tree that no text was read to is checked by the places of its text written back."""
-    placed = tree if all(one.at for one in conditions(tree)) else parsed(written(tree))
+    a day that is no day. A tree that no text was read to is checked by the places of its text written back, and
+    is refused as no tree, with the place 0, where that text breaks the limits of a filter."""
+    placed = tree if all(one.at for one in conditions(tree)) else parsed(_within(tree))
     for one in conditions(placed):
         _check(one, table)
     return tree
@@ -588,27 +638,26 @@ def _held(value: str | float | Iterable[str] | None) -> tuple[str | float, ...]:
     return () if value is None else (value,) if isinstance(value, str | int | float) else tuple(value)
 
 
-def _on(op: str, day: str, when: float) -> bool:
-    """Whether a time stands to a day as the operator says: a day alone is that whole day in UTC, and before and
-    after are before its start and from its end on."""
-    start = day_start(day)
-    if start is None:
-        return False
+def _on(op: str, start: int, when: float) -> bool:
+    """Whether a time stands to the day that starts at `start` as the operator says: a day alone is that whole day
+    in UTC, and before and after are before its start and from its end on."""
     end = start + SECONDS_OF_A_DAY
     return {EQUALS: start <= when < end, ">=": when >= start, ">": when >= end, "<": when < start, "<=": when < end}[op]
 
 
 def _true(one: Condition, table: Table, read: Read) -> bool:
+    if one.op == HOLDS:
+        return any(folded(one.values[0]) in folded(text) for text in _held(read(one.attribute)) if isinstance(text, str))
+    known = table.of(one.attribute)
+    days = known is not None and known.type == DAY
+    starts = [start for value in one.values if (start := day_start(value)) is not None] if days else []
+    if known is None or (days and len(starts) < len(one.values)) or (not days and one.op in COMPARISONS):
+        raise ValueError(f"no checked tree of {table.kind}: {written(one)}")
     held = _held(read(one.attribute))
     if one.op == HAS:
         return bool(held)
-    if one.op == HOLDS:
-        return any(folded(one.values[0]) in folded(text) for text in held if isinstance(text, str))
-    known = table.of(one.attribute)
-    if known is None:
-        raise KeyError(one.attribute)
     if known.type == DAY:
-        return any(_on(one.op, day, when) for when in held if not isinstance(when, str) for day in one.values)
+        return any(_on(one.op, start, when) for when in held if not isinstance(when, str) for start in starts)
     wanted = {folded(value) for value in one.values}
     names = [folded(value) for value in held if isinstance(value, str)]
     return any(name in wanted or (known.type == THING and id_of(name) in wanted) for name in names)
@@ -619,7 +668,9 @@ def matches(tree: Node, table: Table, read: Read) -> bool:
     text, several, a time in seconds since the epoch, or None where the thing has none; for `text` the texts
     that a word is searched in. A condition is true or false, never unknown: on a value that is not there it is
     false, so that its negation is true. Values are compared folded, a thing by its full name or its id, a time
-    with a day in UTC, and a word is held by one of the texts."""
+    with a day in UTC, and a word is held by one of the texts. A condition that the check would refuse and that
+    has no answer, on an attribute that the table lacks, a comparison of what is no day or a day that is none,
+    fails as a mistake of the code that walked a tree it did not check."""
     if isinstance(tree, Condition):
         return _true(tree, table, read)
     if isinstance(tree, Not):

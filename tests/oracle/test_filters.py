@@ -48,20 +48,21 @@ GRAMMAR = [
     'name      = "a".."z" { "a".."z" | "0".."9" | "-" | "." }',
     'compare   = ">=" | "<=" | ">" | "<"',
     "word      = bare | quoted",
-    "value     = bare | quoted",
-    "bare      = one or more characters, none of them a blank, a quote, a comma or a parenthesis",
+    "value     = plain | quoted",
+    "bare      = one or more characters, none of them a blank, a quote or a parenthesis",
+    "plain     = a bare with no comma in it",
     """quoted    = '"' { any character but a quote or a backslash | '\\"' | '\\\\' } '"'""",
 ]
 # The words of each refusal, rule 954: N stands for the place and X for what the filter holds there.
 PARSE_REFUSALS = [
     "a filter is one line, and this one breaks at N",
+    "the character at N is a control character, and a filter holds none but the tab",
     "the character at N is one too many: a filter has at most 1000",
     "the quote at N is never closed",
     "the backslash at N is followed by neither a quote nor a backslash",
     "the quotes at N hold nothing",
     "the quote at N opens in the middle of a word: text in quotes starts a term or a value",
     "the character at N goes on right after text in quotes, which ends a term or a value",
-    "the comma at N joins no values of an attribute: a word with a comma stands in quotes",
     "a blank is missing before the character at N",
     "the parenthesis at N is never closed",
     "the parenthesis at N closes nothing",
@@ -70,9 +71,11 @@ PARSE_REFUSALS = [
     "X at N has no term before it",
     "X at N has no term after it",
     "the minus at N stands directly before no term",
-    "the term at N is negated twice",
+    "the minus at N negates a negation: a negation that is negated stands in parentheses",
+    "NOT at N negates a negation: a negation that is negated stands in parentheses",
     "a value is missing at N, after X",
     "the name of an attribute is missing at N, after X",
+    'the quote at N stands after "X", which takes one name, without quotes',
     '"X" at N is no name of an attribute, and "X" takes one name',
     '"X" at N is no name of an attribute, which holds lowercase letters, digits, hyphens and dots alone; a word with a colon stands in quotes',
     '"X" at N does not fit: after the colon stand values with commas between, or one comparison, or one range as a..b',
@@ -108,27 +111,71 @@ def sections(text: str) -> dict[str, str]:
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-def test_the_file_of_cases_has_its_format_and_its_cases_and_nothing_else():
-    """Rule 956: the file is one object with its format, the number 1, and the cases; a case has a name, a text
-    and either the tree and the text written back, or the error with its place and its words; and no name stands
+def placed(held: object) -> bool:
+    """Whether a part of a case is a refusal: its place and its words, and nothing else."""
+    return isinstance(held, dict) and list(held) == ["place", "words"] and type(held["place"]) is int and isinstance(held["words"], str)
+
+
+def shaped(case: dict) -> bool:
+    """Rule 956: whether a case has the shape of the file. It has a name and a text, and then either the error
+    with which the parse refuses the text, or the tree and the text written back; a case with a tree may hold one
+    part more, the things of the world that its filter keeps, by their names, or the refusal of the check."""
+    keys = list(case)
+    if keys[:2] != ["name", "text"] or not isinstance(case["name"], str) or not isinstance(case["text"], str):
+        return False
+    if keys[2:] == ["error"]:
+        return placed(case["error"])
+    if keys[2:4] != ["tree", "canonical"] or not isinstance(case["tree"], dict) or not isinstance(case["canonical"], str):
+        return False
+    if keys[4:] == ["issues"]:
+        return isinstance(case["issues"], list) and all(isinstance(name, str) for name in case["issues"])
+    return keys[4:] == [] or (keys[4:] == ["refused"] and placed(case["refused"]))
+
+
+def test_the_file_of_cases_has_its_format_and_its_cases():
+    """Rule 956: the file is one object with its format, the number 1, and the cases, and beside them the world
+    once a list takes a filter and nothing else; every case has the shape of the file; and no name stands
     twice."""
     names = [case["name"] for case in CASES]
-    shaped = [
-        case["name"]
-        for case in CASES
-        if not (
-            list(case) in (["name", "text", "tree", "canonical"], ["name", "text", "error"])
-            and isinstance(case["name"], str)
-            and isinstance(case["text"], str)
-            and (isinstance(case["tree"], dict) and isinstance(case["canonical"], str) if "tree" in case else list(case["error"]) == ["place", "words"] and type(case["error"]["place"]) is int and isinstance(case["error"]["words"], str))
-        )
-    ]
 
-    assert list(STORED_CASES) == ["format", "cases"]
+    assert set(STORED_CASES) - {"world"} == {"format", "cases"}
     assert STORED_CASES["format"] == 1
-    assert shaped == []
+    assert isinstance(STORED_CASES.get("world", {}), dict)
+    assert [case["name"] for case in CASES if not shaped(case)] == []
     assert sorted(name for name in set(names) if names.count(name) > 1) == []
     assert Path(filters.__file__).parent / "stored" / "filter" / "1" / "cases.json" == CASES_FILE
+
+
+def test_a_case_holds_what_the_parse_says_and_then_what_the_check_or_the_walk_says():
+    """Rule 956: `error` is the refusal of the parse and stands alone. What the check and the walk say of a text
+    that parses stands after its tree and the text written back: `issues`, the names of the things of the world
+    that the filter keeps, or `refused`, the place and the words of the check's refusal, and never both. So a
+    reader of the parse alone reads every case as it is, whatever comes after `canonical`."""
+    tree = {"name": "a", "text": "label:core", "tree": LABEL, "canonical": "label:core"}
+    refusal = {"place": 1, "words": '"lable" at 1 is no attribute'}
+    error = {"name": "a", "text": "label:", "error": {"place": 7, "words": "a value is missing at 7"}}
+
+    assert [shaped(case) for case in (tree, tree | {"issues": []}, tree | {"issues": ["1-fold", "2-list"]}, tree | {"refused": refusal}, error)] == [True] * 5
+    assert [
+        shaped(case)
+        for case in (
+            tree | {"issues": [], "refused": refusal},
+            tree | {"issues": "1-fold"},
+            tree | {"issues": [1]},
+            tree | {"refused": '"lable" at 1 is no attribute'},
+            tree | {"refused": refusal | {"at": 1}},
+            tree | {"refused": {"place": "1", "words": "x"}},
+            tree | {"error": refusal},
+            tree | {"world": {}},
+            error | {"issues": []},
+            error | {"refused": refusal},
+            error | {"canonical": "label:"},
+            {"name": "a", "text": "label:core", "tree": LABEL},
+            {"name": "a", "text": "label:core", "canonical": "label:core", "tree": LABEL},
+            {"text": "label:core", "name": "a", "tree": LABEL, "canonical": "label:core"},
+            {"name": "a", "text": "label:core"},
+        )
+    ] == [False] * 15
 
 
 def test_the_cases_hold_the_twenty_examples_and_every_refusal_of_the_parse():
@@ -184,12 +231,31 @@ def test_the_limits_are_1000_characters_and_parentheses_8_deep():
 @pytest.mark.parametrize("ending", ["\n", "\r", "\r\n"])
 def test_a_filter_is_one_line(ending):
     """Rule 950: a line feed or a carriage return is refused wherever it stands, at the end too, before the length
-    is looked at; every other white space is a blank."""
+    is looked at; every white space that is no control character is a blank, and so is the tab."""
     for text in (f"label:a{ending}", f"{ending}label:a", f'label:"a{ending}b"', "x" * 1200 + ending):
         place = text.index(ending[0]) + 1
         assert refused(text) == (place, f"a filter is one line, and this one breaks at {place}")
 
-    assert filters.parsed("label:a\tlabel:b\u00a0label:c\u2003label:d\x0blabel:e") == And(tuple(Condition("label", "=", (value,)) for value in "abcde"))
+    assert filters.parsed("label:a\tlabel:b\u00a0label:c\u2003label:d") == And(tuple(Condition("label", "=", (value,)) for value in "abcd"))
+
+
+def test_a_filter_holds_no_control_character_but_the_tab():
+    """Rule 950: every character that no value of CoDuck holds, common.CONTROL, is refused where it stands,
+    between two terms, in a word and in quotes alike, before the length is looked at and the first of them alone;
+    the one exception is the tab, which is a blank between two terms and a character in quotes."""
+    controls = [chr(n) for n in (*range(0x20), 0x7F)]
+    told = "is a control character, and a filter holds none but the tab"
+
+    assert [char for char in controls if not common.CONTROL.fullmatch(char)] == []
+    for char in controls:
+        if char not in "\t\n\r":
+            for text in (f"label:a{char}label:b", f"{char}fold", f"fold{char}", f'label:"a{char}b"', f"fo{char}ld", "x" * 1200 + char):
+                place = text.index(char) + 1
+                assert refused(text) == (place, f"the character at {place} {told}"), repr(text)
+    assert refused("a\x00b\nc") == (2, f"the character at 2 {told}")
+    assert refused("a\nb\x00c") == (2, "a filter is one line, and this one breaks at 2")
+    assert filters.parsed('label:a\tlabel:"b\tc"') == And((Condition("label", "=", ("a",)), Condition("label", "=", ("b\tc",))))
+    assert filters.written(Condition("label", "=", ("b\tc",))) == 'label:"b\tc"'
 
 
 def test_the_parse_refuses_what_a_read_from_the_left_meets_first():
@@ -200,12 +266,22 @@ def test_the_parse_refuses_what_a_read_from_the_left_meets_first():
     assert refused('label:a ) "x') == (9, "the parenthesis at 9 closes nothing")
     assert refused('(label:a "x') == (10, "the quote at 10 is never closed")
     assert refused("(label:a OR") == (10, "OR at 10 has no term after it")
+    assert refused('OR "x') == (1, "OR at 1 has no term before it")
+    assert refused('AND "x') == (1, "AND at 1 has no term before it")
+    assert refused(') "x') == (1, "the parenthesis at 1 closes nothing")
+    assert refused('(OR "x') == (2, "OR at 2 has no term before it")
+    assert refused('label:a (AND "x') == (10, "AND at 10 has no term before it")
+    assert refused("(" * 9 + '"x') == (9, "the parenthesis at 9 is more than 8 deep")
+    assert refused('NOT NOT "x') == (5, "NOT at 5 negates a negation: a negation that is negated stands in parentheses")
+    assert refused('("x') == (2, "the quote at 2 is never closed")
 
 
 def test_the_same_term_is_never_negated_twice():
-    """Rule 950: two minus signs before one term are refused as NOT and a minus are."""
-    assert refused(DOUBLE + "label:core") == (2, "the term at 2 is negated twice")
-    assert refused(f"label:a {DOUBLE}(label:b)") == (10, "the term at 10 is negated twice")
+    """Rules 950 and 954: two minus signs before one term are refused as NOT and a minus are, at the second of
+    them, in words that name it and say how a negation is negated."""
+    assert refused(DOUBLE + "label:core") == (2, "the minus at 2 negates a negation: a negation that is negated stands in parentheses")
+    assert refused(f"label:a {DOUBLE}(label:b)") == (10, "the minus at 10 negates a negation: a negation that is negated stands in parentheses")
+    assert filters.parsed("-(-label:core)") == filters.parsed("NOT (NOT label:core)") == Not(Not(Condition("label", "=", ("core",))))
 
 
 def test_a_name_holds_letters_digits_hyphens_and_dots():
@@ -228,10 +304,10 @@ def test_a_condition_knows_its_place_and_the_place_of_each_value():
 
 
 def test_no_text_makes_the_parse_fail_in_another_way():
-    """Rules 950, 952 and 954: of 20000 texts made of the pieces of the language, each either parses to a tree
-    whose text written back is no longer and parses to the same tree, or is refused with a place inside the text
-    or right after it that its words name."""
-    pieces = ["label:", "created:", "has:", "no:", "is:", "a", "b", "core", "2026-12-01", " ", " ", " ", " OR ", "(", ")", '"', "\\", ",", "..", ">=", "<", "-", "OR", "AND", "NOT", ":", "X", "é", "\t"]
+    """Rules 950, 951, 952 and 954: of 20000 texts made of the pieces of the language, each either parses to a
+    tree whose text written back is no longer and parses to the same tree, and which reads from its JSON form, or
+    is refused with a place inside the text or right after it that its words name."""
+    pieces = ["label:", "created:", "has:", "no:", "is:", "a", "b", "core", "2026-12-01", " ", " ", " ", " OR ", "(", ")", '"', "\\", ",", ".", "..", ">=", "<", "-", "OR", "AND", "NOT", ":", "X", "é", "\t"]
     chosen = random.Random(950)
     outcomes = {"tree": 0, "refused": 0}
     for _ in range(20000):
@@ -244,6 +320,7 @@ def test_no_text_makes_the_parse_fail_in_another_way():
         else:
             back = filters.written(tree)
             assert len(back) <= len(text) and filters.parsed(back) == tree and filters.written(filters.parsed(back)) == back, text
+            assert filters.tree_of(filters.as_json(tree)) == tree, text
             outcomes["tree"] += 1
 
     assert min(outcomes.values()) > 2500, outcomes
@@ -263,6 +340,7 @@ def test_a_tree_reads_from_its_json_form_and_writes_back_to_it(case):
 LABEL = {"attribute": "label", "op": "=", "values": ["core"]}
 # What is no tree, in its JSON form, and the words after "this is no tree of a filter: ".
 A_NODE_IS = "a node is an and or an or of a list of nodes, a not of one node, or a condition of an attribute, an operator and its values, each of them text"
+NO_VALUE = "a value holds a character or more, and no control character but the tab"
 NO_TREES = [
     ("a list", [LABEL], A_NODE_IS),
     ("a text", "label:core", A_NODE_IS),
@@ -296,9 +374,11 @@ NO_TREES = [
     ("a comparison with two values", {"attribute": "created", "op": ">=", "values": ["2026-12-01", "2026-12-02"]}, '">=" takes one value, and here are 2'),
     ("a search for two texts", {"attribute": "text", "op": "holds", "values": ["fold", "list"]}, '"holds" takes one value, and here are 2'),
     ("a search of an attribute", {"attribute": "label", "op": "holds", "values": ["core"]}, '"holds" searches the text, and "label" is an attribute'),
-    ("an empty value", {"attribute": "label", "op": "=", "values": ["core", ""]}, "a value is text of one line and holds a character or more"),
-    ("a value of two lines", {"attribute": "label", "op": "=", "values": ["co\nre"]}, "a value is text of one line and holds a character or more"),
-    ("a value with a carriage return", {"attribute": "text", "op": "holds", "values": ["co\rre"]}, "a value is text of one line and holds a character or more"),
+    ("an empty value", {"attribute": "label", "op": "=", "values": ["core", ""]}, NO_VALUE),
+    ("a value of two lines", {"attribute": "label", "op": "=", "values": ["co\nre"]}, NO_VALUE),
+    ("a value with a carriage return", {"attribute": "text", "op": "holds", "values": ["co\rre"]}, NO_VALUE),
+    ("a value with a control character", {"attribute": "label", "op": "=", "values": ["co\x00re"]}, NO_VALUE),
+    ("a word with a control character", {"attribute": "text", "op": "holds", "values": ["co\x1bre"]}, NO_VALUE),
 ]
 
 
@@ -311,6 +391,66 @@ def test_what_is_no_tree_is_refused(data, why):
 
     assert (invalid.value.place, invalid.value.words) == (0, NO_TREE + why)
     assert isinstance(invalid.value, common.Malformed)
+
+
+def levels(tree: filters.Node) -> int:
+    """How many nodes of a tree stand inside each other, the tree itself among them."""
+    return 1 if isinstance(tree, Condition) else 1 + max([levels(node) for node in ((tree.node,) if isinstance(tree, Not) else tree.nodes)], default=0)
+
+
+def test_a_tree_whose_text_breaks_a_limit_of_a_filter_is_no_tree():
+    """Rules 951 and 953: a tree read from JSON is refused, with the place 0, where its text would be longer than
+    a filter or hold parentheses deeper than one, however deep its JSON is nested, so that every tree that was
+    read has a text that the parse reads back; a parenthesis in quotes is none. The check refuses a tree that code
+    built in the same words, and names no place of a text that nobody typed."""
+    label = {"attribute": "label", "op": "=", "values": ["core"]}
+    long = "its text has 1011 characters, and a filter has at most 1000"
+    deep = "its text has parentheses more than 8 deep"
+
+    def nested(kind: str, times: int) -> dict:
+        tree = label
+        for _ in range(times):
+            tree = {"not": tree} if kind == "not" else {kind: [tree, label]}
+        return tree
+
+    def no_tree(data: object) -> tuple[int, str]:
+        with pytest.raises(filters.Invalid) as invalid:
+            filters.tree_of(data)
+        return invalid.value.place, invalid.value.words
+
+    assert len(filters.written(filters.tree_of({"and": [label] * 91}))) == 1000
+    assert no_tree({"and": [label] * 92}) == (0, NO_TREE + long)
+    assert filters.written(filters.tree_of(nested("or", 9))) == "(" * 8 + "label:core" + " OR label:core)" * 8 + " OR label:core"
+    assert filters.written(filters.tree_of(nested("not", 9))) == "-(" * 8 + "-label:core" + ")" * 8
+    assert [no_tree(nested(kind, times)) for kind in ("or", "and", "not") for times in (10, 40, 3000)] == [(0, NO_TREE + deep)] * 9
+    assert no_tree({"or": [nested("not", 3000), label]}) == (0, NO_TREE + deep)
+    assert filters.tree_of({"attribute": "label", "op": "=", "values": ['\\"' + "(" * 9, "a b" + ")" * 9]}) == Condition("label", "=", ('\\"' + "(" * 9, "a b" + ")" * 9))
+
+    many = And((Condition("tag", "=", ("maps",)),) * 112)
+    stacked = Condition("tag", "=", ("maps",))
+    for _ in range(10):
+        stacked = Or((stacked, Condition("tag", "=", ("sea",))))
+    refusals = []
+    for tree in (many, stacked):
+        with pytest.raises(filters.Invalid) as invalid:
+            filters.checked(tree, TABLE)
+        refusals.append((invalid.value.place, invalid.value.words))
+    assert refusals == [(0, NO_TREE + "its text has 1007 characters, and a filter has at most 1000"), (0, NO_TREE + deep)]
+    assert filters.checked(And((Condition("tag", "=", ("maps",)),) * 111), TABLE) == And((Condition("tag", "=", ("maps",)),) * 111)
+
+
+def test_the_deepest_tree_that_a_filter_makes_reads_from_its_json_form():
+    """Rule 951: an or, an and and a not stand inside each other with no parenthesis, each parenthesis lets three
+    more, and a range or a no: under the last not is two nodes, so the nodes of a filter stand at most
+    filters.NESTED deep; a tree that deep reads from its JSON form, and the read of a JSON value goes no deeper."""
+    deepest = ["x OR y -(" * 8 + f"x OR y -{last}" + ")" * 8 for last in ("created:2026-12-01..2026-12-21", "no:twin")]
+    trees = [filters.parsed(text) for text in deepest]
+
+    assert filters.NESTED == 29
+    assert [levels(tree) for tree in trees] == [filters.NESTED] * 2
+    assert [filters.tree_of(filters.as_json(tree)) for tree in trees] == trees
+    assert [filters.written(tree) for tree in trees] == deepest
+    assert max(levels(filters.parsed(case["text"])) for case in TREES) < filters.NESTED
 
 
 def test_no_node_that_is_no_tree_can_be_made():
@@ -332,6 +472,7 @@ def test_no_node_that_is_no_tree_can_be_made():
         lambda: Condition("no", "=", ("core",)),
         lambda: Condition("label", "=", ("",)),
         lambda: Condition("label", "=", ("a\nb",)),
+        lambda: Condition("label", "=", ("a\x7fb",)),
         lambda: Condition("label", "is", ("core",)),
     ]
     refusals = []
@@ -371,10 +512,16 @@ def test_a_tree_is_written_back_in_one_form(case):
 BUILT = [
     (Condition("label", "=", ("a b", "c,d", ">x", "<=y", "e..f", 'g"h', "i\\j", "(k)", "-l", "é", "m:n")), 'label:"a b","c,d",">x","<=y","e..f","g\\"h",i\\j,"(k)",-l,é,m:n'),
     (Condition("label", "=", (" ", "a\\ b", "\\", '"')), 'label:" ","a\\\\ b",\\,"\\""'),
-    (And(tuple(Condition("text", "holds", (word,)) for word in ("AND", "OR", "NOT", "and", "-x", "a:b", "10:30", "x y", "x,y", "é:e", "a(b", ">3", "a..b", 'q"'))), '"AND" "OR" "NOT" and "-x" "a:b" 10:30 "x y" "x,y" "é:e" "a(b" >3 a..b "q\\""'),
+    (And(tuple(Condition("text", "holds", (word,)) for word in ("AND", "OR", "NOT", "and", "-x", "a:b", "10:30", "x y", "x,y", "é:e", "a(b", ">3", "a..b", 'q"'))), '"AND" "OR" "NOT" and "-x" "a:b" 10:30 "x y" x,y "é:e" "a(b" >3 a..b "q\\""'),
+    (And(tuple(Condition("text", "holds", (word,)) for word in (",", "x,", ",x:y", "x,y:z", "a...b", "a.", ".b"))), ', x, ,x:y "x,y:z" a...b a. .b'),
     (Condition("created", ">=", ("a..b",)), 'created:>="a..b"'),
     (And((Condition("created", "<", ("=a",)), Condition("created", ">", ("=b",)), Condition("created", "<=", ("=c",)), Condition("created", "=", ("=d",)))), 'created:<"=a" created:>"=b" created:<==c created:=d'),
     (And((Condition("created", ">=", (">a",)), Condition("created", "<=", ("b c",)))), 'created:">a".."b c"'),
+    (And((Condition("created", ">=", ("2026.",)), Condition("created", "<=", ("x",)))), 'created:"2026."..x'),
+    (And((Condition("created", ">=", ("a",)), Condition("created", "<=", (".x",)))), 'created:a..".x"'),
+    (And((Condition("created", ">=", (".",)), Condition("created", "<=", (".",)))), 'created:".".."."'),
+    (And((Condition("created", ">=", (".a",)), Condition("created", "<=", ("b.",)))), "created:.a..b."),
+    (And((Condition("created", ">=", ("a.",)), Condition("created", "<=", ("b",)), Condition("created", "=", ("c.", ".d")))), "created:>=a. created:<=b created:c.,.d"),
     (And((Condition("created", "<=", ("b",)), Condition("created", ">=", ("a",)))), "created:<=b created:>=a"),
     (And((Condition("created", ">=", ("a",)), Condition("updated", "<=", ("b",)))), "created:>=a updated:<=b"),
     (And((Condition("created", ">=", ("a",)), Condition("created", "<=", ("b",)), Condition("label", "has"))), "created:>=a created:<=b has:label"),
@@ -394,9 +541,10 @@ def test_a_tree_that_code_built_is_written_as_a_filter_that_reads_back(tree, tex
 
 
 def test_every_tree_has_a_text_that_parses_back_to_it():
-    """Rule 952: of 500 trees built from the four kinds of node, with values of the characters the language gives
-    a meaning, each reads back from its JSON form, and each whose text is no longer than a filter may be is
-    written as a text that parses to the same tree and is written back as itself."""
+    """Rules 951 and 952: of 500 trees built from the four kinds of node, with a range for more than one node in
+    ten and with values of the characters the language gives a meaning, each whose text is no longer than a
+    filter may be reads back from its JSON form and is written as a text that parses to the same tree and is
+    written back as itself."""
     chosen = random.Random(952)
     letters = ["a", "b", " ", '"', "\\", ",", "(", ")", ":", "-", ".", "..", "<", ">", "=", "O", "R", "AND", "é", "\t"]
 
@@ -404,7 +552,10 @@ def test_every_tree_has_a_text_that_parses_back_to_it():
         return "".join(chosen.choice(letters) for _ in range(chosen.randint(1, 4)))
 
     def node(depth: int) -> filters.Node:
-        kind = chosen.choice(["and", "or", "not", "condition", "condition", "word"] if depth < 3 else ["condition", "word"])
+        kind = chosen.choice(["and", "or", "not", "condition", "condition", "word", "range"] if depth < 3 else ["condition", "word", "range"])
+        if kind == "range":
+            made.append(kind)
+            return And((Condition("created", ">=", (value(),)), Condition("created", "<=", (value(),))))
         if kind in ("and", "or"):
             return (And if kind == "and" else Or)(tuple(node(depth + 1) for _ in range(chosen.randint(2, 3))))
         if kind == "not":
@@ -415,15 +566,16 @@ def test_every_tree_has_a_text_that_parses_back_to_it():
         return Condition(chosen.choice(["label", "created", "is", "blocked-by"]), op, () if op == "has" else tuple(value() for _ in range(chosen.randint(1, 3) if op == "=" else 1)))
 
     held = 0
+    made = []
     for _ in range(500):
         tree = node(0)
         text = filters.written(tree)
-        assert filters.tree_of(json.loads(json.dumps(filters.as_json(tree)))) == tree, text
         if len(text) <= filters.LENGTH:
+            assert filters.tree_of(json.loads(json.dumps(filters.as_json(tree)))) == tree, text
             assert filters.parsed(text) == tree and filters.written(filters.parsed(text)) == text, text
             held += 1
 
-    assert held > 450
+    assert held > 450 and len(made) > 200
 
 
 # The table of the tests, of a kind of thing of its own.
@@ -432,6 +584,7 @@ TABLE = filters.Table(
     "a book",
     (
         Attribute("state", filters.CHOICE, ("on the shelf", "lent", "lost"), empty=False),
+        Attribute("cover", filters.CHOICE, ("hard", "soft")),
         Attribute("shelf", filters.ONE),
         Attribute("tag", filters.SET),
         Attribute("series", filters.THING),
@@ -440,7 +593,8 @@ TABLE = filters.Table(
         Attribute("is", filters.PROPERTIES, ("lent", "overdue", "new"), empty=False),
     ),
 )
-NAMES = "a filter names bought, due, is, series, shelf, state and tag"
+NAMES = "a filter names bought, cover, due, is, series, shelf, state and tag"
+STATES = 'it takes "on the shelf", lent and lost'
 NO_DAY = "only a day takes >, >=, <, <= and a..b"
 AS_A_DAY = "a day is written as 2026-12-01"
 # A text that parses, with the place and the words that the check refuses it with.
@@ -460,9 +614,10 @@ UNCHECKED = [
     ("a comparison of a value of a fixed list", "tag:maps state:<lent", 10, f'"state" at 10 is no day: {NO_DAY}'),
     ("a comparison of a thing", "series:>=7", 1, f'"series" at 1 is no day: {NO_DAY}'),
     ("a comparison of a property", "is:<=new", 1, f'"is" at 1 is no day: {NO_DAY}'),
-    ("a value that the fixed list lacks", "state:gone", 7, '"gone" at 7 is no value of state: it takes on the shelf, lent and lost'),
-    ("the second of two values", "state:lent,gone", 12, '"gone" at 12 is no value of state: it takes on the shelf, lent and lost'),
-    ("a value in quotes, by its quote", 'tag:maps -state:"Gone away"', 17, '"Gone away" at 17 is no value of state: it takes on the shelf, lent and lost'),
+    ("a value that the fixed list lacks", "state:gone", 7, f'"gone" at 7 is no value of state: {STATES}'),
+    ("the second of two values", "state:lent,gone", 12, f'"gone" at 12 is no value of state: {STATES}'),
+    ("a value in quotes, by its quote", 'tag:maps -state:"Gone away"', 17, f'"Gone away" at 17 is no value of state: {STATES}'),
+    ("a value that a fixed list which may be empty lacks", "cover:cloth", 7, '"cloth" at 7 is no value of cover: it takes hard and soft'),
     ("a property that is none", "is:starred", 4, '"starred" at 4 is no value of is: it takes lent, overdue and new'),
     ("a word that is no day", "bought:>=yesterday", 10, f'"yesterday" at 10 is no day: {AS_A_DAY}'),
     ("the last day of a range", "bought:2026-12-01..today", 20, f'"today" at 20 is no day: {AS_A_DAY}'),
@@ -477,6 +632,7 @@ CHECKED = [
     "",
     'atlas -"night sky"',
     'state:LENT,"On The Shelf"',
+    "cover:Hard,soft has:cover no:cover",
     "shelf:north has:shelf no:shelf",
     "tag:maps,field has:tag -no:tag",
     "series:7,7-the-skies no:series",
@@ -526,7 +682,7 @@ def test_a_tree_that_code_built_is_checked_by_the_places_of_its_text():
         refusals.append((invalid.value.place, invalid.value.words))
 
     assert filters.written(built) == 'tag:maps -state:lent,"Gone away"'
-    assert refusals == [(1, f'"titel" at 1 is no attribute of a book: {NAMES}'), *[(22, '"Gone away" at 22 is no value of state: it takes on the shelf, lent and lost')] * 2]
+    assert refusals == [(1, f'"titel" at 1 is no attribute of a book: {NAMES}'), *[(22, f'"Gone away" at 22 is no value of state: {STATES}')] * 2]
     assert filters.checked(And((Condition("tag", "=", ("maps",)), Condition("due", "has"))), TABLE) == filters.parsed("tag:maps has:due")
 
 
@@ -564,9 +720,9 @@ def moment(text: str) -> int:
 
 # Four books, each as what a reader of its attributes gives: one text or a list, a time in seconds, or nothing.
 BOOKS = {
-    "1-atlas": {"text": ["1-atlas", "Atlas of the Night Sky"], "state": "on the shelf", "shelf": "North", "tag": ["Maps", "night"], "series": ["7-the-skies"], "bought": moment("2026-12-01 00:00:00"), "is": ["new"]},
-    "2-tides": {"text": ["2-tides", "Tide Tables"], "state": "Lent", "tag": ["maps", "sea"], "series": ["7-the-skies", "12-field-guides"], "bought": moment("2026-12-01 23:59:59"), "due": moment("2026-12-21 23:59:59"), "is": ["lent"]},
-    "3-moss": {"text": ["3-moss", "A Field Guide to Moss"], "state": "lent", "shelf": "south", "tag": ["field"], "series": "12-field-guides", "bought": moment("2026-12-02 00:00:00"), "due": moment("2026-12-22 00:00:00"), "is": ["lent", "overdue"]},
+    "1-atlas": {"text": ["1-atlas", "Atlas of the Night Sky"], "state": "on the shelf", "cover": "Hard", "shelf": "North", "tag": ["Maps", "night"], "series": ["7-the-skies"], "bought": moment("2026-12-01 00:00:00"), "is": ["new"]},
+    "2-tides": {"text": ["2-tides", "Tide Tables"], "state": "Lent", "cover": "soft", "tag": ["maps", "sea"], "series": ["7-the-skies", "12-field-guides"], "bought": moment("2026-12-01 23:59:59"), "due": moment("2026-12-21 23:59:59"), "is": ["lent"]},
+    "3-moss": {"text": ["3-moss", "A Field Guide to Moss"], "state": "lent", "cover": "hard", "shelf": "south", "tag": ["field"], "series": "12-field-guides", "bought": moment("2026-12-02 00:00:00"), "due": moment("2026-12-22 00:00:00"), "is": ["lent", "overdue"]},
     "4-roads": {"text": ["4-roads", "Die Straße nach Süden"], "state": "lost", "shelf": "North", "tag": [], "series": None, "bought": moment("2026-11-30 23:59:59"), "is": []},
 }
 ALL = sorted(BOOKS)
@@ -588,6 +744,10 @@ WALKS = [
     ("a value of a fixed list", "state:lent", [TIDES, MOSS]),
     ("a value of a fixed list in other case", 'state:LENT,"On The Shelf"', [ATLAS, TIDES, MOSS]),
     ("the negation of a value of a fixed list", "-state:lent", [ATLAS, ROADS]),
+    ("a value of a fixed list that is not there is false", "cover:hard", [ATLAS, MOSS]),
+    ("and so its negation is true", "-cover:hard", [TIDES, ROADS]),
+    ("a value of a fixed list that is there", "has:cover", [ATLAS, TIDES, MOSS]),
+    ("a value of a fixed list that is not there", "no:cover", [ROADS]),
     ("one value", "shelf:north", [ATLAS, ROADS]),
     ("one of two values", "shelf:NORTH,south", [ATLAS, MOSS, ROADS]),
     ("one value twice is both, which no single value is", "shelf:north shelf:south", []),
@@ -620,6 +780,15 @@ WALKS = [
     ("a comparison with a time that is not there is false", "due:<=2026-12-21", [TIDES]),
     ("and so its negation is true", "-due:<=2026-12-21", [ATLAS, MOSS, ROADS]),
     ("a range of a time that is not there", "due:2026-12-01..2026-12-21 OR due:>2026-12-21", [TIDES, MOSS]),
+    ("a day alone of a time that is not there is false", "due:2026-12-21", [TIDES]),
+    ("and so its negation is true", "-due:2026-12-21", [ATLAS, MOSS, ROADS]),
+    ("a day and after of a time that is not there is false", "due:>=2026-12-01", [TIDES, MOSS]),
+    ("and so its negation is true", "-due:>=2026-12-01", [ATLAS, ROADS]),
+    ("before a day of a time that is not there is false", "due:<2026-12-30", [TIDES, MOSS]),
+    ("and so its negation is true", "-due:<2026-12-30", [ATLAS, ROADS]),
+    ("after a day of a time that is not there is false", "due:>2026-12-01", [TIDES, MOSS]),
+    ("and so its negation is true", "-due:>2026-12-01", [ATLAS, ROADS]),
+    ("the negation of a range of a time that is not there is true", "-due:2026-12-01..2026-12-21", [ATLAS, MOSS, ROADS]),
     ("a time that is there", "has:due", [TIDES, MOSS]),
     ("a time that is not there", "no:due", [ATLAS, ROADS]),
     ("a property", "is:overdue", [MOSS]),
@@ -648,6 +817,76 @@ def test_the_walk_answers_a_tree_for_one_thing(text, books):
 
     assert kept(tree) == books
     assert kept(filters.parsed(filters.written(tree))) == books
+
+
+# One condition of each type with each operator that the type takes, a word and words in quotes.
+EACH = [
+    "atlas",
+    '"night sky"',
+    "state:lent",
+    "cover:hard",
+    "shelf:north",
+    "tag:maps",
+    "series:7",
+    "series:7-the-skies",
+    "is:new",
+    "bought:2026-12-01",
+    "due:2026-12-01",
+    "due:>=2026-12-01",
+    "due:<=2026-12-01",
+    "due:>2026-12-01",
+    "due:<2026-12-01",
+    "due:2026-12-01..2026-12-21",
+    "due:2026-12-01,2026-12-21",
+    "has:cover",
+    "has:shelf",
+    "has:tag",
+    "has:series",
+    "has:due",
+]
+
+
+@pytest.mark.parametrize("text", EACH)
+def test_a_condition_on_a_value_that_is_not_there_is_false_and_its_negation_true(text):
+    """Rule 955: of a thing that has nothing, every condition is false and its negation true, for each type, each
+    operator that the type takes and the search of the text, whether the reader gives nothing or a list of
+    nothing. A later translation to a query must keep exactly this, since SQL does otherwise by default."""
+    tree = filters.checked(filters.parsed(text), TABLE)
+    negation = filters.checked(filters.parsed(f"-{text}"), TABLE)
+
+    assert negation == Not(tree)
+    for nothing in (None, [], ()):
+        assert (filters.matches(tree, TABLE, lambda attribute, nothing=nothing: nothing), filters.matches(negation, TABLE, lambda attribute, nothing=nothing: nothing)) == (False, True)
+
+
+def test_only_a_thing_is_named_by_its_id():
+    """Rule 955: the id of a name stands for the name where the attribute is a THING and nowhere else: a label or
+    a milestone that starts as an id does is one value, which a filter names whole."""
+    read = {"shelf": "3-north", "tag": ["7-wonders", "maps"], "series": ["7-the-skies"], "state": "lent", "cover": "hard", "is": ["new"]}.get
+    texts = ["series:7", "series:7-the-skies", "tag:7", "tag:7-wonders", "shelf:3", "shelf:3-north", "-tag:7", "-shelf:3"]
+
+    assert [filters.matches(filters.checked(filters.parsed(text), TABLE), TABLE, read) for text in texts] == [True, True, False, True, False, True, True, True]
+    for kind in (filters.CHOICE, filters.PROPERTIES):
+        fixed = filters.Table("a book", (Attribute("state", kind, ("7", "7-lent")),))
+        assert [filters.matches(filters.checked(filters.parsed(f"state:{value}"), fixed), fixed, {"state": "7-lent"}.get) for value in ("7", "7-lent")] == [False, True]
+
+
+UNANSWERED = ["titel:atlas", "has:titel", "no:titel", "text:atlas", "has:text", "tag:<a", "shelf:a..b", "state:>=lent", "cover:>hard", "is:<=new", "series:>7", "due:yesterday", "due:>=today", "bought:soon,2026-12-01", "due:2026-02-30..2026-12-01"]
+
+
+@pytest.mark.parametrize("text", UNANSWERED)
+def test_the_walk_fails_on_a_tree_that_the_check_refuses_and_that_has_no_answer(text):
+    """Rule 955: the walk answers a checked tree. A condition on an attribute that the table lacks, a comparison
+    of what is no day and a day that is none have no answer, so the walk of a tree that skipped the check fails
+    where it reaches one, for each of them alike, as a mistake of the code, whatever the thing holds."""
+    tree = filters.parsed(text)
+
+    with pytest.raises(filters.Invalid):
+        filters.checked(tree, TABLE)
+    for book in (*BOOKS.values(), {}):
+        with pytest.raises(ValueError, match="no checked tree of a book: ") as mistake:
+            filters.matches(tree, TABLE, book.get)
+        assert not isinstance(mistake.value, common.Refused)
 
 
 def test_the_walk_reads_only_the_attributes_that_the_answer_needs():
@@ -694,8 +933,9 @@ def test_the_id_of_a_name_is_the_id_an_issue_has():
 
 def test_the_module_is_pure():
     """Rule 950: the module runs no git and reads no file, no clock and no setting. Of CoDuck's modules it imports
-    common alone, and names nothing of it but the refusal that a request answers as malformed; of the standard
-    library it imports what parses and compares, and of datetime the date alone, whose today it does not name."""
+    common alone, and names nothing of it but the refusal that a request answers as malformed and the control
+    characters, which no value of CoDuck holds; of the standard library it imports what parses and compares, and
+    of datetime the date alone, whose today it does not name."""
     tree = ast.parse(Path(filters.__file__).read_text())
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     imported_from = {(node.module, alias.name) for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names}
@@ -706,7 +946,7 @@ def test_the_module_is_pure():
     assert imported == {"re"}
     assert {module for module, _ in imported_from} == {"__future__", "collections.abc", "dataclasses", "datetime", "coduck"}
     assert {name for module, name in imported_from if module in ("coduck", "datetime")} == {"common", "date"}
-    assert of_common == {"Malformed"}
+    assert of_common == {"Malformed", "CONTROL"}
     assert of_date <= {"fromisoformat", "toordinal"}
     assert names & {"open", "print", "input", "eval", "exec", "__import__", "git", "os", "sys", "time"} == set()
 
@@ -732,7 +972,7 @@ def test_the_page_is_the_specification_of_the_language():
     assert [words for words in (*PARSE_REFUSALS, *CHECK_REFUSALS) if words not in said] == []
     assert "1000 characters" in found["Limits"] and "8 deep" in found["Limits"]
     assert f"{IN_THE_PACKAGE}/cases.json" in found["The cases"]
-    assert [part for part in ("format", "cases", "name", "text", "tree", "canonical", "error", "place", "words") if f"`{part}`" not in found["The cases"]] == []
+    assert [part for part in ("format", "cases", "name", "text", "tree", "canonical", "error", "place", "words", "world", "issues", "refused") if f"`{part}`" not in found["The cases"]] == []
     assert "filters.md" in LINK.findall(index)
     assert any(target.endswith("/docs/filters.md") for target in LINK.findall(readme))
     assert "filters.md" in LINK.findall(reference)

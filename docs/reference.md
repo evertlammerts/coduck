@@ -3594,7 +3594,7 @@ issues, a request for each hundred at every look.
   side.`; where it holds a step of a relation between issues, of the parent of a pair or of what blocks one, `It
   would change N relations on GitHub and M relations locally.`, each such step being one, so that a plan of such
   steps alone does not read as one that changes nothing; and where it holds a step of the comments, `It would
-  post N messages to GitHub and bring in M comments.`. For a sync config whose `select` is not `both`, a line
+  post N messages to GitHub and bring in M comments.` For a sync config whose `select` is not `both`, a line
   after the first of these counts the issues that it does not select, where there are any: those of the side that
   selects nothing that pass the filters, have no counterpart and were last changed on or after `since`. With
   `select = "github"` it is `3 local issues stay without a twin: this sync config selects issues on GitHub
@@ -3723,8 +3723,10 @@ is read by its number no more: the issue in the list reads as one without a loca
 issue where it passes the filters. Once a look does read the old address by its number, as when that local issue
 comes into a sync set, the two local issues name one twin, which the sync reports as a twin that is named twice.
 
-A sync config whose `select` is not `both` creates nothing on the side on which it selects nothing, whatever
-`since`, the limit of an hour and a `retry` say: its plan holds no create for an issue of that side. An issue
+A sync config whose `select` is not `both` gives no issue of the side on which it selects nothing a counterpart,
+whatever `since`, the limit of an hour and a `retry` say: its plan holds no create for an issue of that side, so
+it creates nothing on the side on which it selects, no twin with `select = "github"` and no local issue with
+`select = "local"`, and `create_in` of that side is taken and not used. An issue
 that it does not select is in no step, is not skipped and leaves no open item and no failure, so the exit status
 is what it is without it. A look asks GitHub nothing for the sake of such a local issue: with `select = "github"`
 it asks what GitHub can take of the assignees and the milestone of the local issues that have a twin alone. A

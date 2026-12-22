@@ -96,10 +96,19 @@ repo = "acme/client"
 select = "github"
 ```
 
+Each of the two merges every pair of the product that has an issue in one of its sync sets, whichever of them
+made the pair. So the sync config of the team also writes the twins in the public repository, those of the
+issues that came in from there and are in `todo` or further, though it was registered with no `-y`, and the
+public one writes the twins in the repository of the team. Where the comments are synced, a message of a mirrored
+thread reaches a twin in the public repository through either.
+
 The filters of the side that selects nothing still hold: they say which paired issues of that side keep their
 pair in the sync. With `github` and no `state` in the local filter, an issue that came in and that you have not
-taken on, in `inbox` or `proposed`, keeps its pair while its twin passes the GitHub filter. `create_in` of that
-side is taken and not used.
+taken on, in `inbox` or `proposed`, keeps its pair while its twin passes the GitHub filter. `create_in` of the
+other side, on which nothing is created, is taken and not used: with `github` that of `[product.github]`, the
+repository of a new twin, and with `local` that of the local side. `create_in` of the side that selects nothing
+says as ever where an issue that comes over is created: with `github`, the product or the path of each issue
+that comes in.
 
 **What a new issue gets.** Each side, `github`, `coduck` and `files`, can hold `create_with`, a table with the one
 key `labels`: the labels that every issue the sync creates on that side gets, as `create_with = { labels =

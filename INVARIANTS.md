@@ -1063,15 +1063,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   to the caller of `clash` alone, so `clash` does not compare it. The page `docs/sync.md` shows one whole sync
   config with each of the three filters written out (rule 845), which is `THREE_FILTERS` of
   `tests/syncconfigcases.py` byte for byte, a sync config the table holds as taken: change the two together.
-- The format of a sync config holds three more keys, and stays 1 (rules 938 to 940), so that
-  a version before them refuses a file that holds one, by that key, when it is registered and each time it is read.
-  The schema, `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold
-  them, and `Config` holds what they read as. No module acts yet on `create_with` and on a parent issue to
-  create: no function of the plan, of a sync run or of a command reads those
-  fields, so a sync config that names `create_with` is synced as the same one without it. `select` is acted on,
-  as rule 939 says. `coduck gh
-  sync setup` asks for none of the three, and its test that builds every sync config of the tables expects to fail
-  for one that holds them (`NOT_ASKED_YET`).
+- The format of a sync config holds three more keys, and stays 1 (rules 938 to 940), so that a version before them
+  refuses a file that holds one, by that key, when it is registered and each time it is read. The schema,
+  `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold them, and `Config`
+  holds what they read as. No module acts yet on `create_with` and on a parent issue to create: no function of the plan,
+  of a sync run or of a command reads those fields, so a sync config that names `create_with` is synced as the same one
+  without it. `select` is acted on, as rule 939 says. `coduck gh sync setup` asks for none of the three, and its test
+  that builds every sync config of the tables expects to fail for one that holds them (`NOT_ASKED_YET`).
   Rule 938: each of the six sides, `github`, `coduck` and `files` of a product sync and of a project sync, can hold
   `create_with`, a table with `labels` alone (`$defs/create-with`, `syncconfig.CREATE_WITH`), a list that `values`
   checks; `[sync]` cannot. Beyond the schema, after the checks of the mappings and before those of the paths
@@ -1098,23 +1096,25 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   GitHub, by the word that every other key and every command names it with. Another value is refused with the
   key `sync.select`, in the form of `text_merge`, and so is `remote`, a word that the documents keep for the
   remote of a state repository. `Config.select` holds it, `both` where the key is left out.
-  What the sync does with it is one thing, said in `syncplan.sets`: on the side that selects nothing, the local
-  side with `github` and the side of GitHub with `local`, the sync set holds only issues that have a counterpart.
-  With `github` the local sync set holds, of the local issues that pass the filters (`syncplan.passes_locally`),
-  those whose twin field names an issue, which `syncplan.selected_locally` says for one local issue; with `local`
-  the sync set of GitHub holds, of the issues that pass (`syncplan.selected_on_github`, which stays the test of
-  the filters alone, since what reads the database with no local issue store at hand asks it), those that a twin
-  field of the store names, the twin of a file that is no issue file and whose pair the pairs cache keeps among
-  them. Every other set and every step of a plan follow from the two sync sets as they did, with no branch for
-  `select`. The pairs that a sync run merges are those of `both`, since an issue of a pair has a counterpart and so is in its sync
-  set under every value: a pair is synced in both directions, its comments, its place in a project and its
-  relations among it, while one of its issues is in a sync set, and leaves once neither is, so the filters of
-  the side that selects nothing say which paired issues of that side keep their pair, the default of the local
-  filter for `inbox` and `proposed` among them. No issue of that side is left to get a counterpart, so no plan
-  holds a create for one, whatever `since`, the cap on creates and a try again say, and `create_in` of that side
-  is taken and not used. A relation between issues brings no issue into a sync set, as before. In a project sync
-  the two sync sets are the board and the items or sub-issues, so `select` governs the issues without a
-  counterpart there too, and the pair of the project, which is in no sync set, is merged whatever it says.
+  What the sync does with it is one thing, said in `syncplan.sets`: on the side that selects nothing, the local side
+  with `github` and the side of GitHub with `local`, the sync set holds only issues that have a counterpart. With
+  `github` the local sync set holds, of the local issues that pass the filters (`syncplan.passes_locally`), those whose
+  twin field names an issue, which `syncplan.selected_locally` says for one local issue; with `local` the sync set of
+  GitHub holds, of the issues that pass (`syncplan.selected_on_github`, which stays the test of the filters alone, since
+  what reads the database with no local issue store at hand asks it), those that a twin field of the store names, the
+  twin of a file that is no issue file and whose pair the pairs cache keeps among them. Every other set and every step
+  of a plan follow from the two sync sets as they did, with no branch for `select`. The pairs that a sync run merges are
+  those of `both`, since an issue of a pair has a counterpart and so is in its sync set under every value: a pair is
+  synced in both directions, its comments, its place in a project and its relations among it, while one of its issues is
+  in a sync set, and leaves once neither is, so the filters of the side that selects nothing say which paired issues of
+  that side keep their pair, the default of the local filter for `inbox` and `proposed` among them. No issue of that
+  side is left to get a counterpart, so no plan holds a create for one, whatever `since`, the cap on creates and a try
+  again say. Nothing is then created on the other side, the one that selects, so `create_in` of that other side is taken
+  and not used: that of `[product.github]` with `github`, and that of the local side with `local`; `create_in` of the
+  side that selects nothing says as ever where an issue that comes over is created. A relation between issues brings no
+  issue into a sync set, as before. In a project sync the two sync sets are the board and the items or sub-issues, so
+  `select` governs the issues without a counterpart there too, and the pair of the project, which is in no sync set, is
+  merged whatever it says.
   The issues of that side that pass, have no counterpart and were last changed on or after `since` are not
   selected: `Sets.unselected` holds them, in none of the five sets, and nothing but the document and the lines of
   a plan reads it. Such an issue is in no step and no open item, is not skipped, and changes no exit status.

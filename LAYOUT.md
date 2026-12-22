@@ -183,28 +183,25 @@ page file or fixtures file an entry of its own.
   (`ApiAnswer`) and fails as `Unreached`, a failure that goes away, where gh got no answer, but as `NoLogin`, a
   refusal that names the login, where gh ended with 4 because it has none for GitHub (rule 827). The GitHub sync
   sends every request through it (rule 580). No module of the server imports it (rule 548).
-- `src/coduck/syncconfig.py`: the sync config of the GitHub sync, `coduck gh sync`, in format 1: the parse of its
-  TOML (`parsed`), the checks that need neither side, written by hand to agree with the schema
-  `stored/syncconfig/1/syncconfig.schema.json` (`checked`, `Invalid`), the config as a sync run reads it (`Config`,
-  with `Row`, `Choice` and `Filter`), its digest, the check that two configs of one local issue store map no value
-  differently (`clash`), the key of a local issue store (`store_key`), and the paths of a config for files
-  (`glob_root`, `selects`, `in_archive`, `new_path`). A project sync names a GitHub Project or a parent issue
-  (`GITHUB_PROJECT`, `PARENT`, whose forms `PROJECT_FORM` and `ISSUE_FORM` are those of the twin of a project in
-  `issues.py`), and `Config.github_root` is the one it names. The format holds three more keys (rules 938 to
-  940), of which two are the format alone, which no module
-  acts on yet: `create_with` of a side (`CREATE_WITH`, `labels_of_create_with`,
-  `Config.create_with`), and a parent issue that a project sync creates
-  (`PARENT_TO_CREATE`, `one_thing_on_github`, `Config.create_parent_under`, `Config.create_parent_in`, and
-  `Config.pairs_with_issue`, whether a sync config pairs its project with an issue); the third is `select`, on
-  which side issues are selected for the sync (`SELECTS`, `Config.select`), which `syncplan.sets` acts on.
-  `ATTRIBUTES` are the sync attributes, `MAPPED` those a
-  config can map the values of, and `BUILT` those this version syncs; `RELATIONS` are the relations between issues
-  that `sync.relations` can name (`Config.relations`), `PART_OF` the sync attribute `parent` that `children`
-  adds to each pair, and `BLOCKED_BY` the sync attribute `blocked-by` that the relation of that name adds.
-  `folded` is what a value is compared by, a label
-  and a login without regard to case (`CASELESS`), for this module and the two after it. It is pure (rule 582): it runs
-  no git and reads no file, no clock, no setting and no database, and of CoDuck's modules it imports `common`, without
-  its names that run git or read outside, `model` and `tasks` alone.
+- `src/coduck/syncconfig.py`: the sync config of the GitHub sync, `coduck gh sync`, in format 1: the parse of its TOML
+  (`parsed`), the checks that need neither side, written by hand to agree with the schema
+  `stored/syncconfig/1/syncconfig.schema.json` (`checked`, `Invalid`), the config as a sync run reads it (`Config`, with
+  `Row`, `Choice` and `Filter`), its digest, the check that two configs of one local issue store map no value
+  differently (`clash`), the key of a local issue store (`store_key`), and the paths of a config for files (`glob_root`,
+  `selects`, `in_archive`, `new_path`). A project sync names a GitHub Project or a parent issue (`GITHUB_PROJECT`,
+  `PARENT`, whose forms `PROJECT_FORM` and `ISSUE_FORM` are those of the twin of a project in `issues.py`), and
+  `Config.github_root` is the one it names. The format holds three more keys (rules 938 to 940), of which two are the
+  format alone, which no module acts on yet: `create_with` of a side (`CREATE_WITH`, `labels_of_create_with`,
+  `Config.create_with`), and a parent issue that a project sync creates (`PARENT_TO_CREATE`, `one_thing_on_github`,
+  `Config.create_parent_under`, `Config.create_parent_in`, and `Config.pairs_with_issue`, whether a sync config pairs
+  its project with an issue); the third is `select`, on which side issues are selected for the sync (`SELECTS`,
+  `Config.select`), which `syncplan.sets` acts on. `ATTRIBUTES` are the sync attributes, `MAPPED` those a config can map
+  the values of, and `BUILT` those this version syncs; `RELATIONS` are the relations between issues that
+  `sync.relations` can name (`Config.relations`), `PART_OF` the sync attribute `parent` that `children` adds to each
+  pair, and `BLOCKED_BY` the sync attribute `blocked-by` that the relation of that name adds. `folded` is what a value
+  is compared by, a label and a login without regard to case (`CASELESS`), for this module and the two after it. It is
+  pure (rule 582): it runs no git and reads no file, no clock, no setting and no database, and of CoDuck's modules it
+  imports `common`, without its names that run git or read outside, `model` and `tasks` alone.
 - `src/coduck/syncvalues.py`: the values of the sync attributes of the GitHub sync: the built-in table of states
   (`STATES`, which repeats `issues.ISSUE_STATES`, `STATUSES`, `BUILT_IN`, and `PLAIN` for a repository without issue
   statuses), the attribute value mapping of one sync attribute (`ValueMap`, made by `value_map`), the form in which

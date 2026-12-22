@@ -9,14 +9,13 @@ value differently (`clash`), the key of a local issue store, and the paths of a 
 of sync attributes this version syncs, and a config that names another is refused. `RELATIONS` are the relations
 between issues that a sync config can turn on under `sync.relations` (rules 900 and 913), each without the other:
 `children` gives each pair one more sync attribute, `PART_OF`, and `blocked-by` one, `BLOCKED_BY`, neither of which
-a `fields` names. Rules 938 to 940: the format holds three more keys and stays 1. One a sync run acts on:
+a `fields` names. Rules 938 to 940: the format holds three more keys and stays 1. Two a sync run acts on:
 `create_with` of a side, the labels that every issue the sync creates there gets and that no merge carries
-(`Config.create_with`), with what two sync configs of one store may not say of such a label (`label_clash`). Two
-no module acts on yet: `select`
-under `[sync]`, on which side issues are selected for the sync (`SELECTS`, `Config.select`); and a parent issue that
-a project sync creates, which `create_parent_under`, `create_parent_in` or both name on its side of GitHub
-(`PARENT_TO_CREATE`, `Config.create_parent_under`, `Config.create_parent_in`, `Config.pairs_with_issue`). `folded` is
-what a value is
+(`Config.create_with`), with what two sync configs of one store may not say of such a label (`label_clash`); and
+`select` under `[sync]`, on which side issues are selected for the sync (`SELECTS`, `Config.select`), which the sets
+of a plan follow (`syncplan.sets`). One no module acts on yet: a parent issue that a project sync creates, which
+`create_parent_under`, `create_parent_in` or both name on its side of GitHub (`PARENT_TO_CREATE`,
+`Config.create_parent_under`, `Config.create_parent_in`, `Config.pairs_with_issue`). `folded` is what a value is
 compared by, the name of a label and a login without regard to case (rules 810 and 811), here and in the modules
 after this one. A refusal names its key (`Invalid`): the path of a value in the TOML, as product.github.repo, with a
 row of a mapping and a value of a list by its number from 1. The module is pure, rule 582: it runs no git and reads
@@ -56,7 +55,7 @@ LEAST_POLL_INTERVAL = 60
 TEXT_MERGES = ("auto", "confirm")
 # Rule 939: on which side issues are selected for the sync, the first where a sync config names none: on both
 # sides, on the local side alone, or on the side of GitHub alone.
-SELECTS = ("both", "local", "remote")
+SELECTS = ("both", "local", "github")
 # Rule 940: the keys by which the side of GitHub of a project sync names a parent issue to create, and the keys of
 # which that side names one thing, a parent issue to create being one thing under either key or both.
 PARENT_TO_CREATE = ("create_parent_under", "create_parent_in")
@@ -114,6 +113,7 @@ class Config:
     filters. `text_merge` is auto or confirm. `relations` holds the relations between issues that are synced (rules
     900 and 913), none where the sync config names none.
 
+    Three more things came with rules 938 to 940, of which no module reads a parent issue to create yet.
     `create_with` (rule 938) holds, for each side,
     `github` and `local`, the labels that every issue the sync creates on that side gets, in the order of the file:
     a new twin those of `github`, a new local issue or a new file those of `local`, and none for a side that names
@@ -124,9 +124,9 @@ class Config:
     merge of labels, and it is so for every sync config of the local issue store (`label_clash`). The
     filter of both sides can still hold a value that is spelled as a label of `create_with` of the side of GitHub,
     where a row carries that value to another label there, and the filter of a side can name any of them.
-    Two things are the format alone, which no module reads yet.
     `select` (rule 939) is on which side issues are selected for the sync, one of `SELECTS`: `both`, which a
-    sync config that names none has, `local`, or `remote`, the side of GitHub. For a project sync that creates its
+    sync config that names none has, `local`, or `github`, the side of GitHub; on the side that selects nothing
+    a sync set holds only issues that have a counterpart (`syncplan.sets`). For a project sync that creates its
     parent issue (rule 940), `create_parent_in` is the repository in which that issue is created, the one the sync
     config names or else the repository of `create_parent_under`, and `create_parent_under` is the issue under
     which it is created, as a sub-issue of it, None where it is created under no issue. Both are None for every

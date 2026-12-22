@@ -1063,14 +1063,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   to the caller of `clash` alone, so `clash` does not compare it. The page `docs/sync.md` shows one whole sync
   config with each of the three filters written out (rule 845), which is `THREE_FILTERS` of
   `tests/syncconfigcases.py` byte for byte, a sync config the table holds as taken: change the two together.
-- The format of a sync config holds three more keys, and stays 1 (rules 938 to 940), so that
-  a version before them refuses a file that holds one, by that key, when it is registered and each time it is read.
-  The schema, `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold
-  them, and `Config` holds what they read as. A sync run acts on `create_with`, as rule 938 says below. Of the
-  other two no function of the plan, of a sync run or of a command reads the fields yet, so a sync config that
-  names `select` is synced as the same one without it. `coduck gh
-  sync setup` asks for none of the three, and its test that builds every sync config of the tables expects to fail
-  for one that holds them (`NOT_ASKED_YET`).
+- The format of a sync config holds three more keys, and stays 1 (rules 938 to 940), so that a version before them
+  refuses a file that holds one, by that key, when it is registered and each time it is read. The schema,
+  `syncconfig.SHAPE`, the checks beyond the schema and the tables of `tests/syncconfigcases.py` hold them, and
+  `Config` holds what they read as. A sync run acts on `create_with` and on `select`, as rules 938 and 939 say
+  below. No function of the plan, of a sync run or of a command reads a parent issue to create yet. `coduck gh sync
+  setup` asks for none of the three, and its test that builds every sync config of the tables expects to fail for
+  one that holds them (`NOT_ASKED_YET`).
   Rule 938: each of the six sides, `github`, `coduck` and `files` of a product sync and of a project sync, can hold
   `create_with`, a table with `labels` alone (`$defs/create-with`, `syncconfig.CREATE_WITH`), a list that `values`
   checks; `[sync]` cannot. Beyond the schema, after the checks of the mappings and before those of the paths
@@ -1140,11 +1139,76 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`syncplan.plainly`), so one by such a label selects what the sync created there, and a twin that lost the
   label leaves that sync set as any twin does. Nothing asks GitHub whether a repository has the label, as for any
   label that the sync sends.
-  Rule 939: `[sync]` can hold `select`, one of `syncconfig.SELECTS`: `both`, `local`, or `remote`, the side of
-  GitHub. Another value is refused with the key `sync.select`, in the form of `text_merge`. `Config.select` holds
-  it, `both` where the key is left out. `remote` is the one word by which the GitHub sync names the side of GitHub
-  so: every other key and every command names it `github`, and the documents keep "remote" for the remote of a
-  state repository.
+  Rule 939: `[sync]` can hold `select`, one of `syncconfig.SELECTS`: `both`, `local`, or `github`, the side of
+  GitHub, by the word that every other key and every command names it with. Another value is refused with the
+  key `sync.select`, in the form of `text_merge`, and so is `remote`, a word that the documents keep for the
+  remote of a state repository. `Config.select` holds it, `both` where the key is left out.
+  What the sync does with it is one thing, said in `syncplan.sets`: on the side that selects nothing, the local side
+  with `github` and the side of GitHub with `local`, the sync set holds only issues that have a counterpart. With
+  `github` the local sync set holds, of the local issues that pass the filters (`syncplan.passes_locally`), those whose
+  twin field names an issue, which `syncplan.selected_locally` says for one local issue; with `local` the sync set of
+  GitHub holds, of the issues that pass (`syncplan.selected_on_github`, which stays the test of the filters alone, since
+  what reads the database with no local issue store at hand asks it), those that a twin field of the store names, the
+  twin of a file that is no issue file and whose pair the pairs cache keeps among them. Every other set and every step
+  of a plan follow from the two sync sets as they did, with no branch for `select`. The pairs that a sync run merges are
+  those of `both`, since an issue of a pair has a counterpart and so is in its sync set under every value: a pair is
+  synced in both directions, its comments, its place in a project and its relations among it, while one of its issues is
+  in a sync set, and leaves once neither is, so the filters of the side that selects nothing say which paired issues of
+  that side keep their pair, the default of the local filter for `inbox` and `proposed` among them. No issue of that
+  side is left to get a counterpart, so no plan holds a create for one, whatever `since`, the cap on creates and a try
+  again say. Nothing is then created on the other side, the one that selects, so `create_in` of that other side is taken
+  and not used: that of `[product.github]` with `github`, and that of the local side with `local`; `create_in` of the
+  side that selects nothing says as ever where an issue that comes over is created. `create_with` of that other side
+  is taken too, with no branch for it: its labels go to no issue, not even to one created on the side that selects
+  nothing, and are out of the merge of labels as ever (rule 938). A relation between issues brings no
+  issue into a sync set, as before. In a project sync the two sync sets are the board and the items or sub-issues, so
+  `select` governs the issues without a counterpart there too, and the pair of the project, which is in no sync set, is
+  merged whatever it says.
+  The issues of that side that pass, have no counterpart and were last changed on or after `since` are not
+  selected: `Sets.unselected` holds them, in none of the five sets, and nothing but the document and the lines of
+  a plan reads it. Such an issue is in no step and no open item, is not skipped, and changes no exit status.
+  `syncplan.plan_json` names them under `not_selected`, a local issue as `local` and an issue on GitHub as
+  `github`, after every other key, exactly where `select` is not `both`, an empty list where there is none, so
+  that the keys of the document of a sync config that names no `select` are what they were; and
+  `syncplan.summary_lines` counts them in a line of its own after the line of the creates and those of
+  `create_with` and before the line of the relations, `N local issues stay without a twin: this sync config selects issues on GitHub alone.` or `N
+  issues on GitHub stay without a local issue: this sync config selects local issues alone.`, and prints none
+  for none. A report holds neither. `coduck gh sync list ISSUE` reads the sets, so it names no set of a sync
+  config for an issue that it does not select.
+  A look keeps to that. What it asks GitHub about the assignees and the milestones of local issues
+  (`syncrun.may_send`) and what starts a sync run of a watch (`syncrun.heard`) go by `selected_locally`, so
+  neither is done for the sake of a local issue without a twin under `github`. With `local` a look reads its
+  lists as with `both` and takes from the database every issue that passes the filters
+  (`syncrun.kept_issues`), though none of them gets a local issue: the count of a plan is then that of every
+  such issue at each look, and not of those that changed since the last. The failure of a create, which the
+  store keeps for the local issue under no sync attribute and which every sync config of the store reads, is
+  none of the World of a sync config that does not have that issue in its local sync set, and neither is a try
+  again of it (`syncrun.left_to_another`, in `looked`): both are left to a sync config that selects the issue, as
+  those of the pair of a project are left to the sync config that pairs it (rule 879). The rule asks
+  `selected_locally` and not the value of `select`: it holds for a sync config with `github`, which selects no
+  issue without a twin, and as much for one of any value whose product, board or filters do not hold the issue.
+  Else such a sync config would hold an open item for an issue that it never gives a twin, and its sync run would
+  take the try again away from the one that creates it. Where no sync config of the store selects the issue, as
+  after one with `github` took the place of the one that tried the create, the failure and a try again of it
+  stay in the database and are in no World: no sync run makes an open item of it or ends with another exit
+  status for it, the retired sync config keeps the open item that its last sync run left, and `coduck gh sync
+  retry` takes the issue and its choice waits. The sync config that selects the issue later
+  judges the failure as one it kept itself: it stays while what would be sent is what was sent, and a try again
+  that waits has the twin created. The failure of a local issue that cannot be read is left to none, and stays
+  no more, as before.
+  `coduck gh sync new` checks `select` against no other sync config of the store: sync configs have no order
+  (rule 666), and two that select on different sides give no issue two counterparts, since a local issue without
+  a twin is in the local sync set of the one that selects it alone, an issue that came in holds its twin from the
+  commit that made it (rule 662), and an open create of one holds the issue back from the other (rule 669).
+  `coduck gh sync new -r OLD` hands nothing over for it: the pairs are the store's, and an open create of the
+  sync config that is replaced refuses the replacement as ever (rule 825). Its checks are those of every sync
+  config, that the login may write issues in the repository of `create_in` among them, but for the agreement to
+  a public repository, `-y`, which is about what the sync config writes on GitHub. With `github`, which creates
+  no twin, that is the repository whose issues it syncs (`Registration.repo`: `repo` of a product sync, also
+  where `create_in` names another, and for a project sync, which names none, the repository of `create_in` as
+  ever), and the refusal names it as the one `whose issues the sync config writes`; otherwise it is the
+  repository of `create_in`, `in which the sync config creates twins`.
+  `tests/oracle/test_gh_sync_select.py` holds all of this.
   Rule 940: the side of GitHub of a project sync names one thing: a GitHub Project, a parent issue (rule 873), or a
   parent issue to create, which `create_parent_under`, an issue in the form of `parent`, `create_parent_in`, a
   repository, or both name (`syncconfig.PARENT_TO_CREATE`). The schema says so with `oneOf` over `project`,

@@ -37,7 +37,7 @@ NO_PARENT = "must be an issue on GitHub as OWNER/NAME#NUMBER"
 ONE_THING = "project.github names one thing on GitHub, project, parent, or a parent issue to create with create_parent_under or create_parent_in, and this one names"
 NO_ISSUE_OF_FILES = "a parent issue needs a project of CoDuck, whose title, brief and state are synced with it, and this sync config is for a folder of files; name the project under project.coduck, or a GitHub Project under project.github.project"
 # Rule 939.
-NO_SELECT = 'sync.select must be "both", "local" or "remote"'
+NO_SELECT = 'sync.select must be "both", "local" or "github"'
 # Rule 938.
 NO_LABEL = "must be one line without control characters and without a blank at its ends"
 NO_COUNTERPART = "and a label of create_with is out of the merge of labels, so no row gives it a counterpart"
@@ -367,8 +367,8 @@ TAKEN = (
     # Rule 939.
     Case("issues selected on both sides, written out", PRODUCT + '\n[sync]\nselect = "both"\n'),
     Case("issues selected locally alone", PRODUCT + '\n[sync]\nselect = "local"\n'),
-    Case("issues selected on GitHub alone", PRODUCT + '\n[sync]\nselect = "remote"\n'),
-    Case("issues selected on GitHub alone, in a project sync for files", PROJECT_FILES + '\n[sync]\nselect = "remote"\n'),
+    Case("issues selected on GitHub alone", PRODUCT + '\n[sync]\nselect = "github"\n'),
+    Case("issues selected on GitHub alone, in a project sync for files", PROJECT_FILES + '\n[sync]\nselect = "github"\n'),
     # Rule 940.
     Case("a parent issue to create under an issue", FORMAT + PROJECT_CODUCK + CREATE_UNDER),
     Case("a parent issue to create in a repository", CREATED_PARENT),
@@ -534,9 +534,9 @@ WRONG = (
     Case("labels of create_with that are one word, for files", PRODUCT_FILES + '\n[product.files.create_with]\nlabels = "from-github"\n', "product.files.create_with.labels", "product.files.create_with.labels must be a list of values"),
     Case("create_with that is a list of labels, in a project sync", PROJECT + 'create_with = ["Python"]\n', "project.github.create_with", "project.github.create_with must be a table"),
     # Rule 939.
-    Case("a select of another word", PRODUCT + '\n[sync]\nselect = "github"\n', "sync.select", f'{NO_SELECT}: "github"'),
-    Case("a select that is a list of sides", PRODUCT + '\n[sync]\nselect = ["local", "remote"]\n', "sync.select", f"{NO_SELECT}: a list"),
-    Case("a select on the side of GitHub", PRODUCT + 'select = "remote"\n', "product.github.select", f"product.github.select {NO_KEY}"),
+    Case("a select of another word for the side of GitHub", PRODUCT + '\n[sync]\nselect = "remote"\n', "sync.select", f'{NO_SELECT}: "remote"'),
+    Case("a select that is a list of sides", PRODUCT + '\n[sync]\nselect = ["local", "github"]\n', "sync.select", f"{NO_SELECT}: a list"),
+    Case("a select on the side of GitHub", PRODUCT + 'select = "github"\n', "product.github.select", f"product.github.select {NO_KEY}"),
     # Rule 940.
     Case("a GitHub Project and a parent issue to create", PROJECT + 'create_parent_in = "acme/launch"\n', "project.github", f"{ONE_THING} project and create_parent_in"),
     Case("a parent issue and an issue to create one under", PARENT + 'create_parent_under = "acme/launch#40"\n', "project.github", f"{ONE_THING} parent and create_parent_under"),
@@ -763,7 +763,7 @@ BEYOND = (
         "sync.filters.labels.all.1",
         f'sync.filters.labels.all.1: "Python" is a label of product.github.create_with, {NO_MERGE}; name it under product.github.filters',
     ),
-    Beyond("create_with of the side on which select creates nothing", PRODUCT + LABEL_ON_GITHUB + '\n[sync]\nselect = "remote"\n'),
+    Beyond("create_with of the side on which select creates nothing", PRODUCT + LABEL_ON_GITHUB + '\n[sync]\nselect = "github"\n'),
     Beyond("create_with in a version that does not build the labels, since its labels are no sync attribute", PRODUCT + LABEL_ON_GITHUB, None, None, frozenset({"title", "text"})),
     # A path of a sync config for files starts at the root folder once its ~ is the home folder.
     Beyond(
@@ -1081,7 +1081,7 @@ MEANINGS = (
     # Rule 939.
     Meaning("issues selected on both sides, written out", PRODUCT + '\n[sync]\nselect = "both"\n', {"select": "both"}),
     Meaning("issues selected locally alone", PRODUCT + '\n[sync]\nselect = "local"\n', {"select": "local"}),
-    Meaning("issues selected on GitHub alone", PRODUCT + '\n[sync]\nselect = "remote"\n', {"select": "remote"}),
+    Meaning("issues selected on GitHub alone", PRODUCT + '\n[sync]\nselect = "github"\n', {"select": "github"}),
     Meaning("a project sync that names no select", PROJECT, {"select": "both"}),
     # Rule 940.
     Meaning(

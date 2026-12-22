@@ -40,7 +40,11 @@ choices of the user, the failures that stay and what the open steps of other syn
   is no issue file, gets a local issue (rule 662). An issue without a counterpart that was last changed before
   `since` gets none (rule 665). Sync configs have no order: each is planned by itself, and once a sync run of one
   created a counterpart, the next finds a pair (rule 666). An issue that an open step of another sync config names
-  gets no create (rule 669).
+  gets no create (rule 669). Rule 939: `select` of the sync config says on which side issues are selected. On the
+  side that selects nothing, the local side with `github` and the side of GitHub with `local`, the sync set holds
+  only issues that have a counterpart, so no issue of that side gets one, while every pair is merged as with
+  `both`; the issues of that side that pass the filters and have no counterpart are not selected
+  (`Sets.unselected`), which a plan counts and nothing else reads.
 - The steps, in the order a sync run takes them (rule 668): the edits of the pairs cache, `drop`, `renamed` and
   `found`; the creates on GitHub, `create-github`, in the order of the local keys, as many as the World allows; the
   creates of local issues, `create-local`, in the order of the addresses; then pair by pair, in the order of the
@@ -299,13 +303,17 @@ class Reading:
 class Sets:
     """The five sets of a sync config: its two sync sets, the issues on GitHub and the local issues that pass its
     filters; the local issues a sync run merges with their twins, each with its twin; the local issues that get a
-    twin; and the issues on GitHub that get a local issue."""
+    twin; and the issues on GitHub that get a local issue. Rule 939: beside them, `unselected` holds the issues
+    that are not selected, in the order of their keys or addresses: for a sync config that selects on one side
+    alone, the issues of the other side that pass the filters, have no counterpart and were last changed on or
+    after `since`, local issues with `github` and issues on GitHub with `local`. They are in none of the five."""
 
     gh: frozenset[str]
     local: frozenset[str]
     paired: Mapping[str, str]
     missing_remote: tuple[str, ...]
     missing_local: tuple[str, ...]
+    unselected: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -610,11 +618,11 @@ def member(config: Config, remote: Remote | None) -> bool:
     return remote is not None and config.github_root in remote.projects
 
 
-def selected_locally(config: Config, local: Local) -> bool:
-    """Rules 664 and 667: whether a local issue is in the sync set of the sync config: an issue of its product or on
-    the board of its project in CoDuck, or an issue file under its pattern and outside its archive, that passes the
-    filter of both sides and the local filter. Where the local filter for CoDuck names no state, it passes every
-    state but those of `NOT_TAKEN_ON`; the local filter for files has no such default."""
+def passes_locally(config: Config, local: Local) -> bool:
+    """Rules 664 and 667: whether a local issue passes for the local sync set of the sync config: an issue of its
+    product or on the board of its project in CoDuck, or an issue file under its pattern and outside its archive,
+    that passes the filter of both sides and the local filter. Where the local filter for CoDuck names no state, it
+    passes every state but those of `NOT_TAKEN_ON`; the local filter for files has no such default."""
     if local.values is None:
         return False
     rooted = inside(config, local) if config.root == "project" or config.store == "files" else local.product == config.product
@@ -622,9 +630,19 @@ def selected_locally(config: Config, local: Local) -> bool:
     return rooted and taken_on and passes(config.both, local.values, local.boards, None, plainly) and passes(config.local, local.values, local.boards, None, plainly)
 
 
+def selected_locally(config: Config, local: Local) -> bool:
+    """Rules 664, 667 and 939: whether a local issue is in the sync set of the sync config: it passes for it
+    (`passes_locally`), and where the sync config selects issues on GitHub alone, `select = "github"`, its twin
+    field names an issue, since the side that selects nothing holds only issues that have a counterpart."""
+    return passes_locally(config, local) and (config.select != "github" or local.twin is not None)
+
+
 def selected_on_github(world: World, remote: Remote) -> bool:
-    """Rule 667: whether an issue on GitHub is in the sync set of the sync config: an issue of its repository, or an
-    item of its GitHub Project, by the address it has now, that passes the filter of both sides and the GitHub filter.
+    """Rule 667: whether an issue on GitHub passes for the sync set of the sync config: an issue of its repository,
+    or an item of its GitHub Project, by the address it has now, that passes the filter of both sides and the
+    GitHub filter. The sync set holds each such issue, but that for a sync config which selects local issues alone
+    it holds only those that a twin field of the store names (rule 939, `sets`); what must know with no local
+    issue store at hand which issues of GitHub a sync config reads asks this.
     The filter of both sides holds local values: the issue passes where it holds a value that the attribute value
     mapping of its repository counts as the same, so that a filter on one of several local values that map to one
     value on GitHub selects the twins of all of them; where the repository has no mapping for a sync attribute, the
@@ -652,15 +670,32 @@ def sets(world: World, reading: Reading) -> Sets:
     say, and in no other set, since a project is no issue. Rule 879: the twin field of a project is a twin field of
     the store, so the issue that a project of another sync config is paired with (`World.projects`) is in no set
     either, and gets no local issue; and the key of the pair of such a project is in no set, whatever the World
-    holds of it."""
+    holds of it. Rule 939: on the side that selects nothing, the sync set holds only issues that have a counterpart:
+    with `github` LOCAL holds, of the local issues that pass, those whose twin field names an issue
+    (`selected_locally`), and with `local` GH holds, of the issues that pass, those that a twin field of the store
+    names, and the twin of a file that is no issue file where the pairs cache holds its pair. Every other set
+    follows from the two as ever: PAIRED is what it is with `both`, since an issue of a pair is in its sync set
+    under every value, MISSING_REMOTE is empty with `github` and MISSING_LOCAL with `local`. The issues of that
+    side that pass, have no counterpart and were last changed on or after `since` (rule 665) are not selected
+    (`Sets.unselected`): the ones that `both` would give a counterpart, also where the cap on creates, a failure
+    or an open step of another sync config would hold that create back."""
+    config = world.config
     twice = {key for keys in reading.named_twice.values() for key in keys}
     taken = {place(world, twin) for twin in world.projects.values()}
     named = {place(world, local.twin) for local in world.locals if local.twin is not None} | {place(world, pair.twin) for pair in reading.broken}
-    gh = frozenset(remote.address for remote in world.remotes.values() if selected_on_github(world, remote)) - {place(world, twin) for twin in reading.named_twice} - taken
-    local = frozenset(found.key for found in world.locals if found.key not in twice and selected_locally(world.config, found))
+    passing = frozenset(remote.address for remote in world.remotes.values() if selected_on_github(world, remote)) - {place(world, twin) for twin in reading.named_twice} - taken
+    gh = passing & named if config.select == "local" else passing
+    local = frozenset(found.key for found in world.locals if found.key not in twice and selected_locally(config, found))
     issues = sorted((found for found in world.locals if found.values is not None and found.key not in twice), key=lambda found: order(found.key))
-    paired = {found.key: found.twin for found in issues if found.twin is not None and (own_project(world.config, found.key) if is_project(found.key) else found.key in local or place(world, found.twin) in gh)}
-    return Sets(gh, local, paired, tuple(sorted(local - set(paired), key=order)), tuple(sorted(gh - named, key=order)))
+    paired = {found.key: found.twin for found in issues if found.twin is not None and (own_project(config, found.key) if is_project(found.key) else found.key in local or place(world, found.twin) in gh)}
+    since = since_of(config)
+    unselected: list[str] = []
+    if config.select == "github":
+        unselected = [found.key for found in world.locals if found.key not in twice and found.twin is None and passes_locally(config, found) and (since is None or found.changed >= since)]
+    elif config.select == "local":
+        updated = {remote.address: remote.updated for remote in world.remotes.values()}
+        unselected = [address for address in passing - named if since is None or common.seconds(updated[address]) >= since]
+    return Sets(gh, local, paired, tuple(sorted(local - set(paired), key=order)), tuple(sorted(gh - named, key=order)), tuple(sorted(unselected, key=order)))
 
 
 def cache_steps(world: World, reading: Reading) -> tuple[Step, ...]:
@@ -1496,9 +1531,13 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
     holds the words of that failure too, in `answer`, since no report and no sync log holds them yet. Rule 922:
     the open item of a failure of `blocked-by` names the blockers whose failure stays (`open_items_of`). Rule 938:
     where the sync config names labels under create_with, the document holds `create_with`, the labels of each
-    side, `github` and `local`, as lists in the order of the file; that of any other sync config has no such
-    key."""
-    found, labels = plan.sets, plan.world.config.create_with
+    side, `github` and `local`, as lists in the order of the file; that of any other sync config has no such key.
+    Rule 939: for a sync config that selects on one side alone, it holds `not_selected` as well, after every other
+    key: the issues that are not selected (`Sets.unselected`), a local issue as `local` and an issue on GitHub as
+    `github`, an empty list where there is none; the document of a sync config that selects on both sides has no
+    such key."""
+    found, labels, select = plan.sets, plan.world.config.create_with, plan.world.config.select
+    side = "local" if select == "github" else "github"
     return {
         "format": DOCUMENT,
         "config": plan.world.name,
@@ -1514,7 +1553,9 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
         "not_issue_files": [dict(file) for file in plan.not_issue_files],
         "open_items": [one | ({"answer": plan.answers[(one["local"], one["attribute"])]} if one["kind"] == "failure" and (one["local"], one["attribute"]) in plan.answers else {}) for one in open_items_of(plan)],
         "creates_left": plan.creates_left,
-    } | ({"create_with": {where: list(labels[where]) for where in ("github", "local")}} if any(labels.values()) else {})
+        **({"create_with": {where: list(labels[where]) for where in ("github", "local")}} if any(labels.values()) else {}),
+        **({} if select == syncconfig.SELECTS[0] else {"not_selected": [{side: one} for one in found.unselected]}),
+    }
 
 
 def open_items_of(plan: Plan) -> list[dict]:
@@ -1739,7 +1780,11 @@ def summary_lines(document: Mapping) -> list[str]:
     gets there, for GitHub and then for the local side. Rule 925: where the plan holds a step
     of a relation between issues, of the parent of a pair or of what blocks one, a line after the one of the
     creates says how many relations a sync run would change on GitHub and how many locally, each such step being
-    one, after the lines of create_with; a plan of such steps alone would else read as one that changes nothing."""
+    one, after the lines of create_with and of what is not selected; a plan of such steps alone would else read as
+    one that changes nothing. Rule 939: where the document names issues that are not selected (`not_selected`), a
+    line after those of create_with and before the one of the relations counts them: the local issues that stay
+    without a twin, for a sync config that selects issues on GitHub alone, or the issues on GitHub that stay
+    without a local issue, for one that selects local issues alone. A report has no such line."""
     steps, links = document["steps"], document["links"]
     twins = [step for step in steps if step["step"] == "create-github"]
     arriving = [step for step in steps if step["step"] == "create-local"]
@@ -1754,6 +1799,13 @@ def summary_lines(document: Mapping) -> list[str]:
         labels = document.get("create_with", {}).get(where)
         if created and labels:
             lines.append(f"Each issue created {said} gets the label{' ' + labels[0] if len(labels) == 1 else 's ' + syncconfig.listed(labels)}.")
+    unselected = document.get("not_selected") or ()
+    if unselected:
+        stay = "stays" if len(unselected) == 1 else "stay"
+        if "local" in unselected[0]:
+            lines.append(f"{counted(len(unselected), 'local issue')} {stay} without a twin: this sync config selects issues on GitHub alone.")
+        else:
+            lines.append(f"{counted(len(unselected), 'issue')} on GitHub {stay} without a local issue: this sync config selects local issues alone.")
     if relations:
         lines.append(f"It would change {counted(relations.count(True), 'relation')} on GitHub and {counted(relations.count(False), 'relation')} locally.")
     if posts or comments:

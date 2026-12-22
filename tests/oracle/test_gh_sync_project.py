@@ -1280,12 +1280,12 @@ NO_NODE_ID = "GitHub gives an issue that is transferred a new node id, by which 
 def test_a_twin_that_was_transferred_is_followed_and_gets_no_second_local_issue(sync, isolated, tmp_path, left):
     """Rules 662 and 688, for a project sync: an issue that is transferred to another repository stays an item of
     the GitHub Project, by the address it has then, which no twin field names. The twin field follows the twin,
-    and the twin gets no second local issue. GitHub was seen to give an issue that is transferred a new node id,
-    so a look does not know it again by the node id that the database keeps: it follows the twin where it reads
-    the address that the field names by its number, as for a pair in no sync set that was in the project, one
-    that is proposed and stands on the board (rule 881), at the cost of that one read. Where no read by number
-    asks for the twin, as for a pair that left the project with its twin, whose item a colleague restores after
-    the transfer, so that the issue is put back onto the board, the twin is not followed yet."""
+    and the twin gets no second local issue, also where its local issue is in no sync set: one that is proposed
+    and stands on the board, and one that left the project with its twin, whose item a colleague restores after
+    the transfer, so that the issue is put back onto the board. GitHub was seen to give an issue that is
+    transferred a new node id, so a look does not know the twin again by the node id that the database keeps.
+    The twin of the first is found by the read of the address that its field names, which rule 881 makes for a
+    pair in no sync set that was in the project: one read more than the node id cost."""
     hub(sync)
     twin = sync.github.issue(WORK, "Fold accents", status="Todo" if left else "Draft")
     sync.github.item(SPEC, twin)

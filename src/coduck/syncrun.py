@@ -3156,11 +3156,11 @@ class Run:
         state as the plain state of the issue, closed as completed or open, with no issue status set; the answer is
         kept whole (`Paired.whole`), for the database, and read as the twin of a project.
 
-        An issue status is written by the node id of the issue, which GitHub takes wherever the issue is. So where
-        the read back answers the twin at another place, the twin moved before that write: it is taken out of what
-        the database holds of GitHub, and the value it holds at its new place is the answer. Where it cannot be
-        read there, whether it holds the issue status is not known, and the write is refused with the 301 of that
-        read."""
+        An issue status is written by the node id of the issue, and reaches a twin that moved since the look read
+        it (`status_written`). So where the read back answers the twin at another place, the twin moved before
+        that write: it is taken out of what the database holds of GitHub, and the value it holds at its new place
+        is the answer. Where it cannot be read there, whether it holds the issue status is not known, and the
+        write is refused with the 301 of that read."""
         address, attribute, after = str(step.github), step.attribute, step.after
         if syncplan.is_project(pair.local.key):
             # Rule 877: the state of a project is written as the plain state of the issue, and no issue status is set.
@@ -3196,11 +3196,12 @@ class Run:
             word, _, reason = str(after).partition(":")
             return self.github.update(address, {"state": word} | ({"state_reason": reason} if reason else {})).values["state"]
         try:
-            self.github.set_status(pair.remote.node_id, str(after))
-        except Refusal:
-            # Rule 679: a write by an id that GitHub refuses may name an issue status that is no more.
-            repo = syncplan.repository(address)
-            self.db.keep_statuses(repo, attempt(lambda: self.github.statuses(repo)))
+            self.status_written(address, pair.remote.node_id, str(after))
+        except Refusal as refusal:
+            if refusal.status != 301:
+                # Rule 679: a write by an id that GitHub refuses may name an issue status that is no more.
+                repo = syncplan.repository(address)
+                self.db.keep_statuses(repo, attempt(lambda: self.github.statuses(repo)))
             raise
         read = self.github.issue(address, None)
         if read.kind == "moved":
@@ -3212,6 +3213,26 @@ class Run:
             raise Refusal(read.status or 410, read.answer or f"the twin is {read.kind} after its issue status was written")
         return read.issue.values["state"]
 
+    def status_written(self, address: str, node_id: str, status_id: str) -> None:
+        """Rules 688 and 696: gives the twin at the address the issue status, by the node id that the look read
+        for it. GitHub gives an issue that is transferred a new node id, so the one that was read names no issue
+        where the twin moved since, and GitHub refuses a write by it as one of an id that it cannot resolve. The
+        address the twin left is then read by its number, which GitHub answers with the issue where it is now,
+        and the issue status is written by the node id of that answer: one read more, and the write reaches the
+        twin. Where that read answers the twin at its place, the id that GitHub could not resolve was another, as
+        that of an issue status that is no more, and the refusal stands. Where the twin cannot be read at its new
+        place, nothing was written, and the refusal is the 301 of that read, as that of an update of a twin that
+        moved."""
+        try:
+            self.github.set_status(node_id, status_id)
+        except Refusal as refusal:
+            there = self.github.issue(address, None) if refusal.status == 404 else None
+            if there is None or there.kind != "moved":
+                raise
+            if there.issue is None:
+                raise Refusal(301, f"{unread(there)}, so its issue status was not written") from None
+            self.github.set_status(there.issue.node_id, status_id)
+
     def write(self, pair: Paired, step: Step) -> bool:
         """Rules 741, 744, 745 and 747: one write of a sync attribute, to GitHub or to the local issue. The first
         entry of the step is committed before the write. The value read back, from GitHub's answer or from the local
@@ -3222,7 +3243,8 @@ class Run:
         of its own, and the next sync run ends the one that stayed open. A twin that GitHub answers at another place
         moved after it was read, and is taken out of what the database holds of GitHub, so that the next look reads
         it by its number and follows it. An update of such a twin wrote nothing: its step has failed, which is no
-        failure that stays. An issue status reached it, since it goes by the node id of the issue: its step is done
+        failure that stays. An issue status reached it, since it goes by the node id of the issue, the one that the
+        address it left answers with where the twin moved (`status_written`): its step is done
         where the twin holds that issue status at its new place, as any value read back, and the database is not
         given the twin again at the place it left. The sync base of the sync attribute moves once every write of it
         in this sync run is done, in the transaction of the entry that says so; a text that was merged by lines is

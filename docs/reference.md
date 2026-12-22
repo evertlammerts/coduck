@@ -239,7 +239,7 @@ An issue's row is that of [Issues](#issues) without its checkbox, its state a pi
 no links. A review's row is one line: its star, its state, title, id, product and first project, what is new for you
 with how long it has been new, as "Not reviewed yet, 2h", else "waits on the author", or for a finished review its
 state and when, then the age of its latest activity. Both take a second line as a row of Issues does, and in a list
-narrower than 860 pixels they say the same shorter forms; a review's row then says what is new as the clock and its
+narrower than 860 pixels they say and leave out what it does; a review's row then says what is new as the clock and its
 age alone, as "2h", the reason in its tooltip, and leaves out "waits on the author" and the state of a finished
 review, which its pill says. The two lists of a project's card keep their words at every width; a review's row there
 cuts the words beside its state of how the code here stands to the recorded head, which their tooltip says whole. A
@@ -1097,12 +1097,13 @@ of the list. A label of more than sixteen letters is cut with an ellipsis. On a 
 project is cut first, then the product, and then the labels, each with an ellipsis; "N threads waiting", "N
 problems" and the time are never cut. What a row says follows the width of its list, not of the window: in a list
 narrower than 860 pixels, as beside the filters in a small window, the labels show as a tag with their number, the
-threads that wait and the problems as their icon and their number, and the product beside a project as its icon
-alone; on a line that is still too short there, only the words of the project, or of a product that stands alone, are
-cut, down to one letter. A tooltip says what a row cut or left out: the whole title, the names of the labels, "N threads
-waiting", the product and the project. A click on the row or its title opens the issue. An empty Starred says "No
-starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here.", an empty
-Everything else "No other issue is kept by the filters."
+threads that wait and the problems as their icon and their number, and the product beside a project as its icon alone,
+and the words "no product", which a wide row says where no file holds its product, are left out; on a line that is
+still too short there, only the words of the project, or of a product that stands alone, are cut, down to one letter.
+A tooltip says what a row cut or left out: the whole title, the names of the labels, "N threads waiting", the product
+and the project; that no file holds its product is said on the page of the issue. A click on the row or its title
+opens the issue. An empty Starred says "No starred issue is kept by the filters. A star on a row, or s on the row
+under the cursor, puts it here.", an empty Everything else "No other issue is kept by the filters."
 
 The keys: `j` and `k` move a mark over the rows shown, Starred before Everything else, and turn no page; `Enter`
 opens the issue marked, `x` checks it, `s` sets its star or takes it away, `/` goes to the search field and `n`

@@ -2390,7 +2390,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   lines of the terminal that it printed under the list (`Drawn.below`, `Drawn.tall`). So the keys are those of a
   list whose rows the terminal shows whole above the cursor: a list with as many rows as the terminal has lines
   says in its question what the plain form says, and such a list, as one that moved out of reach under lines of
-  answers that were not taken, is answered by a line: a number, a name, or the return key for the marked row. For
+  answers that were not taken, is answered by a line: a number, a name, or the return key for the marked row,
+  whose number the form then writes on the line of the prompt (`Drawn.answer`): one line above the cursor, which
+  the terminal put on the next line when it showed the return key, and in the line of the cursor where the key
+  for the end of the input handed over a line of blanks. For
   the keys the terminal hands over each key at once and shows none (`tty.setcbreak`), with its key of an interrupt
   left on. These settings are changed in `Drawn.keyed` alone, without a loss of what was typed before, and before
   the prompt is printed; they are put back in its one `finally`, whatever ends the list: an answer, an interrupt,
@@ -2419,13 +2422,19 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   on GitHub, in CoDuck, which issues, new issues, kept equal, the name, and the other settings; below them what the
   first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). The address
   on GitHub among those links follows the rules of line 3 where GitHub's search can say them (`Setup.page`): for a
-  repository the link of the plan is a search that holds the labels, one author and one milestone, and setup adds
-  `is:open` for the rule of the open ones and `assignee:LOGIN` for an assignee, one or every one of several, an
-  assignee of both sides by the login that the name stands for (`Setup.login_of`). What the address cannot say, a
-  state that is not the open ones, a GitHub Project, a date, one of several milestones, assignees or authors, and
-  on the page of an issue or of a GitHub Project every rule, is named in a line below it, which says that the
-  address also shows issues left out by those rules, as the line below the address of CoDuck's page says how many
-  issues it shows that the run would not create. The numbers
+  repository the link of the plan is a search of its issues, and setup writes the words of that search anew: a
+  label, every one of several in a word of its own and any one of several in one word with commas, one author,
+  one milestone, `is:open` for the rule of the open ones and `assignee:LOGIN` for an assignee, one or every one of
+  several. A rule of both sides holds names of CoDuck, and an issue on GitHub passes it with a value that the
+  attribute value mapping counts as the same (`syncplan.selected_on_github`), so the search names each value by
+  what it stands for on GitHub (`Setup.there_of`): a label by every name it has there, with commas, of which
+  GitHub's search takes any one, and a milestone and an assignee where they have one name there, the reviewer's
+  name by the login it stands for. What the address cannot say, a state that is not the open ones, a GitHub
+  Project, a date, one of several milestones, assignees or authors, a milestone or an assignee of both sides with
+  several names on GitHub, a value of both sides with none, and on the page of an issue or of a GitHub Project
+  every rule, is named in a line below it, which says that the address also shows issues left out by those rules,
+  as the line below the address of CoDuck's page says how many issues it shows that the run would not create. The
+  numbers
   of GitHub are those of the plan, and those of CoDuck are counted on the local issues as a sync run reads them
   (`Setup.rooted`, `syncplan.selected_locally`). The name is no question (`Setup.default_name`): for a project the
   words of its title, cut at the last whole word within 24 characters, and where the first word alone is longer

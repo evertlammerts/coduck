@@ -3038,7 +3038,8 @@ version that runs, and `Ctrl-C leaves at any moment, and nothing is written befo
   key alone asks again, `↓` puts the mark on the first row and `↑` on the last. At either end of the list the mark
   stays where it is. The list is drawn once and the mark moves in place, also after an answer that was not taken.
   A list with as many rows as the terminal has lines cannot be drawn so: its question says what the plain form
-  says, and its answer is a number or a name on a line, or the return key for the marked row.
+  says, and its answer is a number or a name on a line, or the return key for the marked row, whose number is
+  then shown at `›` there too.
 - While GitHub is read, one line shows what is read behind a spinner of ten frames, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, ten frames a
   second. The next line that `setup` prints stands in its place, as the `✓` line of what was read, so no frame
   stays on the terminal, also where `setup` is stopped meanwhile. What is read is cut where it would not fit the
@@ -3160,10 +3161,14 @@ what it would leave to settle, the files that are no issue files, and under `See
 `coduck gh sync plan`, the page on GitHub first. For a repository that page is a search of its issues, and
 `setup` has it follow the rules of line 3 where GitHub's search can say them: beside the labels, one author and
 one milestone, which the link of a plan holds, `is:open` for the rule of the open ones and `assignee:LOGIN` for an
-assignee, one or every one of several, an assignee of both sides by the login that the name stands for. Where a
+assignee, one or every one of several. A label, a milestone and an assignee that a rule asks for on both sides
+are names in CoDuck, and the search names each as it is on GitHub: a label that line 5 gives another name there
+by that name, and by all of them with commas where it has several, of which GitHub's search takes any one; a
+milestone by its one name there; and an assignee by the login that the name stands for. Where a
 rule cannot be said there, a line below the address says so, as `(it also shows issues left out by the rule for
 a state)`: a state that is not the open ones, a GitHub Project, a date, one of several milestones, assignees or
-authors, and on the page of an issue or of a GitHub Project every rule. With both addresses that line starts
+authors, a milestone or an assignee of both sides that has several names on GitHub, and on the page of an issue
+or of a GitHub Project every rule. With both addresses that line starts
 with `(the first also shows`, as the line below the address of CoDuck's page starts with `(the second also shows`.
 For a project that is not made yet, whose board no look can read, the number is that of the sub-issues that were
 read and that the rules pass. Where the plan cannot be made just then, a line says so and names
@@ -3175,7 +3180,7 @@ a sync config has that name, retired or not.
 To make the summary `setup` runs the checks of `new` on the sync config of the answers, with a product and a
 project that it is about to make taken as there, and makes the plan of a first sync run, which writes nothing but
 what GitHub answered about the assignees and the milestones it can take, kept in the database of the GitHub sync.
-That plan is made without the comments, so `setup` reads no comments before the yes and its summary names no
+That plan is made without the comments, so `setup` reads no comments before the yes and its summary counts no
 message and no comment: the first sync run reads them.
 A sync config that the checks refuse ends nothing: the refusal stands above the summary as `not taken: line N:
 WORDS`, N being the line that holds what was refused, and the summary says nothing of a first sync run. A yes

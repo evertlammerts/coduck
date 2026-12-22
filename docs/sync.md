@@ -1966,7 +1966,8 @@ your yes, as `coduck product new` makes one; a new project takes the title of it
 
 Under `See them first:` stand the addresses of the issues that the first sync run would create from. The one on
 GitHub follows the rules of line 3 where GitHub's search can say them: a label, the open ones, a milestone, an
-assignee and an author. Where a rule cannot be said there, as a state or a date, a line below the address says
+assignee and an author, each by the name it has on GitHub, also where a rule asks for it on both sides and line 5
+gives it another name there. Where a rule cannot be said there, as a state or a date, a line below the address says
 that it also shows issues left out by that rule, as the line below the address of CoDuck's page says how many
 issues it shows that the run would not create.
 

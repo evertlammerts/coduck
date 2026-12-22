@@ -539,6 +539,7 @@ def retry_arguments(sub: argparse.ArgumentParser) -> None:
     sub.description = (
         "Make the next sync run try again what failed for good for the pair of ISSUE, which for a project synced with a parent issue is project: and the project, or with ATTRIBUTE for that sync attribute alone: a write that GitHub or the local issue store refused, a twin that GitHub refused to create, a message of a mirrored thread that GitHub refused to take, which is a failure of the sync attribute comments, a link of a twin under the twin of its parent that failed, which is a failure of the sync attribute parent, a blocker that GitHub refused, as one of an issue that the blocker is itself blocked by, which is a failure of the sync attribute blocked-by for that one blocker, and a twin that gh could not read. "
         "A failure that stays is otherwise tried again only once one of the two sides changes, and a message that was refused not before it is tried again. Take the cause of the failure away first, as a right the login of gh lacks. "
+        "A twin that GitHub refused to create is tried again by the next sync run of a sync config that selects its local issue, and the try waits while no sync config does, as where the only one selects issues on GitHub alone. "
         "A choice of coduck gh sync take for the same sync attribute stays, so a choice whose write was refused is sent again. "
         f"It is refused where nothing failed for good for the pair, or for ATTRIBUTE. {RECORDS_ONLY}"
     )

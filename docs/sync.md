@@ -888,8 +888,15 @@ mark that the sync prints for it:
   pair: the sync run that drops a pair from the pairs cache, as after you emptied the `twin` field, takes the
   failures kept for it out, and leaves no open item of them. A pair that only left the sync sets keeps them.
   A twin that GitHub refused to create is a failure of its local issue, which every sync config of the local
-  issue store reads. One with `select = "github"` does not select that issue: it holds no open item for the
-  failure and takes no `retry` of it, and leaves both to the sync config that creates the twin.
+  issue store reads. A sync config that does not select that issue, as one with `select = "github"` or one whose
+  filters do not pass it, holds no open item for the failure and takes no `retry` of it: it leaves both to a
+  sync config that selects the issue. While none does, as after a sync config with `select = "github"` took the
+  place of the one that tried the create, the failure is kept and is an open item of no sync config, so `status`
+  and `list` show nothing of it, and a `retry` waits; the plan of a sync config with `select = "github"` counts
+  the issue among those that stay without a twin. A sync config that selects the issue later takes the failure
+  up as it was kept: an `F` while the local issue is as it was when the create failed, and a create once the
+  issue changed or after a `retry`. The failure is of the local issue and not of a repository, so a sync config
+  that creates twins in another repository holds it as well.
 - `G`, **a twin that is gone**: a twin that was deleted on GitHub. Empty the `twin` field of the local issue to
   get a new twin, or write another issue into it.
 - `H`, **a paired file that is no issue file any more**: a file that has a twin and whose header does not comply
@@ -1002,7 +1009,9 @@ itself. ATTRIBUTE is no `blocked-by`: what blocks an issue is merged blocker by 
 
 **`coduck gh sync retry ISSUE [ATTRIBUTE]`** makes the next sync run try again what failed for good for that pair,
 or for one sync attribute of it. A choice of `take` for that sync attribute stays, so a choice whose write was
-refused is written by that try.
+refused is written by that try. A twin that GitHub refused to create is tried again by the next sync run of a sync
+config that selects its local issue, and the try waits while no sync config does, as where the only one selects
+issues on GitHub alone.
 
 ISSUE names the local issue of the pair: an issue in CoDuck as `coduck issue` names one, in full, by its id or by
 its words, in the current state repository; a file by its path, absolute or from the folder you are in; and, for

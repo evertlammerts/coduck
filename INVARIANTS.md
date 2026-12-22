@@ -1133,11 +1133,19 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`syncrun.kept_issues`), though none of them gets a local issue: the count of a plan is then that of every
   such issue at each look, and not of those that changed since the last. The failure of a create, which the
   store keeps for the local issue under no sync attribute and which every sync config of the store reads, is
-  none of the World of a sync config with `github` while that issue has no twin, and neither is a try again of
-  it (`syncrun.left_to_another`, in `looked`): both are left to a sync config that selects the issue, as those of
-  the pair of a project are left to the sync config that pairs it (rule 879). Else such a sync config would hold
-  an open item for an issue that it never gives a twin, and its sync run would take the try again away from the
-  one that creates it.
+  none of the World of a sync config that does not have that issue in its local sync set, and neither is a try
+  again of it (`syncrun.left_to_another`, in `looked`): both are left to a sync config that selects the issue, as
+  those of the pair of a project are left to the sync config that pairs it (rule 879). The rule asks
+  `selected_locally` and not the value of `select`: it holds for a sync config with `github`, which selects no
+  issue without a twin, and as much for one of any value whose product, board or filters do not hold the issue.
+  Else such a sync config would hold an open item for an issue that it never gives a twin, and its sync run would
+  take the try again away from the one that creates it. Where no sync config of the store selects the issue, as
+  after one with `github` took the place of the one that tried the create, the failure and a try again of it
+  stay in the database and are in no World: no sync config holds an open item for it, no exit status changes,
+  and `coduck gh sync retry` takes the issue and its choice waits. The sync config that selects the issue later
+  judges the failure as one it kept itself: it stays while what would be sent is what was sent, and a try again
+  that waits has the twin created. The failure of a local issue that cannot be read is left to none, and stays
+  no more, as before.
   `coduck gh sync new` checks `select` against no other sync config of the store: sync configs have no order
   (rule 666), and two that select on different sides give no issue two counterparts, since a local issue without
   a twin is in the local sync set of the one that selects it alone, an issue that came in holds its twin from the

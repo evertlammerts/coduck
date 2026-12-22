@@ -417,17 +417,27 @@ def test_a_pair_is_synced_both_ways_whatever_select_says(sync, server, isolated,
     assert (found["status"], found["open_items"], found["created"]) == (0, [], {"local": [], "github": []})
 
 
-def test_the_failure_of_a_create_is_left_to_a_sync_config_that_selects(sync, isolated, tmp_path):
+# What makes a sync config leave a local issue without a twin out of its local sync set: the tables after its two
+# sides, and whether its plan then counts the issue as one that is not selected.
+NOT_SELECTING = {
+    "it selects issues on GitHub alone": (selecting("github"), True),
+    "its local filter does not pass the issue": ('[product.coduck.filters]\nlabels = { any = ["search"] }\n', False),
+}
+
+
+@pytest.mark.parametrize(("more", "counted"), list(NOT_SELECTING.values()), ids=list(NOT_SELECTING))
+def test_the_failure_of_a_create_is_left_to_a_sync_config_that_selects(sync, isolated, tmp_path, more, counted):
     """A create that GitHub refused is a failure that the store keeps for the local issue, and every sync config of
-    the store reads it. One that selects issues on GitHub alone does not select that issue, so the failure is none
-    of its World: its plan and its sync run hold no open item for it and end with 0, and the failure stays as it
-    was kept. A try again that the user asks for is left as well, to the sync config that selects the issue, whose
-    next sync run creates the twin; no sync run of the other creates one."""
+    the store reads it. One that does not select that issue, whether it selects issues on GitHub alone or its
+    filters do not pass the issue, has the failure in no World: its plan and its sync run hold no open item for it
+    and end with 0, and the failure stays as it was kept. A try again that the user asks for is left as well, to
+    the sync config that selects the issue, whose next sync run creates the twin; no sync run of the other takes
+    the try again away or creates a twin."""
     gs.seeded(isolated, {FOLD: issue("Fold accents")})
     sync.github.repo(WORK)
     sync.github.repo(CLIENT)
     sync.registered("team", gs.coduck_config())
-    sync.registered("client", gs.coduck_config(repo=CLIENT, more=selecting("github")))
+    sync.registered("client", gs.coduck_config(repo=CLIENT, more=more))
     sync.github.refuse("create", 422, "Validation Failed")
 
     refused = report(sync, tmp_path, name="team", status=(3,))
@@ -442,10 +452,46 @@ def test_the_failure_of_a_create_is_left_to_a_sync_config_that_selects(sync, iso
     assert [(one["step"], one["local"], one["answer"]) for one in refused["failures"]] == [("create-github", FOLD, "GitHub answered 422: Validation Failed")]
     assert ([(one["kind"], one["local"], one["attribute"]) for one in refused["open_items"]], kept) == ([("failure", FOLD, None)], [(FOLD, None, "GitHub answered 422: Validation Failed")])
     assert [(one["status"], one["open_items"], one["failures"], one["created"]) for one in (beside, again)] == [(0, [], [], {"local": [], "github": []})] * 2
-    assert (document["open_items"], document["not_selected"]) == ([], [{"local": FOLD}])
+    assert (document["open_items"], document["sets"]["local"], document.get("not_selected")) == ([], [], [{"local": FOLD}] if counted else None)
     assert (sf.outcome(retry), waiting, still) == ((0, f"the next sync run tries again what failed for {FOLD}\n", ""), [(FOLD, None, "retry")], kept)
     assert tried["created"] == {"local": [], "github": [{"local": FOLD, "github": f"{WORK}#1", "where": WORK}]}
     assert (failures(), issues_of(sync.github, CLIENT), syncdb.Db().waiting(STORE)) == ([], [], [])
+
+
+def test_a_failure_of_a_create_that_no_sync_config_selects_waits_for_one_that_does(sync, isolated, tmp_path):
+    """Once no sync config of the store selects the local issue of a create that GitHub refused, as after one that
+    selects issues on GitHub alone took the place of the one that tried it, the failure is kept and is an open item
+    of none: the plan of the new one counts the issue among those that stay without a twin, its sync run ends with
+    0, and status and list show no open item of it. A try again that the user asks for is taken and waits as well.
+    A sync config that selects the issue, registered later, reads both: without a try again its plan holds the
+    failure as an open item and no create, and with one its sync run creates the twin and the failure is gone."""
+    gs.seeded(isolated, {FOLD: issue("Fold accents"), "2-sort-by-date": issue("Sort by date")})
+    sync.github.repo(WORK)
+    sync.registered(NAME, gs.coduck_config())
+    sync.github.refuse("create", 422, "Validation Failed", times=2)
+    report(sync, tmp_path, status=(3,))
+    kept = failures()
+    sync.registered("inbound", gs.coduck_config(more=selecting("github")), "-r", NAME)
+
+    ran, document = report(sync, tmp_path, name="inbound"), planned(sync, tmp_path, name="inbound")
+    status, listed = sync.run(tmp_path, "gh", "sync", "status", "inbound"), sync.run(tmp_path, "gh", "sync", "list", "-j")
+    sync.registered("outbound", gs.coduck_config())
+    shown_again = planned(sync, tmp_path, name="outbound")
+    retry = sync.run(tmp_path, "gh", "sync", "retry", FOLD)
+    passed_by = report(sync, tmp_path, name="inbound")
+    waiting, still = [(choice["local"], choice["attribute"], choice["kind"]) for choice in syncdb.Db().waiting(STORE)], failures()
+    tried = report(sync, tmp_path, name="outbound", status=(3,))
+
+    refusal = "GitHub answered 422: Validation Failed"
+    assert kept == [(FOLD, None, refusal), ("2-sort-by-date", None, refusal)]
+    assert [(one["status"], one["open_items"], one["failures"], one["created"]) for one in (ran, passed_by)] == [(0, [], [], {"local": [], "github": []})] * 2
+    assert (document["open_items"], document["not_selected"]) == ([], [{"local": FOLD}, {"local": "2-sort-by-date"}])
+    assert (status.status, status.out.splitlines()[0]) == (0, "sync config inbound: no open items")
+    assert [(one["name"], one["open_items"]) for one in json.loads(listed.out)["configs"] if not one["retired"]] == [("inbound", 0)]
+    assert ([(one["kind"], one["local"], one["attribute"]) for one in shown_again["open_items"]], [one["step"] for one in shown_again["steps"]]) == ([("failure", FOLD, None), ("failure", "2-sort-by-date", None)], [])
+    assert (sf.outcome(retry), waiting, still) == ((0, f"the next sync run tries again what failed for {FOLD}\n", ""), [(FOLD, None, "retry")], kept)
+    assert tried["created"] == {"local": [], "github": [{"local": FOLD, "github": f"{WORK}#1", "where": WORK}]}
+    assert ([(one["kind"], one["local"]) for one in tried["open_items"]], failures(), syncdb.Db().waiting(STORE)) == ([("failure", "2-sort-by-date")], kept[1:], [])
 
 
 def test_a_look_asks_for_no_assignee_of_such_an_issue(sync, isolated, tmp_path):

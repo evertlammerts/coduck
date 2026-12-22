@@ -299,8 +299,8 @@ page file or fixtures file an entry of its own.
   `renamed`, the twins of
   the pairs that were in
   the project, which a look reads also outside the sync sets, `standing_in`, the failure of a create that a sync
-  config which selects on GitHub alone leaves to another, `left_to_another`, the projects that other sync configs
-  of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
+  config which does not select its local issue leaves to another, `left_to_another`, the projects that other sync
+  configs of the store pair with an issue, `paired_projects` and `as_read`, and the pairs a sync config reads,
   `own_pairs`), whether the twin field of a project is to be written or refuses the command (`record_of`, which
   names the sync config that pairs the project otherwise, `pairing`), the plan
   (`plan_of`, with its links, `links_of`), the

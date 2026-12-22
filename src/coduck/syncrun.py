@@ -1785,10 +1785,14 @@ def looked(sides: Sides) -> Look:
 def left_to_another(config: Config, local: Local | None, attribute: str | None) -> bool:
     """Rule 939: whether a failure that the store keeps for a local issue, or what the user asked to try again
     for it, is that of a create which this sync config leaves to another: the failure of a create is kept under no
-    sync attribute, for a local issue that has no twin, and a sync config that selects issues on GitHub alone does
-    not select such an issue. It would else hold an open item for an issue that it gives no twin, and its sync run
-    would take the try again away from the sync config that creates the twin."""
-    return attribute is None and config.select == "github" and local is not None and local.twin is None
+    sync attribute, for a local issue that has no twin, and a sync config leaves it where that issue is not in its
+    local sync set (`syncplan.selected_locally`): one that selects issues on GitHub alone, and one of any `select`
+    whose product, board or filters do not hold the issue. It would else hold an open item for an issue that it
+    gives no twin, and its sync run would take the try again away from the sync config that creates the twin.
+    Where no sync config of the store selects the issue, the failure and a try again of it are kept and are in no
+    World, until one selects it. The failure of an issue that cannot be read is left to none, and stays no more,
+    as ever."""
+    return attribute is None and local is not None and local.values is not None and local.twin is None and not syncplan.selected_locally(config, local)
 
 
 def standing_in(config: Config, cached: Iterable[Cached]) -> frozenset[str]:

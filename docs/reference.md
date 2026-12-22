@@ -3726,9 +3726,16 @@ that it does not select is in no step, is not skipped and leaves no open item an
 is what it is without it. A look asks GitHub nothing for the sake of such a local issue: with `select = "github"`
 it asks what GitHub can take of the assignees and the milestone of the local issues that have a twin alone. A
 twin that GitHub refused to create is a failure that the local issue store keeps for the local issue, and every
-sync config of the store reads it. One with `select = "github"` does not select an issue without a twin, so that
-failure is none of its open items and a `retry` of it is none that its sync run takes: both are left to a sync
-config that selects the issue, as a failure of the pair of a project is left to the sync config that pairs it.
+sync config of the store reads it. A sync config that does not have that issue in its local sync set, as one with
+`select = "github"`, which selects no issue without a twin, and one of any `select` whose filters do not pass the
+issue, has that failure among its open items no more, and a `retry` of it is none that its sync run takes: both
+are left to a sync config that selects the issue, as a failure of the pair of a project is left to the sync config
+that pairs it. Where no sync config of the store selects the issue, as after one with `select = "github"` took
+the place of the one that tried the create, the failure and a `retry` of it are kept and wait: the failure is an
+open item of none, so `status` and `list` show nothing of it and no exit status changes. A sync config that
+selects the issue later takes the failure up as it was kept, as an open item while the local issue is as it was
+when the create failed, and with a create once the issue changed or a `retry` waits. The failure is kept for the
+local issue and for no repository, so a sync config that creates twins in another repository holds it too.
 
 It then prints its report, made from the sync log: `sync run N of NAME`, a line for each issue created, each sync
 attribute written to GitHub (`pushed`) and locally (`pulled`), each message posted and each comment brought in,
@@ -4039,7 +4046,9 @@ behind it. A step of the project of a project sync that failed is a failure of `
 that project sync takes it again; a sync run of another sync config leaves the try waiting. So it is for a link of
 a twin under the twin of its parent that failed, a failure of `parent`, which the sync config that syncs the
 children takes again, and for a blocker that GitHub refused, a failure of `blocked-by`, which the sync config that
-syncs it takes again. ISSUE may be a local
+syncs it takes again, and for a twin that GitHub refused to create, which a sync config that has the local issue
+in its local sync set takes again: where none has, as where the only sync config selects issues on GitHub alone,
+the try waits until one does. ISSUE may be a local
 issue that has no pair yet, as one whose twin GitHub refused to create. It is
 refused, with exit 1, where nothing failed for good for the pair, or for ATTRIBUTE. It only records and waits for
 the write of another process, as `take` does, and the failure stays an open item until that sync run. A choice of

@@ -235,13 +235,14 @@ among them. With nothing pinned Home is these two lists. An item stands in every
 for you holds the reviews of pinned projects too, and Other open reviews then holds the open reviews that are not new
 for you and that no card holds.
 
-An issue's row is that of [Issues](#issues) without its checkbox, its state a pill that opens no menu, and its
-labels no links. A review's row is one line: its star, its state, title, id, product and first project, what is new
-for you with how long it has been new, as "Not reviewed yet, 2h", else "waits on the author", or for a finished
-review its state and when, then the age of its latest activity. Both take a second line as a row of Issues does,
-and in a list narrower than 860 pixels they say the same shorter forms; a review's row then says what is new as
-the clock and its age alone, as "2h", the reason in its tooltip, and leaves out "waits on the author" and the state
-of a finished review, which its pill says. The two lists of a project's card keep their words at every width. A
+An issue's row is that of [Issues](#issues) without its checkbox, its state a pill that opens no menu, and its labels
+no links. A review's row is one line: its star, its state, title, id, product and first project, what is new for you
+with how long it has been new, as "Not reviewed yet, 2h", else "waits on the author", or for a finished review its
+state and when, then the age of its latest activity. Both take a second line as a row of Issues does, and in a list
+narrower than 860 pixels they say the same shorter forms; a review's row then says what is new as the clock and its
+age alone, as "2h", the reason in its tooltip, and leaves out "waits on the author" and the state of a finished
+review, which its pill says. The two lists of a project's card keep their words at every width; a review's row there
+cuts the words beside its state of how the code here stands to the recorded head, which their tooltip says whole. A
 click on a row, its title or its id opens the thing. The star is a row's one control: a click on it, or `s` on the
 row under the cursor, sets it or takes it away, and every list that holds the item draws it in or out of its starred
 part, its rows marked for a moment. `j` and `k` move one cursor over the rows shown, `Enter` opens the row under it.
@@ -1092,14 +1093,15 @@ product, its first project, at most two labels and "+N", with a label that its p
 comes first: it is one line, cut with an ellipsis, and in a list of 480 pixels or wider it is at least 200 pixels
 wide unless it shows whole. When what follows the id does not fit whole beside such a title, it stands on a second
 line under the title, the time at its right end; a row is never three lines, and nothing of it stands past the edge
-of the list. On a line that is still too short the project is cut first and then the product, each with an
-ellipsis. What a row says follows the width of its list, not of the window: in a list narrower than 860 pixels, as
-beside the filters in a small window, the labels show as a tag with their number, the threads that wait as their
-icon and their number, and the product beside a project as its icon alone. A tooltip says what a row cut or left
-out: the whole title, the names of the labels, "N threads waiting", the product and the project. A click on the row
-or its title opens the issue. An empty Starred says "No starred issue is kept by the filters. A star on a
-row, or s on the row under the cursor, puts it here.", an empty Everything else "No other issue is kept by the
-filters."
+of the list. A label of more than sixteen letters is cut with an ellipsis. On a line that is still too short the
+project is cut first, then the product, and then the labels, each with an ellipsis; "N threads waiting", "N
+problems" and the time are never cut. What a row says follows the width of its list, not of the window: in a list
+narrower than 860 pixels, as beside the filters in a small window, the labels show as a tag with their number, the
+threads that wait and the problems as their icon and their number, and the product beside a project as its icon
+alone. A tooltip says what a row cut or left out: the whole title, the names of the labels, "N threads waiting", the
+product and the project. A click on the row or its title opens the issue. An empty Starred says "No starred issue is
+kept by the filters. A star on a row, or s on the row under the cursor, puts it here.", an empty Everything else "No
+other issue is kept by the filters."
 
 The keys: `j` and `k` move a mark over the rows shown, Starred before Everything else, and turn no page; `Enter`
 opens the issue marked, `x` checks it, `s` sets its star or takes it away, `/` goes to the search field and `n`
@@ -1233,8 +1235,9 @@ title, the text and the labels, and makes the issue in the inbox. The page has t
   the words of the title or the name, and beside it each filter chosen shows with a cross, and Clear all.
 - **The list**: the issues the filters keep, by product or in one list, the newest or the oldest made first. A click
   on one shows it. A row is two lines: the title, cut with an ellipsis, with the id and when the issue was made, and
-  under it one line that fades at its end: who reported it, the threads waiting for you and the open threads, then
-  its project, which is cut where the line is short, and its labels.
+  under it one line that fades at its end: who reported it, a name of more than sixteen letters cut with an ellipsis
+  and whole in its tooltip, then the threads waiting for you, its problems and the open threads, then its project,
+  which is cut where the line is short, and its labels.
 - **The preview** of the issue shown: Accept and Cancel; Add label, Add to a project and Add to an issue; its title,
   its name, Open the issue, its product, its labels with their crosses, what it is a part of, who reported it and
   when, its problems, its text and its comments, as on the issue's page. A comment there leaves the issue in the
@@ -1276,14 +1279,16 @@ Projects, the tab of the top bar at `/projects`, lists the projects of the state
 activity first: the activity of a project is the newest change of its file or of an issue on its board, or the newest
 comment on the project or on one of those issues, or the newest file attached to one of them. The bar has Open and
 Closed, Product, Labels, and Sort: Latest activity or Created. A row shows the title and the id, its pin, the product
-and the labels, a bar of the issues on its board by state with how many are open and how many complete or cancelled, "N
-blocked", a link to its board showing only the blocked issues, or "none blocked", and when it was last active and by
-whom, a comment included. The title is one line, cut with an ellipsis, and the product and the labels are one line
+and the labels, a bar of the issues on its board by state with how many are open and how many complete or cancelled,
+"N blocked", a link to its board showing only the blocked issues, or "none blocked", and when it was last active and
+by whom, a comment included. The title is one line, cut with an ellipsis, and the product and the labels are one line
 that fades at its end. In a list narrower than 860 pixels, whatever the window, a row is two lines: the title, the
 id, the pin and when the project was last active, then the product and the labels, the bar and "N blocked". The
 counts beside the bar are then in the bar's tooltip and who was active last in the tooltip of the time, and "none
 blocked" is not shown. The projects CoDuck cannot read stand apart, under the open ones, as "Files CoDuck cannot
-read", each with its first problem.
+read", each with its name, its path, which gives way to the name, and under them its first problem on one line;
+beside them a sentence says what CoDuck does with such a file, which a list narrower than 860 pixels leaves to the
+tooltip of the problem.
 
 **Pins.** The pin on a row pins the project, and a second click takes the pin away. Pinned projects stand as tiles
 at the top of Projects, in the order you pinned them, and they stay in the list too.
@@ -1324,10 +1329,12 @@ state, which the address keeps as `layout=state`:
   an issue in the state `inbox`, its open reviews (those whose issues include it, the latest activity first: two,
   each a small link with how far it is, as "Needs input 12", "Approved 14" or "Ready 15", and "+N" whose tooltip
   names the others), and Accept on a proposed issue. The title is one line, cut with an ellipsis, and what stands
-  under it is one line that fades at its end; on a board narrower than 860 pixels the threads waiting for you
-  stand first on that line, then the other marks, and the labels after them. A row can also stand in the place of
-  an issue and say why: a name that leads nowhere, an issue shown above, since a board shows each issue once, the
-  place where a loop closes, or an issue CoDuck cannot read.
+  under it is one line that fades at its end: the threads waiting for you stand first on that line, then the other
+  marks, as "Blocked by N" and "N open threads", and after them the product, the labels and the reviews. On a
+  board narrower than 860 pixels the title has the whole first line: Accept stands under it, at the right of the
+  second line, and a child is set in by 10 pixels a level, at most 20, where a wide board sets it in by 24 pixels
+  a level. A row can also stand in the place of an issue and say why: a name that leads nowhere, an issue shown
+  above, since a board shows each issue once, the place where a loop closes, or an issue CoDuck cannot read.
 - **By state**: a column for each open state chosen, which says what the state means, and one column Closed with a
   part for each closed state chosen. Each issue the project names itself is a card in the column of its state, with
   its children as a count, "N open reviews" whose tooltip names them, and, as on a row of a list, "N problems" when

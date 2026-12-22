@@ -443,9 +443,10 @@ How the page is put together, its views, its controls, its keys and the order it
     does not read counted as none, `taken`, the return that the view at its address takes once, with the label of the
     line it left, to bring its row back in that list, and `here`, the thing the page shows), `ui.js` (every piece the
     views share, as pills, chips, heads, rows, the problem box and the labels editor, the row of one line of Issues
-    and Home (`issueLine`, and `lineMain`, the title with its id and then the parts and the time, which Home's row of
-    a review shares), whose chips and marks carry what a narrow list shows in their place and what a row cuts
-    (`cut` and `all` of the chips, the words of a mark in a span of their own), the pill of a review's state with
+    and Home (`issueLine`, and `lineMain`, the title with its id and then the parts, the marks, which no short line
+    cuts, and the time, which Home's row of a review shares), whose chips and marks carry what a narrow list shows in
+    their place and what a row cuts (`cut` of a chip and of a label, `all` of the labels, the words of a mark in a
+    span of their own), the pill of a review's state with
     the mark of how the code here stands to the recorded head (`pill.review` and `RELATION_WORDS`, the words the
     review's first line shares), an open review's small link `chip.reviewLink`, and every shared behaviour: menus, a
     menu under a rectangle of the window in the place of its control (`menu` with `o.at`), finders and pickers, the
@@ -480,7 +481,8 @@ How the page is put together, its views, its controls, its keys and the order it
     `home.css`: the pinned projects as cards, a list for each pinned view, whose head unpins and renames it, and the
     other open items, each starred first and five at a time; a view's list is what `keptBy` of `issues.js` or of
     `list.js` keeps, the code by which each list keeps its own rows, so that the two cannot differ), `issues.js` (every
-    issue outside the inbox, on the list pattern as the Reviews list is, each in one line by `issueLine` of `ui.js` with
+    issue outside the inbox, on the list pattern as the Reviews list is, each in a row of one line, which takes a
+    second line when its parts do not fit beside its title, by `issueLine` of `ui.js` with
     its star, `star` of `ui.js`, whose clicks every view that draws one hands to `starClicked`, and its labels that add
     themselves to the filters), `issue.js` (with its column, the labels first, its Reviews and its star, the origin a
     row of its sections records and the row the way back marks there), `inbox.js`, `projects.js` (with the pins),
@@ -544,8 +546,11 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   of projects, a board In order and the inbox it draws the worst row the list can hold and a plain one, gives the box
   of the list each of 1400, 1100, 900, 700 and 480 px by a style rule, which a redraw of the list keeps (`sized`), in
   a window that stays wide, and measures the title, the right edge, the height and what the list says under 860 px
-  (`keeps_its_title`, `boxes`). It reads a row through `read`, which waits out a redraw: a row that a redraw took
-  out of the page answers nothing.
+  (`keeps_its_title`, `boxes`). Beside those two it draws the rows a list seldom holds: one with every part at once
+  behind two labels of forty letters, whose marks must show whole (`hidden`, the px of a part that a box clips or a
+  line fades), a report under a name of 45 letters, proposed issues three levels deep, a closed project with an id of
+  three digits and a project CoDuck cannot read; and it holds the step of each list at 860 and 859 px. It reads a row
+  through `read`, which waits out a redraw: a row that a redraw took out of the page answers nothing.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by write,
   each with the state the review machine must read after each of its commits.

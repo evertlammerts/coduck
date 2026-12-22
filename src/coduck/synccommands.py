@@ -261,14 +261,14 @@ def plan_arguments(sub: argparse.ArgumentParser) -> None:
         "A link that GitHub would refuse, since the twin is a sub-issue of an issue outside the pairs, is no step: it is listed there as the failure that a sync run would make of it, with the words of that failure after its line. "
         "Where it would create issues, it prints a link for each side to look at them first: for issues in CoDuck the Issues list of CoDuck's page at http://localhost:8090 with the product and the labels of the sync config, "
         "which can show more than a sync run would create, as proposed issues and issues that have a twin, and it says how many; for issues on GitHub the list of the repository's issues with a search text of the filters. For files there is no link, and the paths are printed. "
-        "The steps it prints are the exact ones; the links are for looking. It is refused as coduck gh sync run is, but that it takes no lock: it also works while a sync run goes. It needs gh, GitHub's command line program, on the PATH, with a login for GitHub: without one it is refused in words that name gh auth login."
+        "The steps it prints are the exact ones, but for the state of a twin that a sync run creates, which it writes right after the create, since GitHub creates every issue open; the links are for looking. It is refused as coduck gh sync run is, but that it takes no lock: it also works while a sync run goes. It needs gh, GitHub's command line program, on the PATH, with a login for GitHub: without one it is refused in words that name gh auth login."
     )
     sub.add_argument(
         "-j",
         dest="json",
         action="store_true",
         help="print JSON: format, config, sets, with gh, local, paired, missing_remote and missing_local, each a list of issues, a local issue as local and an issue on GitHub as github; steps, each with step, local, github, attribute, from, to and where, an issue status in from and to by its name; "
-        "links, with local and github, each an address or null, and shown_too_many; not_issue_files, each with path, problem and github; open_items, each with kind, local, github, attribute and since, which is null, for a failure that a sync run would make and none made yet answer, its words, for a failure of blocked-by blockers, a list with local and github for each blocker whose failure stays, and for a failure of parent parent, with local and github, the parent that the pair was to get; creates_left; "
+        "links, with local and github, each an address or null, and shown_too_many; not_issue_files, each with path, problem and github; open_items, each with kind, local, github, attribute and since, which is null, for a failure that a sync run would make and none made yet answer, its words, for a failure of blocked-by blockers, a list with local and github for each blocker whose failure stays, and for a failure of parent other, with local and github, the parent that the pair was to get; creates_left; "
         "only where the sync config names labels under create_with, create_with, with github and local, each the list of the labels of that side; and for a sync config whose select is not both, not_selected, the issues that it does not select, each with local or with github",
     )
     sub.add_argument("name", metavar="NAME", help="the sync config, by its name")
@@ -313,7 +313,7 @@ def run_arguments(sub: argparse.ArgumentParser) -> None:
         action="store_true",
         help="print JSON, one document: where the sync run printed its plan and wrote nothing, that of coduck gh sync plan -j; else its report, with format, config, run, status, pushed and pulled, each with local, github, attribute, from and to, an issue status by its name, "
         "created, with local and github, each a list with local, github and where, edited, the edits of comments taken into their messages, posted and received, each with local, github, comment and message, conflicts, stays_local, with local, github, attribute and value, left, local_parents, the local parents left alone, each with local, github and parent, edits, moved, renamed, dropped, skipped, not_issue_files, "
-        "open_items, that of a failure of blocked-by with blockers, a list with local and github for each blocker that GitHub refused, and that of a failure of parent with parent, with local and github, the parent that the pair was to get, "
+        "open_items, that of a failure of blocked-by with blockers, a list with local and github for each blocker that GitHub refused, and that of a failure of parent with other, with local and github, the parent that the pair was to get, "
         "failures, each with local, github, attribute, step and answer, for a post that failed message, the id of its message, and for a step of what blocks a pair or of the parent of a pair other, the blocker or the parent, with local and github, its local issue and its twin, creates_left and folder. "
         "At a terminal the plan and the question then go to standard error",
     )
@@ -419,7 +419,7 @@ def status_arguments(sub: argparse.ArgumentParser) -> None:
         "The folder holds the file STATUS, a line for each open item and for each thing that sync run wrote or created, and for each pair whose text is open a folder with local.md, github.md, base.md and merged.md. "
         f"Exit 3 while an open item remains, and 0 otherwise. {READS_ONLY}"
     )
-    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, config, folder, the path of the folder of open items, or null where no sync run wrote one, and open_items, each with kind (conflict, waits, failure, gone, not-issue-file or named-twice), local, github, attribute and since, the time it arose, for a post that GitHub refused message, the id of its message, for a failure of blocked-by, one for each blocker that failed, blocker, with local and github, the local issue of the blocker and its twin, and answer, the words it failed with, and for a failure of parent parent, with local and github, the parent that the pair was to get, local null for the issue that a parent issue which the sync created is to be linked under")
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: format, config, folder, the path of the folder of open items, or null where no sync run wrote one, and open_items, each with kind (conflict, waits, failure, gone, not-issue-file or named-twice), local, github, attribute and since, the time it arose, for a post that GitHub refused message, the id of its message, for a failure of blocked-by, one for each blocker that failed, blocker, with local and github, the local issue of the blocker and its twin, and answer, the words it failed with, and for a failure of parent other, with local and github, the parent that the pair was to get, local null for the issue that a parent issue which the sync created is to be linked under")
     sub.add_argument("name", metavar="NAME", help="the sync config, by its name")
 
 
@@ -430,7 +430,7 @@ def status_command(args: argparse.Namespace) -> int:
     is listed and counted once for each blocker whose failure the database keeps, with that blocker, and with -j
     also with the words it failed with (`syncrun.refused_blockers`, `syncplan.by_blocker`). Rule 950: the open
     item of a failure of `parent` names the parent that the failure was kept with, after the sync attribute, and
-    with -j as `parent` (`syncrun.failed_parents`, `syncplan.by_parent`)."""
+    with -j as `other` (`syncrun.failed_parents`, `syncplan.by_parent`)."""
     db = syncdb.Db()
     row = next((row for row in db.configs() if row["name"] == args.name), None)
     if row is None:
@@ -445,7 +445,7 @@ def status_command(args: argparse.Namespace) -> int:
         printed(syncplan.status_json(args.name, folder, items))
         return 3 if items else 0
     print(f"sync config {args.name}: {'no open items' if not items else '1 open item' if len(items) == 1 else f'{len(items)} open items'}")
-    columns([(syncplan.MARKS[item["kind"]], item["local"] or "-", item["github"] or "-", (item["attribute"] or "-") + syncplan.related_words(item.get("blocker") or item.get("parent")) + syncplan.message_words(item), f"since {item['since']}") for item in items])
+    columns([(syncplan.MARKS[item["kind"]], item["local"] or "-", item["github"] or "-", (item["attribute"] or "-") + syncplan.related_words(item.get("blocker") or item.get("other")) + syncplan.message_words(item), f"since {item['since']}") for item in items])
     print(f"folder: {folder}" if folder is not None else f"folder: none: no sync run of {args.name} has written one")
     for kind, mark in syncplan.MARKS.items():
         if any(item["kind"] == kind for item in items):

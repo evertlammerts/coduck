@@ -748,7 +748,7 @@ def test_a_twin_under_an_issue_outside_the_pairs_stays_there_and_is_linked_once_
     before = len(sync.github.requests())
     mended = report(sync, tmp_path)
 
-    assert ([one["step"] for one in plan["steps"]], plan["open_items"]) == (["found"] * 3, [{"kind": "failure", "local": C, "github": c, "attribute": "parent", "since": None, "parent": {"local": P, "github": p}, "answer": under_another(away)}])
+    assert ([one["step"] for one in plan["steps"]], plan["open_items"]) == (["found"] * 3, [{"kind": "failure", "local": C, "github": c, "attribute": "parent", "since": None, "other": {"local": P, "github": p}, "answer": under_another(away)}])
     assert (lines.status, lines.out.splitlines()[-2:]) == (0, ["A sync run would leave 1 open item:", f"  F {C} {c} parent {P} {p}: {under_another(away)}"])
     assert (first["failures"], unasked) == ([{"local": C, "github": c, "attribute": "parent", "step": "link", "answer": under_another(away), "other": {"local": P, "github": p}}], [])
     assert kept == [(C, SLOT, P, stopped_by(away))]
@@ -766,8 +766,9 @@ def test_the_open_item_of_a_link_that_failed_names_the_parent(sync, isolated, tm
     attribute, by its local issue and its twin, as the open item of `blocked-by` names its blocker. So do the
     lines and the document of a plan, also for a link that no sync run tried yet, the report of a sync run and
     its lines, coduck gh sync status, and the file STATUS of the folder of open items; with -j the open item
-    holds it as `parent`, with `local` and `github`. The words of a failure that no sync run made yet stand
-    after the parent in the line of a plan."""
+    holds it as `other`, with `local` and `github`, the key by which a failure of a report names the other issue
+    of its relation. The words of a failure that no sync run made yet stand after the parent in the line of a
+    plan."""
     sync.github.repo(NOTES)
     away = sync.github.issue(NOTES, "In another repository")
     twins = family(sync, isolated, {P: [C]})[1]
@@ -787,14 +788,14 @@ def test_the_open_item_of_a_link_that_failed_names_the_parent(sync, isolated, tm
     item = {"kind": "failure", "local": C, "github": c, "attribute": "parent"}
     named = {"local": P, "github": p}
     since = first["open_items"][0]["since"]
-    assert plan["open_items"] == [item | {"since": None, "parent": named, "answer": under_another(away)}]
+    assert plan["open_items"] == [item | {"since": None, "other": named, "answer": under_another(away)}]
     assert plan_lines[-2:] == ["A sync run would leave 1 open item:", f"  F {C} {c} parent {P} {p}: {under_another(away)}"]
-    assert first["open_items"] == [item | {"since": since, "parent": named}]
+    assert first["open_items"] == [item | {"since": since, "other": named}]
     assert printed[2:4] == ["1 open item:", f"  F {C} {c} parent {P} {p}"]
     assert (status.status, status.out.splitlines()[:2]) == (3, [f"sync config {NAME}: 1 open item", f"F  {C}  {c}  parent  {P}  {p}  since {since}"])
-    assert document["open_items"] == [item | {"since": since, "parent": named}]
+    assert document["open_items"] == [item | {"since": since, "other": named}]
     assert lines == [f"F {C} {c} parent {P} {p}"]
-    assert (later["open_items"], later_lines[-2:]) == ([item | {"since": None, "parent": named}], ["A sync run would leave 1 open item:", f"  F {C} {c} parent {P} {p}"])
+    assert (later["open_items"], later_lines[-2:]) == ([item | {"since": None, "other": named}], ["A sync run would leave 1 open item:", f"  F {C} {c} parent {P} {p}"])
 
 
 def test_the_open_item_of_a_link_that_github_refused_names_the_parent_and_one_of_no_parent_names_none(sync, isolated, tmp_path):
@@ -820,9 +821,9 @@ def test_the_open_item_of_a_link_that_github_refused_names_the_parent_and_one_of
     after = sync.run(tmp_path, "gh", "sync", "status", NAME)
 
     named = {"local": P, "github": p}
-    assert ([one["step"] for one in first["failures"]], [one.get("parent") for one in first["open_items"]], [one.get("parent") for one in plan["open_items"]]) == (["link"], [named], [named])
+    assert ([one["step"] for one in first["failures"]], [one.get("other") for one in first["open_items"]], [one.get("other") for one in plan["open_items"]]) == (["link"], [named], [named])
     assert status.out.splitlines()[1].split()[:6] == ["F", C, c, "parent", P, p]
-    assert ([one["step"] for one in unlinked["failures"]], kept_failures(), ["parent" in one for one in unlinked["open_items"]]) == (["unlink"], [(C, SLOT, None, {"parent": p})], [False])
+    assert ([one["step"] for one in unlinked["failures"]], kept_failures(), ["other" in one for one in unlinked["open_items"]]) == (["unlink"], [(C, SLOT, None, {"parent": p})], [False])
     assert after.out.splitlines()[1].split()[:5] == ["F", C, c, "parent", "since"]
 
 

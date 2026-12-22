@@ -2481,8 +2481,9 @@ class Setup:
         issues are created on both sides and a new issue on GitHub gets no label, the line says of the labels that
         the GitHub filter names what is true of a new issue there: it carries the labels that its issue has on this
         side, and those of the filter are not added to it; where the labels are not kept equal, it comes without
-        any. Wherever a new issue there does not get a label that the GitHub filter asks for (`unpicked`), one
-        clause says that it stays synced without that label, and names the label where the line did not yet."""
+        any. Wherever a new issue there does not get a label that the GitHub filter asks for (`unpicked`), with no
+        label or with others, one clause says that it stays synced without that label, and names the label where
+        the line did not yet."""
         thing = self.thing
         assert thing is not None
         files, picked = self.store == "files", config.select
@@ -2498,17 +2499,12 @@ class Setup:
             return f"only {ours}{since}{here}: issues come in from GitHub and none is created there{but}; {STAY_EQUAL}{moves}"
         if picked == "local":
             return f"only on GitHub, in {config.create_repo}{under}{there}: issues go out from {'the files' if files else 'CoDuck'} and none is created here; {STAY_EQUAL}{moves}"
-        named_labels = self.remote.get("filters", {}).get("labels")
-        names = list(named_labels.get("all") or named_labels.get("any") or ()) if named_labels and not there else []
         lacking = self.unpicked(config)
-        if names and "labels" in config.fields:
-            there = f", with the labels it has in {'its file' if files else 'CoDuck'}; {joined(names)} {'is' if len(names) == 1 else 'are'} not added"
-        elif names:
-            there = f", without {each(names)}"
-        if names:
-            there += STAYS_SYNCED.format("it" if len(names) == 1 else "them")
-        elif lacking:
+        if lacking and there:
             there += STAYS_SYNCED.format(f"{each(lacking)}, by which issues are picked there")
+        elif lacking:
+            without = f", with the labels it has in {'its file' if files else 'CoDuck'}; {joined(lacking)} {'is' if len(lacking) == 1 else 'are'} not added" if "labels" in config.fields else f", without {each(lacking)}"
+            there = without + STAYS_SYNCED.format("it" if len(lacking) == 1 else "them")
         given = bool(config.create_with["github"] or config.create_with["local"])
         if files:
             return f"created on both sides: a file as {self.local['create_in']} for a new issue on GitHub{here}{';' if given else ', and'} on GitHub in {config.create_repo} for a new file{there}{moves}"

@@ -1665,14 +1665,16 @@ def open_items_of(plan: Plan) -> list[dict]:
     `blockers`, a list with `local` and `github` for each blocker whose failure stays, as the plan holds them
     (`Plan.refused`). No other open item holds that key, nor does one of `blocked-by` of which the plan holds no
     blocker. Rule 950: the open item of a failure of `parent` names the parent that the pair was to get, as the
-    plan holds it (`Plan.parents`): it holds `parent`, with `local` and `github`, which no other open item holds,
-    nor one of `parent` of which the plan holds no parent."""
+    plan holds it (`Plan.parents`): it holds `other`, with `local` and `github`, the key by which a failure of a
+    report names the other issue of its relation (rule 921). The key is not `parent`, which a report holds in
+    `local_parents` as the name of a local issue. No other open item holds it, nor one of `parent` of which the
+    plan holds no parent."""
     found = []
     for item in plan.open_items:
         failed = item["attribute"] if item["kind"] == "failure" else None
         blockers = plan.refused.get(item["local"]) if failed == BLOCKED_BY else None
         parent = plan.parents.get(item["local"]) if failed == PART_OF else None
-        found.append(dict(item) | ({"blockers": [dict(one) for one in blockers]} if blockers else {}) | ({"parent": dict(parent)} if parent else {}))
+        found.append(dict(item) | ({"blockers": [dict(one) for one in blockers]} if blockers else {}) | ({"other": dict(parent)} if parent else {}))
     return found
 
 
@@ -2033,7 +2035,7 @@ def item_lines(item: Mapping) -> list[str]:
     after the sync attribute, as `status` lists it. Rule 950: the line of a failure of `parent` that names its
     parent holds that parent after the sync attribute."""
     mark = MARKS.get(item["kind"], "?")
-    return [status_line(mark, item["local"], item["github"], item["attribute"], *related(other)) for other in item.get("blockers") or (item.get("parent"),)]
+    return [status_line(mark, item["local"], item["github"], item["attribute"], *related(other)) for other in item.get("blockers") or (item.get("other"),)]
 
 
 def by_name(refused: Sequence[Mapping]) -> list[Mapping]:
@@ -2059,9 +2061,9 @@ def by_blocker(items: Sequence[Mapping], refused: Mapping[str, Sequence[Mapping]
 def by_parent(items: Sequence[Mapping], parents: Mapping[str, Mapping[str, str | None]]) -> list[dict]:
     """Rule 950: the open items as coduck gh sync status and the file STATUS list them, each failure of `parent`
     with the parent that it names: `parents` holds those, by the local issue of the pair, each with `local` and
-    `github`, and the open item of such a pair holds its one as `parent`. Every other open item stands as it
+    `github`, and the open item of such a pair holds its one as `other`. Every other open item stands as it
     is."""
-    return [dict(item) | ({"parent": dict(parents[str(item["local"])])} if (item["kind"], item["attribute"]) == ("failure", PART_OF) and str(item["local"]) in parents else {}) for item in items]
+    return [dict(item) | ({"other": dict(parents[str(item["local"])])} if (item["kind"], item["attribute"]) == ("failure", PART_OF) and str(item["local"]) in parents else {}) for item in items]
 
 
 def did_mark(entry: Mapping) -> str | None:
@@ -2091,7 +2093,7 @@ def status_lines(items: Sequence[Mapping], entries: Sequence[Mapping]) -> list[s
     it after the sync attribute too."""
 
     def blocker(item: Mapping) -> tuple[str | None, str | None]:
-        named = item.get("blocker") or item.get("parent")
+        named = item.get("blocker") or item.get("other")
         return (named["local"], named["github"]) if named else (None, None)
 
     last = {entry["step_id"]: entry for entry in entries}
@@ -2122,10 +2124,10 @@ def status_json(name: str, folder: str | None, items: Sequence[Mapping]) -> dict
     holds the id of its message, where the item given holds one. Rule 922: the failure of one blocker, as
     `by_blocker` gives it, also holds that blocker, with its local issue and its twin, and the words it failed
     with, as `answer`. Rule 950: a failure of `parent` that names its parent, as `by_parent` gives it, also holds
-    that parent, as `parent`, with its local issue and its twin."""
+    that parent, as `other`, with its local issue and its twin."""
 
     def more(item: Mapping) -> dict:
         blocker = {"blocker": dict(item["blocker"]), "answer": item.get("answer")} if item.get("blocker") else {}
-        return ({"message": item["message"]} if item.get("message") else {}) | blocker | ({"parent": dict(item["parent"])} if item.get("parent") else {})
+        return ({"message": item["message"]} if item.get("message") else {}) | blocker | ({"other": dict(item["other"])} if item.get("other") else {})
 
     return {"format": DOCUMENT, "config": name, "folder": folder, "open_items": [{key: item[key] for key in ITEM} | more(item) for item in items]}

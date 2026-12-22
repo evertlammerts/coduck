@@ -586,7 +586,7 @@ def test_the_open_item_of_the_link_of_a_new_parent_issue_names_the_issue_above(s
     """Rule 950: the open item of a failure of `parent` names the parent that the pair was to get. For the link of
     a parent issue that the sync created, that is the issue which the sync config names to create it under, the
     twin of no local issue: the lines name it by its address after the sync attribute, in the report of a sync
-    run, in a plan, in coduck gh sync status and in the file STATUS, and with -j `parent` holds it as `github`,
+    run, in a plan, in coduck gh sync status and in the file STATUS, and with -j `other` holds it as `github`,
     with `local` null."""
     started(sync, isolated, {}, ())
     sync.github.refuse(LINK, 200, LIMIT)
@@ -602,12 +602,12 @@ def test_the_open_item_of_the_link_of_a_new_parent_issue_names_the_issue_above(s
     item = {"kind": "failure", "local": KEY, "github": MADE, "attribute": "parent"}
     named = {"local": None, "github": ABOVE}
     since = first["open_items"][0]["since"]
-    assert first["open_items"] == [item | {"since": since, "parent": named}]
+    assert first["open_items"] == [item | {"since": since, "other": named}]
     assert printed[2:4] == ["1 open item:", f"  F {KEY} {MADE} parent {ABOVE}"]
     assert (status.status, status.out.splitlines()[1]) == (3, f"F  {KEY}  {MADE}  parent  {ABOVE}  since {since}")
-    assert document["open_items"] == [item | {"since": since, "parent": named}]
+    assert document["open_items"] == [item | {"since": since, "other": named}]
     assert lines == [f"F {KEY} {MADE} parent {ABOVE}"]
-    assert (plan["open_items"], plan_lines[-2:]) == ([item | {"since": None, "parent": named}], ["A sync run would leave 1 open item:", f"  F {KEY} {MADE} parent {ABOVE}"])
+    assert (plan["open_items"], plan_lines[-2:]) == ([item | {"since": None, "other": named}], ["A sync run would leave 1 open item:", f"  F {KEY} {MADE} parent {ABOVE}"])
 
 
 def test_a_new_parent_issue_that_has_another_parent_by_the_time_of_its_link_is_not_taken_from_it(sync, isolated, tmp_path):

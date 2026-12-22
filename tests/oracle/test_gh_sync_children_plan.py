@@ -133,7 +133,7 @@ def test_a_link_that_an_issue_outside_the_pairs_stops_is_no_step_but_the_failure
     the pair is not merged, and its open item is the failure that a sync run would make of it, with the words of
     that failure, which name the other parent. The document of the plan gives those words in `answer`, its lines
     after the line of the open item, and the local parent is not named as one that is left alone. Rule 950: the
-    open item names the parent that the pair was to get, the local parent with its twin: as `parent` in the
+    open item names the parent that the pair was to get, the local parent with its twin: as `other` in the
     document, and after the sync attribute in its line."""
     pairs = [synced(A, G), synced(B, H) if was is None else base(B, H, was.local, was.github)]
     found = world([issue(A, G), issue(B, H, A)], [pc.remote(G), pc.remote(H)], pairs, {H: OUTSIDE})
@@ -145,7 +145,7 @@ def test_a_link_that_an_issue_outside_the_pairs_stops_is_no_step_but_the_failure
     assert (of_parent(plan), items(plan), plan.local_parents) == ([], [("failure", B, H, "parent")], ())
     assert (one.merged, one.blocked, one.local, one.github, one.above) == (None, OUTSIDE, A, None, OUTSIDE)
     assert plan.answers == {(B, "parent"): words}
-    assert (plan.parents, document["open_items"]) == ({B: {"local": A, "github": G}}, [{"kind": "failure", "local": B, "github": H, "attribute": "parent", "since": None, "parent": {"local": A, "github": G}, "answer": words}])
+    assert (plan.parents, document["open_items"]) == ({B: {"local": A, "github": G}}, [{"kind": "failure", "local": B, "github": H, "attribute": "parent", "since": None, "other": {"local": A, "github": G}, "answer": words}])
     assert syncplan.plan_lines(document, {})[1:] == ["A sync run would write nothing to either side.", "A sync run would leave 1 open item:", f"  F {B} {H} parent {A} {G}: {words}"]
 
 

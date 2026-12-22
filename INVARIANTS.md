@@ -922,15 +922,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `{"and": [...]}`, `{"or": [...]}`, `{"not": {...}}` and `{"attribute", "op", "values"}`, without `values` where
   the operator is `has`: `as_json` writes it and `tree_of` reads it and refuses anything else, a key too many among
   it. The limits of a filter hold for a tree as for a text: `tree_of` refuses a tree whose text would be longer
-  than `LENGTH` or hold parentheses deeper than `DEPTH`, as no tree, with the place 0, and so does the check of a
-  tree that code built (rule 953), so that a tree that was read or checked has a text that the parse reads back.
-  `tree_of` reads no JSON nested deeper than `filters.NESTED`, 29, the deepest that the nodes of a filter stand: an
-  `Or`, an `And` and a `Not` stand inside each other with no parenthesis, each parenthesis lets three more, and a
-  range or a `no:` under the last `Not` is two; so no JSON value makes it fail in another way than with a
-  `filters.Invalid`. The nodes themselves do not look at the limits as code makes them. A condition read from a
-  text knows where the text names its attribute and where each of its values starts (`at`, `places`), for the words
-  of the check; the places are no part of the tree, so two trees are equal whatever their places, and the JSON form
-  holds none.
+  than `LENGTH` or hold parentheses deeper than `DEPTH`, as no tree, with the place 0, and so does the check of
+  every tree (rule 953), one that code joined of the trees of two texts among them, so that a tree that was read or
+  checked has a text that the parse reads back. `tree_of` reads no JSON nested deeper than `filters.NESTED`, 29,
+  the deepest that the nodes of a filter stand: an `Or`, an `And` and a `Not` stand inside each other with no
+  parenthesis, each parenthesis lets three more, and a range or a `no:` under the last `Not` is two; so no JSON
+  value makes it fail in another way than with a `filters.Invalid`. The nodes themselves do not look at the limits
+  as code makes them. A condition read from a text knows where the text names its attribute and where each of its
+  values starts (`at`, `places`), for the words of the check; the places are no part of the tree, so two trees are
+  equal whatever their places, and the JSON form holds none.
 - `filters.written` writes a tree back as text in one form (rule 952): one blank between the terms of an `And`,
   ` OR ` between those of an `Or`, a minus for `Not` and `no:` for `Not` of `has`, `a..b` for the `And` of `>=` and
   `<=` on one attribute, in that order, parentheses only where the tree has an `And` in an `And`, an `Or` in an
@@ -958,23 +958,28 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   comparison or a range of an attribute that is no `DAY`; a value that a fixed list lacks, compared folded, with
   the list, each of its values as a filter writes it, so that one with a blank stands in quotes and can be typed
   as it is read; and a value of a `DAY` that is no day, `2026-12-01` being the one form. Of several things wrong
-  it refuses the first in the order of the text. A tree that no text was read to has no places, so it is checked
-  as its text written back and the refusal names the places of that text; where that text would break a limit of
-  a filter the tree is refused as no tree, with the place 0, and no place of a text that nobody typed.
+  it refuses the first in the order of the text. Before it looks at a condition, the check refuses every tree
+  whose text written back would break a limit of a filter, as no tree, with the place 0, and no place of a text
+  that nobody typed: the tree of a text keeps the limits, and one that code built, or joined of the trees of two
+  texts that each keep them, may not. A tree of which a condition has no place is checked as its text written back,
+  and the refusal names the places of that text. A tree that code joined of the trees of two texts keeps the places
+  of each, so its refusal names the place in the text that was typed, and the tree does not say which text that
+  is: code that shows the place checks each text before it joins them.
 - Every refusal of a filter is a `filters.Invalid` (rule 954), which is a `common.Malformed`, so that the server
   answers it with 400 and its words, and a command can refuse it as a usage error before it reads anything. It
   holds the `place` of what is wrong, counted from 1 in the characters of the text, and the `words`, which name
   that place and read as the refusal itself; the place is 0 where a tree is refused that is no text. Of several
   things wrong in a text the parse refuses the one that a read from the left meets first, since it reads a token
   only as it asks for it and refuses a token before it reads the one after it, so `OR "x` is refused for its `OR`
-  and not for its quote; that a parenthesis is never closed shows only at the end of the text. Before that read,
-  a line break or a control character is refused wherever it stands, and then a text that is too long. The words
-  of a refusal name what stands at its place: the second of two negations is named as the minus or the `NOT` it
-  is. A name that nothing holds, as a label no thing carries, is no error. The words of each refusal of the parse
-  are pinned twice, by the cases of the file and by the list `PARSE_REFUSALS` of the test; those of the check by
-  the list `CHECK_REFUSALS` and the table of the test, until a table of an issue is there and the cases hold them
-  under `refused` (rule 956). The page must show both lists: change the words in the module, the cases and the page
-  together.
+  and not for its quote, and inside a term it refuses what stands first, so `has:Twin"x"` is refused for `Twin`,
+  which is no name, and not for the quote after it; that a parenthesis is never closed shows only at the end of
+  the text. Before that read, a line break or a control character is refused wherever it stands, and then a text
+  that is too long. The words of a refusal name what stands at its place: the second of two negations is named as
+  the minus or the `NOT` it is. A name that nothing holds, as a label no thing carries, is no error. The words of
+  each refusal of the parse are pinned twice, by the cases of the file and by the list `PARSE_REFUSALS` of the
+  test; those of the check by the list `CHECK_REFUSALS` and the table of the test, until a table of an issue is
+  there and the cases hold them under `refused` (rule 956). The page must show both lists: change the words in the
+  module, the cases and the page together.
 - `filters.matches` answers a checked tree for one thing (rule 955), given a function that reads one attribute of
   that thing: one text, several, a time in seconds since the epoch, or None where the thing has none, and for
   `text` the texts that a word is searched in, as a name and a title. It reads an attribute only as it reaches a
@@ -999,12 +1004,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   page under their numbers and at least one case of every refusal of the parse, and they name the attributes of an
   issue alone. Three parts have their names and their places and are not in the file yet, since they need the table
   of an issue; they come with the first list that takes a filter and change no case that is there: `world`, beside
-  `cases`, the things that the filters are answered for; in a case after its `canonical`, `issues`, the names of
-  the things of the world that the filter keeps, in the order of their names; and in the place of `issues`,
-  `refused`, the `place` and the `words` with which the check refuses a text that parses, so that such a case keeps
-  its `tree` and its `canonical`. The test holds every case to that shape (`shaped`) and reads every case with a
-  `tree` through the parse and the writer, whatever stands after its `canonical`. No case holds two hyphens in a
-  row; the test makes that one filter itself.
+  `cases`, the things that the filters are answered for, in a form, a list or an object, that comes with it and
+  that no rule and no test fixes yet; in a case after its `canonical`, `issues`, the names of the things of the
+  world that the filter keeps, in the order of their names; and in the place of `issues`, `refused`, the `place`
+  and the `words` with which the check refuses a text that parses, so that such a case keeps its `tree` and its
+  `canonical`. The test holds every case to that shape (`shaped`) and reads every case with a `tree` through the
+  parse and the writer, whatever stands after its `canonical`. No case holds two hyphens in a row; the test makes
+  that one filter itself.
 - `docs/filters.md` is the specification of the language (rule 957), which `coduck docs filters` prints: what a
   filter means in words, the grammar, the twenty examples, what is taken from GitHub and where it differs, the
   words of every refusal, the limits, the tree with its JSON form, and the file of cases. The index of the pages,

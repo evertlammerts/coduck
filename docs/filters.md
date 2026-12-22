@@ -187,8 +187,9 @@ the quote at N stands after "X", which takes one name, without quotes
 after it`, and `()` with `the parentheses at 1 hold nothing`. A line break or a control character is refused
 first, wherever it stands, and then a text that is too long. After those the parse reads a text from the left and
 refuses the first thing it cannot read past, so a later mistake shows once the earlier one is mended: `OR "fold` is
-refused for its `OR`, which has no term before it, and not for the quote that is never closed. That a parenthesis
-is never closed shows only at the end of the text.
+refused for its `OR`, which has no term before it, and not for the quote that is never closed, and `has:Twin"x"`
+for `Twin`, which is no name, and not for the quote after it. That a parenthesis is never closed shows only at the
+end of the text.
 
 A text that parses is then held to the table of attributes of its kind, and refused with one of these:
 
@@ -214,7 +215,8 @@ A name that nothing holds, as a label that no thing carries, is no error: such a
 - Parentheses stand at most 8 deep inside each other.
 - An empty filter, and one of blanks alone, keeps all.
 - The limits hold for a tree as they hold for a text: a tree whose text would be longer or deeper is no tree of a
-  filter, and is refused where it is read from its JSON form and where it is held to a table.
+  filter, and is refused where it is read from its JSON form and where it is held to a table. That holds for a
+  tree that code joined of two filters too, each of which keeps the limits: the two together may not.
 
 ## The tree
 
@@ -273,7 +275,8 @@ The twenty examples of this page are cases, each under its number.
 Three parts have their names and their places now and are not in the file yet. They come with the first list that
 takes a filter, and no case that is there changes for them:
 
-- `world`, beside `cases`: the things of a kind that the filters are answered for.
+- `world`, beside `cases`: the things of a kind that the filters are answered for. Its form, a list or an object,
+  comes with it; nothing fixes it yet.
 - `issues`, in a case after its `canonical`: the names of the things of the world that the filter keeps, in the
   order of their names.
 - `refused`, in a case after its `canonical` and in the place of `issues`: the `place` and the `words` with which

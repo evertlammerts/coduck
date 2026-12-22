@@ -308,14 +308,15 @@ def _condition(text: str, start: int, name: str, at: int) -> tuple[Node, int]:
     """The node of the term that names an attribute at `start` and goes on after its colon at `at`, and where the
     term ends."""
     if name in PRESENCE:
-        end = _upto(text, at)
+        end = _upto(text, at, '"')
         named = text[at:end]
-        if not named:
+        quoted = text.startswith('"', end)
+        if not named and not quoted:
             raise Invalid(at + 1, f'the name of an attribute is missing at {at + 1}, after "{name}:"')
-        if (quote := named.find('"')) != -1:
-            raise Invalid(at + quote + 1, f'the quote at {at + quote + 1} stands after "{name}:", which takes one name, without quotes')
-        if not NAME.fullmatch(named) or named in PRESENCE:
+        if named and (not NAME.fullmatch(named) or named in PRESENCE):
             raise Invalid(at + 1, f'"{named}" at {at + 1} is no name of an attribute, and "{name}:" takes one name')
+        if quoted:
+            raise Invalid(end + 1, f'the quote at {end + 1} stands after "{name}:", which takes one name, without quotes')
         there = Condition(named, HAS, (), at + 1)
         return (there if name == HAS else Not(there)), end
     op = _comparison(text, at)
@@ -625,9 +626,12 @@ def checked(tree: Node, table: Table) -> Node:
     """Rule 953: the tree, where the table takes every condition of it. Refused, with the place of what is wrong
     and the first such in the order of the text, are an attribute that the table lacks, has: and no: of one that
     is never empty, a comparison or a range of one that is no day, a value that a fixed list lacks, and a value of
-    a day that is no day. A tree that no text was read to is checked by the places of its text written back, and
-    is refused as no tree, with the place 0, where that text breaks the limits of a filter."""
-    placed = tree if all(one.at for one in conditions(tree)) else parsed(_within(tree))
+    a day that is no day. Every tree whose text written back breaks the limits of a filter is refused first, as no
+    tree and with the place 0: the tree of a text keeps them, and one that code built, or joined of the trees of
+    two texts, may not. A tree of which a condition has no place is checked by the places of its text written
+    back."""
+    text = _within(tree)
+    placed = tree if all(one.at for one in conditions(tree)) else parsed(text)
     for one in conditions(placed):
         _check(one, table)
     return tree

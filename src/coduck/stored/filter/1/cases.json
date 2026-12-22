@@ -137,6 +137,8 @@
     {"name": "has: of has", "text": "has:has", "error": {"place": 5, "words": "\"has\" at 5 is no name of an attribute, and \"has:\" takes one name"}},
     {"name": "has: with a name in quotes", "text": "has:\"twin\"", "error": {"place": 5, "words": "the quote at 5 stands after \"has:\", which takes one name, without quotes"}},
     {"name": "no: with a quote in its name", "text": "no:tw\"in\"", "error": {"place": 6, "words": "the quote at 6 stands after \"no:\", which takes one name, without quotes"}},
+    {"name": "has: with a name in capitals and then a quote is refused for the name, which stands first", "text": "has:Twin\"x\"", "error": {"place": 5, "words": "\"Twin\" at 5 is no name of an attribute, and \"has:\" takes one name"}},
+    {"name": "no: with a digit and then a quote is refused for the digit", "text": "no:1\"x\"", "error": {"place": 4, "words": "\"1\" at 4 is no name of an attribute, and \"no:\" takes one name"}},
     {"name": "OR with nothing after it", "text": "label:core OR", "error": {"place": 12, "words": "OR at 12 has no term after it"}},
     {"name": "OR with nothing before it", "text": "OR label:core", "error": {"place": 1, "words": "OR at 1 has no term before it"}},
     {"name": "OR with nothing before it, and then a quote that is not closed", "text": "OR \"x", "error": {"place": 1, "words": "OR at 1 has no term before it"}},

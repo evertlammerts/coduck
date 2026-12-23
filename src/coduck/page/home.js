@@ -7,11 +7,10 @@
 // Home asks which issues it keeps, once for each view with its other reads, and a view whose text the server refuses
 // says so in the place of its rows. An ask that fails is no answer: the view keeps what Home read for it before,
 // or says that it was not read, and every other list is drawn.
-// Takes esc, plural, I, reviewUrl and fmtDate from state.js, the requests from things.js, the
-// pieces from ui.js, step, the controls of a view, the copy of a refused text and what a view keeps of an ask that
-// failed from listbar.js, the views' rows from
-// issues.js and list.js, the board's numbers from projects.js and the origin of the way back from way.js. Offers
-// mount, refresh, keys and key.
+// Takes esc, plural, I, reviewUrl and fmtDate from state.js, the requests from things.js, the pieces from ui.js,
+// step, the controls of a view, the copy of a refused text and what a view keeps of an ask that failed from
+// listbar.js, the views' rows from issues.js and list.js, the board's numbers from projects.js and the origin of
+// the way back from way.js. Offers mount, refresh, keys and key.
 import { esc, plural, I, reviewUrl, fmtDate } from "./state.js";
 import { rows, pins, stars, summary, viewHref, href, newest } from "./things.js";
 import { IC, pill, chip, num, help, keepPlace, issueLine, lineMain, star, starClicked, time, failedRead, readWorked, on } from "./ui.js";

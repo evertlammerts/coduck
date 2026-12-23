@@ -7,7 +7,7 @@
 // them in the place of its filters, each pick one commit with its Undo. The control at the end of a bar pins the view
 // of its page, rules 143 to 151d and 184; a pinned view is unpinned with its Undo and renamed in its dialog here, on
 // Home and at its list alike, rules 7.1 to 7.6. The search field of a list whose view says so takes a filter, rule
-// 971: the server alone reads the text, and the field shows the rows of the text it took last and, under it, the
+// 973: the server alone reads the text, and the field shows the rows of the text it took last and, under it, the
 // server's words for a text it refuses.
 // Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from ui.js,
 // and change, below, the pinned views, the names that a filter keeps and newest from things.js. Offers listSearch,
@@ -123,7 +123,7 @@ function selectAll(barId, sel) {
 
 // The field above a list: what is typed goes to the onSearch of the bar of that id, or to o.onSearch for a list
 // with no bar; o.cls replaces the class of the field's label, o.label its words for a reader. With o.filter the field
-// takes a filter, rule 971, and what is typed goes to the server: the question mark at its right end, the note under
+// takes a filter, rule 973, and what is typed goes to the server: the question mark at its right end, the note under
 // it and the line of the count are drawn with it, the note at once where the text of the list is refused.
 const searches = new Map();
 const listSearch = (id, value, placeholder, o) => {
@@ -149,7 +149,7 @@ const listSearch = (id, value, placeholder, o) => {
   );
 };
 
-// ==== the search field as a filter field, rule 971
+// ==== the search field as a filter field, rule 973
 //
 // The page holds no rule of the language: the server reads the text, and all that the page knows of a mistake is the
 // words and the place that the server gave. At every change of the text the field asks the route for the names that
@@ -898,7 +898,7 @@ function pinnedOf(page, held, f, read) {
 // The end of the bar of Issues and of the Reviews list. While the filters are those of a view of its own page the
 // control reads Pinned, and a click unpins it; with a pins file CoDuck cannot read, and while a read of the views
 // fails, rule 7.7, it is disabled, its title why, and so it is while the text of the search field is refused, rule
-// 971, since the rows are then not those of the text. hit is that view, as pinnedOf gives it.
+// 973, since the rows are then not those of the text. hit is that view, as pinnedOf gives it.
 function viewPin(held, hit, refused) {
   const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.viewPin}${words}</button>`;
   const off = held.off ? " disabled" : "";

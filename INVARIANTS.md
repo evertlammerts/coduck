@@ -887,8 +887,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   server, or a backend that answers a filter with a query, starts from its tree, and the module holds nothing that
   only one of them could use. The one table of attributes in the package is that of an issue, in `issues.py` (rule
   966), and a filter is read in two places, both through `issues.issue_filter`: by `coduck issue list -q` (rule
-  968) and by the route `GET /api/matching/issues` (rule 970), through which the search field of Issues asks (rule
-  971). The page holds no parser and no rule of the language.
+  968) and by the route `GET /api/matching/issues` (rule 972), through which the search field of Issues asks (rule
+  973). The page holds no parser and no rule of the language.
   `filters.parsed` makes a tree of a text by the grammar that `docs/filters.md` gives line for line, and knows no
   attribute. Terms side by side are "and", `OR` joins what "and" made, and a minus directly before a term,
   or `NOT` before it, negates that one term: the negation binds first, then "and", then `OR`. `AND`, `OR` and `NOT`
@@ -1171,7 +1171,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that disregards case or accents, that it holds a time in 64 bits, and that `instr` and the mark of a parameter are
   written as it names them; how fast one is, and which condition an index answers; and an issue that cannot be read,
   which has no row.
-- `GET /api/matching/issues?q=TEXT` is the route by which a page asks which issues a filter keeps (rule 970). It
+- `GET /api/matching/issues?q=TEXT` is the route by which a page asks which issues a filter keeps (rule 972). It
   answers `{"version", "names"}`: the names that `issues.matching` gives for the tree of `issues.issue_filter`, in
   the order of names, of every state, the inbox among them, and the commit of `main` they were read at. The text
   is parsed and held to the table of an issue before anything is read (`server.matching_issues`), so a filter that
@@ -1193,7 +1193,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   thousand issues 50 words took 60 milliseconds, 100 words 120, 250 words 300 and 500 words, the most that a
   filter holds, 600, with the parse under 3 in each, since the walk folds the name and the title of an issue anew
   for each word (`filters.matches`). The server computes every ask to its end, also one whose answer the page
-  drops, and the page asks at every change of its text with nothing that bounds the asks that are out (rule 971):
+  drops, and the page asks at every change of its text with nothing that bounds the asks that are out (rule 973):
   the asks of a long text that is typed fast are computed side by side, and the last answer comes after all of
   them. Nothing bounds that here; a walk that folds the texts of an issue once would, by a factor of the words.
   A request whose line is longer than 65536 bytes never reaches the route: the server answers it with 414 and no
@@ -1204,7 +1204,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   read is. There is one such route, of issues: another kind gets its own with its table of attributes.
   `tests/oracle/test_matching_route.py` holds the route to every case of the file.
 - The search field of Issues takes a filter, and the page knows of a text only what the route answered: the names,
-  or the words and the place (rule 971). A text is taken when the server answers names and refused when it answers
+  or the words and the place (rule 973). A text is taken when the server answers names and refused when it answers
   words; the text of the list is the text taken last, `f.q` of the view, which the address holds without the
   blanks around it. `listSearch` of `listbar.js` builds the field as a filter field for a view that gives it
   `filter`, which Issues does, and its look is in `lists.css`; the Reviews list, Projects and the inbox give none
@@ -1212,7 +1212,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   - The field asks at every change of its text, with no pause, the text as the field holds it (`typed`), and
     nothing for a text of blanks alone, which is taken at once and keeps every row. A later text is asked while
     an earlier ask is still out, so that a server that is slow to answer one text holds no later one back, and
-    nothing bounds the asks that are out (what an ask costs is in rule 970). Only the answer of the text that the
+    nothing bounds the asks that are out (what an ask costs is in rule 972). Only the answer of the text that the
     field holds is drawn: the asker is a `newest` of `things.js`, and an answer that a later text overtook is
     dropped unseen, as is one that comes after the field was emptied or the text of the list was put back.
   - Words alone are compared as the server compares every value, by `filters.folded` (rule 963), where the page
@@ -1243,10 +1243,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     and its border, and Pin this view stays on, the rows and the address being those of the text of the list. The
     view asks the text again at its next read (`filterAgain`) only where a later ask can pass: a failure without
     a status, as a server that is away or the limit of a request, a status of 500 or more, and the 409 with which
-    the server refuses every read while the state repository cannot be read (rule 970). No text causes that 409,
+    the server refuses every read while the state repository cannot be read (rule 972). No text causes that 409,
     and the read of the rows fails with it, so the view asks again only once the state can be read. Every other
     failure the request itself causes, and it is asked once. Of those, the 414 of a request line too long for the
-    server (rule 970) is kept as an answer of the route (`matching` of `things.js`), so that it is no read that
+    server (rule 972) is kept as an answer of the route (`matching` of `things.js`), so that it is no read that
     the page missed, and the note says of it `it is too long for a request`. Asked again, such a text would fail
     at every read and each failure would make the page read everything again, twice a second for as long as the
     text stood.

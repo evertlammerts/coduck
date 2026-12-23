@@ -413,7 +413,7 @@ page file or fixtures file an entry of its own.
   (`carried_out`) with a `watch.Quiet` in the place of its standard output and of its standard error, so that a
   reader that closed either ends nothing, is told of by no word and changes no exit status (rule 910).
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`), the answer of a
-  write (`written`), and the route that answers a filter with the names of the issues that it keeps, rule 970
+  write (`written`), and the route that answers a filter with the names of the issues that it keeps, rule 972
   (`filter_query`, `matching_issues`), whose refusal holds the place of the mistake (`told`).
 - `src/coduck/upgrade.py`: `coduck upgrade` (rules 560 to 574 and 920): the two roles (`upgrade`, `handed_over`),
   where a distribution came from (`source_of`), the service found by its file (`service_of`, `servers_agents`) and
@@ -541,7 +541,7 @@ How the page is put together, its views, its controls, its keys and the order it
     (the finder of issues that `#` opens at the caret of every box of a text of the state repository, which every page
     loads through one import of `app.js`: `BOXES`, the boxes it works in, `queryAt`, where typing opens it, `ranked`,
     its rows, `caretRect`, where it stands, and its listeners on the document), `listbar.js` (the list pattern: the
-    search field, which for a view that says so takes a filter, rule 971: `filtered`, what the server answers for a
+    search field, which for a view that says so takes a filter, rule 973: `filtered`, what the server answers for a
     text, the names it keeps or its refusal, the field's ask at every change of its text (`typed`), the note of a
     refusal under the field with the place marked in a copy of the text (`note`, `noteHtml`, `echoHtml`), the mark
     of an ask that waits, the line of the count, Enter and Escape in the field (`back`), the panel behind the
@@ -568,7 +568,7 @@ How the page is put together, its views, its controls, its keys and the order it
     `home.css`: the pinned projects as cards, a list for each pinned view, whose head unpins and renames it, and the
     other open items, each starred first and five at a time; a view's list is what `keptBy` of `issues.js` or of
     `list.js` keeps, the code by which each list keeps its own rows, so that the two cannot differ), `issues.js` (every
-    issue outside the inbox, on the list pattern as the Reviews list is, its search field a filter field, rule 971:
+    issue outside the inbox, on the list pattern as the Reviews list is, its search field a filter field, rule 973:
     the names that the text of the list keeps, read with the rows (`held`), what the field needs of the list
     (`FIELD`) and the words of a section that a text leaves empty (`noneOf`); each issue in a row of one line, which
     takes a second line when its parts do not fit beside its title, by `issueLine` of `ui.js` with
@@ -689,13 +689,13 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   of the world (`conditions_on`, `words_of`), each attribute of a type that the test knows (`TRIED`); a value that
   is not there; a filter at the limits (`AT_THE_LIMITS`); what the cases lack, over a world of the test's own with
   its state repository (`OTHER_WORLD`, `BEYOND`, `seed_other`); and the part of the page on a filter as a query.
-- `tests/oracle/test_matching_route.py` holds the route `GET /api/matching/issues` to rule 970, on the state
+- `tests/oracle/test_matching_route.py` holds the route `GET /api/matching/issues` to rule 972, on the state
   repository of the world: the names of every case of the file that keeps issues, the words and the place of every
   refusal of the parse and of the check, the place counted in the text as it was sent, an empty filter, the one
   `q` the route takes, a request line too long for the server, a state repository that cannot be read, that an
   answer follows `main` and the comments, and what an answer starts of git, counted by the stand-in of
   `tests/gitstarts.py`.
-- `tests/oracle/test_page_filter_field.py` holds the search field of Issues to rule 971, on the world of the
+- `tests/oracle/test_page_filter_field.py` holds the search field of Issues to rule 973, on the world of the
   cases, with the page's clock held (`tests/latencypage.py`) where a test counts the times of the field and asks
   held or failed by the fixtures of the page (`is_ask`): what tells that the field takes a filter, the lists that
   take none, each change of the text asked once, the rows of a handful of the cases (`HANDFUL`) beside the state

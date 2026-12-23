@@ -1,4 +1,4 @@
-"""Rule 971: the search field of Issues as a filter field, over the world of the cases of the filter language. The
+"""Rule 973: the search field of Issues as a filter field, over the world of the cases of the filter language. The
 field says by its placeholder and by the question mark at its right end that it takes a filter; the page asks the
 route at every change of the text and for an empty text not at all, and draws only the newest answer; a text that
 the server takes gives the list its rows, beside the state and the facets, and the address its `q`; one that the
@@ -300,7 +300,7 @@ def ratio(page, one: str, other: str) -> float:
 
 
 def test_the_field_says_that_it_takes_a_filter(server, isolated, tab):
-    """Rule 971: the placeholder keeps the words of the search and adds an example, a screen reader hears that the
+    """Rule 973: the placeholder keeps the words of the search and adds an example, a screen reader hears that the
     field takes words or a filter, a question mark stands at the right end of the field at all times, the field
     leaves room for it, and nothing else is drawn until a text is refused: no note and no mark on the field."""
     opened(tab, server, isolated)
@@ -330,7 +330,7 @@ def test_the_field_says_that_it_takes_a_filter(server, isolated, tab):
 
 
 def test_the_lists_that_take_no_filter_ask_the_route_nothing(server, isolated, tab):
-    """Rule 971: the Reviews list and Projects keep their search of words: they draw no question mark and no note,
+    """Rule 973: the Reviews list and Projects keep their search of words: they draw no question mark and no note,
     and what is typed there asks the route nothing."""
     fc.seed(isolated)
     sent = asked_texts(tab)
@@ -353,7 +353,7 @@ def test_the_lists_that_take_no_filter_ask_the_route_nothing(server, isolated, t
 
 
 def test_each_change_of_the_text_asks_once_as_it_stands_and_an_empty_text_asks_nothing(server, isolated, tab):
-    """Rule 971: the page asks the route at every change of the text, with the text as the field holds it, and
+    """Rule 973: the page asks the route at every change of the text, with the text as the field holds it, and
     asks nothing for a text that is empty or of blanks alone, which keeps every row; the address holds the text
     without the blanks around it."""
     found = opened(tab, server, isolated)
@@ -376,7 +376,7 @@ def test_each_change_of_the_text_asks_once_as_it_stands_and_an_empty_text_asks_n
 
 
 def test_the_list_shows_the_rows_that_the_route_names_for_a_filter(server, isolated, tab):
-    """Rules 969 and 971: for a handful of the cases of the file, the list shows the issues of the case that the
+    """Rules 969 and 973: for a handful of the cases of the file, the list shows the issues of the case that the
     state keeps, the address holds the text, the counts of the states are taken through the text, and nothing
     marks the field; under All the list shows every issue of the case outside the inbox."""
     opened(tab, server, isolated)
@@ -401,7 +401,7 @@ def test_the_list_shows_the_rows_that_the_route_names_for_a_filter(server, isola
 
 
 def test_the_text_joins_the_state_and_the_facets_by_and(server, isolated, tab):
-    """Rule 971: the list keeps what the text and every click keep: a facet narrows the rows of the text and its
+    """Rule 973: the list keeps what the text and every click keep: a facet narrows the rows of the text and its
     counts are taken through the text, and each control clears its own: the clear of a facet leaves the text, and
     an emptied field leaves the facet."""
     opened(tab, server, isolated)
@@ -431,7 +431,7 @@ def test_the_text_joins_the_state_and_the_facets_by_and(server, isolated, tab):
 
 
 def test_an_address_of_words_alone_keeps_its_rows(server, isolated, tab):
-    """Rule 971: a `q` of words alone keeps the rows whose name or title holds each word, in any case, as before
+    """Rule 973: a `q` of words alone keeps the rows whose name or title holds each word, in any case, as before
     the field took a filter, and the field shows the words."""
     opened(tab, server, isolated, "/issues?q=FOLD+list", [FOLD])
 
@@ -446,7 +446,7 @@ def test_an_address_of_words_alone_keeps_its_rows(server, isolated, tab):
 
 
 def test_the_rows_of_a_filter_follow_a_change_by_anyone(server, isolated, tab):
-    """Rule 971: the names that the text keeps are read again with the rows at every change of the state
+    """Rule 973: the names that the text keeps are read again with the rows at every change of the state
     repository, so a label that another writer gives an issue brings its row into the list of the text."""
     opened(tab, server, isolated)
     field(tab).fill("label:fresh")
@@ -459,7 +459,7 @@ def test_the_rows_of_a_filter_follow_a_change_by_anyone(server, isolated, tab):
 
 
 def test_the_names_read_with_the_rows_are_taken_only_for_the_text_of_the_list(server, isolated, tab):
-    """Rule 971: the rows and the names drawn are of one text. A read of the rows that began before the field
+    """Rule 973: the rows and the names drawn are of one text. A read of the rows that began before the field
     made another text the list's brings the names of the text that the list had then, and the view does not take
     them: the rows and the address stay those of the text of the field, from no text to a text and from one text
     to another."""
@@ -490,7 +490,7 @@ def test_the_names_read_with_the_rows_are_taken_only_for_the_text_of_the_list(se
 
 
 def test_words_alone_are_compared_as_the_server_folds_them(server, isolated, tab):
-    """Rules 963 and 971: words alone keep the rows whose name or title holds each of them, compared as the
+    """Rules 963 and 973: words alone keep the rows whose name or title holds each of them, compared as the
     server compares every value, by case folding, where the page once lowered both sides. The two differ for a
     few letters, of which the sharp s is the one of the titles here: it and `ss` find each other, in either
     case, so that such a text keeps more rows than it kept and never fewer."""
@@ -514,7 +514,7 @@ def test_words_alone_are_compared_as_the_server_folds_them(server, isolated, tab
 
 
 def test_the_panel_stands_inside_a_narrow_window(server, isolated, tab):
-    """Rule 971: in a window too narrow for what to type and what it keeps side by side, the panel of the
+    """Rule 973: in a window too narrow for what to type and what it keeps side by side, the panel of the
     question mark stands inside the window and nothing of it stands out of it or is cut."""
     opened(tab, server, isolated)
     out = {}
@@ -531,7 +531,7 @@ def test_the_panel_stands_inside_a_narrow_window(server, isolated, tab):
 
 
 def test_a_status_line_says_the_count_a_second_after_the_last_key(server, isolated, tab):
-    """Rule 971: a line that no eye sees says how many issues the list shows, one second after the last change of
+    """Rule 973: a line that no eye sees says how many issues the list shows, one second after the last change of
     the text and not before, for a text that is taken and for a field that was emptied."""
     found = opened(tab, server, isolated, held=True)
     line = count_line(tab)
@@ -552,7 +552,7 @@ def test_a_status_line_says_the_count_a_second_after_the_last_key(server, isolat
 
 
 def test_a_text_on_its_way_to_a_filter_shows_no_note(server, isolated, tab):
-    """Rule 971: a refusal is not shown while the text is typed: `label:` stands for 999 milliseconds and then
+    """Rule 973: a refusal is not shown while the text is typed: `label:` stands for 999 milliseconds and then
     becomes `label:core`, and no note stood in the page at any time; until the new text is taken, the rows and
     the address are those before, the field is not marked and Pin this view is on."""
     found = opened(tab, server, isolated, held=True)
@@ -572,7 +572,7 @@ def test_a_text_on_its_way_to_a_filter_shows_no_note(server, isolated, tab):
 
 
 def test_a_refusal_shows_once_the_text_stood_still_for_a_second(server, isolated, tab):
-    """Rule 971: a text that the server refuses shows its note one second after the last change of the text and
+    """Rule 973: a text that the server refuses shows its note one second after the last change of the text and
     not before: the server's words as they came, the copy of the text with the place of the mistake marked, here
     an empty cell past its end, whose rows the list still shows, and how to put that text back; the field is
     marked invalid and described by the note, which is a status; the rows and the address stay those of the text
@@ -610,7 +610,7 @@ def test_a_refusal_shows_once_the_text_stood_still_for_a_second(server, isolated
 
 
 def test_enter_shows_a_refusal_at_once(server, isolated, tab):
-    """Rule 971: Enter in the field shows the refusal of its text with no wait, the marked character in the copy,
+    """Rule 973: Enter in the field shows the refusal of its text with no wait, the marked character in the copy,
     also where the answer comes after the key; with no text taken before, the note says that the rows are those
     without a text and offers to empty the field."""
     found = opened(tab, server, isolated, held=True)
@@ -643,7 +643,7 @@ def test_enter_shows_a_refusal_at_once(server, isolated, tab):
 
 
 def test_a_note_that_shows_follows_the_text_and_goes_when_a_text_is_taken(server, isolated, tab):
-    """Rule 971: while the note shows, the refusal of each further text takes the place of the one before as it
+    """Rule 973: while the note shows, the refusal of each further text takes the place of the one before as it
     comes, with no wait, the text shown as it was typed and never read as markup, and a text that the server takes
     takes the note away with its answer: the rows, the address and Pin this view are then the new text's, and
     nothing marks the field."""
@@ -676,7 +676,7 @@ def test_a_note_that_shows_follows_the_text_and_goes_when_a_text_is_taken(server
 
 
 def test_the_copy_marks_the_place_and_a_click_on_it_selects_it_in_the_field(server, isolated, tab):
-    """Rule 971: a click on the copy of the text selects the marked character in the field, from the place less
+    """Rule 973: a click on the copy of the text selects the marked character in the field, from the place less
     one to the place, and the end of the text where the place is past it; a long text is cut to thirty characters
     before the place and twenty after it, with an ellipsis at each end that is cut; and the place counts a
     character outside the basic plane once, as the server counts it."""
@@ -713,7 +713,7 @@ def test_the_copy_marks_the_place_and_a_click_on_it_selects_it_in_the_field(serv
 
 
 def test_escape_puts_the_text_of_the_list_back_and_then_empties_the_field(server, isolated, tab):
-    """Rule 971: Escape in the field, while the note shows, puts the text of the list back and takes the note
+    """Rule 973: Escape in the field, while the note shows, puts the text of the list back and takes the note
     away, with the rows, their page and the address as they were; Escape again empties the field and the `q` of
     the address; and the action of the note does what Escape does and leaves the focus in the field."""
     found = opened(tab, server, isolated, held=True)
@@ -761,7 +761,7 @@ def test_escape_puts_the_text_of_the_list_back_and_then_empties_the_field(server
 
 
 def test_escape_puts_the_text_of_the_list_back_before_the_note_of_a_refusal_shows(server, isolated, tab):
-    """Rule 971: what Escape does hangs on no clock: on a text that the server refused, or could not be asked
+    """Rule 973: what Escape does hangs on no clock: on a text that the server refused, or could not be asked
     about, it puts the text of the list back also in the second before the note shows, with the rows and the
     address as they are, and no note comes after it; on a text whose answer has not come it empties the field."""
     found = opened(tab, server, isolated, held=True)
@@ -795,7 +795,7 @@ def test_escape_puts_the_text_of_the_list_back_before_the_note_of_a_refusal_show
 
 
 def test_an_ask_that_waits_is_marked_after_300_ms_and_the_rows_stay_usable(server, isolated, tab):
-    """Rule 971: until the answer nothing changes; from 300 milliseconds without one the box of the field says
+    """Rule 973: until the answer nothing changes; from 300 milliseconds without one the box of the field says
     that it asks and the region of the rows is busy, both until the answer, and the magnifier pulses, or stands
     at half strength for a reader who asked for less motion; the rows of the text taken last stay and a click on
     one opens its issue."""
@@ -836,7 +836,7 @@ def test_an_ask_that_waits_is_marked_after_300_ms_and_the_rows_stay_usable(serve
 
 
 def test_an_answer_that_a_later_text_overtook_is_dropped_unseen(server, isolated, tab):
-    """Rule 971: only the answer of the text that the field holds is drawn. The refusal of `label:`, answered
+    """Rule 973: only the answer of the text that the field holds is drawn. The refusal of `label:`, answered
     after the field went on to `label:core`, shows no note at any time; the names of `fold`, answered after the
     field went on to a text that is refused, never become the rows or the address; and a refusal that is
     answered later than the second after the last key shows as it comes."""
@@ -881,7 +881,7 @@ def test_an_answer_that_a_later_text_overtook_is_dropped_unseen(server, isolated
 
 
 def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolated, tab):
-    """Rule 971: an ask that fails shows in the note by the rule of a refusal, with the words of the failure and
+    """Rule 973: an ask that fails shows in the note by the rule of a refusal, with the words of the failure and
     no copy of the text, and the rows stay: here the failure of a state repository that cannot be read, which the
     server answers to every read with 409, the route's among them. Such a note says nothing of the text, so it
     marks nothing: the field is described by it and is not invalid, it keeps its magnifier, and Pin this view
@@ -938,7 +938,7 @@ def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolat
 
 
 def test_an_ask_is_asked_again_after_each_failure_that_can_pass(server, isolated, tab):
-    """Rule 971: beside the failure of a state repository that cannot be read, two more can pass, and the page
+    """Rule 973: beside the failure of a state repository that cannot be read, two more can pass, and the page
     asks the text again at its next read after each: an ask that the server did not answer, as while it is away,
     and one that it answered with a failure of its own, a status of 500 or more. Each is asked again while it
     fails, and once the server answers the note goes and the rows and the address are those of the text."""
@@ -966,7 +966,7 @@ def test_an_ask_is_asked_again_after_each_failure_that_can_pass(server, isolated
 
 
 def test_a_failure_that_the_text_causes_is_said_once_and_not_asked_again(server, isolated, tab):
-    """Rules 970 and 971: a text whose request the server cannot read, since its line is longer than a server
+    """Rules 972 and 973: a text whose request the server cannot read, since its line is longer than a server
     reads, shows in the note as an ask that failed, in words of its own, and marks nothing; the text itself is
     the cause, so the page does not ask it again and reads nothing again for it: in the seconds after, it sends
     its polls alone. A text of one character more than the language takes is the server's to refuse, at the
@@ -1012,7 +1012,7 @@ def test_a_failure_that_the_text_causes_is_said_once_and_not_asked_again(server,
 
 
 def test_an_answer_is_dropped_when_the_field_was_emptied_or_its_text_put_back(server, isolated, tab):
-    """Rule 971: only the answer of the text that the field holds is drawn, also where no later ask overtook it:
+    """Rule 973: only the answer of the text that the field holds is drawn, also where no later ask overtook it:
     the names of a text that is answered after the field was emptied, by hand or by Escape, and after the text
     of the list was put back, by Escape or by the action of the note, never become the rows or the address."""
     found = opened(tab, server, isolated, held=True)
@@ -1056,7 +1056,7 @@ def test_an_answer_is_dropped_when_the_field_was_emptied_or_its_text_put_back(se
 
 
 def test_a_refusal_is_said_only_of_the_text_that_the_field_holds(server, isolated, tab):
-    """Rule 971: Enter shows the refusal of the text that the field holds then and of no later one: a text typed
+    """Rule 973: Enter shows the refusal of the text that the field holds then and of no later one: a text typed
     after Enter is refused in silence until it stood still for a second. And a refusal is said only of the text
     that the field holds: while a second refused text is still being asked, neither the second after the last
     key nor Enter shows the refusal of the first, which never showed."""
@@ -1095,7 +1095,7 @@ def test_a_refusal_is_said_only_of_the_text_that_the_field_holds(server, isolate
 
 
 def test_a_text_that_leaves_the_list_empty_says_which_of_two_things_happened(server, isolated, tab):
-    """Rule 971: where a text leaves both sections empty, Everything else says that the text keeps no issue here,
+    """Rule 973: where a text leaves both sections empty, Everything else says that the text keeps no issue here,
     which is no mistake, or how many issues it keeps that the state or the facets drop, the count of the other
     state; Starred keeps its words, no note shows, and the counts of the states are those through the text. A
     section that is empty beside one that is not, Everything else under a Starred that holds the one issue of the
@@ -1148,7 +1148,7 @@ def test_a_text_that_leaves_the_list_empty_says_which_of_two_things_happened(ser
 
 
 def test_a_page_opened_at_a_refused_address_shows_the_note_at_once_and_no_row(server, isolated, tab):
-    """Rule 971: at an address whose `q` the server refuses, the note stands with the first draw, with no wait:
+    """Rule 973: at an address whose `q` the server refuses, the note stands with the first draw, with no wait:
     the server's words, the copy with its mark, that no row shows and how to empty the field; no row is drawn,
     both sections say why, every count is 0, Pin this view is off, and the address stays as it is, also through
     a click on a state, until a text is taken, which brings its rows and its address."""
@@ -1196,7 +1196,7 @@ def test_a_page_opened_at_a_refused_address_shows_the_note_at_once_and_no_row(se
 
 
 def test_escape_at_a_refused_address_empties_the_field(server, isolated, tab):
-    """Rule 971: at a refused address the list has no text to put back, so Escape in the field empties it, as the
+    """Rule 973: at a refused address the list has no text to put back, so Escape in the field empties it, as the
     action of the note says, and the list shows its rows without a text."""
     opened(tab, server, isolated, "/issues?q=lable%3Abug", [])
     expect(words(tab)).to_have_text(refusal("lable:bug")[1])
@@ -1214,7 +1214,7 @@ def test_escape_at_a_refused_address_empties_the_field(server, isolated, tab):
 
 
 def test_the_way_back_leads_to_the_list_of_the_text_taken_last(server, isolated, tab):
-    """Rules 193, 197 and 971: a row opened while the text of the field is refused records the list of the text
+    """Rules 193, 197 and 973: a row opened while the text of the field is refused records the list of the text
     taken last, whose rows show; the way back leads to that address and lands on the row, with the text in the
     field and no note."""
     opened(tab, server, isolated)
@@ -1242,7 +1242,7 @@ def test_the_way_back_leads_to_the_list_of_the_text_taken_last(server, isolated,
 
 
 def test_the_keys_of_the_field(server, isolated, tab):
-    """Rule 971: `/` puts the cursor in the field, and inside it `/` and `?` are characters and open nothing;
+    """Rule 973: `/` puts the cursor in the field, and inside it `/` and `?` are characters and open nothing;
     Enter on a text that is taken changes nothing; Escape on a text that is not refused empties the field, by the
     page itself."""
     found = opened(tab, server, isolated)
@@ -1274,7 +1274,7 @@ def test_the_keys_of_the_field(server, isolated, tab):
 
 
 def test_the_question_mark_opens_the_panel_of_the_language(server, isolated, tab):
-    """Rule 971: the question mark opens its panel at a click or at Enter and never on hover; the panel is a
+    """Rule 973: the question mark opens its panel at a click or at Enter and never on hover; the panel is a
     dialog under the right end of the field that holds the lines of the language, the boxed examples, each a
     filter that the server takes, the names of the table of an issue and the command that prints the whole; a
     click on an example gives the field that text, the focus and the rows and closes the panel, a second example
@@ -1343,7 +1343,7 @@ def test_the_question_mark_opens_the_panel_of_the_language(server, isolated, tab
 
 
 def test_the_action_of_the_note_opens_the_panel(server, isolated, tab):
-    """Rule 971: How to filter in the note opens the panel of the question mark, under the field."""
+    """Rule 973: How to filter in the note opens the panel of the question mark, under the field."""
     opened(tab, server, isolated)
     field(tab).fill("label:")
     field(tab).press("Enter")
@@ -1357,7 +1357,7 @@ def test_the_action_of_the_note_opens_the_panel(server, isolated, tab):
 
 
 def test_the_marks_of_a_refusal_rest_on_no_colour_alone_and_keep_their_contrast(server, isolated, tab):
-    """Rule 971: a refusal is said by a sign, by words and by an underline, none by colour alone: the field has
+    """Rule 973: a refusal is said by a sign, by words and by an underline, none by colour alone: the field has
     the border of the warning tone and the warning sign in the place of the magnifier; the words of the server
     are 6.8 to 1 on the page, the sentence under them at least 4.5 to 1, the underline of the marked character
     6.0 to 1 on its tint, and no text of the note is in the faint grey of the page's hints."""
@@ -1392,7 +1392,7 @@ def test_the_marks_of_a_refusal_rest_on_no_colour_alone_and_keep_their_contrast(
 
 
 def test_the_documents_say_that_the_search_field_of_issues_takes_a_filter():
-    """Rule 971: the page of the language says in its first paragraph that the search field of the Issues list
+    """Rule 973: the page of the language says in its first paragraph that the search field of the Issues list
     takes a filter beside the command, and, under a heading of its own in the part on the errors, what the field
     shows for a mistake and for a text that could not be asked about, and which letters words now find; the
     reference gives the placeholder, the words of the note, of Pin this view and of an empty list, the keys of

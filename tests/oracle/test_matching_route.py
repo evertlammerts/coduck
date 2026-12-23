@@ -1,4 +1,4 @@
-"""Rule 970: `GET /api/matching/issues?q=TEXT`, the route by which the page asks which issues a filter keeps. It
+"""Rule 972: `GET /api/matching/issues?q=TEXT`, the route by which the page asks which issues a filter keeps. It
 answers the names of those issues, in the order of names, with the commit of main they were read at; a filter that
 the parse or the table of an issue refuses is refused with 400, the words of the refusal and the place of the
 mistake; an empty filter keeps every issue that can be read; the route takes one `q` and nothing else; while the
@@ -28,7 +28,7 @@ def asked(server, text: str):
 
 
 def test_the_route_names_the_issues_that_each_case_keeps(server, isolated):
-    """Rules 969 and 970: over the state repository of the world, the route answers the text of every case that
+    """Rules 969 and 972: over the state repository of the world, the route answers the text of every case that
     keeps issues with the names that the case holds, in the order of names, and with the commit of main."""
     main = fc.seed(isolated)
     version = sf.main(sf.state_path(isolated))
@@ -42,7 +42,7 @@ def test_the_route_names_the_issues_that_each_case_keeps(server, isolated):
 
 
 def test_the_route_refuses_a_filter_with_the_words_and_the_place_of_the_mistake(server, isolated):
-    """Rules 962 and 970: a text that the parse refuses and one that the table of an issue refuses are answered
+    """Rules 962 and 972: a text that the parse refuses and one that the table of an issue refuses are answered
     with 400, the words of the refusal as `error` and the place of the mistake as `place`, counted from 1, and
     nothing else, for every such case of the file."""
     fc.seed(isolated)
@@ -57,7 +57,7 @@ def test_the_route_refuses_a_filter_with_the_words_and_the_place_of_the_mistake(
 
 
 def test_a_refusal_counts_its_place_in_the_text_as_it_was_sent(server, isolated):
-    """Rule 970: the place of a refusal counts in the text of `q` as it stands, the blanks before the filter among
+    """Rule 972: the place of a refusal counts in the text of `q` as it stands, the blanks before the filter among
     it, so that the page can mark it in what was typed."""
     fc.seed(isolated)
 
@@ -69,7 +69,7 @@ def test_a_refusal_counts_its_place_in_the_text_as_it_was_sent(server, isolated)
 
 
 def test_an_empty_filter_keeps_every_issue_that_can_be_read(server, isolated):
-    """Rules 958, 967 and 970: an empty `q`, and one of blanks alone, is the empty filter, which keeps every issue
+    """Rules 958, 967 and 972: an empty `q`, and one of blanks alone, is the empty filter, which keeps every issue
     that CoDuck can read and none that it cannot."""
     fc.seed(isolated)
     path = sf.state_path(isolated)
@@ -81,7 +81,7 @@ def test_an_empty_filter_keeps_every_issue_that_can_be_read(server, isolated):
 
 
 def test_the_route_takes_one_q_and_nothing_else(server, isolated):
-    """Rule 970: the route is a read of issues alone that takes its filter as `q`, once, and no other parameter;
+    """Rule 972: the route is a read of issues alone that takes its filter as `q`, once, and no other parameter;
     anything else is refused with 400 and words that say so, and there is no such route of another kind and no
     write there."""
     fc.seed(isolated)
@@ -95,7 +95,7 @@ def test_the_route_takes_one_q_and_nothing_else(server, isolated):
 
 
 def test_a_request_whose_line_is_too_long_never_reaches_the_route(server, isolated):
-    """Rule 970: the server reads a request line of at most 65536 bytes. A longer one it answers with 414 and no
+    """Rule 972: the server reads a request line of at most 65536 bytes. A longer one it answers with 414 and no
     JSON before any route sees it, whatever the text; a text that it can read and that is longer than a filter
     may be is the language's to refuse, at the place of the first character too many."""
     fc.seed(isolated)
@@ -107,7 +107,7 @@ def test_a_request_whose_line_is_too_long_never_reaches_the_route(server, isolat
 
 
 def test_a_state_repository_that_cannot_be_read_refuses_a_filter_as_it_refuses_every_read(server, isolated):
-    """Rules 90 and 970: while the state repository cannot be read, as with a folder at its path that is no git
+    """Rules 90 and 972: while the state repository cannot be read, as with a folder at its path that is no git
     repository, the route answers a filter that the language takes, the empty one among them, with 409 and the
     words of that refusal, which are those of the listing of the issues and of the watch then: a failure of the
     state and of no text, which passes once the state can be read. A filter that the language refuses is refused
@@ -127,7 +127,7 @@ def test_a_state_repository_that_cannot_be_read_refuses_a_filter_as_it_refuses_e
 
 
 def test_the_answer_follows_main_and_the_comments(server, coduck, isolated, note, tmp_path):
-    """Rules 967 and 970: the names are those of the commit that main points at when the route is asked, and for
+    """Rules 967 and 972: the names are those of the commit that main points at when the route is asked, and for
     `updated:` of the comments as they stand then: a change of a file by anyone and a comment by anyone are in the
     next answer, with nothing kept from the one before."""
     fc.seed(isolated)
@@ -146,7 +146,7 @@ def test_the_answer_follows_main_and_the_comments(server, coduck, isolated, note
 
 
 def test_an_answer_reads_no_more_of_git_than_a_read_of_the_state_repository(isolated, tmp_path, start_server):
-    """Rule 970: the route answers from the catalog that the server holds for the commit of main, so a filter
+    """Rule 972: the route answers from the catalog that the server holds for the commit of main, so a filter
     starts no git that a read of the state repository as a whole does not start, whichever attribute it names, the
     boards and the parents among them; the first that names `updated:` starts two more, one that reads the newest
     commits of the comments refs that the server has not read before and one log of the attaches, which the
@@ -175,7 +175,7 @@ def test_an_answer_reads_no_more_of_git_than_a_read_of_the_state_repository(isol
 
 
 def test_the_documents_say_what_the_route_answers():
-    """Rule 970: the reference lists the route among the routes of the state repository, with what it answers,
+    """Rule 972: the reference lists the route among the routes of the state repository, with what it answers,
     what it refuses, that an empty text keeps every issue and what a state repository that cannot be read
     answers, and the page of the language says, in its part on the errors, that the server answers a refusal
     with its words and its place."""

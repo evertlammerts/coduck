@@ -663,7 +663,7 @@ def search_query(query: str) -> str:
 
 
 def filter_query(query: str) -> str:
-    """Rule 970: the filter that a read of the issues it keeps asks for, q, given once and beside nothing else, as
+    """Rule 972: the filter that a read of the issues it keeps asks for, q, given once and beside nothing else, as
     it stands: the empty text is the empty filter, and what the language refuses the parse refuses, with its place."""
     found = parse_qs(query, keep_blank_values=True)
     if set(found) != {"q"} or len(found["q"]) != 1:
@@ -672,7 +672,7 @@ def filter_query(query: str) -> str:
 
 
 def matching_issues(text: str) -> dict:
-    """Rule 970: the names of the issues that the filter of the text keeps, in the order of names, with the commit
+    """Rule 972: the names of the issues that the filter of the text keeps, in the order of names, with the commit
     of main they were read at. The text is parsed and held to the table of an issue before anything is read, so a
     filter that is refused costs no read; the names are then one walk over the issues of the catalog that the
     server holds for the commit of main."""
@@ -876,7 +876,7 @@ def told(failure: Exception) -> dict[str, object]:
     """What a refusal holds besides its words: what a Failure holds, the names a short form fits when it fits
     several, the value a thing holds when a save was made over another, with the merged text and git's markers
     where the merge of a text conflicts, rule 371, and the place of the mistake in a filter that is refused, rule
-    970."""
+    972."""
     found: dict[str, object] = {}
     if isinstance(failure, Failure):
         found |= failure.fields

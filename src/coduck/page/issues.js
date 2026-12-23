@@ -1,5 +1,5 @@
 // The view Issues, at /issues, rules 173 to 185: every readable issue outside the inbox, in a project or in none; the
-// search field, which takes a filter, rule 971; the bar with the states, the sort, the actions on the rows checked
+// search field, which takes a filter, rule 973; the bar with the states, the sort, the actions on the rows checked
 // and Pin this view; the facets at the left; Starred and Everything else, each paged; an issue in one line, with its
 // box, its star and its state menu; the way to the inbox and New issue. A row that opens an issue records where it
 // was opened from, and the way back lands on it again, rules 193 and 197.
@@ -27,7 +27,7 @@ const SORTS = [
 ];
 const PLACEHOLDER = "Search the issues by title or name, or filter them: label:core no:twin";
 const LABEL = "Search the issues by words of the title or the name, or by a filter";
-// Rule 971: the text of the list is the server's to read. What it answered for the text, as filtered gives it: the
+// Rule 973: the text of the list is the server's to read. What it answered for the text, as filtered gives it: the
 // names that the text keeps, none for no text, or its refusal, under which no row shows.
 let held = { names: null, refusal: null };
 const TESTS = {
@@ -207,7 +207,7 @@ function toLanded() {
   if (row) row.scrollIntoView({ block: "center" });
 }
 
-// Rule 971: what the search field needs of the list. A text that the server took becomes the list's, at the first
+// Rule 973: what the search field needs of the list. A text that the server took becomes the list's, at the first
 // page of each section, with the names it keeps; the note of a refusal draws the bar again, whose Pin this view is off
 // while it shows, and no row.
 const FIELD = {
@@ -226,7 +226,7 @@ const FIELD = {
   marked: () => keepFocus(root, drawBar),
 };
 
-// Rule 971: the words of an empty section. At an address whose text is refused both say why. Where a text leaves
+// Rule 973: the words of an empty section. At an address whose text is refused both say why. Where a text leaves
 // both sections empty, Everything else says that the text keeps no issue here, which is no mistake, or how many it
 // keeps that the state and the facets drop.
 function noneOf(section, now) {

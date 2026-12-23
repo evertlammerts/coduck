@@ -1634,8 +1634,9 @@ def properties(cat: Catalog, thing: Thing) -> list[str]:
 
 # Rule 966: the attributes of an issue that a filter names, each with its type, whether an issue can be without it,
 # and what reads it. A project is one whose board holds the issue, also through the issues it is a part of; the
-# author is who added its file and created is when; updated is its latest activity, the time a row of a list shows.
-# A review is no THING, since one named by its branch starts with the id of its product and has none of its own.
+# author is who added its file and created is when; updated is its latest activity, activity of its row, which the
+# Issues list shows under the sort Latest activity and not under Created. A review is no THING, since one named by
+# its branch starts with the id of its product and has none of its own.
 FILTERED: tuple[tuple[filters.Attribute, Reads], ...] = (
     (filters.Attribute("state", filters.CHOICE, ISSUE_STATES, empty=False), lambda cat, thing, said: thing.value("state")),
     (filters.Attribute("product", filters.THING, empty=False), lambda cat, thing, said: thing.value("product")),

@@ -487,9 +487,10 @@ def test_a_day_runs_from_its_first_second_to_its_last_in_utc(isolated):
 
 
 def test_updated_is_the_latest_activity_and_not_the_last_change_of_the_file(coduck, isolated, note, tmp_path):
-    """Rule 966: updated: reads the time that a row of the Issues list shows, the newest of the last change of the
-    file, the newest comment and the newest attach, so a comment and an attached file each move it, and neither
-    moves created: or the author."""
+    """Rule 966: updated: reads the latest activity of the issue, `activity` of its row, which the Issues list shows
+    under the sort Latest activity: the newest of the last change of the file, the newest comment, reply, resolve or
+    reopen and the newest attach, so a comment and an attached file each move it, and neither moves created: or the
+    author."""
     fc.seed(isolated)
     store = sf.state_path(isolated)
     before = (kept("updated:2026-11-10"), kept("updated:2026-11-28"))

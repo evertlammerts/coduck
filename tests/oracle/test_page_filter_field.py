@@ -36,6 +36,7 @@ NO_VIEW = "The text in the field is no filter, so there is no view to pin"
 SAME = "Escape does the same"
 MISSING = 'a value is missing at 7, after "label:"'
 NO_TERM = "OR at 12 has no term after it"
+AT_THE_COLON = "is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes"
 NOT_ASKED = "CoDuck could not ask about this text: "
 TOO_LONG = f"{NOT_ASKED}it is too long for a request."
 NO_NAMES = f"{NOT_ASKED}the server's answer could not be read."
@@ -727,7 +728,7 @@ def test_a_note_that_shows_follows_the_text_and_goes_when_a_text_is_taken(server
 
     typed(tab, found, '"<i>fold')
 
-    expect(words(tab)).to_have_text("the quote at 1 is never closed")
+    expect(words(tab)).to_have_text(refusal('"<i>fold')[1])
     expect(echo(tab)).to_have_text('"<i>fold')
     expect(note(tab).locator("i")).to_have_count(0)
 
@@ -740,6 +741,29 @@ def test_a_note_that_shows_follows_the_text_and_goes_when_a_text_is_taken(server
     assert field(tab).get_attribute("aria-describedby") is None
     expect(pf.view_pin(tab)).to_be_enabled()
     expect(pf.view_pin(tab)).not_to_have_attribute("title", NO_VIEW)
+
+
+def test_a_word_a_colon_and_a_blank_are_refused_with_the_mark_on_the_colon(server, isolated, tab):
+    """Rule 973 over rule 962: a word, a colon and then a blank, as the title `fix: the bar` and the condition
+    `label: core` typed with a blank, are refused at the colon, whatever stands before it: the note holds the
+    server's words of the colon, the mark of the place stands on the colon in the copy of the text, and a click
+    on the copy selects the colon in the field; the rows and the address stay as they were."""
+    found = opened(tab, server, isolated, held=True)
+
+    for text in ("fix: the bar", "label: core"):
+        place, said = refusal(text)
+        typed(tab, found, text)
+        field(tab).press("Enter")
+
+        expect(words(tab)).to_have_text(said)
+        expect(echo(tab)).to_have_text(text)
+        expect(mark(tab)).to_have_attribute("data-place", str(place))
+        expect(mark(tab)).to_have_text(":")
+        expect(field(tab)).to_have_attribute("aria-invalid", "true")
+        echo(tab).click()
+        assert field(tab).evaluate(SELECTED) == [place - 1, place]
+        assert (place, said) == (text.index(":") + 1, f"the colon at {place} {AT_THE_COLON}")
+        assert (shown(tab), query(tab)) == (OPEN, {})
 
 
 def test_the_copy_marks_the_place_and_a_click_on_it_selects_it_in_the_field(server, isolated, tab):

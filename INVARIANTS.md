@@ -681,13 +681,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`remote.fetch`, rule 386): `git fetch origin` with the refspecs of `remote.REFSPECS` on its command line, into
   `refs/incoming/` alone, with no setting, tag, `FETCH_HEAD`, prune or maintenance, every `FETCH_SHOWN` seconds while
   the server answered a page within `SHOWN` seconds, every `FETCH_IDLE` seconds otherwise, at once when it starts and on
-  Try again (rule 430); then, under the write lock and with no network, it reads each ref's step, `model.sync_step` of
-  the local tip against the incoming tip, takes in and replays (`remote.take_in`, through `actions.take_in` and
-  `actions.replay`), and outside both locks pushes every ref whose step is to push, all in one push, every ref at a
-  start, Try again or a new setting. Each ref of a push ends by git's porcelain words (`remote.outcome_of`): taken,
-  recorded accepted; refused because the remote moved, which fetches and replays at once, at most `common.ATTEMPTS`
-  rounds in one turn, after which the next turn, `SOON` seconds later, fetches and goes on (rule 397); refused by the
-  remote's own rule, said with git's words and pushed again only after the next change of any local ref, written here or
+  Try again (`Pusher.due`, and `Pusher.look` for a start and Try again; the docstrings of `remote.py` and the tests
+  of the sync give this pace the number 430, which in this file is that of the registry of clones alone); then,
+  under the write lock and with no network, it reads each ref's step, `model.sync_step` of the local tip against
+  the incoming tip, takes in and replays (`remote.take_in`, through `actions.take_in` and `actions.replay`), and
+  outside both locks pushes every ref whose step is to push, all in one push, every ref at a start, Try again or a
+  new setting. Each ref of a push ends by git's porcelain words (`remote.outcome_of`): taken, recorded accepted;
+  refused because the remote moved, which fetches and replays at once, at most `common.ATTEMPTS` rounds in one
+  turn, after which the next turn, `SOON` seconds later, fetches and goes on (rule 397); refused by the remote's
+  own rule, said with git's words and pushed again only after the next change of any local ref, written here or
   taken in (a taking in or a replay that moves a ref clears every ref's outcome, `remote.take_in`), Try again, a new
   setting or a start; a push that fails as a whole, pushed again also after the next fetch that reaches the remote. A
   fetch that cannot reach the remote ends no turn: the push says for itself whether the remote is there. A turn that

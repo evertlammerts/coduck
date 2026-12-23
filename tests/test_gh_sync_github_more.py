@@ -533,8 +533,10 @@ def test_the_clock_moves_a_second_with_every_request_and_never_runs_behind_the_m
     times = [ghapi.seconds(one.updated) for one in made]
     assert began <= times[0] < times[1] < times[2]
 
-    hub.clock("2031-05-04T03:02:01Z")
-    assert github.create(REPO, "Much later", "", [], [], None).updated == "2031-05-04T03:02:02Z"
+    # Counted from now: a day written here would be behind the machine's clock once it has passed.
+    much_later = began + 4 * 365 * 86400
+    hub.clock(ghapi.stamp(much_later))
+    assert github.create(REPO, "Much later", "", [], [], None).updated == ghapi.stamp(much_later + 1)
 
 
 def test_an_issue_can_be_one_that_was_last_changed_long_ago(hub, github):

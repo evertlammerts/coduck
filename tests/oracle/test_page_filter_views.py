@@ -81,9 +81,20 @@ def long_filter(length: int) -> str:
     return text
 
 
-def too_long(length: int) -> str:
-    """The title of Pin this view where the query of the view has this many characters, more than the pins hold."""
+def too_long(length: int | str) -> str:
+    """The title of Pin this view where the query of the view has this many characters, more than the pins hold;
+    a text that says the title of any such view gives a letter in the place of the number."""
     return f"Too long to pin: a pinned view holds at most {pins.QUERY_LENGTH} characters after the ? of its address, and this one has {length}, since an address writes a quote, a colon or a comma as three. Shorten the text to pin it."
+
+
+def pinned_refused(name: str) -> str:
+    """The title of Pinned at the address of the view of this name while the text of the view is no filter."""
+    return f"Pinned as {name}, whose text is no filter; a click unpins it"
+
+
+def view_refused(name: str) -> str:
+    """What the note says of the rows at the address of the view of this name while its text is no filter."""
+    return f"No row shows: the view {name} holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again."
 
 
 def view_query(text: str, state: str = "open") -> str:
@@ -342,7 +353,7 @@ def test_no_view_is_pinned_at_a_refused_address_while_the_note_speaks_of_another
     ff.stepped_until(tab, found, lambda: pin.text_content() == "Pinned", "the view of the address pinned")
 
     expect(pin).to_be_enabled()
-    expect(pin).to_have_attribute("title", "Pinned as No value, whose text is no filter; a click unpins it")
+    expect(pin).to_have_attribute("title", pinned_refused("No value"))
     expect(ff.words(tab)).to_have_text(failure)
 
     pin.click()
@@ -673,12 +684,12 @@ def test_a_refused_view_is_unpinned_where_it_opened_and_pinned_again_under_its_n
     tab.goto(server.url(f"/issues?{view['query']}"))
 
     expect(ff.words(tab)).to_have_text(ff.refusal(text)[1])
-    expect(ff.says(tab)).to_have_text(f"No row shows: the view Old fix view holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again. {ff.QUOTES}")
+    expect(ff.says(tab)).to_have_text(f"{view_refused('Old fix view')} {ff.QUOTES}")
     expect(count).to_have_text("the pinned view Old fix view")
     expect(pin).to_have_text("Pinned")
     expect(pin).to_be_enabled()
     expect(pin).to_have_attribute("aria-pressed", "true")
-    expect(pin).to_have_attribute("title", "Pinned as Old fix view, whose text is no filter; a click unpins it")
+    expect(pin).to_have_attribute("title", pinned_refused("Old fix view"))
     assert ff.shown(tab) == []
 
     pin.click()
@@ -1575,8 +1586,8 @@ def test_the_documents_say_where_else_a_filter_is_taken():
             f'"{VIEW_NOT_ASKED}: ..."',
             f'"{ASKS_AGAIN}"',
             "Pinned is never off for a text",
-            '"Pinned as NAME, whose text is no filter; a click unpins it"',
-            '"No row shows: the view NAME holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again."',
+            f'"{pinned_refused("NAME")}"',
+            f'"{view_refused("NAME")}"',
             "Pin this view pins it under the name that the view had",
             f'"{too_long(2487)}"',
             "while the address of the view is longer than a pinned view holds, as on Issues",

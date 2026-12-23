@@ -738,7 +738,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   anyone, the names of a read that began under another text, for which the page's clock is held and moved on
   until every read that a change starts has begun before the field takes its text (`reads_begun`, on
   `stepped_until`, which the tests of the inbox and of Home use too), the line of the count, a text on its way to
-  a filter, the note with its times, its copy and its mark, Enter and Escape, Escape before the note shows, an ask
+  a filter, the note with its times, its copy and its mark, which stands on the colon of a word, a colon and a
+  blank, Enter and Escape, Escape before the note shows, an ask
   that waits with its pulse and what reduced motion makes of it, one that a later text overtook, one whose answer
   comes after the field was emptied or the text put back, one that failed and marks nothing, under a state
   repository that the test sets aside so that the server cannot read it (`unreadable`), each other failure that
@@ -780,7 +781,10 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   list, an address whose text is refused with its counts and a facet, an ask that fails at a refresh, which keeps
   the rows, an address whose ask fails, the chip of the text and Clear all, an ask
   that fails, the panel, and the place of the panel on Issues and in the inbox; and what the documents say of
-  the three.
+  the three. The sentences of the page that the section of 1.12.1 of the changelog quotes stand in this file and
+  in `tests/oracle/test_page_filter_field.py` as constants and as helpers that take a name or a number (as
+  `NO_ROW_UNTIL`, `MEND`, `view_refused`), but for the first words of the sentence of an empty list, and
+  `tests/oracle/test_changes.py` imports both files to hold the section to them.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

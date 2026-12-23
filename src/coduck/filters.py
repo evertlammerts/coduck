@@ -695,8 +695,9 @@ def matches(tree: Node, table: Table, read: Read) -> bool:
     that a word is searched in. A condition is true or false, never unknown: on a value that is not there it is
     false, so that its negation is true. Values are compared folded, a thing by its full name or its id, a time
     with a day in UTC, and a word is held by one of the texts. One walk folds the texts of an attribute once,
-    those that a word is searched in among them, however many conditions compare them, so that a filter costs
-    its conditions and not its conditions times what the thing holds. A condition that the check would refuse
-    and that has no answer, on an attribute that the table lacks, a comparison of what is no day or a day that
-    is none, fails as a mistake of the code that walked a tree it did not check."""
+    those that a word is searched in among them, however many conditions compare them, so that what a filter
+    folds grows with its conditions and not with its conditions times what the thing holds; each condition
+    still looks at every text of its attribute. A condition that the check would refuse and that has no answer,
+    on an attribute that the table lacks, a comparison of what is no day or a day that is none, fails as a
+    mistake of the code that walked a tree it did not check."""
     return _answer(tree, table, read, {})

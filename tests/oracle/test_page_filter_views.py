@@ -51,8 +51,6 @@ VIEWS = [
 ]
 BY_STATE = {"open": ff.OPEN, "closed": ff.CLOSED, "all": ff.OPEN + ff.CLOSED}
 READ_FAILED = "CoDuck could not read the state repository: the server failed. "
-# The route of the listing of the reviews, which every page reads again after a change of `main`.
-REVIEWS = "/api/reviews"
 # Whether the search field has the focus.
 FOCUSED = "() => document.activeElement !== null && document.activeElement.dataset.cd === 'list-search'"
 # The left and the right edge of an element, in whole pixels, and the heights of the bar of the inbox and of what
@@ -99,27 +97,6 @@ def expect_kept(scope: Locator, names) -> None:
         pf.until(holds)
     except AssertionError:
         raise AssertionError(f"the list of Home shows {last}, not {want}") from None
-
-
-def stepped_until(page: Page, found: lp.Asked, check, what: str, holding: int = 0) -> None:
-    """Moves the page's paused clock on, half a second at a time, until check holds, and then twice more, so that
-    what the page asks after it has its answer too, but for holding reads that a test holds."""
-    for _ in range(16):
-        lp.step(page, found, holding=holding)
-        if check():
-            lp.steps(page, found, 2, holding=holding)
-            return
-    raise AssertionError(f"{what} did not hold within 8 seconds of the page's clock")
-
-
-def reads_begun(page: Page, found: lp.Asked, held: pf.Held, listed: int) -> None:
-    """Moves the page's paused clock on until every read of the inbox that a change by hand starts has begun.
-    There are two: the one after the change of `main`, which sends the one request that held holds, and the one
-    after the listing of the reviews, which the page reads again after the change and which makes every view
-    read once more, a step of the clock after its answer; listed is how many answers of the listing the page
-    had before the change. Both reads wait for the request held, so a text that the field takes from here on
-    is newer than every read under way."""
-    stepped_until(page, found, lambda: held.seen == 1 and found.answers(REVIEWS) > listed, "the reads of the inbox after the change", holding=1)
 
 
 def inboxed(isolated) -> None:
@@ -398,16 +375,16 @@ def test_home_asks_the_route_once_for_each_text_of_a_view_and_not_for_each_row(s
     at_rest = Counter(sent)
 
     sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["p1"]})}, when=LATER)
-    stepped_until(tab, found, lambda: sent.count("fold") > 1, "the asks after the change of main")
+    ff.stepped_until(tab, found, lambda: sent.count("fold") > 1, "the asks after the change of main")
     expect_kept(home_view(tab, "Core"), [FOLD, FIX])
     after_main = Counter(sent)
 
     server.new_comment("issues", FOLD, "Does the group stay folded after a reload?")
-    stepped_until(tab, found, lambda: sent.count("fold") > 2, "the asks after the comment")
+    ff.stepped_until(tab, found, lambda: sent.count("fold") > 2, "the asks after the comment")
     after_comment = Counter(sent)
 
     pf.pin_view(server, "issues", "Without a label", "q=no%3Alabel")
-    stepped_until(tab, found, lambda: sent.count("fold") > 3, "the asks after the pin")
+    ff.stepped_until(tab, found, lambda: sent.count("fold") > 3, "the asks after the pin")
     expect_kept(home_view(tab, "Without a label"), fc.named(422, 423))
     after_pin = Counter(sent)
 
@@ -627,9 +604,9 @@ def test_the_names_read_with_the_rows_of_the_inbox_are_taken_only_for_the_text_o
     inbox = {"state": "inbox"}
 
     rows_read = pf.hold(tab, lp.is_get("/api/issues"))
-    listed = found.answers(REVIEWS)
+    listed = found.answers(ff.REVIEWS)
     sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | inbox | {"labels": ["core", "p1", "fresh"]})}, when=LATER + 60)
-    reads_begun(tab, found, rows_read, listed)
+    ff.reads_begun(tab, found, rows_read, listed)
     ff.typed(tab, found, "label:core", holding=1)
     expect_inbox(tab, ff.CORE)
     ff.expect_query(tab, {"group": ["off"], "q": ["label:core"]})
@@ -639,9 +616,9 @@ def test_the_names_read_with_the_rows_of_the_inbox_are_taken_only_for_the_text_o
     assert (inbox_rows(tab), ff.query(tab), ff.field(tab).input_value(), chip(tab).text_content()) == (ff.CORE, {"group": ["off"], "q": ["label:core"]}, "label:core", "label:core")
 
     names_read = pf.hold(tab, ff.is_ask("label:core"))
-    listed = found.answers(REVIEWS)
+    listed = found.answers(ff.REVIEWS)
     sf.hand_commit(path, {f"issues/{FOLD}.md": fc.issue_file(fc.ISSUES[FOLD] | inbox | {"labels": ["core", "fresh"]})}, when=LATER + 120)
-    reads_begun(tab, found, names_read, listed)
+    ff.reads_begun(tab, found, names_read, listed)
     ff.typed(tab, found, "label:p1", holding=1)
     expect_inbox(tab, [PLAN, SORT])
     ff.expect_query(tab, {"group": ["off"], "q": ["label:p1"]})

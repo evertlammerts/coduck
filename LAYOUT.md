@@ -722,8 +722,10 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   held or failed by the fixtures of the page (`is_ask`): what tells that the field takes a filter, the lists that
   take none, each change of the text asked once, the rows of a handful of the cases (`HANDFUL`) beside the state
   and the facets, an address of words alone, the letters that the server folds and the page did not, a change by
-  anyone, the names of a read that began under another text, the line of the count, a text on its way to a
-  filter, the note with its times, its copy and its mark, Enter and Escape, Escape before the note shows, an ask
+  anyone, the names of a read that began under another text, for which the page's clock is held and moved on
+  until every read that a change starts has begun before the field takes its text (`reads_begun`, on
+  `stepped_until`, which the tests of the inbox and of Home use too), the line of the count, a text on its way to
+  a filter, the note with its times, its copy and its mark, Enter and Escape, Escape before the note shows, an ask
   that waits with its pulse and what reduced motion makes of it, one that a later text overtook, one whose answer
   comes after the field was emptied or the text put back, one that failed and marks nothing, under a state
   repository that the test sets aside so that the server cannot read it (`unreadable`), each other failure that
@@ -744,8 +746,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   its bar is as high as its one row while no note shows (`expect_bar_of_one_row`), a handful of the cases that
   name no state (`INBOX_HANDFUL`), the facets and a change by anyone, the names read with the rows, for which
   the page's clock is held and moved on until every read that a change starts has begun before the field takes
-  its text (`reads_begun`), the line of the count over a folded group, the note with its times and its place
-  under the row of the field and its chips, Enter and Escape, Enter before the answer, the words of an empty
+  its text (`reads_begun` of that file), the line of the count over a folded group, the note with its times and its
+  place under the row of the field and its chips, Enter and Escape, Enter before the answer, the words of an empty
   list, an address whose text is refused with its counts and a facet, the chip of the text and Clear all, an ask
   that fails, the panel, and the place of the panel on Issues and in the inbox; and what the documents say of
   the three.

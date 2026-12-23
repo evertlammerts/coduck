@@ -5,6 +5,7 @@ mistake; an empty filter keeps every issue that can be read; the route takes one
 what the server holds for the commit of main, so that an answer costs the walk over the issues and no read of git
 beyond what a read of the state repository as a whole costs, a refusal none at all."""
 
+from pathlib import Path
 from urllib.parse import quote
 
 import filtercases as fc
@@ -12,6 +13,7 @@ import gitfixtures as g
 import gitstarts as gs
 import statefixtures as sf
 
+ROOT = Path(__file__).resolve().parents[2]
 ROUTE = "/api/matching/issues"
 ONE_Q = "the issues that a filter keeps are asked for with one q, the filter, and nothing else"
 PARSE_REFUSED = [case for case in fc.CASES if "error" in case]
@@ -137,3 +139,16 @@ def test_an_answer_reads_no_more_of_git_than_a_read_of_the_state_repository(isol
     assert gs.beyond(again, whole) == [], starts.report("a second filter that names updated", gs.beyond(again, whole))
     assert (refused, unknown) == ([], []), starts.report("a filter that is refused", [*refused, *unknown])
     assert len(whole) <= 2, starts.report("a read of the state repository as a whole", whole)
+
+
+def test_the_documents_say_what_the_route_answers():
+    """Rule 970: the reference lists the route among the routes of the state repository, with what it answers,
+    what it refuses and that an empty text keeps every issue, and the page of the language says, in its part on
+    the errors, that the server answers a refusal with its words and its place."""
+    reference = " ".join((ROOT / "docs" / "reference.md").read_text(encoding="utf-8").split())
+    errors = " ".join((ROOT / "docs" / "filters.md").read_text(encoding="utf-8").split("\n## Errors\n")[1].split("\n## ")[0].split())
+
+    assert '- `GET /api/matching/issues?q=TEXT` answers `{"version", "names"}`' in reference
+    assert "answers 400 with `error`, the words of the refusal, and `place`, the place of the mistake" in reference
+    assert "An empty TEXT, or one of blanks alone, keeps every issue that can be read" in reference
+    assert "`GET /api/matching/issues?q=TEXT`" in errors and "answers 400 with `error`, the words, and `place`, the place" in errors

@@ -3,14 +3,14 @@
 // the addresses of things. A review is a kind beside the others: rows("review") are the entries of the listing, and
 // set, add and remove change its product and labels.
 // Takes CoDuck from core.js and WATCH_SHOWN_MS, WATCH_HIDDEN_MS, nameSegment and getJson from state.js. Offers rows,
-// view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about,
+// view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, matching, lookup, problems, loops, comments, summary, about,
 // readAgain, listing, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote,
 // setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor,
 // above, below, FOLDER.
 import { CoDuck as R } from "./core.js";
 import { WATCH_SHOWN_MS, WATCH_HIDDEN_MS, nameSegment, getJson } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listing, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, matching, lookup, problems, loops, comments, summary, about, readAgain, listing, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products", review: "reviews" };
 
@@ -203,6 +203,10 @@ const viewHref = (v) => `${href(v.page)}${v.query ? `?${v.query}` : ""}`;
 // Rules 186 to 190: the issues and reviews the reviewer starred, {issues, reviews}, read and refused as the views are.
 const stars = () => read("/api/pins/stars", [404, 409]).then((a) => a.stars);
 const search = (q) => read(`/api/search?q=${encodeURIComponent(q)}`);
+// The names of the things of a kind that the filter of a text keeps, which the server alone reads. A text that it
+// refuses is the route's own answer, kept as an answer is: an error with the status 400, the server's words as its
+// message and the place of the mistake in its body.
+const matching = (kind, text) => read(`/api/matching/${FOLDER[kind]}?q=${encodeURIComponent(text)}`, [400, 404]).then((a) => a.names);
 const problems = () => read("/api/problems").then((a) => a.problems);
 const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
 // The version of the comments is the tip of their ref, and main the commit of main they were read at. A ref this

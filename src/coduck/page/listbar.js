@@ -6,18 +6,20 @@
 // and one for every row the filters keep, and while a row is checked the bar says how many and offers the actions on
 // them in the place of its filters, each pick one commit with its Undo. The control at the end of a bar pins the view
 // of its page, rules 143 to 151d and 184; a pinned view is unpinned with its Undo and renamed in its dialog here, on
-// Home and at its list alike, rules 7.1 to 7.6.
+// Home and at its list alike, rules 7.1 to 7.6. The search field of a list whose view says so takes a filter, rule
+// 971: the server alone reads the text, and the field shows the rows of the text it took last and, under it, the
+// server's words for a text it refuses.
 // Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from ui.js,
-// and change, below and the pinned views from things.js. Offers listSearch, listBar, listFacets, facetsFolded,
-// listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin,
-// viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT,
-// productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction,
-// labelAction, projectAction, parentAction.
+// and change, below, the pinned views, the names that a filter keeps and newest from things.js. Offers listSearch,
+// filtered, filterShows, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine,
+// readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil,
+// viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck,
+// selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction.
 import { esc, plural, cssEsc } from "./state.js";
-import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, dialogOpen, formError, failed, commit, pending, inTurn } from "./ui.js";
-import { change, below, views, viewHref, pinView, renameView, unpinView, drawn } from "./things.js";
+import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, dialogOpen, formError, failed, commit, pending, inTurn, copy } from "./ui.js";
+import { change, below, views, viewHref, pinView, renameView, unpinView, drawn, matching, newest } from "./things.js";
 
-export { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
+export { listSearch, filtered, filterShows, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
@@ -120,14 +122,348 @@ function selectAll(barId, sel) {
 }
 
 // The field above a list: what is typed goes to the onSearch of the bar of that id, or to o.onSearch for a list
-// with no bar; o.cls replaces the class of the field's label, o.label its words for a reader.
+// with no bar; o.cls replaces the class of the field's label, o.label its words for a reader. With o.filter the field
+// takes a filter, rule 971, and what is typed goes to the server: the question mark at its right end, the note under
+// it and the line of the count are drawn with it, the note at once where the text of the list is refused.
 const searches = new Map();
 const listSearch = (id, value, placeholder, o) => {
   const opts = o || {};
   wire();
   if (opts.onSearch) searches.set(id, opts.onSearch);
-  return `<label class="search ${opts.cls || "ck-lsearch"}">${IC.search}<input type="search" data-cd="list-search" data-do="list-search" data-bar="${esc(id)}" data-keep="search:${esc(id)}" value="${esc(value || "")}" placeholder="${esc(placeholder)}" aria-label="${esc(opts.label || placeholder)}" autocomplete="off" spellcheck="false"></label>`;
+  const bar = `data-bar="${esc(id)}"`;
+  const input = (more) => `<input type="search" data-cd="list-search" data-do="list-search" ${bar} data-keep="search:${esc(id)}" value="${esc(value || "")}" placeholder="${esc(placeholder)}" aria-label="${esc(opts.label || placeholder)}" autocomplete="off" spellcheck="false"${more}>`;
+  if (!opts.filter) return `<label class="search ${opts.cls || "ck-lsearch"}">${IC.search}${input("")}</label>`;
+  const x = fieldOf(id, opts.filter);
+  const refusal = opts.filter.held().refusal;
+  if (refusal) {
+    x.refusal = refusal;
+    x.shows = true;
+  }
+  x.noted = x.shows ? noteHtml(x) : "";
+  const described = x.shows ? ` aria-invalid="true" aria-describedby="${noteId(id)}"` : "";
+  return (
+    `<label class="search ${opts.cls || "ck-lsearch"} ck-filter${x.shows ? " refused" : ""}" data-cd="filter-box" ${bar}><span class="filter-q">${IC.search}</span><span class="filter-bad">${IC.alert}</span>${input(described)}<button type="button" class="ck-help filter-help" data-cd="filter-help" data-do="filter-help" ${bar} aria-haspopup="dialog" aria-expanded="false" aria-label="${HOW}" title="${HOW}">?</button></label>` +
+    `<div class="filter-note" id="${noteId(id)}" data-f="filter-note" ${bar} role="status"${x.shows ? ' data-cd="filter-note"' : ""}>${x.noted}</div>` +
+    `<span class="ck-sr" data-cd="filter-count" ${bar} role="status"></span>`
+  );
 };
+
+// ==== the search field as a filter field, rule 971
+//
+// The page holds no rule of the language: the server reads the text, and all that the page knows of a mistake is the
+// words and the place that the server gave. At every change of the text the field asks the route for the names that
+// the text keeps; a text of blanks alone is not asked and keeps every row. A text is taken when the server answers
+// with names: the view then holds it as the text of its list, with its rows and its address. A text is refused when
+// the server answers with words and a place: the rows and the address stay those of the text taken last, and the note
+// under the field says the refusal once the text stood still for STILL_MS, or at Enter; while a note shows, each
+// refusal takes the place of the one before as it comes, and the note goes when a text is taken. An answer that a
+// later change of the text overtook is dropped unseen.
+
+// The milliseconds from an ask without an answer to its mark, and from the last change of the text to the note of a
+// refusal and to the line that says the count.
+const ASKING_MS = 300;
+const STILL_MS = 1000;
+// How much of the text the copy in the note shows around the place of the mistake, in characters.
+const BEFORE = 30;
+const AFTER = 20;
+const HOW = "How to filter";
+const NO_VIEW = "The text in the field is no filter, so there is no view to pin";
+
+// What the server answers for the text of a list of a kind, {text, names, refusal}: the names that the text keeps,
+// as a set, null for a text of blanks alone, which is not asked; or the refusal, {text, words, place}, with no name
+// kept. A read that fails otherwise fails as every read does.
+async function filtered(kind, text) {
+  if (!text.trim()) return { text, names: null, refusal: null };
+  try {
+    return { text, names: new Set(await matching(kind, text)), refusal: null };
+  } catch (err) {
+    if (err.status !== 400) throw err;
+    return { text, names: new Set(), refusal: { text, words: err.message, place: (err.body && err.body.place) || 0 } };
+  }
+}
+
+// The filter fields by the id of their bar. o is what the view gives as filter: kind, the kind of thing the list
+// holds; text(), the text of the list, as its address holds it; held(), what the server answered for that text, as
+// filtered gives it; take(text, names), which makes a text the list's, with the names it keeps, null for no text;
+// rows(), the element that holds the rows; shown(), how many rows the list shows; and marked(), which draws what
+// follows the note and is no row, as the control that pins the view. Of each field: refusal, of the text answered
+// last where the server refused it or could not be asked; shows, whether the note shows; answered, whether the text
+// of the field was taken; eager, whether Enter was pressed on it; rested, whether it stood still for STILL_MS; and
+// the two timers.
+const fields = new Map();
+function fieldOf(id, o) {
+  if (!fields.has(id)) fields.set(id, { id, ask: newest((text) => filtered(o.kind, text)), refusal: null, shows: false, noted: "", answered: true, eager: false, rested: true, still: 0, pulse: 0 });
+  const x = fields.get(id);
+  x.o = o;
+  return x;
+}
+const noteId = (id) => `filter-note-${id}`;
+const partOf = (x, hook) => document.querySelector(`[data-cd="${hook}"][data-bar="${cssEsc(x.id)}"]`);
+const noteOf = (x) => document.getElementById(noteId(x.id));
+
+// Whether the note of the field of a bar shows, so that its view draws what is off meanwhile.
+const filterShows = (id) => fields.has(id) && fields.get(id).shows;
+
+// The text of the field changed: the timers start anew, and the text is asked, or taken at once where it is empty.
+function typed(x, el) {
+  const text = el.value;
+  clearTimeout(x.still);
+  clearTimeout(x.pulse);
+  x.eager = false;
+  x.rested = false;
+  x.answered = false;
+  say(x, "");
+  x.still = setTimeout(() => {
+    x.rested = true;
+    settled(x);
+  }, STILL_MS);
+  if (!text.trim()) {
+    x.ask.drop();
+    asking(x, false);
+    return taken(x, text, null);
+  }
+  x.pulse = setTimeout(() => asking(x, true), ASKING_MS);
+  return answer(x, text);
+}
+
+async function answer(x, text) {
+  let got;
+  try {
+    got = await x.ask(text);
+  } catch (err) {
+    got = { refusal: { text, words: `CoDuck could not ask about this text: ${err.message}.`, place: 0, failed: true } };
+  }
+  if (!got) return;
+  clearTimeout(x.pulse);
+  asking(x, false);
+  if (!got.refusal) return taken(x, text, got.names);
+  x.refusal = got.refusal;
+  if (x.shows || x.eager || x.rested) note(x, true);
+}
+
+// A text is taken: the note goes, and the view draws the rows of the text and writes its address.
+function taken(x, text, names) {
+  x.refusal = null;
+  x.answered = true;
+  note(x, false);
+  x.o.take(text.trim(), names);
+  if (x.rested) settled(x);
+}
+
+// What the page says of a text once it stood still: its refusal, or how many rows the list shows.
+function settled(x) {
+  const el = partOf(x, "list-search");
+  if (x.refusal && el && el.value === x.refusal.text) note(x, true);
+  else if (x.answered) say(x, shownWords(x.o.shown(), x.o.kind));
+}
+const shownWords = (n, kind) => `${n || "No"} ${n > 1 ? `${kind}s` : kind} shown`;
+
+function say(x, words) {
+  const line = partOf(x, "filter-count");
+  if (line && line.textContent !== words) line.textContent = words;
+}
+
+// The mark of an ask that waits: on the box of the field, and on the rows, which are busy meanwhile.
+function asking(x, on) {
+  const box = partOf(x, "filter-box");
+  const rows = x.o.rows();
+  if (box && on) box.dataset.state = "asking";
+  else if (box) delete box.dataset.state;
+  if (rows && on) rows.setAttribute("aria-busy", "true");
+  else if (rows) rows.removeAttribute("aria-busy");
+}
+
+// The note shown with the refusal held, or taken away: the field is invalid and described by it while it shows, and
+// the view draws what follows it when it comes and when it goes. It is drawn by itself and draws no row. Its element
+// stands in the page empty while no note shows, so that a screen reader hears what comes into it.
+function note(x, shows) {
+  const was = x.shows;
+  x.shows = shows;
+  const box = partOf(x, "filter-box");
+  const el = partOf(x, "list-search");
+  const slot = noteOf(x);
+  const html = shows ? noteHtml(x) : "";
+  if (box && el && slot && (was !== shows || x.noted !== html)) {
+    x.noted = html;
+    box.classList.toggle("refused", shows);
+    slot.innerHTML = html;
+    if (shows) {
+      slot.dataset.cd = "filter-note";
+      el.setAttribute("aria-invalid", "true");
+      el.setAttribute("aria-describedby", slot.id);
+    } else {
+      delete slot.dataset.cd;
+      el.removeAttribute("aria-invalid");
+      el.removeAttribute("aria-describedby");
+    }
+  }
+  if (was !== shows) x.o.marked();
+}
+
+// The copy of the text that was asked, with the character at the place of the mistake marked, an empty cell where
+// the place is past the end: at most BEFORE characters before it and AFTER after it, an ellipsis at an end that is
+// cut. A character counts once, as the server counts it, also one that a string holds as two units.
+function echoHtml(x, r) {
+  if (!r.place) return "";
+  const chars = Array.from(r.text);
+  const at = r.place - 1;
+  const from = Math.max(0, at - BEFORE);
+  const to = Math.min(chars.length, at + 1 + AFTER);
+  const cut = (yes) => (yes ? "…" : "");
+  return `<button type="button" class="filter-echo" data-cd="filter-echo" data-do="filter-echo" data-bar="${esc(x.id)}" title="Select this place in the field">${cut(from > 0)}${esc(chars.slice(from, at).join(""))}<span class="filter-at" data-cd="filter-at" data-place="${r.place}">${esc(chars[at] || "")}</span>${esc(chars.slice(at + 1, to).join(""))}${cut(to < chars.length)}</button>`;
+}
+
+// The note: the words of the refusal as they came, the copy with its mark, whose rows the list shows, and the
+// actions, of which the first does what Escape does.
+function noteHtml(x) {
+  const r = x.refusal;
+  const bar = `data-bar="${esc(x.id)}"`;
+  const text = x.o.held().refusal ? null : x.o.text();
+  const whose = text === null ? "No row shows: this address holds a text that is no filter." : text ? `The rows are still those of <code>${esc(text)}</code>.` : "The rows are still those without a text.";
+  const undo = text ? `Put <code>${esc(text)}</code> back` : "Empty the field";
+  return (
+    `<p class="ck-hint warn filter-words" data-cd="filter-words">${esc(r.words)}</p>${echoHtml(x, r)}` +
+    `<p class="ck-hint filter-shows" data-cd="filter-shows">${whose} To search for a text as it is written, put it in quotes.</p>` +
+    `<p class="filter-acts"><button type="button" class="link" data-cd="filter-back" data-do="filter-back" ${bar} title="Escape does the same">${undo}</button><span aria-hidden="true">·</span><button type="button" class="link" data-cd="filter-how" data-do="filter-how" ${bar}>${HOW}</button></p>`
+  );
+}
+
+// Escape, and the first action of the note: while the note shows over a list that has a text, the field gets that
+// text back and the note goes, with the rows as they are; else the field is emptied, which takes the empty text.
+function back(x, el) {
+  const text = x.shows && !x.o.held().refusal ? x.o.text() : "";
+  if (!text) {
+    if (!el.value) return;
+    el.value = "";
+    return typed(x, el);
+  }
+  clearTimeout(x.still);
+  clearTimeout(x.pulse);
+  x.ask.drop();
+  asking(x, false);
+  el.value = text;
+  x.refusal = null;
+  x.eager = false;
+  x.rested = true;
+  x.answered = true;
+  note(x, false);
+}
+
+// A view that read its rows again asks again a text of the field that could not be asked, as every read that failed
+// is read again once the server answers.
+function filterAgain(id) {
+  const x = fields.get(id);
+  const el = x && partOf(x, "list-search");
+  if (el && x.refusal && x.refusal.failed && el.value === x.refusal.text) answer(x, el.value);
+}
+
+// The lines of the panel behind the question mark, for a list of issues: what to type, each a boxed example that a
+// click adds to the field (true) or a pattern, whose names are the reader's own, and what it keeps, as HTML. DAY
+// stands for the first day of the month now, in UTC.
+const LINES = [
+  [[["label:core", false]], "carries the label core"],
+  [[["label:core,p1", false]], "carries one of the two; <code>label:core label:p1</code> carries both"],
+  [[["-label:core", false]], "does not carry it; <code>NOT</code> before a term says the same"],
+  [[["no:label", true], ["has:twin", true]], "has no label; is paired with an issue on GitHub"],
+  [[["is:open", true], ["is:closed", true], ["is:blocked", true]], "open; closed; an issue that blocks it is open"],
+  [[['state:todo,"in progress"', true]], "in one of the two states"],
+  [[["project:3", false], ["parent:412", false]], "a thing by its name or by its id"],
+  [[["(no:label OR no:assignee) is:open", true]], "side by side is \"and\"; <code>OR</code> and parentheses as written"],
+  [[["created:>=DAY", true]], "made on that day or after; <code>updated:DAY..DAY21</code> is a range"],
+  [[['"list bar"', false]], "these words together; quotes also make words of what a filter would read"],
+];
+// What a condition of a list of issues names, as the server's table of an issue has them.
+const NAMED = ["assignee", "author", "blocked-by", "blocks", "child", "created", "is", "label", "milestone", "parent", "product", "project", "pull-request", "review", "state", "twin", "updated"];
+const DOCS = "coduck docs filters";
+
+function panelHtml() {
+  const day = `${new Date().toISOString().slice(0, 8)}01`;
+  const dated = (text) => text.replace("DAY21", `${day.slice(0, 8)}21`).replaceAll("DAY", day);
+  const one = ([text, boxed]) => (boxed ? `<button type="button" class="filter-example" data-cd="filter-example" data-text="${esc(dated(text))}" title="Add it to the field"><code>${esc(dated(text))}</code></button>` : `<code>${esc(text)}</code>`);
+  const lines = LINES.map(([what, keeps]) => `<div class="filter-line"><span class="filter-what">${what.map(one).join("")}</span><span class="filter-keeps">${dated(keeps)}</span></div>`).join("");
+  const names = NAMED.map((name) => `<code data-cd="filter-attribute">${esc(name)}</code>`).join(", ");
+  return (
+    `<div class="ck-bp-h" data-cd="filter-heading">${HOW}</div><div class="filter-help-body"><p class="ck-hint">Words keep the issues whose name or title holds each of them. A filter says more:</p>${lines}` +
+    `<p class="ck-hint">A condition names one of: ${names}. The whole language: <button type="button" class="ck-namecopy" data-cd="filter-docs" data-text="${DOCS}" title="Copy the command"><code class="ck-namebox">${DOCS}</code>${IC.copy}</button></p>` +
+    `<p class="ck-hint">The filter joins the state and the filters at the left by "and". A click on a boxed example adds it to the field.</p></div>`
+  );
+}
+
+// The panel opens at a click on the question mark, or at Enter on it, and never on hover, since it holds buttons: a
+// dialog under the right end of the field, which Escape and a press outside close as every popover. A click on a
+// boxed example adds it to the text of the field, after one blank where the field holds a text, and closes the panel.
+function openPanel(x) {
+  const btn = partOf(x, "filter-help");
+  if (!btn || closesOwn(btn, "filter-help")) return;
+  const under = partOf(x, "filter-box").getBoundingClientRect();
+  const panel = menu(btn, panelHtml(), { id: "filter-help", cls: "wide filter-panel", at: under });
+  panel.dataset.cd = "filter-panel";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", HOW);
+  panel.style.left = `${Math.max(8, under.right - panel.offsetWidth)}px`;
+  btn.setAttribute("aria-expanded", "true");
+  const closed = new MutationObserver(() => {
+    if (panel.isConnected) return;
+    closed.disconnect();
+    const now = partOf(x, "filter-help");
+    if (now) now.setAttribute("aria-expanded", "false");
+  });
+  closed.observe(panel.parentElement, { childList: true });
+  panel.addEventListener("click", (e) => {
+    const docs = e.target.closest("[data-cd=filter-docs]");
+    const example = e.target.closest("[data-cd=filter-example]");
+    const el = partOf(x, "list-search");
+    if (docs) copy(docs.dataset.text);
+    if (!example || !el) return;
+    closeMenu();
+    el.value = el.value.trim() ? `${el.value.replace(/\s+$/, "")} ${example.dataset.text}` : example.dataset.text;
+    el.focus();
+    typed(x, el);
+  });
+  panel.querySelector("button").focus();
+}
+
+function wireFilters() {
+  const fieldAt = (el) => fields.get(el.dataset.bar);
+  on("filter-help", (el, e) => {
+    if (e.type === "click" && fieldAt(el)) openPanel(fieldAt(el));
+  });
+  on("filter-how", (el, e) => {
+    if (e.type === "click" && fieldAt(el)) openPanel(fieldAt(el));
+  });
+  on("filter-back", (el, e) => {
+    const x = e.type === "click" && fieldAt(el);
+    const field = x && partOf(x, "list-search");
+    if (!field) return;
+    back(x, field);
+    field.focus();
+  });
+  // The place is selected by the units of the field's text, where a character may be two.
+  on("filter-echo", (el, e) => {
+    const x = e.type === "click" && fieldAt(el);
+    const field = x && partOf(x, "list-search");
+    if (!field || !x.refusal) return;
+    const chars = Array.from(x.refusal.text);
+    const start = chars.slice(0, x.refusal.place - 1).join("").length;
+    const end = start + (chars[x.refusal.place - 1] || "").length;
+    field.focus();
+    field.setSelectionRange(Math.min(start, field.value.length), Math.min(end, field.value.length));
+  });
+  // Enter shows the refusal of the text at once, also one that is answered after the key. Escape is the page's own
+  // in such a field, so that no browser empties it beside: the shell took it before where it closed something.
+  document.addEventListener("keydown", (e) => {
+    const el = e.target;
+    const x = el.matches && el.matches("[data-cd=list-search]") ? fields.get(el.dataset.bar) : null;
+    if (!x || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter") {
+      x.eager = true;
+      if (x.refusal && el.value === x.refusal.text) note(x, true);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      back(x, el);
+    }
+  });
+}
 
 const clearTo = (m) => (Array.isArray(m.def) ? m.def : m.def != null ? [m.def] : []);
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
@@ -302,8 +638,8 @@ function pageOf(total, per, asked) {
 const sectionSpecs = new Map();
 
 // spec: id (the bar's), kind (issue or review), sections [{id (starred or rest), title, rows (every row the section
-// holds, in order), page, hint, none (the words of an empty section), problem (words in the place of its rows)}],
-// rowHtml(r), and onPage(section, page).
+// holds, in order), page, hint, none (the words of an empty section, or noneHtml, the same as HTML, where they hold
+// the text of the search field), problem (words in the place of its rows)}], rowHtml(r), and onPage(section, page).
 function listSections(spec) {
   wire();
   sectionSpecs.set(spec.id, spec);
@@ -315,7 +651,8 @@ function listSections(spec) {
       const pager = `<span class="ck-pager" data-cd="pager" data-section="${sec.id}" data-page="${at.page}" data-pages="${at.pages}"><span class="ck-pager-n">${sec.rows.length ? `<b>${at.from} to ${at.to}</b> of ${sec.rows.length}` : "none"}</span>${turn(at.page - 1, "page-prev", IC.left, "The page before", at.page <= 1)}${turn(at.page + 1, "page-next", IC.right, "The next page", at.page >= at.pages)}</span>`;
       const head = `<div class="ck-sec-h"><h2 class="lsec-h">${sec.id === "starred" ? `<span class="ck-sec-star">${IC.starred}</span>` : ""}${esc(sec.title)}<span class="muted">${plural(sec.rows.length, spec.kind)}</span>${help(sec.hint, sec.title)}</h2><span class="grow"></span>${pager}</div>`;
       const shown = sec.rows.slice(at.from ? at.from - 1 : 0, at.to);
-      const body = sec.problem ? `<p class="notice fail ck-sec-problem" data-cd="stars-problem">${esc(sec.problem)}</p>` : shown.length ? shown.map(spec.rowHtml).join("") : empty(sec.none);
+      const none = sec.noneHtml ? `<p class="lsec-empty ck-empty" data-cd="empty">${sec.noneHtml}</p>` : empty(sec.none);
+      const body = sec.problem ? `<p class="notice fail ck-sec-problem" data-cd="stars-problem">${esc(sec.problem)}</p>` : shown.length ? shown.map(spec.rowHtml).join("") : none;
       return `<section class="ck-sec" data-cd="section" data-section="${sec.id}" data-n="${sec.rows.length}">${head}<div class="ck-lcard ck-sec-card">${body}</div></section>`;
     })
     .join("");
@@ -538,11 +875,13 @@ function pinnedOf(page, held, f, read) {
 
 // The end of the bar of Issues and of the Reviews list. While the filters are those of a view of its own page the
 // control reads Pinned, and a click unpins it; with a pins file CoDuck cannot read, and while a read of the views
-// fails, rule 7.7, it is disabled, its title why. hit is that view, as pinnedOf gives it.
-function viewPin(held, hit) {
+// fails, rule 7.7, it is disabled, its title why, and so it is while the text of the search field is refused, rule
+// 971, since the rows are then not those of the text. hit is that view, as pinnedOf gives it.
+function viewPin(held, hit, refused) {
   const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.viewPin}${words}</button>`;
   const off = held.off ? " disabled" : "";
   if (held.problem) return button(false, " disabled", held.problem.message, "Pin this view");
+  if (refused) return button(!!hit, " disabled", NO_VIEW, hit ? "Pinned" : "Pin this view");
   if (hit) return button(true, ` data-name="${esc(hit.name)}"${off}`, held.off ? viewsOff(held) : `Pinned as ${hit.name}; a click unpins it`, "Pinned");
   return button(false, off, held.off ? viewsOff(held) : "Pin the view as the address holds it: it gets a list of its own on Home", "Pin this view");
 }
@@ -844,10 +1183,12 @@ function wire() {
   });
   on("list-search", (el, e) => {
     if (e.type !== "input") return;
+    if (fields.has(el.dataset.bar)) return typed(fields.get(el.dataset.bar), el);
     const spec = bars.get(el.dataset.bar);
     const fn = searches.get(el.dataset.bar) || (spec && spec.onSearch);
     if (fn) fn(el.value);
   });
+  wireFilters();
   wireFacets();
   wireSections();
 }

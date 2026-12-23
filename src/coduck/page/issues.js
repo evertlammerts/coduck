@@ -1,16 +1,16 @@
 // The view Issues, at /issues, rules 173 to 185: every readable issue outside the inbox, in a project or in none; the
-// search, the bar with the states, the sort, the actions on the rows checked and Pin this view; the facets at the
-// left; Starred and Everything else, each paged; an issue in one line, with its box, its star and its state menu; the
-// way to the inbox and New issue. A row that opens an issue records where it was opened from, and the way back
-// lands on it again, rules 193 and 197.
+// search field, which takes a filter, rule 971; the bar with the states, the sort, the actions on the rows checked
+// and Pin this view; the facets at the left; Starred and Everything else, each paged; an issue in one line, with its
+// box, its star and its state menu; the way to the inbox and New issue. A row that opens an issue records where it
+// was opened from, and the way back lands on it again, rules 193 and 197.
 // Takes esc and plural from state.js, the requests, names and stars from things.js, the pieces from ui.js, the list
-// pattern, the actions on the rows checked and the pinned views from listbar.js, the marks of open threads from
-// comments.js and the origin of the way back from way.js. Offers mount, refresh, keys, key and keptBy, which Home's
-// segments of the views of Issues read.
+// pattern, its filter field, the actions on the rows checked and the pinned views from listbar.js, the marks of open
+// threads from comments.js and the origin of the way back from way.js. Offers mount, refresh, keys, key and keptBy,
+// which Home's segments of the views of Issues read.
 import { esc, plural } from "./state.js";
 import { rows, stars, create, href, newest } from "./things.js";
-import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed } from "./ui.js";
-import { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
+import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, keepFocus, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed } from "./ui.js";
+import { listSearch, filtered, filterShows, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
@@ -25,13 +25,21 @@ const SORTS = [
   { value: "activity", label: "Latest activity" },
   { value: "created", label: "Created" },
 ];
+const PLACEHOLDER = "Search the issues by title or name, or filter them: label:core no:twin";
+const LABEL = "Search the issues by words of the title or the name, or by a filter";
+// Rule 971: the text of the list is the server's to read. What it answered for the text, as filtered gives it: the
+// names that the text keeps, none for no text, or its refusal, under which no row shows.
+let held = { names: null, refusal: null };
 const TESTS = {
   state: (r, f) => f.state === "all" || isOpen(r.state) === (f.state === "open"),
   product: (r, f) => !f.product || productKey(r) === f.product,
   project: (r, f) => !f.project || (f.project === NO_PROJECT ? !r.projects.length : r.projects.includes(f.project)),
   label: (r, f) => f.label.every((l) => r.labels.includes(l)),
-  q: (r, f) => matchesWords(`${r.name} ${r.title}`, f.q),
+  q: (r) => !held.names || held.names.has(r.name),
 };
+// A view on Home reads its text as words of the name and the title, which a text of words alone means to the server
+// too; it does not ask the server.
+const AS_WORDS = { ...TESTS, q: (r, f) => matchesWords(`${r.name} ${r.title}`, f.q) };
 // Rule 183: a state or a sort the list does not know reads as its default.
 function fix(g) {
   if (!STATES.includes(g.state)) g.state = "open";
@@ -50,7 +58,7 @@ function dropGone(g, things) {
 // the inbox that pass its tests. products are the readable products. Answers {f, rows}.
 function keptBy(query, issues, things) {
   const g = dropGone(readView(query), things);
-  return { f: g, rows: issues.filter((r) => !r.unreadable && r.state !== "inbox" && passes(r, g, TESTS)) };
+  return { f: g, rows: issues.filter((r) => !r.unreadable && r.state !== "inbox" && passes(r, g, AS_WORDS)) };
 }
 
 let root = null;
@@ -86,7 +94,9 @@ const readStars = () =>
 async function load() {
   const got = await fetchRows();
   if (!got) return false;
-  const [issues, things, plans, said, told, marks] = got;
+  const [issues, things, plans, said, told, marks, names] = got;
+  // The names of a text that the field made the list's meanwhile came with that text.
+  if (names.text === f.q) held = names;
   if (told) pinned = told;
   if (marks) {
     starred = marks;
@@ -108,7 +118,7 @@ async function load() {
 
 async function mount(el) {
   root = el;
-  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks(), pinnedViews(), readStars()]));
+  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks(), pinnedViews(), readStars(), filtered("issue", f.q)]));
   f = fix(readParams(DEFAULTS));
   landing = taken();
   on("new-issue", (b, e) => e.type === "click" && newIssue());
@@ -129,7 +139,7 @@ async function mount(el) {
 
 function build() {
   dropGone(f, products);
-  root.innerHTML = `<div class="ck-wrap issues-page"><div class="ck-head issues-head" data-f="head"></div><div class="ck-listing" data-f="layout"><div class="ck-listing-side" data-f="facets"></div><div class="ck-listing-main">${listSearch("issues", f.q, "Search the issues by title or name")}<div class="ck-lcard issues-card" data-f="bar"></div><div data-f="sections"></div></div></div></div>`;
+  root.innerHTML = `<div class="ck-wrap issues-page"><div class="ck-head issues-head" data-f="head"></div><div class="ck-listing" data-f="layout"><div class="ck-listing-side" data-f="facets"></div><div class="ck-listing-main">${listSearch("issues", f.q, PLACEHOLDER, { label: LABEL, filter: FIELD })}<div class="ck-lcard issues-card" data-f="bar"></div><div data-f="sections"></div></div></div></div>`;
   draw();
   drawn = true;
   toLanded();
@@ -144,6 +154,7 @@ async function refresh() {
   }
   if (!drawn) return build();
   keepPlace(root, draw);
+  filterAgain("issues");
   toLanded();
   if (reveal) {
     const made = root.querySelector(`[data-cd=issue-row][data-name="${CSS.escape(reveal)}"]`);
@@ -194,6 +205,38 @@ function toLanded() {
   const row = landed && root.querySelector(`[data-cd=issue-row][data-name="${CSS.escape(landed)}"]`);
   landed = null;
   if (row) row.scrollIntoView({ block: "center" });
+}
+
+// Rule 971: what the search field needs of the list. A text that the server took becomes the list's, at the first
+// page of each section, with the names it keeps; the note of a refusal draws the bar again, whose Pin this view is off
+// while it shows, and no row.
+const FIELD = {
+  kind: "issue",
+  text: () => f.q,
+  held: () => held,
+  take(text, names) {
+    held = { text, names, refusal: null };
+    change({ q: text, spage: "1", page: "1" });
+  },
+  rows: () => root.querySelector("[data-f=sections]"),
+  shown() {
+    const now = sections();
+    return now.starred.length + now.rest.length;
+  },
+  marked: () => keepFocus(root, drawBar),
+};
+
+// Rule 971: the words of an empty section. At an address whose text is refused both say why. Where a text leaves
+// both sections empty, Everything else says that the text keeps no issue here, which is no mistake, or how many it
+// keeps that the state and the facets drop.
+function noneOf(section, now) {
+  if (held.refusal) return { none: "Nothing shows while the text is refused." };
+  if (section === "starred") return { none: "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here." };
+  if (!held.names || now.starred.length) return { none: "No other issue is kept by the filters." };
+  const text = `<code>${esc(f.q)}</code>`;
+  const n = all.filter((r) => held.names.has(r.name)).length;
+  if (!n) return { noneHtml: `No issue here is kept by ${text}. A word, a label or a name that no issue holds is no mistake, so check how it is written.` };
+  return { noneHtml: `${text} keeps ${n === 1 ? "1 issue here, which" : `${n} issues here, all of which`} the state or the filters at the left drop.` };
 }
 
 // Rule 194: the words of the view a row opens a thing from.
@@ -260,8 +303,8 @@ function draw() {
     rowHtml,
     onPage: (sec, page) => change({ [sec === "starred" ? "spage" : "page"]: String(page) }),
     sections: [
-      { id: "starred", title: "Starred", rows: now.starred, page: f.spage, problem: starred.problem ? starred.problem.message : null, hint: `The issues you starred that the filters keep, ${PER.starred} to a page. A star is yours alone, set and taken away on a row or on the issue's page.`, none: "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here." },
-      { id: "rest", title: "Everything else", rows: now.rest, page: f.page, hint: `Every other issue the filters keep, ${PER.rest} to a page.`, none: "No other issue is kept by the filters." },
+      { id: "starred", title: "Starred", rows: now.starred, page: f.spage, problem: starred.problem ? starred.problem.message : null, hint: `The issues you starred that the filters keep, ${PER.starred} to a page. A star is yours alone, set and taken away on a row or on the issue's page.`, ...noneOf("starred", now) },
+      { id: "rest", title: "Everything else", rows: now.rest, page: f.page, hint: `Every other issue the filters keep, ${PER.rest} to a page.`, ...noneOf("rest", now) },
     ],
   });
   if (starsRead) writeParams(f, DEFAULTS);
@@ -298,6 +341,12 @@ function actions(names) {
   return [stateAction(list), labelAction(list, { offered: offers, known }), projectAction(list, { projects })];
 }
 
+// The bar alone, for what follows the note of the search field and is no row.
+function drawBar() {
+  const now = sections();
+  root.querySelector("[data-f=bar]").innerHTML = barHtml([...now.starred, ...now.rest].map((r) => r.name), pinnedOf("issues", pinned, f, readView));
+}
+
 function barHtml(order, view) {
   const byState = counts(all, f, TESTS, "state", (r) => [isOpen(r.state) ? "open" : "closed", "all"]);
   return listBar({
@@ -309,11 +358,10 @@ function barHtml(order, view) {
     ],
     state: f.state,
     sort: { id: "sort", label: "Sort", choices: SORTS, chosen: [f.sort], def: "activity" },
-    tail: viewPin(pinned, view),
+    tail: viewPin(pinned, view, filterShows("issues")),
     select: { rows: order, all: order, actions, onSelect: () => keepPlace(root, draw) },
     onState: (v) => change({ state: v, spage: "1", page: "1" }),
     onMenu: (id, values) => change({ sort: values[0] || "activity", spage: "1", page: "1" }),
-    onSearch: (q) => change({ q: q.trim(), spage: "1", page: "1" }),
   });
 }
 

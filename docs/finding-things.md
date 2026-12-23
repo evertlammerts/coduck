@@ -92,7 +92,9 @@ marked, and Escape closes it.
 Issues and the Reviews list work alike:
 
 - **The search field** above the rows keeps those whose title or name holds every word; on the Reviews list also
-  the author, the branch, the product and the project.
+  the author, the branch, the product and the project. On Issues the field takes a [filter](filters.md) too, as
+  `label:core no:twin is:open`: the question mark at its right end shows how, and a text that is no filter says
+  why under the field, with the place of the mistake marked.
 - **The states**: Open, Closed and All on Issues; New for you, Open, Done and All on the Reviews list, each with its
   count.
 - **The facets** Product, Project and Labels, in a panel at the left: each value with how many rows it keeps, a click

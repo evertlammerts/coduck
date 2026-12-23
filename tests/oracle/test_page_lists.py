@@ -178,7 +178,7 @@ def test_the_search_field_matches_words(server, isolated, tab):
     search = tab.locator(cd("list-search"))
     tab.goto(server.url("/issues"))
     expect_rows(tab, DEFAULT)
-    expect(search).to_have_attribute("placeholder", "Search the issues by title or name")
+    expect(search).to_have_attribute("placeholder", "Search the issues by title or name, or filter them: label:core no:twin")
 
     search.fill("label")
 
@@ -216,7 +216,7 @@ def test_filters_live_in_the_address_across_a_reload(server, isolated, tab):
     search.fill("draw")
 
     expect_rows(tab, [cases.C])
-    pf.until(lambda: query(tab) == {"state": ["closed"], "label": ["page"], "q": ["draw"]}, what="the address holding every filter")
+    pf.until(lambda: tab.evaluate("true") and query(tab) == {"state": ["closed"], "label": ["page"], "q": ["draw"]}, what="the address holding every filter")
 
     tab.reload()
 

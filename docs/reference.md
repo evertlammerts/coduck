@@ -977,7 +977,8 @@ CoDuck does not merge. How a branch lands is ordinary git work outside it.
 Issues, the review list, Projects and the board of a project list their things in one way, and the inbox in part:
 
 - **The search field** above the list keeps the rows whose title or name holds every word typed, in any case; on the
-  review list a review's id, author, branch, product and projects count too.
+  review list a review's id, author, branch, product and projects count too. On [Issues](#issues) the field takes
+  a filter of [the filter language](filters.md) as well, which the server reads.
 - **Labels are links** on an issue's page and on a review's page: a label's words open [Issues](#issues) or the
   review list filtered by that label alone, as `/issues?label=docs`; its cross and Add label act as ever. On a row
   of Issues and of the review list a label is a link to the list with that label added to the filters shown, at the
@@ -1078,14 +1079,43 @@ issues", or names the pinned view the list shows, as "the pinned view Core issue
 after the name, which opens the dialog of [Home](#home) that renames it; and it holds The inbox, with its count, and
 New issue.
 
-Above the rows stand the search field, "Search the issues by title or name", and the bar: the states Open, Closed
-and All with their counts, Sort, Latest activity or Created, newest first, and Pin this view. At the left stand the
-facets Product, Project and Labels (see [Lists](#lists)). An issue's projects are those whose board holds it,
-directly or through the issues it is a part of; In no project keeps the issues no board holds, the list Issues
-showed in 1.1.0. Below the bar come Starred and Everything else, ten and twenty five to a page. The latest activity
-of an issue is the newest of the last change of its file, the newest comment on it, a comment, a reply, a resolve
-or a reopen by either side (see [Comments on issues and projects](#comments-on-issues-and-projects)), and the newest
-file attached to it (see [Attached files](#attached-files)).
+Above the rows stand the search field, "Search the issues by title or name, or filter them: label:core no:twin",
+and the bar: the states Open, Closed and All with their counts, Sort, Latest activity or Created, newest first, and
+Pin this view. At the left stand the facets Product, Project and Labels (see [Lists](#lists)). An issue's projects
+are those whose board holds it, directly or through the issues it is a part of; In no project keeps the issues no
+board holds, the list Issues showed in 1.1.0. Below the bar come Starred and Everything else, ten and twenty five
+to a page. The latest activity of an issue is the newest of the last change of its file, the newest comment on it,
+a comment, a reply, a resolve or a reopen by either side (see [Comments on issues and
+projects](#comments-on-issues-and-projects)), and the newest file attached to it (see [Attached
+files](#attached-files)).
+
+The search field takes a filter of [the filter language](filters.md). Words alone keep the issues whose name or
+title holds each of them, in any case; a text as `label:core no:twin is:open` says more: a label, a state, a
+project, what an issue lacks, "or" and "not". The server reads the text and the page does not: at every change of
+the text the page asks the server which issues the text keeps, and for an empty text it asks nothing. The list
+keeps what the text, the state and the facets all keep, the counts of the states and of the facets are taken
+through the text, and the address holds the text as `q` once the server took it. Until the answer nothing
+changes; when it takes longer than 300 milliseconds the magnifier pulses, and the rows stay usable.
+
+A text that the server refuses changes nothing at first, since `label:` is on its way to `label:core`: the rows
+and the address stay those of the text taken last. Once the text stood unchanged for one second, or at Enter, a
+note under the field says the server's words, as "OR at 12 has no term after it", shows a copy of the text in
+which the character at that place is marked, a click on which selects it in the field, says whose rows the list
+still shows, as "The rows are still those of label:core." or "The rows are still those without a text.", and that
+a text in quotes is searched for as it is written, and offers Put label:core back, or Empty the field, and How to
+filter. The field has the border and the sign of a warning meanwhile, and Pin this view is off, its title "The
+text in the field is no filter, so there is no view to pin". While the note shows, the refusal of each further
+text takes its place as it comes; the note goes when a text is taken. A text that the server could not be asked
+about says so in the note, "CoDuck could not ask about this text: ...", and is asked again once the server
+answers. An address whose `q` is refused shows the note at once and no row: "No row shows: this address holds a
+text that is no filter.", both sections say "Nothing shows while the text is refused.", every count is 0, and the
+address keeps its `q` until a text is taken.
+
+The question mark at the right end of the field opens How to filter, at a click or at Enter: a panel with ten
+lines of the language, boxed examples that a click adds to the field, after a blank where it holds a text, the
+names a condition takes, and `coduck docs filters`, the command that prints the whole, with a button that copies
+it. In the field, Enter shows a refusal at once; Escape puts the text of the list back while the note shows, and
+else empties the field.
 
 A row is one line: its checkbox, its [star](#stars), the state menu, the title with the id right after it, the
 product, its first project, at most two labels and "+N", with a label that its product does not offer drawn dashed,
@@ -1103,12 +1133,17 @@ still too short there, only the words of the project, or of a product that stand
 A tooltip says what a row cut or left out: the whole title, the names of the labels, "N threads waiting", the product
 and the project; that no file holds its product is said on the page of the issue. A click on the row or its title
 opens the issue. An empty Starred says "No starred issue is kept by the filters. A star on a row, or s on the row
-under the cursor, puts it here.", an empty Everything else "No other issue is kept by the filters."
+under the cursor, puts it here.", an empty Everything else "No other issue is kept by the filters." Where a text in
+the search field leaves both empty, Everything else says which of two things happened: "No issue here is kept by
+label:cor. A word, a label or a name that no issue holds is no mistake, so check how it is written.", or, where
+the text keeps issues that the clicks drop, as `is:closed` under Open, "is:closed keeps 2 issues here, all of which
+the state or the filters at the left drop."
 
 The keys: `j` and `k` move a mark over the rows shown, Starred before Everything else, and turn no page; `Enter`
 opens the issue marked, `x` checks it, `s` sets its star or takes it away, `/` goes to the search field and `n`
-opens New issue. The address holds `q`, `state`, `product`, `project`, `label`, `sort`, `spage` and `page`. A row
-that opens an issue, by a click or by Enter, is where its [way back](#the-way-back) leads.
+opens New issue. The address holds `q`, the text of the search field as the server took it last, `state`,
+`product`, `project`, `label`, `sort`, `spage` and `page`. A row that opens an issue, by a click or by Enter, is
+where its [way back](#the-way-back) leads.
 
 New issue opens a dialog: the product, the title with the name it will get, the state, todo unless you choose
 another, the text, and the labels, those the product offers suggested as you type and any text taken, Enter in their
@@ -1767,7 +1802,8 @@ review list the keys act as they always did.
     in the text it makes a line break, as it always did. See [Running a block in the
     page](#running-a-block-in-the-page).
 - **Issues**: `j` and `k`, the next and the previous row; `x`, check or uncheck the row marked; `Enter`, open the
-  issue marked; `/`, the search field; `n`, New issue.
+  issue marked; `/`, the search field; `n`, New issue. In the search field: `Enter`, show at once why its text is
+  refused; `Esc`, put the text of the list back while it is refused, and else empty the field.
 - **The inbox**: `j` and `k`, or the arrows down and up, the next and the previous issue; `x`, check or uncheck the
   issue shown; `a`, accept; `c`, cancel; `l`, add a label; `L`, with Shift, take one of its labels away; `p`, add it
   to a project; `m`, add it to an issue, as a child; `o`, open the issue; `u`, undo the last triage; `/`, the filter
@@ -7114,6 +7150,13 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   the open ones first, then the newest made first, then by name, and at most three products, by name. A thing that
   cannot be read is left out. The query is one `q` and nothing else, of at most 200 characters, more than space and
   without NUL; any other query answers 400.
+- `GET /api/matching/issues?q=TEXT` answers `{"version", "names"}`: the names of the issues that the filter TEXT
+  keeps (see [The filter language](filters.md)), in the order of names, of every state, the inbox among them, as
+  `coduck issue list -q TEXT` lists them, and `version`, the commit of `main` they were read at. An empty TEXT, or
+  one of blanks alone, keeps every issue that can be read; an issue that cannot be read is kept by no filter. A
+  filter that the language or the attributes of an issue refuse answers 400 with `error`, the words of the refusal,
+  and `place`, the place of the mistake, counted from 1 in the characters of TEXT as it was sent. The query is one
+  `q` and nothing else; any other query answers 400. It is the route by which the search field of Issues asks.
 - `GET /api/names/KIND/TEXT`, KIND being `products`, `projects`, `issues` or `reviews`, answers `{"name"}`, the
   full name that TEXT names as the command reads a name (see [The commands of the state
   repository](#the-commands-of-the-state-repository) and [How a review is named](#how-a-review-is-named)), the one

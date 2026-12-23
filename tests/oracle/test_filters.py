@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -935,6 +936,51 @@ def test_the_walk_reads_only_the_attributes_that_the_answer_needs():
 
     assert answers == [False, True, False]
     assert asked == ["state", "state", "state"]
+
+
+def test_one_walk_folds_the_texts_of_an_attribute_once(monkeypatch):
+    """Rule 963: for one thing, a walk reads and folds the texts of an attribute once, however many conditions of
+    the filter compare them: the texts that a word is searched in, under a filter of many words, and the values
+    of an attribute that a filter names many times. A condition folds each of its own values at most once, and
+    the walk folds nothing else. So the texts of the thing are counted, each once and never again for each
+    condition, and the values of the conditions are held to no more than once each, which a walk that folds
+    them less often keeps. The book is one of the test's own, each attribute with its texts, and no value of
+    the two filters is a text of it as the book holds it, which tells the two apart."""
+    book = {"text": ["2-tides", "Tide Tables"], "tag": ["maps", "sea"], "series": ["7-the-skies", "12-field-guides"], "state": ["Lent"]}
+    held = {text for texts in book.values() for text in texts}
+    words = filters.checked(filters.parsed(" ".join(["TIDE", "TABLES", "2-T", "IDES"] * 30)), TABLE)
+    named = filters.checked(filters.parsed("-tag:NIGHT " * 30 + "tag:SEA,FIELD series:12 -series:3,7-THE series:7-THE-SKIES state:LENT -state:lost"), TABLE)
+    folds: Counter[str] = Counter()
+    reads: list[str] = []
+    fold = filters.folded
+
+    def folded(value: str) -> str:
+        folds[value] += 1
+        return fold(value)
+
+    def read(attribute: str) -> list[str] | None:
+        reads.append(attribute)
+        return book.get(attribute)
+
+    def walked(tree: filters.Node) -> tuple[bool, Counter[str], Counter[str], list[str]]:
+        """The answer, how often each text of the book was folded, what was folded beyond each value of each
+        condition once, and the attributes in the order they were read."""
+        own = Counter(value for one in filters.conditions(tree) for value in one.values)
+        folds.clear()
+        del reads[:]
+        answer = filters.matches(tree, TABLE, read)
+        of_the_book = Counter({text: count for text, count in folds.items() if text in held})
+        return answer, of_the_book, folds - of_the_book - own, list(reads)
+
+    monkeypatch.setattr(filters, "folded", folded)
+
+    of_words = walked(words)
+    of_names = walked(named)
+
+    assert (len(list(filters.conditions(words))), len(list(filters.conditions(named)))) == (120, 36)
+    assert held.isdisjoint(value for tree in (words, named) for one in filters.conditions(tree) for value in one.values)
+    assert of_words == (True, Counter(book["text"]), Counter(), ["text"])
+    assert of_names == (True, Counter([*book["tag"], *book["series"], *book["state"]]), Counter(), ["tag", "series", "state"])
 
 
 def test_one_function_folds_every_value():

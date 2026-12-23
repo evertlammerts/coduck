@@ -1187,15 +1187,19 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   no start of git beyond what a read of the state repository as a whole starts, the one listing of its refs; the
   first filter that names `updated:` starts two more, one for the newest commits of the comments refs that the
   server has not read and one log of the attaches, which the catalog keeps (rule 967), and the next none. On a
-  state repository of a thousand issues an answer to a filter of a few terms took 4 to 15 milliseconds, where the
-  read of the state as a whole took 2 and the listing of the issues 19, and a refusal less than one. The walk
+  state repository of a thousand issues an answer to a filter of a few terms took 5 to 14 milliseconds, where the
+  read of the state as a whole took 2 and the listing of the issues 25, and a refusal less than one. The walk
   grows with the terms times the issues, and the limit of a filter, 1000 characters, is its one bound: over a
-  thousand issues 50 words took 60 milliseconds, 100 words 120, 250 words 300 and 500 words, the most that a
-  filter holds, 600, with the parse under 3 in each, since the walk folds the name and the title of an issue anew
-  for each word (`filters.matches`). The server computes every ask to its end, also one whose answer the page
-  drops, and the page asks at every change of its text with nothing that bounds the asks that are out (rule 973):
-  the asks of a long text that is typed fast are computed side by side, and the last answer comes after all of
-  them. Nothing bounds that here; a walk that folds the texts of an issue once would, by a factor of the words.
+  thousand issues one word took 5 milliseconds, 4 words 6, 50 words 25 and 500 words, the most that a filter
+  holds, 200, with the parse under 3 in each. What it folds does not grow with the terms times what an issue
+  holds: one walk folds the name and the title of an issue once, and once each value of an attribute that the
+  filter compares, however many terms compare them (`filters.matches`, rule 963), which the tests of the walk
+  and of `issues.matching` count. What it compares does: each term looks at every text that the issue holds of
+  its attribute, the name and the title for a word. And a term folds its own value once for each issue, which
+  the same tests hold to no more than once. The server computes every ask to its end, also one whose answer
+  the page drops, and the page asks at every change of its text with nothing that bounds the asks that are out
+  (rule 973): the asks of a long text that is typed fast are computed side by side, and the last answer comes
+  after all of them. Nothing bounds that here.
   A request whose line is longer than 65536 bytes never reaches the route: the server answers it with 414 and no
   JSON before any route sees it (`BaseHTTPRequestHandler`), which is every text whose percent encoded form is
   longer than about 65500 bytes, each far past the limit of a filter. The server keeps no answer: a page

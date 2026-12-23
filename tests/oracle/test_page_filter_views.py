@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import test_page_filter_field as ff
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Error, Locator, Page, expect
 
 import filtercases as fc
 import latencypage as lp
@@ -75,7 +75,10 @@ def expect_kept(scope: Locator, names) -> None:
         nonlocal last
         more = scope.locator(cd("show-more"))
         if more.count():
-            more.click(timeout=2000)
+            try:
+                more.click(timeout=2000)
+            except Error:
+                return False
         last = sorted(scope.locator(cd("issue-row")).evaluate_all(pf.NAMES), key=issues.order)
         return last == want and scope.get_attribute("data-n") == str(len(want))
 
@@ -83,6 +86,17 @@ def expect_kept(scope: Locator, names) -> None:
         pf.until(holds)
     except AssertionError:
         raise AssertionError(f"the list of Home shows {last}, not {want}") from None
+
+
+def stepped_until(page: Page, found: lp.Asked, check, what: str) -> None:
+    """Moves the page's paused clock on, half a second at a time, until check holds, and then twice more, so that
+    what the page asks after it has its answer too."""
+    for _ in range(16):
+        lp.step(page, found)
+        if check():
+            lp.steps(page, found, 2)
+            return
+    raise AssertionError(f"{what} did not hold within 8 seconds of the page's clock")
 
 
 def inboxed(isolated) -> None:
@@ -345,16 +359,16 @@ def test_home_asks_the_route_once_for_each_text_of_a_view_and_not_for_each_row(s
     at_rest = Counter(sent)
 
     sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["p1"]})}, when=LATER)
-    lp.steps(tab, found, 3)
+    stepped_until(tab, found, lambda: sent.count("fold") > 1, "the asks after the change of main")
     expect_kept(home_view(tab, "Core"), [FOLD, FIX])
     after_main = Counter(sent)
 
     server.new_comment("issues", FOLD, "Does the group stay folded after a reload?")
-    lp.steps(tab, found, 3)
+    stepped_until(tab, found, lambda: sent.count("fold") > 2, "the asks after the comment")
     after_comment = Counter(sent)
 
     pf.pin_view(server, "issues", "Without a label", "q=no%3Alabel")
-    lp.steps(tab, found, 3)
+    stepped_until(tab, found, lambda: sent.count("fold") > 3, "the asks after the pin")
     expect_kept(home_view(tab, "Without a label"), fc.named(422, 423))
     after_pin = Counter(sent)
 

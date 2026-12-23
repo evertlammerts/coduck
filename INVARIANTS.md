@@ -1296,8 +1296,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     `filtered`, as the list asks for the text of its address at its load, and `keptBy` keeps the issue rows by the
     tests of the list, that of the text being the list's own (`among`: no text, or the row is among the names).
     So Home holds no rule of its own on a text, and the two can differ only in the commit they were read at,
-    which the watch mends as for every read. A view of the Reviews list is read as before, its `q` as words by
-    `keptBy` of `list.js`, and asks nothing.
+    which the watch mends as for every read. A view of words alone keeps on Home what it kept when Home read
+    its words itself, and for the few letters that the server folds and the page did not (rule 973) the rows
+    that the list keeps, which are more and never fewer. A view of the Reviews list is read as before, its `q`
+    as words by `keptBy` of `list.js`, and asks nothing.
   - Home asks in its one read (`reads` of `home.js`), beside the rows, the pins and the stars, so that a draw is
     of the rows and the names of one read: once for each view of Issues that has a text, and nothing for a view
     without a text or with one of blanks alone, nothing for a view of the Reviews list and nothing for a row.

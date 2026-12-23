@@ -504,8 +504,8 @@ function wireFilters() {
   });
   // Enter shows the refusal of the text at once, also one that is answered after the key. Escape is the page's own
   // in such a field, so that no browser empties it beside: the shell took it before where it closed something. In
-  // a field that the keys leave, rule 974, Escape leaves it after that, and Enter leaves it on a text that was
-  // taken alone: on one that is refused, could not be asked or is not answered yet the reader is not done with it.
+  // a field that the keys leave, rule 974, Escape leaves it after that, and Enter leaves it only on a text that
+  // was taken: on one that is refused, could not be asked or is not answered yet the reader is not done with it.
   document.addEventListener("keydown", (e) => {
     const el = e.target;
     const x = el.matches && el.matches("[data-cd=list-search]") ? fields.get(el.dataset.bar) : null;

@@ -886,7 +886,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `Malformed` and `CONTROL` and nothing else. So every reader of a filter that comes after it, a command, the
   server, or a backend that answers a filter with a query, starts from its tree, and the module holds nothing that
   only one of them could use. The one table of attributes in the package is that of an issue, in `issues.py` (rule
-  966), and the one reader of a filter is `coduck issue list -q` (rule 968); no route and no page takes a filter.
+  966), and a filter is read in two places, both through `issues.issue_filter`: by `coduck issue list -q` (rule
+  968) and by the route `GET /api/matching/issues` (rule 970), through which the search field of Issues asks (rule
+  971). The page holds no parser and no rule of the language.
   `filters.parsed` makes a tree of a text by the grammar that `docs/filters.md` gives line for line, and knows no
   attribute. Terms side by side are "and", `OR` joins what "and" made, and a minus directly before a term,
   or `NOT` before it, negates that one term: the negation binds first, then "and", then `OR`. `AND`, `OR` and `NOT`
@@ -1016,9 +1018,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   with its world. The index of the pages, the README and the reference lead to it. Its part on the attributes of an
   issue holds one item for each attribute of `issues.ISSUE_ATTRIBUTES`, in the order of the table: the name, the
   type in the page's words for it, in parentheses, that it is never empty where it is, and an example that the
-  table takes; a new attribute gets its item with it. The page says in its first paragraph which command takes a
-  filter, `coduck issue list -q FILTER`, and that the lists of the page take none: the change that makes a list
-  take one changes that sentence.
+  table takes; a new attribute gets its item with it. The page says in its first paragraph what takes a filter,
+  the command `coduck issue list -q FILTER` and the search field of the Issues list, and that the other lists of
+  the page take none: the change that makes another list take one changes that sentence. Its part on the errors
+  says what the route answers and, under a heading of its own, what the search field shows for a mistake. The
+  page keeps its parts: what is said of the search field stands inside them.
 - The attributes of an issue are one table, `issues.FILTERED` (rule 966): each a `filters.Attribute` beside the
   function that reads it of one usable issue, from which the `filters.Table` of `an issue`, `issues.ISSUE_ATTRIBUTES`,
   and the readers by name, `issues.READS`, are both made, so that no attribute is in the table without its reader.
@@ -1114,6 +1118,79 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the world hold no letter; that a label, a milestone, a twin and a pull request which starts with an id and a hyphen
   is still compared whole, since none of the world does; an issue that cannot be read; and an issue with two projects,
   two parents, two reviews or two pull requests, which the test holds beyond the file.
+- `GET /api/matching/issues?q=TEXT` is the route by which a page asks which issues a filter keeps (rule 970). It
+  answers `{"version", "names"}`: the names that `issues.matching` gives for the tree of `issues.issue_filter`, in
+  the order of names, of every state, the inbox among them, and the commit of `main` they were read at. The text
+  is parsed and held to the table of an issue before anything is read (`server.matching_issues`), so a filter that
+  is refused starts no git; it is answered as every malformed request is, with 400 and its words as `error`, and
+  with `place`, the place of the mistake, which `server.told` adds for a `filters.Invalid`. The place counts in
+  the text as it was sent, the blanks before the filter among it, which is why a page sends the text of its field
+  as it stands. The query is one `q` and nothing else (`server.filter_query`); an empty `q`, and one of blanks
+  alone, is the empty filter, which keeps every issue that can be read. The names are read from the catalog that
+  the server holds for the commit of `main` (`issues.current()`), so an answer costs one walk over the issues and
+  no start of git beyond what a read of the state repository as a whole starts, the one listing of its refs; the
+  first filter that names `updated:` starts two more, one for the newest commits of the comments refs that the
+  server has not read and one log of the attaches, which the catalog keeps (rule 967), and the next none. On a
+  state repository of a thousand issues an answer took 4 to 15 milliseconds, where the read of the state as a
+  whole took 2 and the listing of the issues 19, and a refusal less than one. The server keeps no answer: a page
+  keeps what it read until `main`, the comments or the pins move (`matching` of `things.js`), which is when an
+  answer can change, and an answer of another commit of `main` than the watch told is read again as every such
+  read is. There is one such route, of issues: another kind gets its own with its table of attributes.
+  `tests/oracle/test_matching_route.py` holds the route to every case of the file.
+- The search field of Issues takes a filter, and the page knows of a text only what the route answered: the names,
+  or the words and the place (rule 971). A text is taken when the server answers names and refused when it answers
+  words; the text of the list is the text taken last, `f.q` of the view, which the address holds without the
+  blanks around it. `listSearch` of `listbar.js` builds the field as a filter field for a view that gives it
+  `filter`, which Issues does; the Reviews list, Projects and the inbox give none and keep their search of words,
+  and ask the route nothing. What must hold:
+  - The field asks at every change of its text, with no pause, the text as the field holds it (`typed`), and
+    nothing for a text of blanks alone, which is taken at once and keeps every row. Only the answer of the text
+    that the field holds is drawn: the asker is a `newest` of `things.js`, and an answer that a later text
+    overtook is dropped unseen.
+  - A text that is taken becomes the list's (`take` of the view): its names (`held`) and `f.q` change in one
+    step, at the first page of each section. The test of `q` is "no text, or the row is among the names", so the
+    states, the facets and their counts go through the text as through every other test, and the list keeps what
+    the text and every click keep. The address takes the text then, by replacing, and never a refused one: the
+    rows and the address are those of one text that the server took, or of none, and so are a reload, a link, the
+    way back and a pinned view.
+  - A text that is refused draws nothing at first. Its note shows once the text stood unchanged for `STILL_MS`,
+    1000 milliseconds, or at Enter, or, where the answer comes later than either, as it comes; while a note shows,
+    each refusal takes the place of the one before as it comes; and the note goes only when a text is taken or the
+    text of the list is put back. The note, `filter-note`, is a status under the field that is drawn by itself and
+    draws no row: the server's words as they came (`filter-words`), a copy of the text that was asked with the
+    character at the place marked (`filter-echo`, `filter-at`), 30 characters before it and 20 after, a character
+    counted once as the server counts it, whose rows the list shows (`filter-shows`), and the actions
+    (`filter-back`, `filter-how`). While it shows, the field is `aria-invalid` and described by it, its box carries
+    `refused`, and Pin this view is off with its title why (`viewPin`): the view draws its bar again and no row
+    (`marked`). An ask that fails otherwise shows by the same rule, with the words of the failure and no copy, and
+    the view asks the text again at its next read (`filterAgain`).
+  - From `ASKING_MS`, 300 milliseconds, without an answer the box of the field carries `data-state="asking"` and
+    the region of the rows `aria-busy`, both until the answer. Until the answer nothing else changes.
+  - The view reads the names of the text of its list with its rows, in the one read of its `load`, at the load of
+    the page and at every refresh, and takes them only while that text is still the list's, so that the rows and
+    the names drawn are of one text. A list whose own text the server refuses, as an address written by hand,
+    shows no row and every count 0, both sections saying why, and its note with the first draw; the address keeps
+    its `q` until a text is taken.
+  - In the field, Enter shows the refusal of its text at once, also one that is answered after the key. Escape is
+    the page's own there, in every browser: while the note shows over a list that has a text it puts that text
+    back, with the rows and their pages as they are, and else it empties the field. The shell has closed a
+    popover first where one was open. `/` and `?` are characters in the field.
+  - The question mark (`filter-help`) opens its panel (`filter-panel`) at a click or at Enter and never on hover,
+    since the panel holds buttons: a popover of `menu` with the role of a dialog. Its lines, its boxed examples
+    (`filter-example`) and the names it lists (`filter-attribute`) are words for a reader and no rule that the
+    page applies; the test holds each example to the server and the names to the table of an issue, so a new
+    attribute is named there with it.
+  - A line that no eye sees (`filter-count`, a status) says how many rows the list shows one second after the
+    last change of the text. No mark of a refusal rests on colour alone: a sign, words and an underline; the
+    warning tone `#8a4b08` is 6.8 to 1 on the page and 6.0 to 1 on the tint of the marked character.
+  - Where a text leaves both sections empty, Everything else says that the text keeps no issue here, which is no
+    mistake, or how many it keeps that the state or the facets drop (`noneOf` of `issues.js`); a section that is
+    empty beside one that is not, and a list without a text, keep the words they had.
+  - Home does not ask the route: `keptBy` of `issues.js` still reads the `q` of a pinned view as words of the
+    name and the title. For a text that the language reads as words alone that is what the server answers, but
+    for the letters that `toLowerCase` and `casefold` fold apart; for any other text Home shows other rows than
+    the list at the view's address, until Home asks as the list does.
+  `tests/oracle/test_page_filter_field.py` holds the field to each of these on the world of the cases.
 
 ## The server, the network and runs
 

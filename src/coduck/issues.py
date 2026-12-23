@@ -7,7 +7,9 @@ makes again from the new main when another writer moved it first. Every change t
 finds them with lookup first. The server reads the catalog of main's commit once and keeps it until main or a review
 ref moves, and then makes the next one from it and what moved, rule 428. The catalog also knows the reviews of the
 state repository, rules 115 and 121: their names, what their records say of them, which of them this version cannot
-read, and which projects and issues name each one; and the product a clone's remotes give a review, rule 118."""
+read, and which projects and issues name each one; and the product a clone's remotes give a review, rule 118. It
+holds the attributes of an issue that a filter names, each with what reads it, and the issues that a filter keeps,
+rules 966 and 967."""
 
 from __future__ import annotations
 
@@ -19,12 +21,12 @@ import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 from types import MappingProxyType
 from urllib.parse import unquote, urlsplit
 
-from coduck import actions, assets, common, git, model, pins, tasks
+from coduck import actions, assets, common, filters, git, model, pins, tasks
 from coduck import state as store
 from coduck.names import by_branch, in_full, is_review_name
 from coduck.names import parts as name_parts
@@ -1606,6 +1608,81 @@ def search(cat: Catalog, query: str) -> dict:
             things.sort(key=lambda thing: thing.value("state") not in (OPEN if thing.kind == "issue" else ("open",)))
         found[FOLDERS[kind]] = [ROWS[kind](cat, thing.name, said) for thing in things[: SEARCHED[kind]]]
     return found
+
+
+# What reads one attribute of a usable issue for a filter: from the catalog, the issue and the stamps of the comments
+# and of the attached files, one text or several, a time in seconds since the epoch, or None where the issue has none.
+type Reads = Callable[[Catalog, Thing, Said], str | float | Iterable[str] | None]
+
+
+def creation(cat: Catalog, thing: Thing) -> store.Stamp | None:
+    """The stamp of the commit that added the file of a thing, None for a file that a merge alone brought in."""
+    found = cat.stamps.get(thing.path)
+    return None if found is None else found[0]
+
+
+def moment(found: store.Stamp | None) -> int | None:
+    """The time of a stamp in seconds since the epoch, None for none."""
+    return None if found is None else common.seconds(found.at)
+
+
+def properties(cat: Catalog, thing: Thing) -> list[str]:
+    """Rule 966: the words of is: that are true of a usable issue: open or closed, by its state, and blocked while an
+    issue that it names in blocked-by is open, whatever its own state."""
+    return ["open" if thing.value("state") in OPEN else "closed", *(["blocked"] if blocked(cat, thing.name) else [])]
+
+
+# Rule 966: the attributes of an issue that a filter names, each with its type, whether an issue can be without it,
+# and what reads it. A project is one whose board holds the issue, also through the issues it is a part of; the
+# author is who added its file and created is when; updated is its latest activity, activity of its row, which the
+# Issues list shows under the sort Latest activity and not under Created. A review is no THING, since one named by
+# its branch starts with the id of its product and has none of its own.
+FILTERED: tuple[tuple[filters.Attribute, Reads], ...] = (
+    (filters.Attribute("state", filters.CHOICE, ISSUE_STATES, empty=False), lambda cat, thing, said: thing.value("state")),
+    (filters.Attribute("product", filters.THING, empty=False), lambda cat, thing, said: thing.value("product")),
+    (filters.Attribute("project", filters.THING), lambda cat, thing, said: cat.boards_of.get(thing.name, [])),
+    (filters.Attribute("label", filters.SET), lambda cat, thing, said: thing.items("labels")),
+    (filters.Attribute("assignee", filters.SET), lambda cat, thing, said: thing.items("assignees")),
+    (filters.Attribute("milestone", filters.ONE), lambda cat, thing, said: thing.value("milestone")),
+    (filters.Attribute("twin", filters.ONE), lambda cat, thing, said: thing.value("twin")),
+    (filters.Attribute("author", filters.ONE), lambda cat, thing, said: None if (found := creation(cat, thing)) is None else found.by),
+    (filters.Attribute("parent", filters.THING), lambda cat, thing, said: cat.parents_of.get(thing.name, [])),
+    (filters.Attribute("child", filters.THING), lambda cat, thing, said: thing.items("children")),
+    (filters.Attribute("blocked-by", filters.THING), lambda cat, thing, said: thing.items("blocked-by")),
+    (filters.Attribute("blocks", filters.THING), lambda cat, thing, said: cat.blocking.get(thing.name, [])),
+    (filters.Attribute("review", filters.SET), lambda cat, thing, said: thing.items("reviews")),
+    (filters.Attribute("pull-request", filters.SET), lambda cat, thing, said: thing.items("pull-requests")),
+    (filters.Attribute("created", filters.DAY), lambda cat, thing, said: moment(creation(cat, thing))),
+    (filters.Attribute("updated", filters.DAY), lambda cat, thing, said: moment(issue_activity(cat, thing, said))),
+    (filters.Attribute("is", filters.PROPERTIES, ("open", "closed", "blocked"), empty=False), lambda cat, thing, said: properties(cat, thing)),
+)
+ISSUE_ATTRIBUTES = filters.Table(ARTICLE["issue"], tuple(known for known, _ in FILTERED))
+# A word is searched in the name and in the title, each by itself.
+READS: dict[str, Reads] = {filters.TEXT: lambda cat, thing, said: [thing.name, thing.title]} | {known.name: reads for known, reads in FILTERED}
+# The one attribute that reads the stamps of the comments and of the attached files.
+ACTIVE = "updated"
+
+
+def attribute(cat: Catalog, thing: Thing, name: str, said: Said = UNSAID) -> str | float | Iterable[str] | None:
+    """Rule 966: one attribute of a usable issue as a filter reads it, by its name in the table of an issue, or
+    `text` for what a word is searched in: from the catalog of a commit of main, its stamps, and for updated the
+    stamps given, as said_of reads them."""
+    return READS[name](cat, thing, said)
+
+
+def issue_filter(text: str) -> filters.Node:
+    """Rule 966: the tree of a filter of issues: the text parsed and held to the table of an issue, refused with its
+    place and its words where either refuses it, which needs no issue read."""
+    return filters.checked(filters.parsed(text), ISSUE_ATTRIBUTES)
+
+
+def matching(cat: Catalog, tree: filters.Node) -> list[str]:
+    """Rule 967: the names of the issues of the catalog that a checked tree keeps, in the order of names. An issue
+    that cannot be read is kept by no filter, the empty one among them, since none of its fields is used. The stamps
+    of the comments and of the attached files are read once, and only for a tree that names updated; what the
+    catalog derives of the boards, the parents and the blockers it derives once."""
+    said = said_of(["issue"], cat) if any(one.attribute == ACTIVE for one in filters.conditions(tree)) else UNSAID
+    return [thing.name for thing in by_name(cat.things["issue"]) if thing.usable and filters.matches(tree, ISSUE_ATTRIBUTES, partial(attribute, cat, thing, said=said))]
 
 
 def feed(cat: Catalog, pinned: Sequence[str], pins_problem: str | None = None) -> dict:

@@ -25,6 +25,7 @@ from coduck import (
     assets,
     comments,
     common,
+    filters,
     gh,
     git,
     herdr,
@@ -52,6 +53,9 @@ LOOK_SECONDS = 0.25
 KEPT = "Products, projects and issues are Markdown files in CoDuck's state repository, state.git in its state folder, which the first change makes."
 AS_JSON = "print JSON, as the server answers it"
 ORDERED_ONLY = "-b places an item among children, issues or reviews, whose order a board shows"
+FILTER_ALONE = "-q takes no -p, -s, -l or -a beside it, since the filter says all of it: write product:, state: and label: in the filter, a product in full or by its id, as product:1, and is:open to leave the closed issues out, which a filter lists too"
+FILTER_ONCE = '-q stands once, since one filter says all of it: write two as one, as -q "label:core label:p1" for the issues that carry both labels'
+FILTER_OPTION = "-q"
 NEW_USAGE = "(-t TITLE [FILE] | FILE)"
 # How the command line gives right what a change refused, by the case of the refusal, after the model's words.
 ENDINGS = {
@@ -315,6 +319,14 @@ def named_thing(kind: str, sub: argparse.ArgumentParser) -> None:
 def thing_list_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
     sub.description = list_description(kind)
     sub.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+    if kind == "issue":
+        sub.add_argument(
+            FILTER_OPTION,
+            dest="filter",
+            action="append",
+            metavar="FILTER",
+            help='exactly those that FILTER keeps, of every state, as -q "label:core no:twin is:open"; coduck docs filters gives the language; FILTER is the argument after -q whatever it starts with, as -q -label:core; -q stands once and takes no -p, -s, -l or -a beside it',
+        )
     if kind != "product":
         sub.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
     if kind == "issue":
@@ -713,7 +725,10 @@ def list_description(kind: str) -> str:
         return "List every product: its name, its origin or no origin, and its title."
     if kind == "project":
         return "List the open projects, and with -a the closed ones too: the name, the state, the product, how many issues of the board are open and closed, and the title, newest first. A project that cannot be read is listed last."
-    return "List the open issues, and with -a or -s closed ones too: the name, the state, followed by blocked while an issue that blocks it is open, the product and the title, by state, then newest first. An issue that cannot be read is listed last."
+    return (
+        "List the open issues, and with -a or -s closed ones too: the name, the state, followed by blocked while an issue that blocks it is open, the product and the title, by state, then newest first. "
+        "An issue that cannot be read is listed last. With -q, list exactly the issues that a filter keeps, of every state and none that cannot be read; a filter that is refused is a usage error that says what is wrong and where."
+    )
 
 
 def show_description(kind: str) -> str:
@@ -793,8 +808,10 @@ class Command:
     of the current state repository left unfinished, as every command but one that makes another state repository
     does; what it checks before anything is read, given its words, as that the program an integration runs is there
     (rule 549), and the usage errors argparse leaves to it, refused with exit 2; where every argument after
-    CoDuck's options is git's or gh's; and, for an action written to a review, the word the review stores as its
-    commit's action and its entry's kind, as 1.5.0 stored it whatever is typed now."""
+    CoDuck's options is git's or gh's; for an action written to a review, the word the review stores as its
+    commit's action and its entry's kind, as 1.5.0 stored it whatever is typed now; and the option of its own whose
+    value is the argument after it whatever that starts with, as the filter of issue list, which may start with a
+    minus (rule 968)."""
 
     words: tuple[str, ...]
     summary: str
@@ -809,6 +826,7 @@ class Command:
     usage: Callable[[argparse.Namespace], None] | None = None
     passes: Passing | None = None
     stores: str = ""
+    follows: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1762,15 +1780,37 @@ def kept(kind: str, row: dict, args: argparse.Namespace, products: set[str], sta
     return all(label in row["labels"] for label in getattr(args, "labels", None) or ())
 
 
+def filter_usage(args: argparse.Namespace) -> None:
+    """Rule 968: -q given twice, -q beside an option that narrows the list, and a filter that the parse or the table
+    of an issue refuses, in its words after -q, each refused before anything is read; the tree of a filter that is
+    taken is kept for the run."""
+    if args.filter is None:
+        return
+    if len(args.filter) > 1:
+        args.parser.error(FILTER_ONCE)
+    if args.products or args.states or args.labels or args.all:
+        args.parser.error(FILTER_ALONE)
+    try:
+        args.tree = issues.issue_filter(args.filter[0])
+    except filters.Invalid as invalid:
+        args.parser.error(f"{FILTER_OPTION}: {invalid}")
+
+
 def state_list(kind: str, args: argparse.Namespace, inbox: bool = False) -> int:
     """Rule 95: the rows of a kind that the filters keep, in the listing's order, as columns or as the server's JSON;
-    of the inbox, the issues in the state inbox alone."""
+    of the inbox, the issues in the state inbox alone. Rule 968: with -q, the rows of the issues that the filter
+    keeps, of every state, in the same order and form."""
     cat = issues.catalog(state.read())
     products = {issues.lookup(cat, "product", given) for given in getattr(args, "products", None) or ()}
     states = ["inbox"] if inbox else [issues.state_value("issue", given) for given in getattr(args, "states", None) or ()]
     found = issues.listing(kind, cat)
     plural = issues.FOLDERS[kind]
-    rows = found[plural] if kind == "product" else [row for row in found[plural] if kept(kind, row, args, products, states)]
+    tree = getattr(args, "tree", None)
+    if tree is not None:
+        names = set(issues.matching(cat, tree))
+        rows = [row for row in found[plural] if row["name"] in names]
+    else:
+        rows = found[plural] if kind == "product" else [row for row in found[plural] if kept(kind, row, args, products, states)]
     if args.json:
         print_json({"version": found["version"], plural: rows})
     elif kind == "issue":
@@ -2327,6 +2367,36 @@ def refused(word: str, words: tuple[str, ...], names: list[str]) -> str:
     return f"coduck: {word} is no verb of {thing}{meant} coduck {thing} -h lists them"
 
 
+def command_of(argv: list[str]) -> tuple[Command | None, int]:
+    """The command that the arguments name, None where they name none, and where the arguments after its words
+    start. The command's words start at the first argument that is neither an option of the command itself nor the
+    value of -C or -n."""
+    at = 0
+    while at < len(argv) and argv[at].startswith("-"):
+        at += 2 if argv[at] in TOP_VALUED else 1
+    words: tuple[str, ...] = ()
+    while at < len(argv) and (*words, argv[at]) in GROUPS:
+        words, at = (*words, argv[at]), at + 1
+    return ROWS.get((*words, *argv[at : at + 1])), at + 1
+
+
+def with_what_follows(argv: list[str]) -> list[str]:
+    """Rule 968: the arguments, with each option that takes whatever follows it, the follows of its command's row,
+    joined to the argument after it by an equals sign, as the parser takes an option with its value. So the filter of
+    coduck issue list is the argument after -q whatever it starts with, a minus among it, and the parser never reads
+    it as an option. Only the option standing by itself after the command's words is joined, with an argument after
+    it; the arguments of every other command are as they were given."""
+    command, at = command_of(argv)
+    if command is None or command.follows is None:
+        return argv
+    found = argv[:at]
+    while at < len(argv):
+        joined = argv[at] == command.follows and at + 1 < len(argv)
+        found.append(f"{argv[at]}={argv[at + 1]}" if joined else argv[at])
+        at += 2 if joined else 1
+    return found
+
+
 def split_wrapped(argv: list[str]) -> tuple[list[str], list[str] | None]:
     """Rules 442 and 525: the arguments argparse reads, and those passed to git or gh as given, which never pass
     through argparse, so that git's end of options marker among them reaches git. The command's words start at the
@@ -2336,17 +2406,10 @@ def split_wrapped(argv: list[str]) -> tuple[list[str], list[str] | None]:
     passed. Of one whose options follow its words, argparse reads them and the rest, from the first argument that is
     none of them and no value of one, is passed, which may be nothing. Of every other command argparse reads them all
     and None is passed."""
-    at = 0
-    while at < len(argv) and argv[at].startswith("-"):
-        at += 2 if argv[at] in TOP_VALUED else 1
-    words: tuple[str, ...] = ()
-    while at < len(argv) and (*words, argv[at]) in GROUPS:
-        words, at = (*words, argv[at]), at + 1
-    command = ROWS.get((*words, *argv[at : at + 1]))
+    command, at = command_of(argv)
     passes = None if command is None else command.passes
     if passes is None:
         return argv, None
-    at += 1
     while at < len(argv):
         if passes.word is None and not passes.own(argv[at]):
             return argv[:at], argv[at:]
@@ -2439,7 +2502,7 @@ COMMANDS = (
     Command(("review", "head"), "record the head of the branch", review_head_arguments, review_head, caller=True),
     Command(("review", "ready"), "say that nothing more is in flight", review_ready_arguments, review_ready, caller=True),
     Command(("review", "done"), "end the review", review_done_arguments, review_done, caller=True),
-    Command(("issue", "list"), "list the open issues", partial(thing_list_arguments, "issue"), partial(state_list, "issue"), names=False),
+    Command(("issue", "list"), "list the open issues, or those a filter keeps", partial(thing_list_arguments, "issue"), partial(state_list, "issue"), names=False, usage=filter_usage, follows=FILTER_OPTION),
     Command(("issue", "inbox"), "list the inbox, across products", inbox_arguments, partial(state_list, "issue", inbox=True), names=False),
     Command(("issue", "show"), "show an issue, or what waits on the caller", partial(thing_show_arguments, "issue"), partial(thing_show, "issue"), names=False),
     Command(("issue", "new"), "report or write an issue", partial(thing_new_arguments, "issue"), partial(thing_new, "issue"), usage=new_usage),
@@ -2565,7 +2628,7 @@ def carried_out(given: list[str]) -> int:
     if refused_word is not None:
         top.exit(2, f"{refused_word}\n")
     given, passed = split_wrapped(given)
-    args = top.parse_args(given)
+    args = top.parse_args(with_what_follows(given))
     if not hasattr(args, "command"):
         args.group.print_help(sys.stderr)
         top.exit(2)

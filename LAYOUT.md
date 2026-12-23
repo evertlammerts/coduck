@@ -64,7 +64,8 @@ page file or fixtures file an entry of its own.
   tree against one (`checked`); the refusal with its place in the text (`Invalid`, a `common.Malformed`); and the
   walk, which answers a checked tree for one thing from a function that reads one attribute of it (`matches`), with
   the one function that folds a value (`folded`), the start of a day (`day_start`) and the id of a name (`id_of`,
-  by `ID`, which repeats `issues.LEADING_ID`). It holds no table of attributes itself. It is pure as `model.py` is:
+  by `ID`, which repeats `issues.LEADING_ID`). It holds no table of attributes itself: that of an issue is in
+  `issues.py`. It is pure as `model.py` is:
   it runs no git and reads no file, no clock and no setting, and of CoDuck's modules it imports `common` alone, of
   which it names `Malformed` and `CONTROL` and nothing else, which `tests/oracle/test_filters.py` checks.
 - `src/coduck/actions.py`: the log of actions, rules 380 to 385: its records read and checked (`read`, `parsed`),
@@ -125,11 +126,11 @@ page file or fixtures file an entry of its own.
   `stored/filter/1/cases.json` holds the cases of the filter language, rule 964: for each a name and a text, with
   either the tree, in its JSON form, and the text that the tree is written back as, or the error with its place and
   its words; `tests/oracle/test_filters.py` holds the parse, the writer and the JSON form to each. The file is an
-  object of named parts and so is each case, and what it does not hold yet has its name and its place, which
-  rule 964 and the page `docs/filters.md` give: `world` beside `cases`, the things that the filters are answered
-  for, and in a case after its `canonical` either `issues`, the things of that world that its filter keeps, or
-  `refused`, the place and the words of the check's refusal of a text that parses. They come with the first list
-  that takes a filter and change no case. Until then every case names the attributes of an issue alone.
+  object of named parts and so is each case. Beside `cases` stands `world`, rule 969, the products, the project and
+  the fourteen issues that the filters are answered for, and a case with a tree holds after its `canonical` either
+  `issues`, the issues of that world that its filter keeps, or `refused`, the place and the words of the check's
+  refusal of a text that parses; `tests/oracle/test_issue_filters.py` holds `issues.matching` and `coduck issue
+  list -q` to each. Every case names the attributes of an issue alone.
 - `src/coduck/tasks.py`: the header of a Markdown file, read and written, what is wrong with one, and why a file's
   bytes are no text, which the files of the state repository are read and written with.
 - `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`
@@ -163,7 +164,10 @@ page file or fixtures file an entry of its own.
   addresses (`origin_key`, `one_repository`, `products_for`), `REVIEW_FORMAT`, and the reading of a review's record
   that the catalog and `review.py` share, since `issues.py` comes before `review.py`; also what only the page asks
   for: the search, `GET /api/feed`, the watch, the loops, and the memo of the catalog (`current()`), made from the one
-  before after a move (`followed`). The rows and views of issues and projects carry their latest activity, from the
+  before after a move (`followed`). It holds the table of the attributes of an issue that a filter names, rule 966,
+  each beside what reads it (`FILTERED`, from which `ISSUE_ATTRIBUTES` and `READS` are made, and `attribute`), the
+  tree of a filter of issues (`issue_filter`) and the names of the issues that a checked tree keeps (`matching`,
+  rule 967), which `coduck issue list -q` lists. The rows and views of issues and projects carry their latest activity, from the
   stamps of the comments refs that `commented` reads with the refs of each request, and an issue's row its projects,
   those whose board holds it, also through its parents.
 - `src/coduck/comments.py`: the comments on issues and projects: their refs in the state repository, reading one and
@@ -400,7 +404,11 @@ page file or fixtures file an entry of its own.
   things and groups of verbs, `GROUPS`, and the groups of the help, `SECTIONS`, from which the parser is built, with
   a function that adds the arguments of each command and one that runs it. A command of an integration is a row of
   `COMMANDS` under the group named after its program, whose `first` refuses it without that program (rule 549), after
-  its usage errors. The rows of `coduck gh sync` name the functions of `synccommands.py`, and that of `setup` those
+  its usage errors. The usage check of `coduck issue list` (`filter_usage`, rule 968) refuses a second `-q`, `-q`
+  beside another option that narrows and a filter that is refused, and keeps the tree of one that is taken for the
+  run; before the parse, `with_what_follows` joins `-q` to the argument after it, so that a filter may start with a
+  minus, for the one option that a row names as `follows`. The rows of
+  `coduck gh sync` name the functions of `synccommands.py`, and that of `setup` those
   of `syncsetup.py`. `main` runs the command
   (`carried_out`) with a `watch.Quiet` in the place of its standard output and of its standard error, so that a
   reader that closed either ends nothing, is told of by no word and changes no exit status (rule 910).
@@ -625,13 +633,35 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   took out of the page answers nothing.
 - `tests/oracle/test_filters.py` holds the filter language to rules 958 to 965, with no repository but for the two
   tests that run the command: every case of `stored/filter/1/cases.json` through the parse, the writer and the JSON
-  form, and the shape of a case (`shaped`); the limits, of a text and of a tree; texts and trees made from the
+  form, and the shape of a case (`shaped`), whatever a case holds of the world, which
+  `tests/oracle/test_issue_filters.py` reads; the limits, of a text and of a tree; texts and trees made from the
   pieces of the language by a seeded choice, each of which must parse or be refused with a place, and read back;
   what is no tree (`NO_TREES`); the check, on a table of the test's own, of a book (`TABLE`), for each refusal
   (`UNCHECKED`); the walk over four books made in the test (`BOOKS`, `WALKS`), of a thing that has nothing, for
   each type and operator (`EACH`), and of a tree that was not checked (`UNANSWERED`); that the module is pure; and
   the page `docs/filters.md`, which must show the grammar (`GRAMMAR`), the examples and the words of every refusal
   (`PARSE_REFUSALS`, `CHECK_REFUSALS`).
+- `tests/filtercases.py` reads the cases of the filter language as the package ships them and the world of issues
+  that they are answered for, rule 969: the issues of the world by name and by the number of their id (`ISSUES`,
+  `NAMES`, `named`, `others`), the cases that keep issues and those that the check refuses (`KEPT`, `REFUSED`), and
+  `seed`, which makes a state repository of the world: the products and the project in the first commit, then the
+  file of each issue added by a commit of its author at its time created, for an issue whose latest activity is
+  later a commit at that time that gives its file a text, and last a merge that brings in the issue that the world
+  gives no author and no time (`merged_in`, which a test also calls for an issue of its own). A test of another
+  reader of filters, as a route or a page, seeds the same world.
+- `tests/oracle/test_issue_filters.py` holds the issues that a filter keeps to rules 966 to 969: the world of the
+  cases and the shape of what each case holds of it; every case that keeps issues through `issues.matching`, in one
+  test over the state repository of the world, and through `coduck issue list -q TEXT -j`, a test for each case;
+  every refusal of the check through `issues.issue_filter` and through the command; the table of an issue and what
+  reads each attribute; and beyond the file each attribute with a value, with `has:` and with `no:` (`EACH`), a
+  value that is not there (`MISSING`), an issue that a merge alone brought in (`UNSTAMPED`), a project through a
+  parent, a blocker that is open and one that is closed, the edges of a day (`DAYS`), a comment and an attach as
+  the latest activity, a thing in full and by its id, a name that leads nowhere and what an issue that cannot be
+  read names, an issue with two values of an attribute, in a state repository of the test's own, the order of
+  names, an issue that cannot be read, what is read once, `-q` beside each other option and twice, a filter that
+  starts with a minus (`AS_OPTIONS`), a filter refused before anything is read, the command without `-q`, and what
+  the page, the reference and the skill say of it. One test holds the file to those tables: every row of them is
+  a case of the file with the same issues.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

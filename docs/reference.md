@@ -2209,11 +2209,29 @@ commands of projects and products below, its verbs run in any folder, need no re
 thing, what every change prints and what a FILE may hold is under [The commands of the state
 repository](#the-commands-of-the-state-repository).
 
-- `coduck issue list [-j] [-p PRODUCT] [-s STATE] [-l LABEL] [-a]` lists the open issues, one line each: the name,
-  the state, followed by `, blocked` while an issue that blocks it is open, the product, `no product` where it names
-  none, and the title; by the order of the seven states, each newest first, then by name, and those that cannot be
-  read last, as `unreadable`. `-p` once per product, `-s` once per state and `-l` once per label narrow the list, and
-  an issue needs every label. `-a` lists closed issues too, and `-s` lists the states it names, closed or open.
+- `coduck issue list [-j] [-q FILTER] [-p PRODUCT] [-s STATE] [-l LABEL] [-a]` lists the open issues, one line each:
+  the name, the state, followed by `, blocked` while an issue that blocks it is open, the product, `no product` where
+  it names none, and the title; by the order of the seven states, each newest first, then by name, and those that
+  cannot be read last, as `unreadable`. `-p` once per product, `-s` once per state and `-l` once per label narrow the
+  list, and an issue needs every label. `-a` lists closed issues too, and `-s` lists the states it names, closed or
+  open.
+
+  `-q FILTER` lists exactly the issues that the filter keeps, of every state, the closed ones among them, in the same
+  lines and the same order, and with `-j` in the same JSON: `coduck issue list -q "label:core no:twin is:open"`.
+  A filter is one line in [the filter language](filters.md), which names
+  [the attributes of an issue](filters.md#the-attributes-of-an-issue): its state, product, projects, labels,
+  assignees, milestone, twin, author, parents, children, what blocks it and what it blocks, its reviews and pull
+  requests, the days it was created and last active, and whether it is open, closed or blocked; a word alone is
+  searched in the name and the title. An issue that cannot be read is kept by no filter, the empty one among them.
+  `-q` stands alone: beside `-p`, `-s`, `-l` or `-a` it is a usage error, since the filter says all of it, and the
+  error says to write `product:`, `state:` and `label:` in the filter, a product in full or by its id, and `is:open`
+  to leave the closed issues out. `-q` stands once: a second `-q` is a usage error, which says to write two filters
+  as one. The filter is the argument after `-q`, whatever it starts with, so `-q -label:core` and
+  `-q "-label:core no:twin"` are filters that start with a minus, and `-q -h` is the filter `-h` and not a call for
+  the help; `-q=FILTER` gives the same filter in one argument. A filter that the language or the attributes of an
+  issue refuse is a usage error too, exit 2, before anything is read, with the words of the refusal, which name the
+  place of what is wrong, after `-q:` in the line of the error, as `-q: "lable" at 1 is no attribute of an issue: a
+  filter names ...`.
 - `coduck issue inbox [-j] [-p PRODUCT]` lists the inbox, across products.
 - `coduck issue show [-u] [-j] ISSUE` shows an issue: its product, its state, its labels, its assignees, its
   milestone, what it is a part of, its children as a board, what blocks it, what it blocks, its pull requests, its
@@ -2642,7 +2660,7 @@ so. A VERSION that is no version, three numbers joined by dots, is refused. `-j`
   With PAGE, the page's name or its name with `.md` after it, as a link between the pages writes it, it prints that
   page byte for byte. Two of the pages are specifications: `headers`, the
   [Issue File Header Specification](headers.md), and `filters`, [The filter language](filters.md), the grammar of a
-  filter, which no command and no list takes yet.
+  filter and the attributes of an issue that one names, which `coduck issue list -q` takes.
   `-j` prints a list of `{"name", "title"}`, or for one page `{"name", "title", "text"}`. Any
   other PAGE, one with a slash or a `#` among them, is refused with exit 1, `coduck: there is no page PAGE; coduck
   docs lists them`. A link between the pages names the other page's file, which `coduck docs` prints by its name; a

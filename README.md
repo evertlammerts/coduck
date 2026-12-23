@@ -201,8 +201,9 @@ The pages of CoDuck's documentation are in `docs/` and ship with the package: `c
   the header that opens an issue's file, the fields it holds with their schema, and the cases a reader of headers
   can be checked against.
 - [The filter language](https://github.com/evertlammerts/coduck/blob/main/docs/filters.md): the grammar of a filter,
-  one line of text that says which things a list shows, with examples, its errors and limits, the tree it is parsed
-  into, and the cases a reader of filters can be checked against.
+  one line of text that says which things a list shows, with examples, the attributes of an issue that
+  `coduck issue list -q` takes, its errors and limits, the tree it is parsed into, and the cases a reader of filters
+  can be checked against.
 - [Reference](https://github.com/evertlammerts/coduck/blob/main/docs/reference.md): the exact description of every part
   of the page, every command, every format and every route, for looking things up.
 

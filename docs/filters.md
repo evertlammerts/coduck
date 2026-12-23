@@ -2,8 +2,9 @@
 
 A filter is one line of text that says which things of a kind a list shows: `label:core no:twin is:open` keeps the
 issues that carry the label core, have no twin and are open. This page is the specification of that language: its
-grammar, what a filter means, the errors, the limits, and the tree that a filter is parsed into. No command and no
-list takes a filter yet. This is version 1.
+grammar, what a filter means, the attributes of an issue, the errors, the limits, and the tree that a filter is
+parsed into. One command takes a filter, `coduck issue list -q FILTER`, which lists the issues that the filter keeps;
+the lists of the page take none. This is version 1.
 
 CoDuck reads a filter in `coduck.filters` (`src/coduck/filters.py`), in steps that this page follows: the parse,
 which makes a tree of the text and knows no attribute; the check, which holds the tree to the table of the
@@ -67,7 +68,8 @@ the tree and not from the text.
   read in two ways. One dot is a character of a value: `milestone:1.12.0`.
 
 Which attributes a kind of thing has, which of them can be empty, which values a state takes and which words
-`is:` takes are no part of the grammar. They are a table of that kind, which the check holds a filter to.
+`is:` takes are no part of the grammar. They are a table of that kind, which the check holds a filter to. The table
+of an issue is [below](#the-attributes-of-an-issue).
 
 ## The grammar
 
@@ -102,8 +104,8 @@ What the grammar does not say:
 
 ## Examples
 
-Twenty filters, written for issues. The names of the attributes are those that a list of issues is to take; the
-language itself fixes none.
+Twenty filters, written for issues. The names of the attributes are those of an issue, which the next part lists;
+the language itself fixes none.
 
 1. `fold list`: the name or the title holds "fold" and holds "list".
 2. `"list bar"`: holds those words together.
@@ -125,6 +127,86 @@ language itself fixes none.
 18. `created:>=2026-12-01`: made on or after that day.
 19. `updated:2026-12-01..2026-12-21 author:scout`: active in those three weeks, and reported by scout.
 20. `parent:412 no:child`: a child of issue 412 that has no children itself.
+
+## The attributes of an issue
+
+`coduck issue list -q FILTER` lists the issues that a filter keeps, and these are the attributes that such a filter
+names. Each has a type, which says what its values are and how a value of the filter is compared with them:
+
+- **one of a list**: the issue has one value of a fixed list, and the filter names values of that list.
+- **one value**: the issue has one value or none, which is compared whole.
+- **several values**: the issue has any number of values, each compared whole, and the condition is true where one
+  of them is one of the filter's.
+- **things**: the issue names a product, or any number of projects or issues, and the filter names each in full or
+  by its id, so that `parent:412` is `parent:412-fix-the-bar`.
+- **a day**: the issue has a time, which the filter compares with a day in UTC.
+- **properties**: the words that `is:` takes, each true or false of the issue.
+
+An attribute that an issue can be without takes `has:` and `no:`. One that is never empty is refused there.
+
+- `state` (one of a list): the state, one of `inbox`, `proposed`, `todo`, `in progress`, `paused`, `complete` and
+  `cancelled`; never empty. `state:todo,"in progress"`.
+- `product` (things): the product of the issue; never empty. `product:1-lantern`, or `product:1`.
+- `project` (things): each project whose board holds the issue, itself or through an issue that it is a part of, a
+  part of a part among them. `project:3`; `no:project` is an issue on no board.
+- `label` (several values): its labels. `label:core,p1`; `no:label`.
+- `assignee` (several values): who it is assigned to. `assignee:ada`; `no:assignee`.
+- `milestone` (one value): its milestone. `milestone:1.12.0`.
+- `twin` (one value): the issue on GitHub that it is paired with, as `owner/repo#N`. `twin:acme/work#12`; `no:twin`.
+- `author` (one value): who made the issue, the author of the commit that added its file. `author:scout`.
+- `parent` (things): each issue that names it among its children. `parent:412`.
+- `child` (things): each name that it holds among its children, one that leads to no issue among them.
+  `child:414`; `no:child`.
+- `blocked-by` (things): each name that it holds as blocking it, of an issue that is open, of one that is closed
+  and one that leads to no issue alike. `blocked-by:412`.
+- `blocks` (things): each issue that names it as blocking. `blocks:412`.
+- `review` (several values): the reviews that it names, each by its whole name, since a review named by its branch
+  has no id of its own. `review:1-lantern:fold-the-list`; `has:review`.
+- `pull-request` (several values): its pull requests, as `owner/repo#N`. `pull-request:acme/work#7`;
+  `has:pull-request`.
+- `created` (a day): when its file was added. `created:>=2026-12-01`.
+- `updated` (a day): its latest activity, `activity` in a row of `coduck issue list -j`, which a row of the
+  Issues list shows under the sort Latest activity: the newest of the last change of its file, the newest comment,
+  reply, resolve or reopen on it and the newest file attached to it. `updated:2026-12-01..2026-12-21`.
+- `is` (properties): `open` for an issue in one of the first five states, `closed` for one that is `complete` or
+  `cancelled`, and `blocked` while an issue that it names in `blocked-by` is open, whatever its own state; never
+  empty. `is:open`, `is:blocked`.
+
+A word alone, and words in quotes, are searched in the name of the issue and in its title, each by itself, and in
+nothing else of it: no label, no product and no text below the title.
+
+An issue has an author and a time created from the commit that added its file. One that a merge alone brought in
+has neither, and no activity until someone comments on it or attaches a file to it; a change of its file gives it
+none. So `no:author`, `no:created` and `no:updated` keep such an issue, and so does the negation of a condition on
+one of the three, as `-author:scout` and `-created:>=2026-12-01`.
+
+`child:` and `blocked-by:` compare the names that the issue holds and do not look whether an issue of that name is
+there. So a child or a blocker whose name leads to no issue still counts: `child:408` and `has:child` keep an issue
+that names `408-a-part-that-is-gone` among its children, though there is no such issue. `is:blocked` does look, at
+the state of each blocker, and a blocker that leads nowhere blocks nothing. `parent` and `blocks` are read from the
+issues that CoDuck can read: what an issue that cannot be read names among its children has no parent by it, and
+what it names as blocking it blocks nothing by it.
+
+The command lists exactly what the filter keeps, of every state, the closed ones among them, in the rows and the
+order of the list, and with `-j` as JSON:
+
+```sh
+coduck issue list -q "label:core no:twin is:open"
+```
+
+- An issue that CoDuck cannot read is kept by no filter, the empty one among them, since none of its fields is
+  used.
+- `-q` stands alone. Beside `-p`, `-s`, `-l` or `-a` it is a usage error, since the filter says all of it: write
+  `product:`, `state:` and `label:` in the filter. They do not read a value as those options do: `product:` takes a
+  product in full or by its id, as `product:1`, and not by its words alone, as `-p lantern` does, and `label:`
+  compares with no regard to case, where `-l` takes the label as it is written. A filter lists the issues of every
+  state, so `is:open` leaves the closed ones out.
+- `-q` stands once. A second `-q` is a usage error, since one filter says all of it: `-q "label:core label:p1"`
+  lists the issues that carry both labels.
+- The filter is the argument after `-q`, whatever it starts with, so that one which starts with a minus is written
+  as any other: `coduck issue list -q -label:core`, or `-q "-label:core no:twin"`.
+- A filter that is refused is a usage error, with exit 2, before anything is read. The words of the refusal stand
+  after `-q:` in the line of the error, as `-q: "lable" at 1 is no attribute of an issue: a filter names ...`.
 
 ## What is taken from GitHub, and where it differs
 
@@ -150,8 +232,9 @@ Where it differs, and why:
 
 A filter is refused before any thing is read, since an error needs the text and the table of attributes alone.
 Every refusal is one class, `filters.Invalid`, with the place of what is wrong, counted from 1 in the characters
-of the text, and words that name that place. It is made so that a command can refuse such a filter as a usage
-error, and the server can answer it as a malformed request, both with these words.
+of the text, and words that name that place. `coduck issue list -q` refuses such a filter as a usage error, with
+exit 2 and these words after `-q:`, and the class is made so that the server can answer it as a malformed request
+with the same words.
 
 A text that does not parse is refused with one of these, where `N` stands for the place and `X` for what the
 filter holds there:
@@ -257,28 +340,54 @@ is the tree
 
 ## The cases
 
-The cases that CoDuck's parse and its writer are tested on ship with the package as a file of data,
-`stored/filter/1/cases.json`, so that another reader of the language can be held to them: in CoDuck's repository
-the folder is `src/coduck/stored/filter/1/`.
+The cases that CoDuck's parse, its writer and its list of issues are tested on ship with the package as a file of
+data, `stored/filter/1/cases.json`, so that another reader of the language can be held to them: in CoDuck's
+repository the folder is `src/coduck/stored/filter/1/`.
 
-The file is one JSON object with `format`, the number 1, and `cases`. Each of `cases` has a `name`, which says what
-the case shows, a `text`, the filter, and then one of two:
+The file is one JSON object with `format`, the number 1, `world` and `cases`. Each of `cases` has a `name`, which
+says what the case shows, a `text`, the filter, and then one of two:
 
 - `tree`, the tree that the text parses to, in the JSON form above, and `canonical`, the text that the tree is
   written back as;
 - `error`, for a text that does not parse, with its `place`, counted from 1, and its `words`.
 
-So `error` says one thing to every reader: the parse refuses the text.
+So `error` says one thing to every reader: the parse refuses the text. A case with a `tree` holds one part more,
+after its `canonical`, which says what the table of an issue makes of the filter:
+
+- `issues`: the names of the issues of the world that the filter keeps, in the order of their names;
+- `refused`, in the place of `issues`: the `place` and the `words` with which the check refuses a text that
+  parses, as `lable:bug` for an attribute that an issue does not have. Such a case keeps its `tree` and its
+  `canonical`, since the parse takes the text.
 
 The twenty examples of this page are cases, each under its number.
 
-Three parts have their names and their places now and are not in the file yet. They come with the first list that
-takes a filter, and no case that is there changes for them:
+`world` holds the things that the filters are answered for, an object of three lists:
 
-- `world`, beside `cases`: the things of a kind that the filters are answered for. Its form, a list or an object,
-  comes with it; nothing fixes it yet.
-- `issues`, in a case after its `canonical`: the names of the things of the world that the filter keeps, in the
-  order of their names.
-- `refused`, in a case after its `canonical` and in the place of `issues`: the `place` and the `words` with which
-  the check refuses a text that parses, as `lable:bug` for an attribute that an issue does not have. Such a case
-  keeps its `tree` and its `canonical`, since the parse takes the text.
+- `products`, each a `name` and a `title`;
+- `projects`, each with its `name`, its `title`, its `product`, its `state` and `issues`, the issues of its board;
+- `issues`, each with its `name`, its `title`, its `product` and its `state`, then the fields of its header that it
+  holds, under their names there, `labels`, `assignees`, `milestone`, `twin`, `children`, `blocked-by`,
+  `pull-requests` and `reviews`, and last its `author` and the times `created` and `updated`, its latest activity,
+  each in UTC to the second. An issue holds all three or none: one without them has no author, no time created
+  and no activity, as an issue that a merge alone brought in.
+
+What a filter reads and the world does not say follows from it: the parents of an issue and what it blocks, the
+projects whose board holds it, and whether it is open or blocked. The world is small: two products, one project and
+fourteen issues, among them a twin on two, assignees, two milestones, a child of a child on the board, a blocker
+that is open and one that is closed, an issue whose child and whose blocker lead to no issue, one without an
+author, a time created and an activity, labels that differ only in case, and issues made and last active in the
+first and the last second of a day.
+
+The cases hold each attribute with a value, with `has:` and with `no:`, a condition on a value that is not there
+with its negation, every comparison of a day at its edges, a thing in full and by its id, and a value in other
+case. Two rules they do not hold, since the world has no value for them, and a reader is tested on these apart: that
+a milestone is compared with no regard to case, the milestones of the world holding no letter; and that a label, a
+milestone, a twin and a pull request are compared whole where one starts as the name of a thing does, with an id
+and a hyphen, which none of the world does. Nor does the world hold an issue that cannot be read, or one with two
+projects, two parents, two reviews or two pull requests.
+
+A reader that keeps its issues elsewhere, as in a database, loads the world into its own store. CoDuck's tests make
+a state repository of it: the first commit holds the products and the project, then the file of each issue is added
+by a commit of its `author` at its time `created`, and an issue whose `updated` is later gains a text in a commit
+at that time, so that the history gives each issue its author, its day of creation and its day of activity. The
+issue without the three comes last, in a merge that brings its file in, which gives it none of them.

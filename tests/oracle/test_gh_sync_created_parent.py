@@ -66,8 +66,9 @@ from conftest import environment
 ABOVE, MADE = f"{WORK}#1", f"{WORK}#2"
 # What the pairs cache keeps the link of the parent issue under, for the sync config of the tests.
 SLOT = f"parent {NAME}"
-# The page of CoDuck that lists the issues of the board, which a plan that creates twins of them gives to look at.
-BOARD_PAGE = f"http://localhost:8090/issues?project={PROJECT}&state=all"
+# The Issues list of CoDuck's page with the filter of the sync config of the tests, which keeps the issues of the
+# board that get a twin, and which a plan that creates twins of them gives to look at.
+BOARD_PAGE = f"http://localhost:8090/issues?q=no%3Atwin+project%3A{PROJECT}+-state%3Ainbox%2Cproposed&state=all"
 KILLED = -9
 # What GitHub refuses a link with once an issue holds a hundred sub-issues, as the stand-in is told to answer.
 LIMIT = {"data": {"addSubIssue": None}, "errors": [{"type": "VALIDATION", "message": "Parent issue may not have more than 100 sub-issues"}]}
@@ -236,7 +237,7 @@ def test_the_first_plan_shows_the_create_of_the_parent_issue_its_link_and_the_cr
         "A sync run would create 3 issues on GitHub and 0 issues locally.",
         "It would change 1 relation on GitHub and 0 relations locally.",
     ]
-    assert (plan["links"], lines[7:]) == ({"local": BOARD_PAGE, "github": None, "shown_too_many": 0}, ["To look at them first:", f"  on this machine  {BOARD_PAGE}"])
+    assert (plan["links"], lines[7:]) == ({"local": BOARD_PAGE, "github": None, "shown_too_many": 0, "cannot_leave_out": ["an issue that is only a part of an issue on a board"]}, ["To look at them first:", f"  on this machine  {BOARD_PAGE}"])
     assert steps_of(bare) == [("create-github", KEY, None, NOTES), ("create-github", "1-fold-accents", None, NOTES), ("create-github", "2-sort-by-date", None, NOTES)]
     assert steps_of(both) == [("create-github", KEY, None, NOTES), ("link", KEY, None, ABOVE), ("create-github", "1-fold-accents", None, WORK), ("create-github", "2-sort-by-date", None, WORK)]
     assert (plan["creates_left"], plan["open_items"], (sf.main(store), sync.github.holds())) == (0, [], before)
@@ -260,7 +261,7 @@ def test_the_first_sync_run_creates_the_parent_issue_from_the_project_and_writes
 
     made = sync.github.state_of(MADE)
     assert (unasked.status, f"  create on GitHub  {KEY}  in {WORK}" in unasked.out.splitlines(), untouched) == (3, True, (board(twin=None), [ABOVE]))
-    assert (alone["links"], "To look at them first:" in unasked.out) == ({"local": None, "github": None, "shown_too_many": 0}, False)
+    assert (alone["links"], "To look at them first:" in unasked.out) == ({"local": None, "github": None}, False)
     assert found["created"] == {"local": [], "github": [{"local": KEY, "github": MADE, "where": WORK}]}
     assert [one.body for one in sent(sync, 0, "create")] == [{"title": TITLE, "body": BRIEF, "labels": [], "assignees": []}]
     assert (made["title"], made["body"], made["state"], made["labels"], made["assignees"]) == (TITLE, BRIEF, "open", [], [])

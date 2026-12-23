@@ -381,7 +381,7 @@ def test_the_last_lines_of_a_plan_count_the_relations_that_a_sync_run_would_chan
     the one of the comments. A plan with no such step holds no such line."""
     def last_lines(*words: str) -> list[str]:
         steps = [{"step": word, "local": A, "github": G, "attribute": None, "from": None, "to": None, "where": H} for word in words]
-        return syncplan.summary_lines({"steps": steps, "links": {"local": None, "github": None, "shown_too_many": 0}, "not_issue_files": [], "open_items": [], "creates_left": 0})
+        return syncplan.summary_lines({"steps": steps, "links": {"local": None, "github": None}, "not_issue_files": [], "open_items": [], "creates_left": 0})
 
     created = "A sync run would create {} on GitHub and {} locally."
 

@@ -28,6 +28,7 @@ from typing import Any, TextIO, cast
 from coduck import (
     actions,
     common,
+    filters,
     gh,
     issues,
     links,
@@ -74,6 +75,13 @@ MARGIN_SECONDS = 60
 SPLIT = 10
 # Where CoDuck's page is served, for the link to the local issues that a plan prints.
 ORIGIN = "http://localhost:8090"
+# Rule 733: the issues that a filter keeps beside those of a local sync set, since the language says three rules of
+# a sync config more widely than the sync reads them, each as the links of a plan name it.
+A_PART = "an issue that is only a part of an issue on a board"
+OTHER_CASE = "an issue whose milestone differs from the one named by the case of a letter"
+ONLY_SAID = "an issue of which only a comment or an attached file is from the day of since or later"
+# Rule 173: the state whose issues the Issues list of the page leaves out, whatever its filter keeps.
+INBOX = issues.ISSUE_STATES[0]
 
 
 @dataclass(frozen=True)
@@ -1353,7 +1361,8 @@ class Look:
     GitHub that was read by its number; the issues read anew, each with the tag of its answer, None for one a list
     held; the time up to which each source was read, with the tag of that answer; the failures that stay no more,
     since a side changed or the user asked to try again; the issues on GitHub that are no longer where the database
-    holds them; and what the user asked to try again, by local issue and sync attribute."""
+    holds them; what the user asked to try again, by local issue and sync attribute; and for the store of CoDuck
+    the catalog of main that the local issues of the World were read from, with its stamps, None for files."""
 
     world: World
     tags: dict[str, str | None]
@@ -1362,6 +1371,7 @@ class Look:
     mended: list[tuple[str, str | None]]
     forgotten: list[str]
     retried: list[tuple[str, str | None]] = field(default_factory=list)
+    catalog: issues.Catalog | None = None
 
 
 def kept_issues(sides: Sides, repo: str, locals_: Sequence[Local], cached: Sequence[Cached], whole: bool) -> dict[str, tuple[Remote, str | None]]:
@@ -1849,7 +1859,12 @@ def looked(sides: Sides) -> Look:
     either side holds, until the user asks to try it again."""
     config, db, github, store = sides.config, sides.db, sides.github, sides.store
     sides.found.clear()
-    locals_ = tuple(store.read())
+    catalog = None
+    if isinstance(store, CoduckStore):
+        catalog = store.catalog(stamps=True)
+        locals_ = tuple(store.read_of(catalog))
+    else:
+        locals_ = tuple(store.read())
     record = False
     if isinstance(store, CoduckStore) and config.root == "project":
         twin = store.project_twin()
@@ -1859,7 +1874,7 @@ def looked(sides: Sides) -> Look:
     sides.sent = may_send(config, locals_)
     by_key = {local.key: local for local in locals_}
     remotes: dict[str, Remote] = {}
-    look = Look(World(config, sides.name, store.key, locals_, remotes, own_pairs(config, db.pairs(store.key), others), {}, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts, record=record, projects=others), {}, {}, {}, [], [])
+    look = Look(World(config, sides.name, store.key, locals_, remotes, own_pairs(config, db.pairs(store.key), others), {}, {}, {}, frozenset(), time.time(), 0, syncstores.merge_texts, record=record, projects=others), {}, {}, {}, [], [], catalog=catalog)
     reads: dict[str, Read] = {}
 
     def by_number(address: str, tagged: bool = True) -> None:
@@ -2474,24 +2489,94 @@ def conversing(sides: Sides, world: World) -> World:
     return replace(world, comments=comments, comments_since=since, failed=failed)
 
 
-def links_of(config: Config, plan: Plan) -> dict[str, object]:
-    """Rule 733: a link for each side that a sync run would create issues from, to look at those issues first, and
-    how many issues the local link shows that the sync run would not create. For CoDuck the local link is the Issues
-    list of CoDuck's page with the product or the project and the labels that the filters ask all of, in every state;
-    that list leaves out the inbox and knows nothing of a twin. For GitHub it is the list of the repository's issues
-    with a search text of the labels, the author and the milestone of the filters, the GitHub Project, or the page
-    of the parent issue, which lists its sub-issues. Files have no link. Rule 941: the parent issue that a sync
-    config creates is no issue of that list, so a plan that creates it alone has no local link."""
-    twins = {step.local for step in plan.steps if step.step == "create-github" and not syncplan.is_project(step.local)}
+def states_passed(config: Config) -> tuple[str, ...]:
+    """Rules 664 and 667: the states of an issue, of the seven, that the filter of both sides and the local filter
+    of a sync config for CoDuck pass together, in their order: those that each of the two names, and where the
+    local filter names none, none of `syncplan.NOT_TAKEN_ON`. A state that is none of the seven no issue holds,
+    since the sync compares a state as it is written."""
+    named = [found for found in (config.both.state, config.local.state) if found is not None]
+    return tuple(state for state in issues.ISSUE_STATES if all(state in found for found in named) and (config.local.state is not None or state not in syncplan.NOT_TAKEN_ON))
+
+
+def without_twin(config: Config) -> tuple[filters.Node, tuple[str, ...]] | None:
+    """Rule 733: the filter of the local issues that a sync run of a sync config for CoDuck would create twins
+    from, those of its local sync set (`syncplan.selected_locally`) that have no twin, as a tree of the filter
+    language, and beside it the issues that the tree cannot leave out. The tree holds, in this order: no twin; the
+    product or the project; the states that the filter of both sides and the local filter pass (`states_passed`),
+    as one condition on them, or the negation of `syncplan.NOT_TAKEN_ON` where neither names a state; the labels
+    and then the assignees of the two filters, a condition for each value of which an issue holds every one and
+    one condition for those of which it holds one; their milestones; the projects of the local filter; and
+    `updated` from the day of `since` on. Each value is the one that the filter names, which is the local one,
+    whatever an attribute value mapping calls it on GitHub.
+
+    The language says three of these rules more widely than the sync reads them, so the tree keeps more: a project
+    is one whose board holds an issue also through an issue that it is a part of (`A_PART`), a milestone is
+    compared without regard to case (`OTHER_CASE`), and `updated` is the latest activity of an issue, where
+    `since` reads the last change of its file (`ONLY_SAID`). A label and an assignee the sync compares without
+    regard to case too.
+
+    None for a sync config that has no local issue of CoDuck's page to look at first: one for files, one that
+    selects issues on GitHub alone, which selects no local issue, and one whose two filters pass no state
+    together. None also where no text says the tree: one longer than a filter may be, and a value that no filter
+    holds, as one with a line end."""
+    passing = states_passed(config)
+    if config.store != "coduck" or config.select == "github" or not passing:
+        return None
+    both, local, one = config.both, config.local, filters.Condition
+
+    def held(attribute: str, choice: syncconfig.Choice | None) -> list[filters.Node]:
+        if choice is None:
+            return []
+        return [one(attribute, filters.EQUALS, (value,)) for value in choice.values] if choice.every else [one(attribute, filters.EQUALS, choice.values)]
+
+    try:
+        nodes: list[filters.Node] = [filters.Not(one("twin", filters.HAS)), one(config.root, filters.EQUALS, (str(config.product if config.root == "product" else config.project),))]
+        if both.state is None and local.state is None:
+            nodes.append(filters.Not(one("state", filters.EQUALS, syncplan.NOT_TAKEN_ON)))
+        elif len(passing) < len(issues.ISSUE_STATES):
+            nodes.append(one("state", filters.EQUALS, passing))
+        nodes += [node for attribute, word in (("labels", "label"), ("assignees", "assignee")) for found in (both, local) for node in held(word, getattr(found, attribute))]
+        nodes += [one("milestone", filters.EQUALS, found.milestone) for found in (both, local) if found.milestone is not None]
+        nodes += held("project", local.projects)
+        if config.since is not None:
+            nodes.append(one("updated", ">=", (config.since.isoformat(),)))
+        tree = filters.checked(filters.all_of(nodes), issues.ISSUE_ATTRIBUTES)
+    except filters.Invalid:
+        return None
+    wider = ((A_PART, config.root == "project" or local.projects is not None), (OTHER_CASE, both.milestone is not None or local.milestone is not None), (ONLY_SAID, config.since is not None))
+    return tree, tuple(issues_kept for issues_kept, holds in wider if holds)
+
+
+def links_of(config: Config, plan: Plan, catalog: issues.Catalog | None) -> dict[str, object]:
+    """Rule 733: a link for each side that a sync run would create issues from, to look at those issues first. For
+    CoDuck the local link is the Issues list of CoDuck's page with the filter of the sync config (`without_twin`)
+    in `q` and every state, and nothing else that narrows it; a sync config that has no such filter has none.
+    Beside the two links stand the numbers of where that list and the plan differ (`syncplan.LINK_CAVEATS`), each
+    only for a sync config in which it can be other than 0. Where the filter cannot leave out every issue that
+    the local sync set lacks: `shown_too_many`, how many issues the list shows that are no issue of the local sync
+    set without a twin, last changed on or after `since`, and `cannot_leave_out`, which issues those can be. Where
+    the filters pass the state `inbox` (`states_passed`): `not_shown`, how many of the issues that a sync run
+    would create a twin from are in the inbox, which that list leaves out whatever its filter keeps (rule 173).
+    `catalog` is the catalog of main that the look of the plan read its local issues from (`Look.catalog`), so
+    the numbers and the plan are of one commit of main, and counting reads main no second time; an issue whose
+    create the cap, a failure or an open step holds back is none of those shown too many. For GitHub the link is
+    the list of the repository's issues with a search text of the labels, the author and the milestone of the
+    filters, the GitHub Project, or the page of the parent issue, which lists its sub-issues. Files have no link.
+    Rule 941: the parent issue that a sync config creates is no issue of that list, so a plan that creates it
+    alone has no local link."""
+    twins = any(step.step == "create-github" and not syncplan.is_project(step.local) for step in plan.steps)
     arrive = any(step.step == "create-local" for step in plan.steps)
-    found: dict[str, object] = {"local": None, "github": None, "shown_too_many": 0}
-    if twins and config.store == "coduck":
-        labels = [label for choice in (config.both.labels, config.local.labels) if choice is not None and choice.every for label in choice.values]
-        root = ("product", config.product) if config.root == "product" else ("project", config.project)
-        found["local"] = f"{ORIGIN}/issues?{urllib.parse.urlencode([root, *(('label', label) for label in labels), ('state', 'all')])}"
-        listed = [local for local in plan.world.locals if local.values is not None and (config.project in local.boards if config.root == "project" else local.product == config.product)]
-        shown = [local.key for local in listed if local.values is not None and local.values.get("state") != syncvalues.STATES[0] and set(labels) <= syncvalues.set_form(local.values.get("labels"))]
-        found["shown_too_many"] = len([key for key in shown if key not in twins])
+    found: dict[str, object] = {"local": None, "github": None}
+    if twins and catalog is not None and (said := without_twin(config)) is not None:
+        tree, cannot = said
+        found["local"] = f"{ORIGIN}/issues?{urllib.parse.urlencode({'q': filters.written(tree), 'state': 'all'})}"
+        since, lacking = syncplan.since_of(config), set(plan.sets.missing_remote)
+        meant = {local.key: local for local in plan.world.locals if local.key in lacking and (since is None or local.changed >= since)}
+        if cannot:
+            listed = [name for name in issues.matching(catalog, tree) if catalog.things["issue"][name].value("state") != INBOX]
+            found |= {"shown_too_many": len([name for name in listed if name not in meant]), "cannot_leave_out": list(cannot)}
+        if INBOX in states_passed(config):
+            found["not_shown"] = len([local for local in meant.values() if local.values is not None and local.values.get("state") == INBOX])
     if arrive:
         found["github"] = page_of(config)
     return found
@@ -2650,7 +2735,7 @@ def planned(sides: Sides, sending: bool = False) -> tuple[Look, Plan, dict]:
         raise Away(f"gh cannot reach GitHub: {passing.answer}") from None
     except Refusal as refusal:
         raise Unreachable(f"gh cannot read {read_side(sides.config)} on GitHub, {refusal.said('which')}") from None
-    return look, plan, links_of(sides.config, plan)
+    return look, plan, links_of(sides.config, plan, look.catalog)
 
 
 @dataclass

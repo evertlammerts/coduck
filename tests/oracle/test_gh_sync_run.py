@@ -57,6 +57,8 @@ PRODUCT, REPO = gs.PRODUCT, gs.REPO
 OTHER = "acme/notes"
 NAME = "work"
 QUESTION = "Write this? [y/N] "
+# The link of a plan of the smallest sync config to CoDuck's page: the Issues list with the filter of that sync config.
+LOCAL_LINK = f"http://localhost:8090/issues?q=no%3Atwin+product%3A{PRODUCT}+-state%3Ainbox%2Cproposed&state=all"
 NO_GH = "coduck: coduck gh sync run runs gh, GitHub's command line program, which is not on the PATH; install it from https://cli.github.com and log in with gh auth login\n"
 # The keys of the documents that plan -j and run -j print, rule 734.
 PLAN_KEYS = ["format", "config", "sets", "steps", "links", "not_issue_files", "open_items", "creates_left"]
@@ -587,7 +589,7 @@ def test_at_a_terminal_with_j_the_question_goes_to_standard_error(sync, isolated
 
     found = json.loads(ended.out)
     assert (ended.status, ended.err, list(found), found["created"]["github"]) == (0, "", REPORT_KEYS, [{"local": "1-fold-accents", "github": f"{REPO}#1", "where": REPO}])
-    assert shown.endswith(f"create on GitHub  1-fold-accents  in {REPO}\nA sync run would create 1 issue on GitHub and 0 issues locally.\nTo look at them first:\n  on this machine  http://localhost:8090/issues?product={PRODUCT}&state=all\n{QUESTION}")
+    assert shown.endswith(f"create on GitHub  1-fold-accents  in {REPO}\nA sync run would create 1 issue on GitHub and 0 issues locally.\nTo look at them first:\n  on this machine  {LOCAL_LINK}\n{QUESTION}")
 
 
 # Rules 733 and 734: the plan.
@@ -596,9 +598,9 @@ def test_at_a_terminal_with_j_the_question_goes_to_standard_error(sync, isolated
 def test_plan_writes_nothing_and_says_where_a_sync_run_would_create(sync, isolated, tmp_path):
     """plan reads both sides and prints the sets by their sizes and every step, each create with where: the
     repository of a new twin and the product of a new local issue. It prints a link for each side that issues would
-    be created from, and how many issues the local link shows that a sync run would not create: the Issues list
-    leaves out the inbox, so that is the proposed issue here. Nothing changes: not the database of the GitHub sync,
-    byte for byte, not the state folder, and nothing on GitHub."""
+    be created from; the local one holds the filter of the sync config, which keeps neither the issue in the inbox
+    nor the proposed one, so no line counts issues that it shows and that a sync run would not create. Nothing
+    changes: not the database of the GitHub sync, byte for byte, not the state folder, and nothing on GitHub."""
     sync.github.repo(REPO)
     arriving = sync.github.issue(REPO, "Search is slow")
     started(sync, isolated, gs.ISSUES)
@@ -615,8 +617,7 @@ def test_plan_writes_nothing_and_says_where_a_sync_run_would_create(sync, isolat
             f"  create locally  {arriving}  in {PRODUCT}\n"
             "A sync run would create 2 issues on GitHub and 1 issue locally.\n"
             "To look at them first:\n"
-            f"  on this machine  http://localhost:8090/issues?product={PRODUCT}&state=all\n"
-            "                   (also shows 1 issue that a sync run would not create)\n"
+            f"  on this machine  {LOCAL_LINK}\n"
             f"  on GitHub        https://github.com/{REPO}/issues?q=is%3Aissue\n"
         ),
         "",
@@ -626,10 +627,11 @@ def test_plan_writes_nothing_and_says_where_a_sync_run_would_create(sync, isolat
 
 
 def test_the_links_of_a_plan_hold_the_labels_of_the_filters(sync, isolated, tmp_path):
-    """The local link holds the labels that the filters of the sync config ask all of, as the Issues list of the page
-    reads them, and the link on GitHub a search text of the labels and the author of its filters; a side that no
-    issue would be created from has no link. For files there is no link, and the plan prints the path of each file
-    that a sync run would make, with the number and the words of the title of its issue on GitHub."""
+    """The local link holds the filter of the sync config, with the label that its filter of both sides asks for,
+    as the search field of the Issues list of the page reads it, and the link on GitHub a search text of the labels
+    and the author of its filters; a side that no issue would be created from has no link. For files there is no
+    link, and the plan prints the path of each file that a sync run would make, with the number and the words of
+    the title of its issue on GitHub."""
     sync.github.repo(REPO)
     sync.github.issue(REPO, "Search is slow", labels=["shared", "search"], author="mallard")
     sync.github.issue(REPO, "Not shared")
@@ -645,9 +647,9 @@ def test_the_links_of_a_plan_hold_the_labels_of_the_filters(sync, isolated, tmp_
     files = json.loads(sync.run(tmp_path, "gh", "sync", "plan", "-j", "files").out)
     printed = sync.run(tmp_path, "gh", "sync", "plan", "files").out
 
-    assert found["links"] == {"local": f"http://localhost:8090/issues?product={PRODUCT}&label=shared&state=all", "github": f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22shared%22+label%3A%22search%22%2C%22export%22+author%3Amallard", "shown_too_many": 0}
+    assert found["links"] == {"local": f"http://localhost:8090/issues?q=no%3Atwin+product%3A{PRODUCT}+-state%3Ainbox%2Cproposed+label%3Ashared&state=all", "github": f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22shared%22+label%3A%22search%22%2C%22export%22+author%3Amallard"}
     assert [(step["step"], step["local"], step["github"]) for step in found["steps"]] == [("create-github", "1-fold-accents", None), ("create-local", None, f"{REPO}#1")]
-    assert files["links"] == {"local": None, "github": f"https://github.com/{REPO}/issues?q=is%3Aissue", "shown_too_many": 0}
+    assert files["links"] == {"local": None, "github": f"https://github.com/{REPO}/issues?q=is%3Aissue"}
     assert [(step["step"], step["github"], step["where"]) for step in files["steps"][1:]] == [("create-local", f"{REPO}#1", f"{folder}/1-search-is-slow.md"), ("create-local", f"{REPO}#2", f"{folder}/2-not-shared.md")]
     assert f"  create on GitHub  {folder}/1-fold.md  in {REPO}\n" in printed and f"  create locally  {REPO}#1  in {folder}/1-search-is-slow.md\n" in printed and "on this machine" not in printed
 
@@ -720,7 +722,7 @@ def test_the_documents_of_plan_and_run_with_j(sync, isolated, tmp_path):
             {"step": "write-github", "local": "1-fold-accents", "github": twin, "attribute": "text", "from": {"lines": 1, "digest": was}, "to": {"lines": 2, "digest": digest}, "where": None},
             {"step": "write-github", "local": "1-fold-accents", "github": twin, "attribute": "labels", "from": [], "to": ["search"], "where": None},
         ],
-        "links": {"local": f"http://localhost:8090/issues?product={PRODUCT}&state=all", "github": f"https://github.com/{REPO}/issues?q=is%3Aissue", "shown_too_many": 1},
+        "links": {"local": LOCAL_LINK, "github": f"https://github.com/{REPO}/issues?q=is%3Aissue"},
         "not_issue_files": [],
         "open_items": [],
         "creates_left": 0,

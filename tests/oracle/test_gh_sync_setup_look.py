@@ -700,6 +700,11 @@ def test_a_line_of_the_report_of_the_first_sync_run_that_is_wider_than_the_termi
 
 WIDE = "acme/a-repository-whose-name-is-wider-than-the-text-of-a-line-of-the-summary"
 WIDE_LINK = "https://github.com/acme/client/issues?q=is%3Aissue+label%3A%22confirmed%22+label%3A%22python%22"
+# The address of CoDuck's page under See them first, wider than the form, and the two lines that the wizard makes of
+# each line under it (`Setup.first_run_lines`).
+WIDE_PAGE = "http://localhost:8090/issues?q=no%3Atwin+project%3A4-parser-rewrite+state%3Ainbox%2Ctodo&state=all"
+ALSO_SHOWN = ["  (the second also shows 93 issues that the run would not create: a filter", "   cannot leave out an issue that is only a part of an issue on a board)"]
+NOT_SHOWN = ["  (the second does not show 2 issues in the inbox that the run would create", "   twins from: coduck issue list -q with this filter lists them)"]
 
 
 @BOTH
@@ -708,13 +713,15 @@ def test_the_summary_stands_between_rules_with_a_star_at_a_changed_line(capsys, 
     with no border on the right: the first rule names what would be set up, the second the first sync run, whose
     words the first line below it then leaves out. A changed line has a star after its number. The text of a
     line is broken between words within 55 columns, under its first word, and an address that is wider than
-    that, as a link below the second rule, is printed whole and breaks no border, since there is none."""
+    that, as a link below the second rule, is printed whole and breaks no border, since there is none. The lines
+    under the address of CoDuck's page, which the wizard hands over broken and set in, each stand behind the
+    gutter as they are, within 80 columns."""
     lines = [
         (1, "On GitHub", f"the repository {WIDE}, private, 2,140 issues", False),
         (3, "Which issues", "on both sides those with the label search: 9 in CoDuck, 3 of them in todo or further; none on GitHub yet", True),
         (6, "Name", "the-split-view", False),
     ]
-    run = ["The first sync run would create 3 issues on GitHub and none in CoDuck.", "See them first:", f"  {WIDE_LINK}", "  (it also shows 93 issues that the run would not create)"]
+    run = ["The first sync run would create 3 issues on GitHub and none in CoDuck.", "See them first:", f"  {WIDE_LINK}", f"  {WIDE_PAGE}", *ALSO_SHOWN, *NOT_SHOWN]
 
     drawn(look).summary(lines, run, "* changed. Nothing is written yet. A number changes that line (several: 3\xa05); file shows the sync config, the small file that holds all of this.")
 
@@ -731,7 +738,11 @@ def test_the_summary_stands_between_rules_with_a_star_at_a_changed_line(capsys, 
         "│ would create 3 issues on GitHub and none in CoDuck.\n"
         "│ See them first:\n"
         f"│   {WIDE_LINK}\n"
-        "│   (it also shows 93 issues that the run would not create)\n"
+        f"│   {WIDE_PAGE}\n"
+        "│   (the second also shows 93 issues that the run would not create: a filter\n"
+        "│    cannot leave out an issue that is only a part of an issue on a board)\n"
+        "│   (the second does not show 2 issues in the inbox that the run would create\n"
+        "│    twins from: coduck issue list -q with this filter lists them)\n"
         "└─────────────────────────────────────────────────────────────────────────────\n"
         "  * changed. Nothing is written yet. A number changes that line (several:\n"
         "  3 5); file shows the sync config, the small file that holds all of this.\n"
@@ -1190,7 +1201,8 @@ def test_the_report_of_a_first_sync_run_that_leaves_something_is_broken_at_blank
     """Rule 927: at a terminal, where the first sync run left open items and setup prints its report, each line of
     the report that is wider than the terminal is broken at a blank and set in, so that the terminal cuts no
     word: but for a word that is wider than the terminal by itself, as the path of the folder of open items, the
-    terminal shows what a much wider one would. Setup ends with the exit status of the run."""
+    terminal shows what a much wider one would. So does it for each line of the summary before it, but for an
+    address, which is printed whole behind the gutter. Setup ends with the exit status of the run."""
     su.design(isolated, sync)
     setup = terminal()
 
@@ -1207,7 +1219,7 @@ def test_the_report_of_a_first_sync_run_that_leaves_something_is_broken_at_blank
     ran = setup.ended()
 
     report = ran.screen.partition("sync run ")[2]
-    wider = [line for line in shown(ran.written, 1000).partition("sync run ")[2].splitlines() if len(line) > 80]
+    wider = [line for line in shown(ran.written, 1000).partition("sync run ")[2].splitlines() if len(line) > 80 and "://" not in line]
     assert ran.status == 3 and report.rstrip().endswith("Something is left: this sync run ends with 3.")
     assert "  pushed             2-sort-by-date  acme/work#142  state: Backlog to In\n      progress\n" in report
     assert "  pulled             project:4-parser-rewrite  acme/work#128  twin: none to\n      acme/work#128\n" in report

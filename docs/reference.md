@@ -3375,7 +3375,14 @@ rule cannot be said there, a line below the address says so, as `(it also shows 
 a state)`: a state that is not the open ones, a GitHub Project, a date, one of several milestones, assignees or
 authors, a milestone or an assignee of both sides that has several names on GitHub, and on the page of an issue
 or of a GitHub Project every rule. With both addresses that line starts
-with `(the first also shows`, as the line below the address of CoDuck's page starts with `(the second also shows`.
+with `(the first also shows`. The address of CoDuck's page holds the filter of the sync config, as the link of a
+plan does, so the list there shows the issues that the run would create from; where a filter cannot leave out an
+issue that the run would not create and the list shows one, a line below that address says how many and which, as
+`(it also shows 1 issue that the run would not create: a filter cannot leave out an issue that is only a part of an
+issue on a board)`, which starts with `(the second also shows` below two addresses. The list there leaves out the
+inbox, so where a rule of line 3 takes the state `inbox` in CoDuck and the run would create a twin from an issue of
+the inbox, a line below that address says how many it does not show, as `(it does not show 1 issue in the inbox that
+the run would create a twin from: coduck issue list -q with this filter lists it)`.
 Where the search names a label that a new issue on GitHub does not get, as line 4 says, a line below the address
 says `(the first does not show the issues that the sync creates there without the label NAME)`, or `(it does
 not show` with that address alone.
@@ -3882,9 +3889,33 @@ issues, a request for each hundred at every look.
   does not read as one that changes nothing; and where it holds a step of the comments, `It would post N messages
   to GitHub and bring in M comments.`;
 - where it would create issues, `To look at them first:` and a link for each side that they would be created from.
-  For issues in CoDuck that is the Issues list of the page at `http://localhost:8090`, with `product=` or
-  `project=`, a `label=` for each label that the filters ask all of, and `state=all`; the list leaves out the inbox
-  and knows nothing of a twin, so the next line says how many issues it shows that a sync run would not create. For
+  For issues in CoDuck that is the Issues list of the page at `http://localhost:8090`, with `state=all` and, in
+  `q`, a filter of [the filter language](filters.md) that keeps the local issues of the sync set that have no twin,
+  the ones a sync run creates twins from, and nothing else that narrows the list. The filter holds, in this order:
+  `no:twin`; `product:NAME` or `project:NAME`; the states that the filter of both sides and the local filter pass,
+  as `state:todo,paused`, or `-state:inbox,proposed` where neither names a state; a `label:NAME` for each label of
+  which an issue holds every one and one `label:A,B` for those of which it holds one, of the filter of both sides
+  and then of the local filter; their assignees so, with `assignee:`; `milestone:A,B` for the milestones of each;
+  the projects of the local filter, with `project:`; and `updated:>=DAY` for `since`. Each label, assignee and
+  milestone is named as the filters name it, which is the name it has in CoDuck, also where an attribute value
+  mapping gives it another on GitHub. A sync config that selects issues on GitHub alone, or whose filters pass no
+  state together, has no such link: it selects no local issue and creates no twin, so there is nothing to look at
+  first on this machine. Neither has one whose filter would be longer than a filter may be, 1000 characters, or
+  names a value that no filter holds, as one with a line end: its plan creates twins and prints no line for this
+  machine. A filter says three of these rules more
+  widely than the sync reads them: it keeps for a project also an issue that is only a part of an issue on the
+  board, it reads `updated:` of the latest activity, which a comment and an attached file move, where `since` is
+  read of the last change of the issue itself, and it compares a milestone without regard to case. For a sync
+  config that holds one of them, and only for such a one, the plan counts the issues that the list shows and that
+  are no issue of the local sync set without a twin, and where there are any the next line says how many and why:
+  `(also shows 2 issues that a sync run would not create: a filter cannot leave out an issue that is only a part
+  of an issue on a board)`. An issue whose create is left for a later sync run, or held back by a failure or an
+  open step, is none of them. The Issues list leaves out the inbox whatever its filter keeps, so an issue of the
+  inbox that a sync config whose filters pass the state `inbox` would create a twin from is not in it. For such
+  a sync config, and only for such a one, the plan counts those issues, and where there are any a line under the
+  link says how many the list does not show: `(does not show 1 issue in the inbox that a sync run would create a
+  twin from: coduck issue list -q with this filter lists it)`. Every such number is counted on the state of `main`
+  that the plan was made of. For
   issues on GitHub it is the list of the repository's issues with a search text: `is:issue`, the labels of the
   filter of both sides and of the GitHub filter, and its author and its milestone where it names one. The filter
   of both sides holds names of CoDuck, so the search names a label of it by every name that the attribute value
@@ -3913,8 +3944,13 @@ list of issues, a local issue as `local` and an issue on GitHub as `github`, and
 a list with for each step its `step` (`found`, `renamed`, `drop`, `follow`, `create-github`, `create-local`,
 `write-github`, `write-local`, `put-in`, `take-out`, `move`, `unlink`, `link`, `remove-child`, `add-child`, `block`,
 `unblock`, `add-blocker`, `remove-blocker`, `post`, `receive` or `edit-message`), `local`,
-`github`, `attribute`, `from`, `to` and `where`; `links`, with `local` and `github`, each an address or null, and
-`shown_too_many`; `not_issue_files`, each with `path`, `problem` and `github`; `open_items`, each with `kind`,
+`github`, `attribute`, `from`, `to` and `where`; `links`, with `local` and `github`, each an address or null, and,
+only where `local` is an address whose filter cannot leave out every issue that a sync run would not create, which
+is so for a project sync, for a sync config whose filters name a project or a milestone, and for one that names
+`since`, `shown_too_many`, how many such issues the list there shows, and `cannot_leave_out`, a list of words for
+which issues those can be, and, only where `local` is an address and the filters of the sync config pass the state
+`inbox`, `not_shown`, how many issues of the inbox a sync run would create a twin from, which the list there leaves
+out; `not_issue_files`, each with `path`, `problem` and `github`; `open_items`, each with `kind`,
 `local`, `github`, `attribute` and `since`, as in the report of a sync run, with `since` null, for a failure
 that a sync run would make and none made yet also `answer`, its words, for a failure of `blocked-by` also
 `blockers`, a list with `local` and `github` for each blocker whose failure stays, and for a failure of `parent`

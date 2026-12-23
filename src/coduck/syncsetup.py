@@ -2321,7 +2321,7 @@ class Setup:
         return {
             "sets": {"gh": [{"github": address} for address in arriving]},
             "steps": [{"step": "create-local", "github": address} for address in arriving],
-            "links": {"local": None, "github": syncrun.page_of(config) if arriving else None, "shown_too_many": 0},
+            "links": {"local": None, "github": syncrun.page_of(config) if arriving else None},
             "not_issue_files": [],
             "open_items": [],
             "creates_left": 0,
@@ -2635,10 +2635,14 @@ class Setup:
 
     def first_run_lines(self) -> list[str]:
         """Rule 929: below the lines of the summary, what the first sync run would create and leave to settle, with
-        the links of a plan: the page on GitHub first, then the list of CoDuck's page. Where that page is a
-        search for a label that a new issue on GitHub does not get (`unpicked`), a line below it says that it
-        does not show the issues that the sync creates there without the label. A line that starts with a blank
-        is printed as it is."""
+        the links of a plan: the page on GitHub first, then the list of CoDuck's page, which holds the filter
+        of the sync config (`syncrun.without_twin`). Where that page is a search for a label that a new issue
+        on GitHub does not get (`unpicked`), a line below it says that it does not show the issues that the
+        sync creates there without the label. Where the links count issues that the list of CoDuck's page shows
+        and that the run would not create, a line below its address says how many, and which issues a filter
+        cannot leave out; where they count issues of the inbox that the run would create a twin from, a line
+        says how many the list does not show, and what lists them. A line that starts with a blank is printed
+        as it is."""
         thing = self.thing
         assert thing is not None
         if self.refused is not None:
@@ -2677,8 +2681,12 @@ class Setup:
                 lines += wrapped(f"({first} does not show the issues that the sync creates there without {labelled(lacking)})", WIDTH - 2, "  ", "   ")
         if found["local"]:
             lines.append(f"  {found['local']}")
-            if found["shown_too_many"]:
-                lines.append(f"  ({'the second' if found['github'] else 'it'} also shows {counted(found['shown_too_many'], 'issue')} that the run would not create)")
+            which = "the second" if found["github"] else "it"
+            if found.get("shown_too_many"):
+                lines += wrapped(f"({which} also shows {counted(found['shown_too_many'], 'issue')} that the run would not create: a filter cannot leave out {joined(found['cannot_leave_out'], 'or')})", WIDTH - 2, "  ", "   ")
+            if found.get("not_shown"):
+                twins, them = ("a twin", "it") if found["not_shown"] == 1 else ("twins", "them")
+                lines += wrapped(f"({which} does not show {counted(found['not_shown'], 'issue')} in the inbox that the run would create {twins} from: coduck issue list -q with this filter lists {them})", WIDTH - 2, "  ", "   ")
         return lines
 
     def page(self, link: str) -> tuple[str, list[str]]:

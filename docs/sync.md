@@ -639,8 +639,7 @@ sync config client: 0 issues on GitHub and 2 local issues in its sync sets, 0 pa
   create on GitHub  2-sort-by-date  in acme/client-work
 A sync run would create 2 issues on GitHub and 0 issues locally.
 To look at them first:
-  on this machine  http://localhost:8090/issues?product=2-client&state=all
-                   (also shows 1 issue that a sync run would not create)
+  on this machine  http://localhost:8090/issues?q=no%3Atwin+product%3A2-client+-state%3Ainbox%2Cproposed&state=all
 Write this? [y/N] y
 sync run 4 of client
   created on GitHub  1-fold-accents  acme/client-work#1  in acme/client-work
@@ -719,19 +718,62 @@ The other line is `1 issue on GitHub stays without a local issue: this sync conf
 Such an issue is in no step, leaves no open item and changes no exit status, and the report of a sync run has no
 line for it.
 
-Where a sync run would create issues, `plan` prints a link for each side that they would be created from, to look
-at those issues first. For issues in CoDuck that is the Issues list of CoDuck's page, at `http://localhost:8090`,
-with the product and the labels that the filters ask all of. That list leaves out the inbox and knows nothing of a
-twin, so it can show more than a sync run would create, as proposed issues and issues that have a twin, and `plan`
-says how many. For issues on GitHub it is the list of the repository's issues, with a search text of the labels,
-the author and the milestone of the filters. A label and a milestone of the filter of both sides are names of
-CoDuck: where an attribute value mapping gives one another name on GitHub, the search names it as GitHub has it, a
-label by every name it has there, of which the search takes any one, and a milestone where it has one name there,
-so that the search lists the issues that the plan counts. For files there is no link: the plan prints the paths.
-The steps that `plan` prints are the exact ones, and the links are for looking. One write of a sync run is no step
-of a plan: GitHub creates every issue open, and in a repository with issue statuses in Backlog, so a sync run
-writes the state of a twin right after it created it, as it moves the twin of an issue in `todo` from Backlog to
-Todo and closes the parent issue that it creates for a closed project, and the plan shows the create alone.
+Where a sync run would create issues, `plan` prints a link for each side that they would be created from, to look at
+those issues first. For issues in CoDuck that is the Issues list of CoDuck's page, at `http://localhost:8090`, with
+a filter in its search field (see [The filter language](filters.md)) and every state: the filter of the local issues
+that the sync config selects and that have no twin, which are the ones a sync run creates twins from. It says
+`no:twin`, then the product or the project of the sync config, the states that its filter of both sides and its
+local filter pass, which is `-state:inbox,proposed` where neither names a state, and then their labels, assignees
+and milestones, each by the name it has in CoDuck, also where an attribute value mapping gives it another on GitHub,
+the projects of the local filter and the day of `since`:
+
+```
+no:twin product:2-client -state:inbox,proposed label:shared
+```
+
+So the list shows the issues that the plan has a `create on GitHub` for, and no line counts what it shows too many.
+An issue whose create is left for a later sync run, or that a failure or an open step holds back, is selected and
+has no twin, so the list shows it too. Typed after `coduck issue list -q`, the same filter lists those issues at the
+command.
+
+Three rules of a sync config a filter says more widely than the sync reads them. For a project it also keeps an
+issue that is only a part of an issue on the board, where the sync takes the issues on the board alone. `since`
+becomes `updated:>=DAY`, the latest activity of an issue, which a comment and an attached file move as well, where
+the sync reads the last change of the issue itself. And it compares a milestone without regard to case, where the
+sync compares it as it is written. For a sync config that holds one of these, `plan` counts the issues that the list
+shows and that a sync run would not create, and where there are any, the line under the link says how many and why:
+
+```
+To look at them first:
+  on this machine  http://localhost:8090/issues?q=no%3Atwin+project%3A4-the-split-view+-state%3Ainbox%2Cproposed&state=all
+                   (also shows 2 issues that a sync run would not create: a filter cannot leave out an issue that is only a part of an issue on a board)
+```
+
+The Issues list leaves out the inbox, whatever its filter keeps. Where the filters of a sync config pass the state
+`inbox`, the issues of the inbox that a sync run would create a twin from stand in the inbox of the page and not in
+that list. For such a sync config `plan` counts them, and where there are any, a line under the link says how many
+the list does not show; `coduck issue list -q` with the filter of the link lists them with the others:
+
+```
+To look at them first:
+  on this machine  http://localhost:8090/issues?q=no%3Atwin+product%3A2-client+state%3Ainbox%2Ctodo&state=all
+                   (does not show 1 issue in the inbox that a sync run would create a twin from: coduck issue list -q with this filter lists it)
+```
+
+Some sync configs have no link to CoDuck's page. One that selects issues on GitHub alone, or whose filters pass no
+state together, selects no local issue: its plan creates no twin, and there is nothing to look at first on this
+machine. One whose filter would be longer than a filter may be, 1000 characters, or would hold a value that no
+filter holds, as one with a line end, has none either: its plan creates twins and prints no line for this machine.
+
+For issues on GitHub the link is the list of the repository's issues, with a search text of the labels, the author
+and the milestone of the filters. A label and a milestone of the filter of both sides are names of CoDuck: where an
+attribute value mapping gives one another name on GitHub, the search names it as GitHub has it, a label by every
+name it has there, of which the search takes any one, and a milestone where it has one name there, so that the
+search lists the issues that the plan counts. For files there is no link: the plan prints the paths. The steps that
+`plan` prints are the exact ones, and the links are for looking. One write of a sync run is no step of a plan:
+GitHub creates every issue open, and in a repository with issue statuses in Backlog, so a sync run writes the state
+of a twin right after it created it, as it moves the twin of an issue in `todo` from Backlog to Todo and closes the
+parent issue that it creates for a closed project, and the plan shows the create alone.
 
 With `-j`, `plan` prints one JSON document: `format`, 1; `config`; `sets`, with `gh`, `local`, `paired`,
 `missing_remote` and `missing_local`, each a list of issues, a local issue as `local` and an issue on GitHub as
@@ -741,7 +783,12 @@ With `-j`, `plan` prints one JSON document: `format`, 1; `config`; `sets`, with 
 `edit-message`),
 `local`, `github`, `attribute`, `from`, `to`, and `where`, for a create, for a step of a project, for a step of
 a parent and for one of a blocker; `links`, with
-`local` and `github`, each an address or null, and `shown_too_many`; `not_issue_files`, the files under the pattern
+`local` and `github`, each an address or null, and, only where `local` is an address whose filter cannot leave out
+every issue that a sync run would not create, which is so for a project sync, for a sync config whose filters name
+a project or a milestone, and for one that names `since`, also `shown_too_many`, how many such issues the list at
+`local` shows, and `cannot_leave_out`, a list of words for which issues those can be, and, only where `local` is an
+address and the filters of the sync config pass the state `inbox`, `not_shown`, how many issues of the inbox a sync
+run would create a twin from, which the list at `local` leaves out; `not_issue_files`, the files under the pattern
 that are no issue files, each with `path`, `problem` and `github`; `open_items`, the open items a sync run would
 leave, each with `kind`, `local`, `github`, `attribute` and `since`, as in the report, with `since` null, since a
 plan keeps nothing, for a failure that a sync run would make and none made yet also `answer`, the words of
@@ -1613,7 +1660,7 @@ sync config epic: 0 issues on GitHub and 2 local issues in its sync sets, 0 pair
 A sync run would create 3 issues on GitHub and 0 issues locally.
 It would change 1 relation on GitHub and 0 relations locally.
 To look at them first:
-  on this machine  http://localhost:8090/issues?project=4-the-split-view&state=all
+  on this machine  http://localhost:8090/issues?q=no%3Atwin+project%3A4-the-split-view+-state%3Ainbox%2Cproposed&state=all
 ```
 
 The last lines count the parent issue among the issues created on GitHub and the link as one relation changed
@@ -2428,10 +2475,14 @@ Under `See them first:` stand the addresses of the issues that the first sync ru
 GitHub follows the rules of line 3 where GitHub's search can say them: a label, the open ones, a milestone, an
 assignee and an author, each by the name it has on GitHub, also where a rule asks for it on both sides and line 5
 gives it another name there. Where a rule cannot be said there, as a state or a date, a line below the address says
-that it also shows issues left out by that rule, as the line below the address of CoDuck's page says how many
-issues it shows that the run would not create. Where the address searches for a label that a new issue on GitHub
+that it also shows issues left out by that rule. Where the address searches for a label that a new issue on GitHub
 does not get, a line below it says that it does not show the issues that the sync creates there without that
-label.
+label. The address of CoDuck's page is the link of a plan: the Issues list with the filter of the sync config, which
+shows the issues that the run would create from. A line below it counts issues that it shows and that the run
+would not create only where a filter cannot leave them out, as an issue that is only a part of an issue on the
+board of a project, and only where there is one, and a line says how many issues of the inbox it does not show
+where a rule of line 3 takes the state `inbox` in CoDuck and the run would create a twin from one (see [A sync
+run](#a-sync-run)).
 
 **A public repository starts as picked on GitHub alone.** What a sync creates where anyone can read it cannot be
 taken back, so for a repository that is public `setup` starts with `select = "github"`: its issues come in, none of

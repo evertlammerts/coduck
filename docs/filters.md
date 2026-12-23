@@ -374,6 +374,17 @@ is the tree
   from, so it keeps the limits. So code can build a filter as a tree and hand it out as text, as long as that text
   keeps the limits.
 
+The GitHub sync builds one. The link that `coduck gh sync plan` and `coduck gh sync setup` print to CoDuck's page
+is the Issues list with a filter in `q` and every state: a tree made of the sync config (`syncrun.without_twin`)
+and written as text, which keeps the local issues that a sync run would create twins from, as
+`no:twin product:2-client -state:inbox,proposed label:shared`. A sync config that selects no local issue gets no
+such link, and no filter that keeps nothing is written for it; neither does one whose tree has no text within the
+limits. The language says three rules of a sync config more widely than the sync reads them: a project, which a
+filter keeps also for a part of an issue on the board; `since`, which becomes `updated:>=DAY`, the latest activity;
+and a milestone, which a filter compares without regard to case. The plan then counts what the list shows too
+many, and, since the Issues list leaves out the inbox whatever its filter keeps, what it does not show of the inbox
+(see [the page on the sync](sync.md#a-sync-run)).
+
 ## The cases
 
 The cases that CoDuck's parse, its writer and its list of issues are tested on ship with the package as a file of

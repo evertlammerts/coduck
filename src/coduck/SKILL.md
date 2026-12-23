@@ -643,7 +643,13 @@ program, where that is installed, and the rest of CoDuck works without it.
 - Before you change an issue that may be synced, or its `twin`, `coduck gh sync list ISSUE` says which sync configs
   have it in one of their sets, and in which: ISSUE is an issue as `coduck issue` names one, the path of an issue
   file, or an issue on GitHub as `OWNER/NAME#N`. It sends no request.
-- `coduck gh sync plan NAME` prints what a sync run would do, and writes nothing. `coduck gh sync run NAME` makes
+- `coduck gh sync plan NAME` prints what a sync run would do, and writes nothing. Where it would create twins, its
+  link `on this machine` is the Issues list of the page with a filter that keeps the local issues it would create
+  them from, as `no:twin product:NAME -state:inbox,proposed`; `coduck issue list -q` with that filter lists them.
+  The list of the page leaves out the inbox, so where the filters of the sync config pass the state `inbox`, a
+  line under the link says how many issues of the inbox it does not show, and the command lists those too. With
+  `-j` that number is `not_shown` of `links`, a key that only such a sync config has.
+  `coduck gh sync run NAME` makes
   one sync run. Run by you, whose input is no terminal, it asks nothing: it prints its plan, writes nothing, and
   ends with 3 where the plan holds a write. Show the user that plan. Only `coduck gh sync run -y NAME` writes
   without a question, to GitHub and to the local issues, so give `-y` only where the user told you to sync. Exit 3

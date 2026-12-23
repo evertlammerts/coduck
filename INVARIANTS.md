@@ -1131,8 +1131,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   no start of git beyond what a read of the state repository as a whole starts, the one listing of its refs; the
   first filter that names `updated:` starts two more, one for the newest commits of the comments refs that the
   server has not read and one log of the attaches, which the catalog keeps (rule 967), and the next none. On a
-  state repository of a thousand issues an answer took 4 to 15 milliseconds, where the read of the state as a
-  whole took 2 and the listing of the issues 19, and a refusal less than one. The server keeps no answer: a page
+  state repository of a thousand issues an answer to a filter of a few terms took 4 to 15 milliseconds, where the
+  read of the state as a whole took 2 and the listing of the issues 19, and a refusal less than one. The walk
+  grows with the terms times the issues, and the limit of a filter, 1000 characters, is its one bound: over a
+  thousand issues 50 words took 60 milliseconds, 100 words 120, 250 words 300 and 500 words, the most that a
+  filter holds, 600, with the parse under 3 in each, since the walk folds the name and the title of an issue anew
+  for each word (`filters.matches`). The server computes every ask to its end, also one whose answer the page
+  drops, and the page asks at every change of its text with nothing that bounds the asks that are out (rule 971):
+  the asks of a long text that is typed fast are computed side by side, and the last answer comes after all of
+  them. Nothing bounds that here; a walk that folds the texts of an issue once would, by a factor of the words.
+  A request whose line is longer than 65536 bytes never reaches the route: the server answers it with 414 and no
+  JSON before any route sees it (`BaseHTTPRequestHandler`), which is every text whose percent encoded form is
+  longer than about 65500 bytes, each far past the limit of a filter. The server keeps no answer: a page
   keeps what it read until `main`, the comments or the pins move (`matching` of `things.js`), which is when an
   answer can change, and an answer of another commit of `main` than the watch told is read again as every such
   read is. There is one such route, of issues: another kind gets its own with its table of attributes.
@@ -1141,12 +1151,19 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   or the words and the place (rule 971). A text is taken when the server answers names and refused when it answers
   words; the text of the list is the text taken last, `f.q` of the view, which the address holds without the
   blanks around it. `listSearch` of `listbar.js` builds the field as a filter field for a view that gives it
-  `filter`, which Issues does; the Reviews list, Projects and the inbox give none and keep their search of words,
-  and ask the route nothing. What must hold:
+  `filter`, which Issues does, and its look is in `lists.css`; the Reviews list, Projects and the inbox give none
+  and keep their search of words, and ask the route nothing. What must hold:
   - The field asks at every change of its text, with no pause, the text as the field holds it (`typed`), and
-    nothing for a text of blanks alone, which is taken at once and keeps every row. Only the answer of the text
-    that the field holds is drawn: the asker is a `newest` of `things.js`, and an answer that a later text
-    overtook is dropped unseen.
+    nothing for a text of blanks alone, which is taken at once and keeps every row. A later text is asked while
+    an earlier ask is still out, so that a server that is slow to answer one text holds no later one back, and
+    nothing bounds the asks that are out (what an ask costs is in rule 970). Only the answer of the text that the
+    field holds is drawn: the asker is a `newest` of `things.js`, and an answer that a later text overtook is
+    dropped unseen, as is one that comes after the field was emptied or the text of the list was put back.
+  - Words alone are compared as the server compares every value, by `filters.folded` (rule 963), where the page
+    lowered both sides before the field took a filter. The two differ for a few letters: the sharp s and `ss`,
+    the long s and `s`, the final sigma and `σ`, the micro sign and `μ`, and a ligature and its letters now find
+    each other, so that such a text keeps more rows than it kept and never fewer. A text is split into words at
+    the server's white space, which U+FEFF is not and was to the page.
   - A text that is taken becomes the list's (`take` of the view): its names (`held`) and `f.q` change in one
     step, at the first page of each section. The test of `q` is "no text, or the row is among the names", so the
     states, the facets and their counts go through the text as through every other test, and the list keeps what
@@ -1160,26 +1177,41 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     draws no row: the server's words as they came (`filter-words`), a copy of the text that was asked with the
     character at the place marked (`filter-echo`, `filter-at`), 30 characters before it and 20 after, a character
     counted once as the server counts it, whose rows the list shows (`filter-shows`), and the actions
-    (`filter-back`, `filter-how`). While it shows, the field is `aria-invalid` and described by it, its box carries
-    `filter-refused`, and Pin this view is off with its title why (`viewPin`): the view draws its bar again and no row
-    (`marked`). An ask that fails otherwise shows by the same rule, with the words of the failure and no copy, and
-    the view asks the text again at its next read (`filterAgain`).
+    (`filter-back`, `filter-how`). While it shows, the field is described by it; while it says a refusal, the
+    field is also `aria-invalid`, its box carries `filter-refused`, and Pin this view is off with its title why
+    (`viewPin`, `filterRefused`): the view draws its bar again and no row (`marked`). A refusal is said only of
+    the text that the field holds: neither the still second nor Enter shows that of an earlier text while a later
+    one is being asked, and Enter shows no refusal of a text typed after it.
+  - An ask that fails otherwise shows by the same times, with the words of the failure and no copy (`unasked`).
+    Such a note says nothing of the text, so it marks nothing: the field is not invalid and keeps its magnifier
+    and its border, and Pin this view stays on, the rows and the address being those of the text of the list. The
+    view asks the text again at its next read (`filterAgain`) only where a later ask can pass: a failure without
+    a status, as a server that is away or the limit of a request, and a status of 500 or more. A failure that the
+    text itself causes is asked once. Of those, the 414 of a request line too long for the server (rule 970) is
+    kept as an answer of the route (`matching` of `things.js`), so that it is no read that the page missed, and
+    the note says of it `it is too long for a request`. Asked again, such a text would fail at every read and
+    each failure would make the page read everything again, twice a second for as long as the text stood.
   - From `ASKING_MS`, 300 milliseconds, without an answer the box of the field carries `data-state="asking"` and
-    the region of the rows `aria-busy`, both until the answer. Until the answer nothing else changes.
+    the region of the rows `aria-busy`, both until the answer, and the magnifier pulses (the keyframes `ck-asking`),
+    or stands at half strength under `prefers-reduced-motion: reduce`. Until the answer nothing else changes.
   - The view reads the names of the text of its list with its rows, in the one read of its `load`, at the load of
     the page and at every refresh, and takes them only while that text is still the list's, so that the rows and
     the names drawn are of one text. A list whose own text the server refuses, as an address written by hand,
     shows no row and every count 0, both sections saying why, and its note with the first draw; the address keeps
     its `q` until a text is taken.
   - In the field, Enter shows the refusal of its text at once, also one that is answered after the key. Escape is
-    the page's own there, in every browser: while the note shows over a list that has a text it puts that text
-    back, with the rows and their pages as they are, and else it empties the field. The shell has closed a
-    popover first where one was open. `/` and `?` are characters in the field.
+    the page's own there, in every browser: while the text of the field is refused or could not be asked, whether
+    its note shows yet or not, and while a note shows, over a list that has a text, it puts that text back, with
+    the rows and their pages as they are, and else it empties the field (`back`). So on a text that was answered
+    Escape does the same in the second before the note as after it; on a text whose answer has not come it
+    empties the field. The shell has closed a popover first where one was open. `/` and `?` are characters in the
+    field.
   - The question mark (`filter-help`) opens its panel (`filter-panel`) at a click or at Enter and never on hover,
     since the panel holds buttons: a popover of `menu` with the role of a dialog. Its lines, its boxed examples
     (`filter-example`) and the names it lists (`filter-attribute`) are words for a reader and no rule that the
     page applies; the test holds each example to the server and the names to the table of an issue, so a new
-    attribute is named there with it.
+    attribute is named there with it. In a window narrower than 560 pixels what a line keeps stands under what to
+    type, so that nothing of the panel stands out of it or out of the window.
   - A line that no eye sees (`filter-count`, a status) says how many rows the list shows one second after the
     last change of the text. No mark of a refusal rests on colour alone: a sign, words and an underline; the
     warning tone `#8a4b08` is 6.8 to 1 on the page and 6.0 to 1 on the tint of the marked character.

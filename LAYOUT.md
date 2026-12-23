@@ -545,8 +545,9 @@ How the page is put together, its views, its controls, its keys and the order it
     text, the names it keeps or its refusal, the field's ask at every change of its text (`typed`), the note of a
     refusal under the field with the place marked in a copy of the text (`note`, `noteHtml`, `echoHtml`), the mark
     of an ask that waits, the line of the count, Enter and Escape in the field (`back`), the panel behind the
-    question mark (`openPanel`, with its lines, `LINES`, and the names of the attributes, `NAMED`), `filterShows`,
-    whether the note shows, and `filterAgain`, which asks again a text that could not be asked; the bar with its
+    question mark (`openPanel`, with its lines, `LINES`, and the names of the attributes, `NAMED`), `filterRefused`,
+    whether the note says a refusal, an ask that failed (`unasked`), and `filterAgain`, which asks again a text
+    that could not be asked where a later ask can pass, all styled in `lists.css`; the bar with its
     states, toggles, filter menus and sort, the facets in a panel at the left that folds
     (`listFacets`), the sections Starred and Everything else with their pagers (`listSections` and `pageOf`), the
     filters read from the address or from a view's query and written to the address, `queryOf`, the query of the address
@@ -675,17 +676,21 @@ What each fixtures file holds, and what a test must do so that it does not fail 
 - `tests/oracle/test_matching_route.py` holds the route `GET /api/matching/issues` to rule 970, on the state
   repository of the world: the names of every case of the file that keeps issues, the words and the place of every
   refusal of the parse and of the check, the place counted in the text as it was sent, an empty filter, the one
-  `q` the route takes, that an answer follows `main` and the comments, and what an answer starts of git, counted
-  by the stand-in of `tests/gitstarts.py`.
+  `q` the route takes, a request line too long for the server, that an answer follows `main` and the comments,
+  and what an answer starts of git, counted by the stand-in of `tests/gitstarts.py`.
 - `tests/oracle/test_page_filter_field.py` holds the search field of Issues to rule 971, on the world of the
   cases, with the page's clock held (`tests/latencypage.py`) where a test counts the times of the field and asks
   held or failed by the fixtures of the page (`is_ask`): what tells that the field takes a filter, the lists that
   take none, each change of the text asked once, the rows of a handful of the cases (`HANDFUL`) beside the state
-  and the facets, an address of words alone, a change by anyone, the line of the count, a text on its way to a
-  filter, the note with its times, its copy and its mark, Enter and Escape, an ask that waits, one that a later
-  text overtook and one that failed, the words of an empty list, a page opened at a refused address, the way
-  back, the keys, the panel behind the question mark with its examples (`EXAMPLES`) held to the server, and the
-  contrast of the marks of a refusal.
+  and the facets, an address of words alone, the letters that the server folds and the page did not, a change by
+  anyone, the names of a read that began under another text, the line of the count, a text on its way to a
+  filter, the note with its times, its copy and its mark, Enter and Escape, Escape before the note shows, an ask
+  that waits with its pulse and what reduced motion makes of it, one that a later text overtook, one whose answer
+  comes after the field was emptied or the text put back, one that failed and marks nothing, a failure that the
+  text causes, as a request line too long for the server, which is asked once, the words of an empty list, a
+  page opened at a refused address, the way back, the keys, the panel behind the question mark with its examples
+  (`EXAMPLES`) held to the server, the panel in a narrow window (`OUTSIDE`), and the contrast of the marks of a
+  refusal.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

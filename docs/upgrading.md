@@ -23,11 +23,11 @@ uvx coduck@latest upgrade
 ```
 
 From 1.6.0, 1.6.1 or 1.7.0, installed from a tag of a clone: fetch in the clone as above, and type this line, with
-the clone's full path in place of `CLONE` and the newest tag in place of `v1.11.1`. uv names the source of the
+the clone's full path in place of `CLONE` and the newest tag in place of `v1.12.0`. uv names the source of the
 command it runs with a long option, which has no short form:
 
 ```sh
-uvx --from "git+file://CLONE@v1.11.1" coduck upgrade
+uvx --from "git+file://CLONE@v1.12.0" coduck upgrade
 ```
 
 From 1.6.0 on, installed from a wheel file or a folder: run the upgrade from the new file or folder, with its path in
@@ -45,7 +45,7 @@ coduck server run
 ```
 
 From 1.7.1 on, `coduck upgrade VERSION` upgrades to that version rather than to the newest, as
-`coduck upgrade 1.11.1`.
+`coduck upgrade 1.12.0`.
 
 ## What it does
 
@@ -287,6 +287,15 @@ was given with a label, and `create_parent_under` or `create_parent_in` for a pr
 so a sync that it set up can be such a one; `coduck gh sync show NAME` prints what a sync config holds. Nothing is
 lost by it: the newer version reads the sync config again once it is installed.
 
+The pinned views kept their format when the search field of Issues began to take a filter of [the filter
+language](filters.md), in 1.12.0, so a view that 1.12.0 or a later version pinned with a filter, as `label:core
+no:twin`, is a pinned view to a version before 1.12.0 too. Such a version knows no filter. It reads the text of the
+view as words, each of which must stand as it is written, case aside, in the name or the title of an issue, and it
+reads the `q` of an address that holds a filter the same way. So after going back such a view nearly always shows
+"The view keeps no issue now." on Home, and Issues at its address shows an empty list, with nothing that says why.
+The view can be renamed and unpinned there as any other. Nothing is lost by it: the newer version reads the text as a
+filter again once it is installed.
+
 ## While it runs
 
 The upgrade holds a lock of its own, which keeps a second upgrade out; other commands do not wait for it. A command
@@ -319,6 +328,11 @@ The migration refuses a ref that it would rewrite and of which this machine hold
 line says so, and the way on is to install the version that wrote them again, as [Going back](#going-back) shows, to
 start its server, so that it pushes them, and to upgrade again. Where this machine and the remote each hold commits
 of such a ref that the other lacks, the line says that, and the ref is mended by hand.
+
+The pinned views travel over the remote with the other pins. So a view of Issues that a machine of 1.12.0 or later
+pinned with a filter also stands on the Home of a machine that still runs a version before 1.12.0, which reads the
+text of the view as words and so nearly always shows no issue for it, as [Going back](#going-back) says. It needs no
+restore and no step but the upgrade of that machine.
 
 ## Upgrading by hand
 

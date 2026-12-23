@@ -2,7 +2,9 @@
 a heading of its version and its date; `coduck changes` prints the section of the installed version, with -s every
 section newer than a version, newest first, and with -j each as its version, date and text; and the section of 1.6.0
 holds the table of what each command of 1.5.0 became, as `tests/commandcases.py` holds it, and the section of 1.7.0
-the table of what became of the commands of 1.6.0 that went, rule 526."""
+the table of what became of the commands of 1.6.0 that went, rule 526. The section of 1.12.0 is held to the code
+where it quotes it: the texts that it gives as refused and as taken to the filter of an issue, and the keys of
+`links` that it names to the document of a plan."""
 
 import datetime
 import json
@@ -16,6 +18,7 @@ from typing import NamedTuple
 import pytest
 
 import commandcases as cc
+from coduck import filters, issues, syncplan, syncrun
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "coduck"
@@ -295,3 +298,135 @@ def test_the_changelog_of_1_6_0_says_the_loop_of_a_review_and_of_an_issue_before
     spans = [tuple(span.split()) for span in re.findall(r"`([^`]+)`", " ".join(above.split()))]
 
     assert [loop for loop in LOOPS if not any(span[: len(loop)] == loop for span in spans)] == []
+
+
+# What the section of 1.12.0 shows of the filter language. Each text that it gives as refused, with the words of the
+# refusal where the section quotes them, cut off by ... where it quotes their start alone.
+REFUSED_IN_1_12_0 = (
+    ("label:", 'a value is missing at 7, after "label:"'),
+    ("lable:bug", '"lable" at 1 is no attribute of an issue: a filter names assignee, author, ...'),
+    ("state:open", None),
+    ("fix:this", None),
+    ("fix: the bar", 'a value is missing at 5, after "fix:"'),
+    ('a"b', None),
+    ('""', None),
+    ("x)", None),
+    ("f(x)", None),
+    ("()", None),
+    ("a - b", None),
+    ("OR", None),
+    ("fold AND", None),
+    ("NOT", None),
+)
+# The words of a refusal that the section quotes without its text, as the note under the field says them.
+WORDS_ALONE_IN_1_12_0 = (("label:core OR", "OR at 12 has no term after it"),)
+# Each text that it gives as a filter that the language takes.
+TAKEN_IN_1_12_0 = (
+    "label:core no:twin is:open",
+    "label:core no:twin",
+    "label:core",
+    "label:core,p1",
+    "label:core label:p1",
+    "is:open",
+    "is:closed",
+    "is:blocked",
+    "parent:412",
+    "-milestone:1.12.0",
+    'state:todo,"in progress"',
+    "fold list",
+    "no:twin is:open -state:inbox,proposed",
+    "(label:core OR label:page) is:open",
+    "project:3 no:assignee",
+    "updated:2026-12-01..2026-12-21 -label:core",
+    "product:1 state:todo label:core",
+    "-label:core",
+    "-label:core no:twin",
+    "-h",
+    "-fold",
+    "fold OR bar",
+    "strasse",
+    "ß",
+    "no:twin product:2-client -state:inbox,proposed label:shared",
+)
+# Each text that it gives as searched for as it is written, with the characters that are searched for.
+AS_WRITTEN_IN_1_12_0 = (
+    ("10:30", "10:30"),
+    ("don't", "don't"),
+    ("and", "and"),
+    ('"list bar"', "list bar"),
+    ('"fix:this"', "fix:this"),
+    ('"-fold"', "-fold"),
+    ('"f(x)"', "f(x)"),
+    ('"OR"', "OR"),
+    ('"fix: the bar"', "fix: the bar"),
+)
+# Each text with a word of the language in capitals whose meaning it gives, and the same filter without that word.
+IN_CAPITALS_IN_1_12_0 = (("fold AND bar", "fold bar"), ("NOT fold", "-fold"))
+# The line of the error of the command as the section shows it, and the filter that it is the refusal of.
+ERROR_LINE_IN_1_12_0 = ("lable:bug", 'coduck issue list: error: -q: "lable" at 1 is no attribute of an issue: a filter names assignee, author, ...')
+
+
+def said_by_1_12_0() -> tuple[str, list[str]]:
+    """The section of 1.12.0 with each run of blanks and line ends as one blank, and its code spans."""
+    (section,) = [s for s in changelog() if s.version == "1.12.0"]
+    said = " ".join(section.text.split())
+    return said, re.findall(r"`([^`]+)`", said)
+
+
+def filters_shown(spans: list[str]) -> set[str]:
+    """The texts that code spans show as a filter: a span as it is, and the argument after -q of a span that shows
+    the command, without the quotes that the shell takes from around it."""
+    arguments = [span.partition("-q ")[2] for span in spans if "-q " in span]
+    return {*spans, *(one[1:-1] if len(one) > 1 and one[0] == one[-1] == '"' else one for one in arguments)}
+
+
+def read(text: str) -> dict | str:
+    """What the filter of an issue makes of a text: its tree in the JSON form, or the words of its refusal."""
+    try:
+        return filters.as_json(issues.issue_filter(text))
+    except filters.Invalid as refused:
+        return refused.words
+
+
+def quoted_truly(made: dict | str, quoted: str) -> bool:
+    """Whether a text is refused with the words quoted, or with words that start as they do where ... cuts them."""
+    return isinstance(made, str) and (made.startswith(quoted.removesuffix(cc.REST)) if quoted.endswith(cc.REST) else made == quoted)
+
+
+def test_the_changelog_of_1_12_0_gives_as_refused_and_as_taken_what_the_language_refuses_and_takes(coduck, tmp_path):
+    """The section of 1.12.0 shows each text of the tables above, as a code span or as the argument after -q of a
+    command in one, and the filter of an issue does with each what the section says: it refuses those given as
+    refused, with the words that the section quotes; it takes those given as taken; a text given as searched for as
+    it is written is one word of those characters; `AND` between two terms and `NOT` before one mean what a blank
+    and a minus mean; and the command refuses with the line that the section shows, exit 2. So the notice of the
+    release and the language cannot part."""
+    said, spans = said_by_1_12_0()
+    shown = filters_shown(spans)
+    refused = {text: read(text) for text, _ in REFUSED_IN_1_12_0}
+    quoted = [(text, words) for text, words in (*REFUSED_IN_1_12_0, *WORDS_ALONE_IN_1_12_0) if words is not None]
+    given = [*refused, *TAKEN_IN_1_12_0, *(text for text, _ in (*AS_WRITTEN_IN_1_12_0, *IN_CAPITALS_IN_1_12_0))]
+    text, line = ERROR_LINE_IN_1_12_0
+
+    at_the_command = coduck(tmp_path, "issue", "list", "-q", text)
+
+    assert [text for text in given if text not in shown] == []
+    assert [text for text, made in refused.items() if not isinstance(made, str)] == []
+    assert [(text, words) for text, words in quoted if words.removesuffix(cc.REST) not in said or not quoted_truly(read(text), words)] == []
+    assert [text for text in TAKEN_IN_1_12_0 if isinstance(read(text), str)] == []
+    assert [text for text, characters in AS_WRITTEN_IN_1_12_0 if read(text) != {"attribute": filters.TEXT, "op": "holds", "values": [characters]}] == []
+    assert [text for text, same in IN_CAPITALS_IN_1_12_0 if isinstance(read(text), str) or read(text) != read(same)] == []
+    assert line in spans
+    assert (at_the_command.status, at_the_command.out) == (2, "")
+    assert at_the_command.err.rstrip("\n").rsplit("\n", 1)[-1].startswith(line.removesuffix(cc.REST))
+
+
+def test_the_changelog_of_1_12_0_names_the_keys_of_the_links_of_a_plan():
+    """The section of 1.12.0 names, for a script that reads `coduck gh sync plan -j`, each key that the links of a
+    plan hold, the two links and the keys that stand beside them only where the list can differ from the plan
+    (`syncplan.LINK_CAVEATS`), and no other; and it quotes the words that say which issues a filter cannot leave
+    out as the plan says them."""
+    _, spans = said_by_1_12_0()
+    named = {span.removeprefix("links.") for span in spans if span.startswith("links.")}
+
+    assert named == {"local", "github", *syncplan.LINK_CAVEATS}
+    assert [words for words in (syncrun.A_PART, syncrun.OTHER_CASE, syncrun.ONLY_SAID) if words not in spans] == []

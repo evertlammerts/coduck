@@ -45,9 +45,11 @@ sections with their lines. A change of any file of the page, whichever it is, al
 - **Settings, screen names and addresses**: `common.py`, `issues.py`, `links.py`, `cli.py`, `page/core.js`,
   `page/products.js`; `test_settings`, `test_names`, `test_linked_files`, `test_link_command`.
 - **The filter language**: `filters.py`, `stored/filter/`, the table of an issue and `matching` in `issues.py`, the
-  route `GET /api/matching/issues` in `server.py`, and the search field of Issues in `page/listbar.js`,
-  `page/issues.js` and `page/things.js`; `test_filters`, `test_issue_filters`, `test_matching_route`,
-  `test_page_filter_field`; root: `docs/filters.md`.
+  option `-q` of `coduck issue list` in `cli.py`, the route `GET /api/matching/issues` in `server.py`, the search
+  field of Issues and of the inbox in `page/listbar.js`, `page/issues.js`, `page/inbox.js` and `page/things.js`, the
+  pinned views of Issues on Home in `page/home.js`, and the link of a plan to the page in `syncrun.py`;
+  `test_filters`, `test_issue_filters`, `test_filter_queries`, `test_matching_route`, `test_page_filter_field`,
+  `test_page_filter_views`, `test_gh_sync_links`; root: `docs/filters.md`.
 - **The server, the network and runs**: `server.py`, `runs.py`, `driver.py`, `page/blocks.js`; `test_server`,
   `test_runs`, `test_runtimes`, `test_page_blocks`.
 - **Integrations: gh and herdr**: `wrappers.py`, `gh.py`, `herdr.py`, and the modules of the GitHub sync, which run

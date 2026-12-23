@@ -3,6 +3,216 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.12.0, 2026-12-23
+
+1.12.0 brings a filter language for issues: one line of text that says which issues a list shows, as `label:core
+no:twin is:open`, made so that someone who knows the search of GitHub can guess it. Four places take it: `coduck
+issue list -q FILTER`; the search field of Issues and its address; the pinned views of Issues with Home, and the
+search field of the inbox; and the link to CoDuck's page that `coduck gh sync plan` and `coduck gh sync setup` print.
+`coduck docs filters` prints the page of the language, The filter language. Nothing is to be done after the upgrade,
+but look at two things. On Home, a pinned view of Issues whose text the language refuses holds no issue and says
+"filter refused", with how to mend it. And a search text of Issues that you kept, in a pinned view, a bookmark or a
+link, means something else where it holds a word that starts with a letter and has a colon in it, a double quote, a
+parenthesis, a word that starts with a minus, or `AND`, `OR` or `NOT` in capitals: the points on the search field say
+what, and how to search for such words now. No format changed: the state repository, its reviews and its comments are
+as they were, the pins keep their formats, the database of the sync stays at its format 1 with the same tables and
+columns, a sync config stays at format 1 with the same keys, and the JSON documents of `-j` keep their format 1, with
+the keys of `links` in the document of a plan changed as the points on the sync say. So 1.11.1 and 1.12.0 read and
+write the same state, the same database of the sync and the same sync configs. A version before 1.12.0 knows no
+filter. It reads the text of a view that 1.12.0 pinned with a filter, and the `q` of an address with one, as words,
+each of which must stand as it is written, case aside, in the name or the title of an issue: so a view pinned with
+`label:core no:twin` nearly always shows "The view keeps no issue now." on its Home and an empty list on its Issues,
+with nothing that says why. That is so after going back, and on a machine of an earlier version that shares the state
+repository through its remote, which carries the pins; such a view can be renamed and unpinned there as any other.
+
+**The filter language:**
+
+- A filter is made of terms. A term is a condition, `ATTRIBUTE:VALUE`, as `label:core`; a word, or text in double
+  quotes, which is searched in the name and in the title of an issue; or a group of terms in parentheses. Terms side
+  by side mean "and", and `AND` between two terms means the same; `OR` between two terms keeps what one of them
+  keeps; and a minus directly before a term, or `NOT` before it, keeps what the term does not keep. The negation
+  binds first, then "and", then `OR`. `AND`, `OR` and `NOT` are words of the language only in capitals.
+- Several values with commas between are "one of these", as `label:core,p1`, and the same attribute twice is "both",
+  as `label:core label:p1`. `has:ATTRIBUTE` keeps what has a value of the attribute and `no:ATTRIBUTE` what has none.
+  `is:open`, `is:closed` and `is:blocked` are true or false of an issue. A day is written `2026-12-01` and meant in
+  UTC; `>=`, `<=`, `>` and `<` stand right after the colon, and two dots between two days make a range. A thing is
+  named in full or by its id, as `parent:412`. Every value and every word is compared with no regard to case, and a
+  condition on a value that is not there is false, so that its negation is true: on an issue without a milestone
+  `-milestone:1.12.0` is true.
+- The attributes of an issue are `state`, `product`, `project`, `label`, `assignee`, `milestone`, `twin`, `author`,
+  `parent`, `child`, `blocked-by`, `blocks`, `review`, `pull-request`, `created`, `updated` and `is`. `state:` names
+  CoDuck's seven states, as `state:todo,"in progress"`; `project:` keeps an issue of a board also where it is a part
+  of an issue on it; and `updated:` is the latest activity of an issue, the time that a row of Issues shows under the
+  sort Latest activity.
+- Six examples: `fold list`, the name or the title holds both words; `"list bar"`, it holds those words together;
+  `no:twin is:open -state:inbox,proposed`, open, not paired with an issue on GitHub, and neither in the inbox nor
+  proposed; `(label:core OR label:page) is:open`, open with one of the two labels; `project:3 no:assignee`, of
+  project 3 and assigned to nobody; `updated:2026-12-01..2026-12-21 -label:core`, active in those three weeks and
+  without the label core.
+- A filter with a mistake is refused before any issue is read, with words that name the place of the mistake, counted
+  from 1 in the characters of the text: a text that does not parse, as `label:`, which is refused with `a value is
+  missing at 7, after "label:"`; an attribute that an issue does not have, as `lable:bug`, which is a mistake and
+  never an empty list; and a value that its attribute does not take, as `state:open`. A name that no issue holds, as
+  a label that none carries, is no mistake: such a filter keeps nothing. A filter is one line of at most 1000
+  characters, with parentheses at most 8 deep, and an empty one keeps every issue that can be read.
+- The whole of it is written in the page The filter language, which `coduck docs filters` prints: the grammar, twenty
+  examples, each attribute of an issue with its type, the words of every refusal, the limits, the tree that a filter
+  is parsed into, with its JSON form, and what it takes to answer a filter by a query on a database. The package
+  holds the cases that the language is tested on, `coduck/stored/filter/1/cases.json`, so that another reader of
+  filters can be held to them.
+
+**`coduck issue list -q FILTER`:**
+
+- `coduck issue list -q "label:core no:twin is:open"` lists exactly the issues that the filter keeps, of every state,
+  the closed ones among them unless the filter says `is:open`, in the lines and the order of the list, and with `-j`
+  in the same JSON. An issue that cannot be read is kept by no filter, the empty one among them. Without `-q` the
+  command lists what it listed.
+- `-q` stands alone: beside `-p`, `-s`, `-l` or `-a` it is a usage error, exit 2, since the filter says all of it.
+  Write `product:`, `state:` and `label:` in the filter, as `coduck issue list -q "product:1 state:todo label:core"`.
+  They do not read a value as the options do: `product:` takes a product in full or by its id, and not by its words
+  alone, as `-p lantern` does, and `label:` compares with no regard to case, where `-l` takes the label as it is
+  written.
+- `-q` stands once: a second `-q` is a usage error, exit 2. Write two filters as one, as `-q "label:core label:p1"`
+  for the issues that carry both labels.
+- The filter is the argument after `-q`, whatever it starts with, so one that starts with a minus is written as any
+  other: `coduck issue list -q -label:core`, or `-q "-label:core no:twin"`. So `-q -h` is the filter `-h`, and no
+  call for the help. `-q=FILTER` gives the same filter in one argument.
+- A filter that is refused is a usage error, exit 2, before anything is read. The words of the refusal stand after
+  `-q:` in the line of the error, as `coduck issue list: error: -q: "lable" at 1 is no attribute of an issue: a
+  filter names assignee, author, ...`.
+
+**The search field of Issues:**
+
+- The search field takes a filter: its placeholder reads "Search the issues by title or name, or filter them:
+  label:core no:twin". The server reads the text and the page does not: at every change of the text the page asks the
+  server which issues the text keeps, and for an empty text it asks nothing. The list keeps what the text, the state
+  and the filters at the left all keep, and the counts of the states and of those filters are taken through the text.
+- The question mark at the right end of the field opens How to filter, at a click or at Enter: ten lines of the
+  language, examples that a click adds to the field, the names that a condition takes, and `coduck docs filters`,
+  with a button that copies it.
+- A text that the server refuses changes nothing at first, since `label:` is on its way to `label:core`: the rows and
+  the address stay those of the text that was taken last. Once the text stood unchanged for one second, or at Enter,
+  a note under the field says the server's words, as "OR at 12 has no term after it", shows a copy of the text with
+  the character at that place marked, a click on which selects it in the field, says whose rows the list still shows,
+  and offers Put TEXT back, or Empty the field, and How to filter. The field has the border and the sign of a warning
+  meanwhile, and Pin this view is off. Escape puts the text of the list back while the text is refused, and else
+  empties the field. A text that the server could not be asked about, as while the server is away, says so in the
+  note, "CoDuck could not ask about this text: ...", and marks nothing; the page asks again once the server can
+  answer.
+- The address keeps the text as `q`, once the server took it, so the address of a list with a filter can be kept,
+  sent and pinned. An address whose `q` the server refuses, as a link written by hand, shows the note at once, no row
+  and every count 0, and keeps its `q` until a text is taken.
+- **Some texts of `q` change their meaning.** Words alone mean what they meant, but for the case folding of the last
+  point of this group: an issue is kept where its name or its title holds each of them. A text means something else
+  where it holds one of these five: a word that starts with a letter and has a colon in it, a double quote, a
+  parenthesis, a word that starts with a minus, or `AND`, `OR` or `NOT` in capitals. Such a text searched for those
+  characters in 1.11.1 and is a filter now, or is refused. The next five points say what each has become.
+- A colon: a word that starts with a letter and holds a colon is a condition. `label:core` keeps the issues that
+  carry the label, where it searched for those ten characters; `fix:this` is refused, since `fix` is no attribute of
+  an issue, and `fix: the bar`, since a value is missing after the colon. A word that starts with another character
+  keeps its colons, as `10:30`, and is searched for as before.
+- A double quote: text in double quotes is searched for as a whole, so `"list bar"` keeps what holds those words
+  together, where 1.11.1 searched for `"list` and for `bar"`, each with its quote. A quote that is never closed, one
+  that opens in the middle of a word, as `a"b`, and two quotes with nothing between them, `""`, are refused. A single
+  quote is a character like any other, so `don't` is searched for as before.
+- A parenthesis: parentheses group terms, and one that is never closed, one that closes nothing, as `x)`, one
+  directly after a word, as `f(x)`, and a pair with nothing between them, `()`, are refused.
+- A minus at the start of a word: `-fold` keeps what does not hold `fold`, where it searched for the five characters.
+  A minus that stands alone, as in `a - b`, and a word that starts with two of them are refused.
+- `AND`, `OR` and `NOT` in capitals: `fold OR bar` keeps what holds one of the two words, where it kept what held
+  `fold`, `or` and `bar`; `fold AND bar` keeps what holds both words, where it asked for `and` too; and `NOT fold`
+  keeps what does not hold `fold`, where it kept what held `not` and `fold`. Each is refused where a term that it
+  needs is missing: `AND` and `OR` stand between two terms, so `OR` alone and `fold AND` are refused, and `NOT`
+  stands before one, so `NOT` alone is. In any other case, as `and`, they are words to search for, as before.
+- To search for such a text as it is written, put it in double quotes: `"fix:this"`, `"-fold"`, `"f(x)"`, `"OR"`.
+  Inside quotes `\"` is a quote and `\\` a backslash. Also refused now are a text of more than 1000 characters and
+  one with a control character other than the tab, which is a blank.
+- Words are compared by case folding now, as the server compares every value, where the page compared them in lower
+  case. So a few letters find each other that did not: `strasse` finds a title with "Straße", and `ß` every title
+  that holds "ss". A text with such a letter finds more than it did and never less.
+
+**Pinned views, Home and the inbox:**
+
+- A view of Issues is pinned with the text of its search field as the address holds it, so a view is pinned with its
+  filter, in the format that the pins had. The dialog of Pin this view shows the address and, under it, the text as
+  it is written, as "Its text: label:core no:twin". No view is pinned while the text of the field is refused: Pin
+  this view is off then, and its title says "The text in the field is no filter, so there is no view to pin".
+- On Home the list of a view of Issues shows the issues that Issues shows at the view's address: Home asks the server
+  which issues the text of each view keeps, once for each text and never for a row, when it loads and whenever it
+  reads again after a change.
+- A view whose text the server refuses, as one pinned before 1.12.0 with words that are no filter now, holds no issue
+  on Home. Its heading says "filter refused" in the place of its count, and in the place of its rows stand the
+  server's words, as `The text of this view is no filter: a value is missing at 5, after "fix:"` for a view of `fix:
+  the bar`, a copy of the text with the place marked, and "Open the view, mend the text and pin it again; then unpin
+  this one." Its issues stand under Other open issues meanwhile. To mend it, press Open the view, which shows Issues
+  at its address with the note under the field; write the text as a filter, or put it in quotes to search for it as
+  it is written, as `"fix: the bar"`; press Pin this view and give it a name that no view has; and unpin the old view
+  on Home, where the pencil of the new one renames it.
+- A view whose words are a filter now is not refused and says nothing: it shows what the filter keeps. So open each
+  view of Issues whose text holds one of the characters that the points on the search field name, and see that it
+  still shows what you pinned it for.
+- The search field of the inbox takes a filter by the rules of the field of Issues, with the same note, the same
+  times and How to filter; its placeholder reads "Filter by words, or as no:label". A few things differ, since the
+  inbox is worked through by its keys. Enter leaves the field once its text is taken and stays in it on a text that
+  is refused, where it left the field whatever it held; Escape puts the text of the list back, or empties the field,
+  and then leaves it; the note stands under the row of the field and of the filters chosen; the chip of the text
+  beside the field says the text of the list; and where a text keeps no issue of the inbox, the empty list says so.
+- The Reviews list and Projects take no filter: their fields search words, as before.
+
+**The GitHub sync, the link to CoDuck's page:**
+
+- The link `on this machine` of `coduck gh sync plan`, and the address of CoDuck's page under `See them first:` in
+  the summary of `coduck gh sync setup`, are the Issues list with a filter in `q` and every state, as
+  `http://localhost:8090/issues?q=no%3Atwin+product%3A2-client+-state%3Ainbox%2Cproposed+label%3Ashared&state=all`.
+  Its filter, `no:twin product:2-client -state:inbox,proposed label:shared`, keeps the local issues that the sync
+  config selects and that have no twin, so the list shows the issues that a sync run would create twins from, and
+  `coduck issue list -q` with that filter lists them at the command. 1.11.1 linked the list with `product=` or
+  `project=`, a `label=` for each label that the filters ask all of and `state=all`, which could show more than a
+  sync run would create, as proposed issues and issues that have a twin.
+- The line under the link that counts what the list shows too many, `(also shows N issues that a sync run would not
+  create)`, is printed only where a filter cannot leave such issues out, and then says which they can be, after a
+  colon: for a project sync and a sync config whose local filter names projects, `an issue that is only a part of an
+  issue on a board`; for one whose filters name a milestone, `an issue whose milestone differs from the one named by
+  the case of a letter`; and for one that names `since`, `an issue of which only a comment or an attached file is
+  from the day of since or later`. So it reads `(also shows 2 issues that a sync run would not create: a filter
+  cannot leave out an issue that is only a part of an issue on a board)`, and in `setup` it starts with `(it also
+  shows` or `(the second also shows`, as before. A pattern that took the closing parenthesis right after `create` now
+  finds the colon there.
+- A new line counts what the list does not show. The Issues list leaves out the inbox whatever its filter keeps, so
+  for a sync config whose filters pass the state `inbox`, and where a sync run would create a twin from an issue of
+  the inbox, the next line is `(does not show 1 issue in the inbox that a sync run would create a twin from: coduck
+  issue list -q with this filter lists it)`; in `setup` it starts with `(it does not show` or `(the second does not
+  show`.
+- A sync config whose filter would be longer than a filter may be, 1000 characters, or would hold a value that no
+  filter holds, as one with a line end, gets no link to CoDuck's page: its plan creates twins and prints no line `on
+  this machine`. One that selects no local issue has none either, as before.
+- With `-j`, the document of `coduck gh sync plan` keeps `format` 1, and its `links` changed. `links.local` is the
+  address with the filter, or null. `links.shown_too_many`, which every document held, with 0 where the list showed
+  nothing too many, is there only where `links.local` is an address and the sync config is one whose filter cannot
+  leave such issues out, the three kinds of the point above; a script that reads it takes 0 where the key is absent.
+  `links.cannot_leave_out` came with it, in the same documents: a list of the words that say which issues those can
+  be. `links.not_shown` came, only where `links.local` is an address and the filters of the sync config pass the
+  state `inbox`: how many issues of the inbox a sync run would create a twin from, which the list at `links.local`
+  leaves out. `links.github` is as it was.
+
+**For a program that reads CoDuck:**
+
+- `GET /api/matching/issues?q=TEXT` is new. It answers `{"version", "names"}`: the names of the issues that the
+  filter TEXT keeps, in the order of names, of every state, the inbox among them, as `coduck issue list -q TEXT`
+  lists them, and the commit of `main` they were read at. An empty TEXT keeps every issue that can be read. A filter
+  that is refused answers 400 with `error`, the words of the refusal, and `place`, the place of the mistake, counted
+  from 1 in the characters of TEXT; a query that is not one `q` and nothing else answers 400 too, and a state
+  repository that cannot be read answers 409, as to every read. The search fields of Issues and of the inbox and Home
+  ask by it.
+
+**The help, the skill and the guide:**
+
+- `coduck issue list -h` describes `-q`, and the one line of the command in `coduck issue -h` is now `list the open
+  issues, or those a filter keeps`. `coduck gh sync plan -h` says what the link to CoDuck's page holds and names the
+  keys of `links`. The skill that `coduck skill` prints says how to list issues by a filter, and `coduck docs cli`,
+  `coduck docs finding-things`, `coduck docs sync` and `coduck docs reference` say the same of the command, the page
+  and the link.
+
 ## 1.11.1, 2026-12-22
 
 1.11.1 is a release of fixes alone: of what `coduck gh sync setup` says, of what a plan, the report of a sync run and

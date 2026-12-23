@@ -1272,7 +1272,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     empties the field. The shell has closed a popover first where one was open. `/` and `?` are characters in the
     field.
   - The question mark (`filter-help`) opens its panel (`filter-panel`) at a click or at Enter and never on hover,
-    since the panel holds buttons: a popover of `menu` with the role of a dialog. Its lines, its boxed examples
+    since the panel holds buttons: a popover of `menu` with the role of a dialog. Its lines, its framed examples
     (`filter-example`) and the names it lists (`filter-attribute`) are words for a reader and no rule that the
     page applies; the test holds each example to the server and the names to the table of an issue, so a new
     attribute is named there with it. In a window narrower than 560 pixels what a line keeps stands under what to

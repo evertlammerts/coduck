@@ -1130,7 +1130,7 @@ no filter.", both sections say "Nothing shows while the text is refused.", every
 keeps its `q` until a text is taken.
 
 The question mark at the right end of the field opens How to filter, at a click or at Enter: a panel with ten
-lines of the language, boxed examples that a click adds to the field, after a blank where it holds a text, the
+lines of the language, framed examples that a click adds to the field, after a blank where it holds a text, the
 names a condition takes, and `coduck docs filters`, the command that prints the whole, with a button that copies
 it. In a narrow window what a line keeps stands under what to type. In the field, Enter shows a refusal at once;
 Escape puts the text of the list back while the text is refused or could not be asked, whether the note shows yet

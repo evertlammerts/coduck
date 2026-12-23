@@ -1161,7 +1161,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     character at the place marked (`filter-echo`, `filter-at`), 30 characters before it and 20 after, a character
     counted once as the server counts it, whose rows the list shows (`filter-shows`), and the actions
     (`filter-back`, `filter-how`). While it shows, the field is `aria-invalid` and described by it, its box carries
-    `refused`, and Pin this view is off with its title why (`viewPin`): the view draws its bar again and no row
+    `filter-refused`, and Pin this view is off with its title why (`viewPin`): the view draws its bar again and no row
     (`marked`). An ask that fails otherwise shows by the same rule, with the words of the failure and no copy, and
     the view asks the text again at its next read (`filterAgain`).
   - From `ASKING_MS`, 300 milliseconds, without an answer the box of the field carries `data-state="asking"` and

@@ -142,9 +142,9 @@ const listSearch = (id, value, placeholder, o) => {
   x.noted = x.shows ? noteHtml(x) : "";
   const described = x.shows ? ` aria-invalid="true" aria-describedby="${noteId(id)}"` : "";
   return (
-    `<label class="search ${opts.cls || "ck-lsearch"} ck-filter${x.shows ? " refused" : ""}" data-cd="filter-box" ${bar}><span class="filter-q">${IC.search}</span><span class="filter-bad">${IC.alert}</span>${input(described)}<button type="button" class="ck-help filter-help" data-cd="filter-help" data-do="filter-help" ${bar} aria-haspopup="dialog" aria-expanded="false" aria-label="${HOW}" title="${HOW}">?</button></label>` +
+    `<label class="search ${opts.cls || "ck-lsearch"} ck-filter${x.shows ? " filter-refused" : ""}" data-cd="filter-box" ${bar}><span class="filter-q">${IC.search}</span><span class="filter-bad">${IC.alert}</span>${input(described)}<button type="button" class="ck-help filter-help" data-cd="filter-help" data-do="filter-help" ${bar} aria-haspopup="dialog" aria-expanded="false" aria-label="${HOW}" title="${HOW}">?</button></label>` +
     `<div class="filter-note" id="${noteId(id)}" data-f="filter-note" ${bar} role="status"${x.shows ? ' data-cd="filter-note"' : ""}>${x.noted}</div>` +
-    `<span class="ck-sr" data-cd="filter-count" ${bar} role="status"></span>`
+    `<span class="ck-unseen" data-cd="filter-count" ${bar} role="status"></span>`
   );
 };
 
@@ -285,7 +285,7 @@ function note(x, shows) {
   const html = shows ? noteHtml(x) : "";
   if (box && el && slot && (was !== shows || x.noted !== html)) {
     x.noted = html;
-    box.classList.toggle("refused", shows);
+    box.classList.toggle("filter-refused", shows);
     slot.innerHTML = html;
     if (shows) {
       slot.dataset.cd = "filter-note";

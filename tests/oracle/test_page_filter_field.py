@@ -1020,6 +1020,9 @@ def test_the_marks_of_a_refusal_rest_on_no_colour_alone_and_keep_their_contrast(
     assert box(tab).locator(".filter-bad svg").evaluate(STYLE, "color") == WARN
     expect(box(tab).locator(".filter-bad svg")).to_be_visible()
     expect(box(tab).locator(".filter-q svg")).to_be_hidden()
+    sign, inside = box(tab).locator(".filter-bad svg").bounding_box(), field(tab).bounding_box()
+    assert sign is not None and inside is not None
+    assert abs(sign["y"] + sign["height"] / 2 - inside["y"] - inside["height"] / 2) <= 1, "the sign stands at the middle of the field, where the magnifier stands"
 
     field(tab).fill("label:core")
 

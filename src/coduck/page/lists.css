@@ -30,24 +30,24 @@
 }
 
 .ck-filter .filter-bad,
-.ck-filter.refused .filter-q {
+.ck-filter.filter-refused .filter-q {
   display: none;
 }
 
-.ck-filter.refused .filter-bad {
+.ck-filter.filter-refused .filter-bad {
   display: inline;
 }
 
-.ck-filter.refused .filter-bad .ic {
+.ck-filter.filter-refused .filter-bad .ic {
   color: #8a4b08;
 }
 
-.ck-filter.refused input,
-.ck-filter.refused input:focus {
+.ck-filter.filter-refused input,
+.ck-filter.filter-refused input:focus {
   border-color: #8a4b08;
 }
 
-.ck-filter.refused input:not(:focus) {
+.ck-filter.filter-refused input:not(:focus) {
   box-shadow: 0 0 0 3px rgba(138, 75, 8, 0.14);
 }
 
@@ -214,7 +214,7 @@
 }
 
 /* A text for a screen reader alone. */
-.ck-sr {
+.ck-unseen {
   position: absolute;
   width: 1px;
   height: 1px;

@@ -7,7 +7,8 @@ title, which coduck docs lists; a picture, which does not ship, says what it sho
 command names coduck docs and has a section on the integrations. The README keeps its opening, the quickstart and a
 section that names every page, and the reference holds the sections that moved from it word for word, but for the
 edits listed. Rule 575: the page upgrading opens with the line to type from each version, and the installation
-guide, the reference, the changelog, the skill and the README say what coduck upgrade does."""
+guide, the reference, the changelog, the skill and the README say what coduck upgrade does. The examples that stand
+for the newest tag, in the README, the installation guide and the page upgrading, name the version of the package."""
 
 import os
 import re
@@ -384,6 +385,29 @@ def test_the_install_guide_opens_upgrading_with_the_command_and_keeps_the_steps_
     assert [line for line in opening if FROM_A_CLONE.fullmatch(line)] != []
     assert [line for line in opening if line.startswith(SKILLPATH_FOR_THE_USER)] != []
     assert {f"systemctl {DOUBLE}user stop coduck.service", "coduck state migrate", f"systemctl {DOUBLE}user start coduck.service"} <= set(sh_lines(section[first_step:]))
+
+
+# The examples that stand for the newest tag, which each release brings in line with the version: the words that
+# introduce one, the tag in a source that uv installs from, and a version to upgrade to.
+IN_PLACE_OF_THE_TAG = re.compile(r"the newest tag in place of `v(\d+\.\d+\.\d+)`")
+AT_THE_TAG = re.compile(r"@v(\d+\.\d+\.\d+)")
+TO_A_VERSION = re.compile(r"`coduck upgrade (\d+\.\d+\.\d+)`")
+
+
+def test_the_examples_of_the_newest_tag_name_the_version_of_the_package():
+    """The README, the installation guide and the page on upgrading show the newest tag by an example: in the words
+    that introduce it, in the source that uv installs from under those words, and, where the page on upgrading
+    gives the line to type, in a version to upgrade to. Each names the version that pyproject.toml gives, and no
+    other page holds such an example, so that a release cannot leave one of them at the version before."""
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    texts = {str(path.relative_to(ROOT)): " ".join(path.read_text().split()) for path in (README, INSTALL, *PAGES)}
+    introduced = {name: found for name, text in texts.items() if (found := IN_PLACE_OF_THE_TAG.findall(text))}
+    installed = {name: found for name, text in texts.items() if (found := AT_THE_TAG.findall(text))}
+    upgraded_to = TO_A_VERSION.findall(" ".join(sections(UPGRADING.read_text())["The line to type"].split()))
+
+    assert introduced == {"README.md": [version], "deploy/install.md": [version] * 2, "docs/upgrading.md": [version]}
+    assert installed == introduced, "each example is introduced by its words and shown in a line to type"
+    assert upgraded_to == [version]
 
 
 def test_the_reference_has_the_command_the_setting_and_the_release():

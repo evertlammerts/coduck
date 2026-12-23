@@ -10,7 +10,7 @@
 import { esc, plural } from "./state.js";
 import { rows, view, viewAt, set, add, remove, create, comment, change, readAgain, href, newest } from "./things.js";
 import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, commit, pending, inTurn, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, timesNow, on } from "./ui.js";
-import { listSearch, filtered, filterAgain, filterRead, filterEmpty, listBar, readParams, writeParams, passes, counts, NO_PRODUCT, productKey, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction } from "./listbar.js";
+import { listSearch, filtered, filterKept, filterAgain, filterRead, filterEmpty, listBar, readParams, writeParams, passes, counts, NO_PRODUCT, productKey, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction } from "./listbar.js";
 import { commentsFor, wireComments, threadMarks, readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
@@ -33,7 +33,8 @@ const byOf = (r) => (r.created ? r.created.by : "");
 const createdAt = (r) => (r.created ? r.created.at : "");
 const inProject = (r) => r.partOf.projects.length > 0;
 // Rule 974: the text of the list is the server's to read. What it answered for the text, as filtered gives it: the
-// names that the text keeps, none for no text, or its refusal, under which no row shows.
+// names that the text keeps, none for no text, or its refusal, under which no row shows, as none shows under an ask
+// that failed where the list holds no answer for the text.
 let held = { names: null, refusal: null };
 const TESTS = {
   product: (r, f) => !f.product || productKey(r) === f.product,
@@ -148,8 +149,9 @@ async function reread(again) {
 }
 
 function take([issues, prods, projs, said, names]) {
-  // The names of a text that the field made the list's meanwhile came with that text.
-  if (names.text === f.q) held = names;
+  // The names of a text that the field made the list's meanwhile came with that text, and an ask that failed
+  // takes the place of no answer that the list holds for its text.
+  if (names.text === f.q) held = filterKept(held, names);
   if (said.marks) talks = said.marks.issues;
   every = new Map(issues.map((r) => [r.name, r]));
   all = issues.filter((r) => !r.unreadable && r.state === "inbox");
@@ -365,13 +367,13 @@ function actions(names) {
   return [state, labelAction(list, { ...turn, offered: offers, known }), projectAction(list, { ...turn, projects: [...projects.values()] }), parentAction(list, { ...turn, issues: [...every.values()] })];
 }
 
-// Rule 974: the words of an empty list. At an address whose text is refused it says why; where the text keeps no
-// issue of the inbox it says so, which is no mistake; and else, as where the facets drop what the text keeps, the
-// words it had.
+// Rule 974: the words of an empty list. At an address whose text is refused, or could not be asked about, it says
+// why; where the text keeps no issue of the inbox it says so, in the words of Issues; and else, as where the facets
+// drop what the text keeps, the words it had.
 function noneHtml() {
-  if (held.refusal) return empty("Nothing shows while the text is refused.");
+  if (held.refusal) return empty(held.refusal.failed ? "Nothing shows until CoDuck can ask about the text." : "Nothing shows while the text is refused.");
   if (!held.names || all.some((r) => held.names.has(r.name))) return empty("No issue in the inbox matches these filters.");
-  return `<p class="lsec-empty ck-empty" data-cd="empty">No issue in the inbox is kept by <code>${esc(f.q)}</code>. A word, a label or a name that no issue holds is no mistake, so check how it is written.</p>`;
+  return `<p class="lsec-empty ck-empty" data-cd="empty">No issue in the inbox is kept by <code>${esc(f.q)}</code> now. If you expected some, check how it is written: a word, a label or a name that no issue holds keeps nothing, with no warning.</p>`;
 }
 
 function rowsHtml(groups, list) {

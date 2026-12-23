@@ -328,9 +328,17 @@ when a text is taken. An address whose `q` the server refuses, as a link written
 no row, and every count 0, and keeps its `q` until a text is taken.
 
 A text that the server could not be asked about is no mistake that anyone knows of: the note says that CoDuck
-could not ask, and the field gets no border and no sign of a warning. A text too long for a request, of tens of
-thousands of characters, is one such: the server cannot read it, so it cannot say that a filter has at most 1000
-characters.
+could not ask, and the field gets no border and no sign of a warning. Such a note says whose rows the list still
+shows and nothing of how a filter is written, so it has neither the sentence on quotes nor How to filter. A text
+too long for a request, of tens of thousands of characters, is one such: the server cannot read it, so it cannot
+say that a filter has at most 1000 characters.
+
+An ask that fails never takes the place of an answer. A list that holds what the server answered for its text
+keeps that, with its rows, when an ask of the text fails later, says nothing, and asks again with each read. A list
+that holds no answer yet, as one opened at an address whose ask fails, is drawn whole all the same: the note
+stands at once, with the words of the failure, that no row shows until CoDuck can ask and that it asks again by
+itself; no row shows and every count is 0; the field is not marked, and Pin this view stays on. Once the server
+answers, the list draws the rows of the text, or the note of its refusal.
 
 The question mark at the right end of the field opens How to filter: ten lines of the language, examples that a
 click adds to the field, the names that a condition takes, and the command that prints this page.
@@ -341,14 +349,23 @@ Home the list of such a view shows the issues that the list at its address shows
 the text of each view keeps, once for each text and never for a row, when it loads and whenever it reads again
 after a change. A view whose text the server refuses, as one pinned before the field took a filter, with words
 that are no filter now, holds no issue: its heading says "filter refused", and in the place of its rows stand the
-server's words, the copy of the text with the place marked, and how to mend it: open the view, mend the text, pin
-it again, and unpin the old one.
+server's words, the copy of the text with the place marked, and how to mend it, in two steps that keep its name:
+open the view and unpin it there with Pinned, then mend the text and pin it again. Pinned stays on over a refused
+text for that: it unpins the view whose filters the rows show, which a text in the field does not change, so only
+Pin this view is off for a refused text. A view whose ask fails fails no read of Home: it keeps the rows that Home
+read for it before, and where Home read none its heading says "not read", in the place of its rows stand the
+words of the failure and that Home asks again by itself, and every other list is drawn and follows every change.
+
+A filter of up to 1000 characters can make a query longer than the 2000 characters that a pinned view holds, since
+an address writes a quote, a colon or a comma as three characters. Pin this view is off for such a text, its
+title saying how long the query is, so that nobody fills in a dialog to be refused.
 
 The field of the inbox takes a filter by the same rules, with the same note, times and help. A few things differ
 there, since the inbox is worked through by its keys: Enter leaves the field once its text is taken, and stays in
 it on a text that is refused; Escape puts the text of the list back or empties the field, as on Issues, and then
 leaves the field; the note stands under the row of the field and of the filters chosen; and where a text keeps no
-issue of the inbox, the empty list says so.
+issue of the inbox, the empty list says so. The inbox opened at an address whose ask fails is drawn whole, as
+Issues is, its empty list saying why.
 
 ## Limits
 

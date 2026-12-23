@@ -65,15 +65,18 @@ tile at the top of Projects. A second click takes the pin away.
 On Issues and on the Reviews list, Pin this view, at the right end of the bar, pins the filters shown under a name
 you give, as "Waiting on me" for the Reviews list at New for you. The view gets a list of its own on Home, and while
 the list shows those filters again the control reads Pinned. A view of Issues is pinned with the text of its search
-field, a [filter](filters.md) among it: its list on Home shows the issues that Issues shows at its address.
+field, a [filter](filters.md) among it: its list on Home shows the issues that Issues shows at its address. A view
+whose address is longer than a pinned view holds cannot be pinned: Pin this view is off then, and its tooltip says
+how long the address is.
 
 ## Renaming and unpinning a view
 
 On Home, the head of a view's list starts with its pin, pressed: a click unpins the view at once, and the message
 offers Undo. The pencil after the name, "Rename the view", opens a dialog with the name to change. A list shown at a
 pinned view names it in its head, as "the pinned view Waiting on me", with the same pencil, and Pinned in its bar
-unpins it. Pins and views are kept in CoDuck's repository, so every browser and every machine that shares it shows
-the same ones.
+unpins it, also at a view whose text is no filter any more, which Home marks "filter refused": unpin it there, mend
+the text, and pin it again under its name. Pins and views are kept in CoDuck's repository, so every browser and
+every machine that shares it shows the same ones.
 
 ## Stars
 

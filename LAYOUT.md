@@ -876,7 +876,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   issues that the plan has a create for, before a sync run and after one that created some
   (`shows_what_it_creates_from`); a sync config for files and one whose filter cannot be written, which have no link;
   the three counts of what the list shows too many, for a part of an issue on a board, an issue commented since the
-  day of `since` and a milestone in another case, with the line of the plan; and the Issues list of the page at the
+  day of `since` and a milestone in another case, with the line of the plan; that line of documents made by hand,
+  with one, two and three kinds of issue that a filter cannot leave out; and the Issues list of the page at the
   link, which shows a row for each create of the plan. It takes its helpers for a GitHub Project, a parent issue, one
   that the sync creates and a command with a constant set from the test files of those.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are

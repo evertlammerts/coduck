@@ -781,7 +781,10 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   list, an address whose text is refused with its counts and a facet, an ask that fails at a refresh, which keeps
   the rows, an address whose ask fails, the chip of the text and Clear all, an ask
   that fails, the panel, and the place of the panel on Issues and in the inbox; and what the documents say of
-  the three.
+  the three. The sentences of the page that the section of 1.12.1 of the changelog quotes stand in this file and
+  in `tests/oracle/test_page_filter_field.py` as constants and as helpers that take a name or a number (as
+  `NO_ROW_UNTIL`, `MEND`, `view_refused`), but for the first words of the sentence of an empty list, and
+  `tests/oracle/test_changes.py` imports both files to hold the section to them.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

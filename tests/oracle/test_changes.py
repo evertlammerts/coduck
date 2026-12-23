@@ -5,8 +5,10 @@ holds the table of what each command of 1.5.0 became, as `tests/commandcases.py`
 the table of what became of the commands of 1.6.0 that went, rule 526. The section of 1.12.0 is held to the code
 where it quotes it: the texts that it gives as refused and as taken to the filter of an issue, and the keys of
 `links` that it names to the document of a plan. So is the section of 1.12.1: the refusals whose words or place it
-gives as changed, those it gives as kept and the texts it gives as taken to the filter of an issue, and the line of
-a refused summary to `coduck gh sync setup`."""
+gives as changed, each with the place that it gives that text now and the place that it gives it for the version
+before, those it gives as kept and the texts it gives as taken to the filter of an issue; the line of a refused
+summary to `coduck gh sync setup`; and the sentences of the page that it quotes to the words that the tests of the
+page hold the page to, which this file takes from those tests."""
 
 import datetime
 import json
@@ -18,6 +20,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+import test_page_filter_field as ff
+import test_page_filter_views as fv
 
 import commandcases as cc
 from coduck import filters, issues, syncplan, syncrun, syncsetup
@@ -451,10 +455,13 @@ WITH_THE_CLAUSE_IN_1_12_1 = (
     ('"Say "hello" on start"', 7, "the character at 7 goes on right after text in quotes, which ends a term or a value"),
 )
 CLAUSE_IN_1_12_1 = '; a quote meant as a character stands inside quotes as \\"'
-# Each text that it gives as refused at its colon, with the place of that colon, and what the words say after the
-# place.
-AT_THE_COLON_IN_1_12_1 = (("fix: the bar", 4), ("Fix: the bar", 4), ("label: core", 6), ("no: label", 3))
+# Each text that it gives as refused at its colon, with the place of that colon and the text of the table below
+# as which the version before refused it, so at the place of that one; and what the words say after the place.
+AT_THE_COLON_IN_1_12_1 = (("fix: the bar", 4, "fix:"), ("Fix: the bar", 4, "Fix:the bar"), ("label: core", 6, "label:"), ("no: label", 3, "no:"))
+COLON_AT_IN_1_12_1 = "the colon at "
 AFTER_THE_COLON_IN_1_12_1 = "is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes"
+# The group of its points that gives the refusals, where a text stands before the place of its colon.
+REFUSALS_IN_1_12_1 = "The refusals of a filter"
 # Each text that it gives as refused as before, with the words that it quotes, cut off by ... where it quotes their
 # start alone: the words with which the version before refused the four texts above.
 AS_BEFORE_IN_1_12_1 = (
@@ -469,6 +476,37 @@ AS_WRITTEN_IN_1_12_1 = (('"Say \\"hello"', 'Say "hello'), ('"fix: the bar"', "fi
 TWO_WORDS_IN_1_12_1 = ("10: 30", ("10:", "30"))
 # The two filters that the section names for the line of the error of the command.
 AT_THE_COMMAND_IN_1_12_1 = ("fix: the bar", 'Say "hello')
+# The two groups of its points that are about the page, where a sentence of the page stands in double quotes. Each
+# sentence that they give as what the page says now, in the words that the tests of the page hold the page to: TEXT,
+# NAME and N stand where the page puts a text, the name of a view and a number, and ... where it puts the words of
+# a failure.
+ON_THE_PAGE_IN_1_12_1 = ("A filter that the server could not be asked about", "The search field and the pinned views")
+SAID_BY_THE_PAGE_IN_1_12_1 = (
+    fv.NOT_READ,
+    f"{fv.VIEW_NOT_ASKED}: ...",
+    fv.ASKS_AGAIN,
+    f"{ff.NOT_ASKED}...",
+    ff.NO_ROW_UNTIL,
+    ff.NO_ROW_SINCE,
+    ff.NOT_ASKED_YET,
+    ff.TOO_LONG,
+    ff.NO_NAMES,
+    ff.QUOTES,
+    f"No issue here is kept by TEXT {ff.KEEPS_NOTHING}",
+    f"No issue in the inbox is kept by TEXT {ff.KEEPS_NOTHING}".partition(". ")[0] + ".",
+    fv.pinned_refused("NAME"),
+    fv.view_refused("NAME"),
+    fv.MEND,
+    fv.too_long("N"),
+)
+# Each sentence that they give as what the page of the version before said, which is held to the section alone.
+SAID_BY_THE_PAGE_BEFORE_1_12_1 = (
+    "CoDuck could not read the state repository: ...",
+    "CoDuck could not read the state repository: ... The page shows what it read before, and reads again on the next poll.",
+    "No issue here is kept by TEXT. A word, a label or a name that no issue holds is no mistake, so check how it is written.",
+    "Open the view, mend the text and pin it again; then unpin this one.",
+)
+GROUP = re.compile(r"\*\*(.+):\*\*")
 
 
 def refusal(text: str) -> tuple[int, str] | None:
@@ -480,18 +518,50 @@ def refusal(text: str) -> tuple[int, str] | None:
     return None
 
 
+def groups_of(version: str) -> dict[str, str]:
+    """The groups of the points of a section by their headings, the lines in bold that end with a colon: the text
+    of each with each run of blanks and line ends as one blank."""
+    (section,) = [s for s in changelog() if s.version == version]
+    found: dict[str, str] = {}
+    heading = None
+    for line in section.text.split("\n"):
+        named = GROUP.fullmatch(line)
+        if named is not None:
+            heading = named[1]
+            found[heading] = ""
+        elif heading is not None:
+            found[heading] += f" {line}"
+    return {heading: " ".join(text.split()) for heading, text in found.items()}
+
+
+def following(spans: list[str], text: str) -> list[str]:
+    """The code spans after the one that first shows a text, or none where no span shows it."""
+    return spans[spans.index(text) + 1 :] if text in spans else []
+
+
+def in_quotes(text: str) -> list[str]:
+    """What a text gives in double quotes, its code spans left out, since a span may hold a quote of its own."""
+    return re.findall(r'"([^"]+)"', re.sub(r"`[^`]+`", "", text))
+
+
 def test_the_changelog_of_1_12_1_gives_each_refusal_as_the_language_says_it_now(coduck, tmp_path):
     """The section of 1.12.1 shows each text of the tables above as a code span, and the filter of an issue does
     with each what the section says. A text whose refusal got the clause on a quote is refused at the place it
     had, in the words that the section quotes for the version before and the clause after them. A word, a colon
-    and a blank are refused at the colon, in the words that the section quotes, with the place that it names.
-    A text given as refused as before is refused in the words quoted, at their place; a text given as searched
-    for as it is written is one word of those characters; and `10: 30` is two words. The command refuses with
-    those words after `-q:` in the last line of its error, exit 2. So the notice of the release and the language
-    cannot part."""
+    and a blank are refused at the colon, in the words that the section quotes, and the section gives each such
+    text its own place twice: in the group on the refusals the first code span that names a colon after the one
+    that first shows the text names its colon, and the sentence on the place that the route answers gives the
+    text that place and, as the place it had, the one of the text as which the version before refused it. A text
+    given as refused as before is refused in the words quoted, at their place; a text given as searched for as
+    it is written is one word of those characters; and `10: 30` is two words, the two that the section shows
+    right after it. The command refuses with those words after `-q:` in the last line of its error, exit 2. So
+    the notice of the release and the language cannot part."""
     said, spans = said_by("1.12.1")
     shown = filters_shown(spans)
+    of_refusals = re.findall(r"`([^`]+)`", groups_of("1.12.1")[REFUSALS_IN_1_12_1])
     given = [text for table in (WITH_THE_CLAUSE_IN_1_12_1, AT_THE_COLON_IN_1_12_1, AS_BEFORE_IN_1_12_1, AS_WRITTEN_IN_1_12_1) for text, *_ in table]
+    colon = {text: next((span for span in following(of_refusals, text) if span.startswith(COLON_AT_IN_1_12_1)), None) for text, *_ in AT_THE_COLON_IN_1_12_1}
+    had = {text: place for text, place, _ in AS_BEFORE_IN_1_12_1}
     word = {"attribute": filters.TEXT, "op": "holds"}
 
     at_the_command = {text: coduck(tmp_path, "issue", "list", "-q", text) for text in AT_THE_COMMAND_IN_1_12_1}
@@ -499,11 +569,14 @@ def test_the_changelog_of_1_12_1_gives_each_refusal_as_the_language_says_it_now(
     assert [text for text in (*given, TWO_WORDS_IN_1_12_1[0]) if text not in shown] == []
     assert [text for text, place, before in WITH_THE_CLAUSE_IN_1_12_1 if before not in spans or refusal(text) != (place, before + CLAUSE_IN_1_12_1)] == []
     assert CLAUSE_IN_1_12_1 in spans and WITH_THE_CLAUSE_IN_1_12_1[0][2] + CLAUSE_IN_1_12_1 in spans
-    assert [text for text, place in AT_THE_COLON_IN_1_12_1 if f"the colon at {place}" not in said or refusal(text) != (place, f"the colon at {place} {AFTER_THE_COLON_IN_1_12_1}")] == []
-    assert f"the colon at 4 {AFTER_THE_COLON_IN_1_12_1}" in spans
+    assert [text for text, place, _ in AT_THE_COLON_IN_1_12_1 if refusal(text) != (place, f"{COLON_AT_IN_1_12_1}{place} {AFTER_THE_COLON_IN_1_12_1}")] == []
+    assert [(text, colon[text]) for text, place, _ in AT_THE_COLON_IN_1_12_1 if colon[text] not in (f"{COLON_AT_IN_1_12_1}{place}", f"{COLON_AT_IN_1_12_1}{place} {AFTER_THE_COLON_IN_1_12_1}")] == []
+    assert [text for text, place, as_before in AT_THE_COLON_IN_1_12_1 if f"{place} for `{text}`, where it was {had[as_before]}" not in said] == []
+    assert f"{COLON_AT_IN_1_12_1}4 {AFTER_THE_COLON_IN_1_12_1}" in spans
     assert [text for text, place, words in AS_BEFORE_IN_1_12_1 if words not in spans or (refusal(text) or (0, ""))[0] != place or not quoted_truly(read(text), words)] == []
     assert [text for text, characters in AS_WRITTEN_IN_1_12_1 if read(text) != word | {"values": [characters]}] == []
     assert read(TWO_WORDS_IN_1_12_1[0]) == {"and": [word | {"values": [one]} for one in TWO_WORDS_IN_1_12_1[1]]}
+    assert following(of_refusals, TWO_WORDS_IN_1_12_1[0])[:2] == list(TWO_WORDS_IN_1_12_1[1])
     assert {text: (r.status, r.out) for text, r in at_the_command.items()} == dict.fromkeys(AT_THE_COMMAND_IN_1_12_1, (2, ""))
     assert {text: r.err.rstrip("\n").rsplit("\n", 1)[-1] for text, r in at_the_command.items()} == {text: f"coduck issue list: error: -q: {read(text)}" for text in AT_THE_COMMAND_IN_1_12_1}
 
@@ -515,3 +588,17 @@ def test_the_changelog_of_1_12_1_quotes_the_line_of_a_refused_summary_as_setup_s
     _, spans = said_by("1.12.1")
 
     assert [line for line in (syncsetup.UNTIL_TAKEN, syncsetup.UNTIL_MENDED) if line not in spans] == []
+
+
+def test_the_changelog_of_1_12_1_quotes_the_page_in_the_words_that_the_tests_of_the_page_hold_it_to():
+    """The two groups of the section of 1.12.1 that are about the page give each sentence of the page in double
+    quotes. Each of them is a sentence that the tests of the page hold the page to, or one of those that the
+    section gives as what the version before said, and the section quotes every one of both. So the notice of the
+    release cannot part from the words of the page: a word of the page that changes fails the tests of the page,
+    and the words that mend those fail this test."""
+    by_group = groups_of("1.12.1")
+    quoted = {sentence for group in ON_THE_PAGE_IN_1_12_1 for sentence in in_quotes(by_group[group])}
+    held = {*SAID_BY_THE_PAGE_IN_1_12_1, *SAID_BY_THE_PAGE_BEFORE_1_12_1}
+
+    assert sorted(quoted - held) == []
+    assert sorted(held - quoted) == []

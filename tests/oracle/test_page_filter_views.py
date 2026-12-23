@@ -8,7 +8,8 @@ the server's words and the copy of the text, and holds no issue. The field of th
 code of the field of Issues, with its own placeholder, its note under the row of the field and its chips, a chip
 that says the text of the list, Enter and Escape that leave the field, and its own words for an empty list. The
 page holds no rule of the language: every word about a mistake is the server's. Driven through the data-cd hooks,
-with the page's own clock held where a test counts its times or its reads."""
+with the page's own clock held where a test counts its times or its reads, or needs every read that a change
+starts to have begun."""
 
 from collections import Counter
 from pathlib import Path
@@ -50,6 +51,8 @@ VIEWS = [
 ]
 BY_STATE = {"open": ff.OPEN, "closed": ff.CLOSED, "all": ff.OPEN + ff.CLOSED}
 READ_FAILED = "CoDuck could not read the state repository: the server failed. "
+# The route of the listing of the reviews, which every page reads again after a change of `main`.
+REVIEWS = "/api/reviews"
 # Whether the search field has the focus.
 FOCUSED = "() => document.activeElement !== null && document.activeElement.dataset.cd === 'list-search'"
 # The left and the right edge of an element, in whole pixels, and the heights of the bar of the inbox and of what
@@ -98,15 +101,25 @@ def expect_kept(scope: Locator, names) -> None:
         raise AssertionError(f"the list of Home shows {last}, not {want}") from None
 
 
-def stepped_until(page: Page, found: lp.Asked, check, what: str) -> None:
+def stepped_until(page: Page, found: lp.Asked, check, what: str, holding: int = 0) -> None:
     """Moves the page's paused clock on, half a second at a time, until check holds, and then twice more, so that
-    what the page asks after it has its answer too."""
+    what the page asks after it has its answer too, but for holding reads that a test holds."""
     for _ in range(16):
-        lp.step(page, found)
+        lp.step(page, found, holding=holding)
         if check():
-            lp.steps(page, found, 2)
+            lp.steps(page, found, 2, holding=holding)
             return
     raise AssertionError(f"{what} did not hold within 8 seconds of the page's clock")
+
+
+def reads_begun(page: Page, found: lp.Asked, held: pf.Held, listed: int) -> None:
+    """Moves the page's paused clock on until every read of the inbox that a change by hand starts has begun.
+    There are two: the one after the change of `main`, which sends the one request that held holds, and the one
+    after the listing of the reviews, which the page reads again after the change and which makes every view
+    read once more, a step of the clock after its answer; listed is how many answers of the listing the page
+    had before the change. Both reads wait for the request held, so a text that the field takes from here on
+    is newer than every read under way."""
+    stepped_until(page, found, lambda: held.seen == 1 and found.answers(REVIEWS) > listed, "the reads of the inbox after the change", holding=1)
 
 
 def inboxed(isolated) -> None:
@@ -605,15 +618,19 @@ def test_the_names_read_with_the_rows_of_the_inbox_are_taken_only_for_the_text_o
     """Rule 974: the rows and the names that the inbox draws are of one text. A read of the rows that began
     before the field made another text the list's brings the names of the text that the list had then, and the
     inbox does not take them: the rows, the address and the chip stay those of the text of the field, from no
-    text to a text and from one text to another."""
-    found = opened_inbox(tab, server, isolated)
+    text to a text and from one text to another. The page's clock is held, and the field takes its text only
+    once every read that the change starts has begun, so that the names which come with the rows are those of
+    the text that the list had before, and no read that began after the field took its text draws in their
+    place."""
+    found = opened_inbox(tab, server, isolated, held=True)
     path = sf.state_path(isolated)
     inbox = {"state": "inbox"}
 
     rows_read = pf.hold(tab, lp.is_get("/api/issues"))
+    listed = found.answers(REVIEWS)
     sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | inbox | {"labels": ["core", "p1", "fresh"]})}, when=LATER + 60)
-    pf.until(lambda: tab.evaluate("true") and rows_read.seen == 1, timeout=15, what="the read of the rows after the change held")
-    ff.field(tab).fill("label:core")
+    reads_begun(tab, found, rows_read, listed)
+    ff.typed(tab, found, "label:core", holding=1)
     expect_inbox(tab, ff.CORE)
     ff.expect_query(tab, {"group": ["off"], "q": ["label:core"]})
     rows_read.release()
@@ -622,9 +639,10 @@ def test_the_names_read_with_the_rows_of_the_inbox_are_taken_only_for_the_text_o
     assert (inbox_rows(tab), ff.query(tab), ff.field(tab).input_value(), chip(tab).text_content()) == (ff.CORE, {"group": ["off"], "q": ["label:core"]}, "label:core", "label:core")
 
     names_read = pf.hold(tab, ff.is_ask("label:core"))
+    listed = found.answers(REVIEWS)
     sf.hand_commit(path, {f"issues/{FOLD}.md": fc.issue_file(fc.ISSUES[FOLD] | inbox | {"labels": ["core", "fresh"]})}, when=LATER + 120)
-    pf.until(lambda: tab.evaluate("true") and names_read.seen == 1, timeout=15, what="the read of the names after the change held")
-    ff.field(tab).fill("label:p1")
+    reads_begun(tab, found, names_read, listed)
+    ff.typed(tab, found, "label:p1", holding=1)
     expect_inbox(tab, [PLAN, SORT])
     ff.expect_query(tab, {"group": ["off"], "q": ["label:p1"]})
     names_read.release()

@@ -733,11 +733,13 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   Home and at a refresh; a view whose text is refused, and the way that mends it; and the field of the inbox,
   over an inbox that holds the open issues of the world (`inboxed`): what tells that it takes a filter and that
   its bar is as high as its one row while no note shows (`expect_bar_of_one_row`), a handful of the cases that
-  name no state (`INBOX_HANDFUL`), the facets and a change by anyone, the names read with the rows, the line of
-  the count over a folded group, the note with its times and its place under the row of the field and its chips,
-  Enter and Escape, Enter before the answer, the words of an empty list, an address whose text is refused with
-  its counts and a facet, the chip of the text and Clear all, an ask that fails, the panel, and the place of the
-  panel on Issues and in the inbox; and what the documents say of the three.
+  name no state (`INBOX_HANDFUL`), the facets and a change by anyone, the names read with the rows, for which
+  the page's clock is held and moved on until every read that a change starts has begun before the field takes
+  its text (`reads_begun`), the line of the count over a folded group, the note with its times and its place
+  under the row of the field and its chips, Enter and Escape, Enter before the answer, the words of an empty
+  list, an address whose text is refused with its counts and a facet, the chip of the text and Clear all, an ask
+  that fails, the panel, and the place of the panel on Issues and in the inbox; and what the documents say of
+  the three.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

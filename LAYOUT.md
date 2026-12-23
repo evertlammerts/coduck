@@ -767,8 +767,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   the page's clock is held and moved on until every read that a change starts has begun before the field takes
   its text (`reads_begun` of that file), the line of the count over a folded group, the note with its times and its
   place under the row of the field and its chips, Enter and Escape, Enter before the answer, the words of an empty
-  list, an address whose text is refused with its counts and a facet, an address whose ask fails, the chip of the
-  text and Clear all, an ask
+  list, an address whose text is refused with its counts and a facet, an ask that fails at a refresh, which keeps
+  the rows, an address whose ask fails, the chip of the text and Clear all, an ask
   that fails, the panel, and the place of the panel on Issues and in the inbox; and what the documents say of
   the three.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the

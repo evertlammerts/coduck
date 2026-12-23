@@ -668,8 +668,7 @@ def test_a_view_too_long_to_pin_turns_pin_this_view_off_before_any_dialog(server
     off from the draw whose query, as the dialog would send it, is longer, its title saying why and how long the
     query is, so that nobody fills in a dialog to be refused: a text whose query has exactly the most that the
     pins hold leaves it on, one character more turns it off, and a press then opens no dialog and pins nothing;
-    a text that is refused gives its own reason first; and the text shortened is pinned. The rule is that of the
-    control, so it holds on the Reviews list too, whose field takes words alone."""
+    a text that is refused gives its own reason first; and the text shortened is pinned."""
     found = ff.opened(tab, server, isolated)
     pin, dialog = pf.view_pin(tab), pf.dialog(tab, "view-pin")
     most = pins.QUERY_LENGTH
@@ -711,9 +710,18 @@ def test_a_view_too_long_to_pin_turns_pin_this_view_off_before_any_dialog(server
     expect(pin).to_have_text("Pinned")
     assert pf.views_of(server) == [{"name": "As long as a view can be", "page": "issues", "query": urlencode({"q": fits})}]
 
+
+def test_a_view_of_the_reviews_list_too_long_to_pin_turns_pin_this_view_off(server, isolated, tab):
+    """Rules 147 and 974: that a view too long to pin is off before the dialog is a rule of the control, so it
+    holds on the Reviews list too, whose field takes words alone: words that make a query of exactly the most
+    that the pins hold leave Pin this view on, one letter more turns it off, its title saying why and how long
+    the query is, a press then opens no dialog, and one letter less turns it on again."""
+    fc.seed(isolated)
+    most = pins.QUERY_LENGTH
+    pin, dialog = pf.view_pin(tab, "reviews"), pf.dialog(tab, "view-pin")
     tab.goto(server.url("/reviews"))
-    pin = pf.view_pin(tab, "reviews")
     expect(pin).to_have_text("Pin this view")
+
     ff.field(tab).fill("x" * (most - 2))
 
     ff.expect_query(tab, {"q": ["x" * (most - 2)]})
@@ -1208,6 +1216,40 @@ def test_the_inbox_opened_at_a_refused_address_shows_the_note_at_once_and_no_row
     expect(ff.note(tab)).to_have_count(0)
     expect_inbox(tab, INBOX)
     ff.expect_query(tab, {"group": ["off"]})
+
+
+def test_a_failed_ask_at_a_refresh_keeps_the_rows_of_the_inbox(server, isolated, tab):
+    """Rule 974: a failure never takes the place of an answer in the inbox either. Where the list holds what the
+    server answered for its text at an earlier read, an ask of that text that fails at a refresh keeps it: the
+    rows, the count of the head and the chip stay, the address is as it was, the rows are drawn as the read
+    found them, and the page says nothing, no note and no toast, while it asks again with every read. Once the
+    server answers, the list follows what changed meanwhile."""
+    found = opened_inbox(tab, server, isolated, held=True)
+    inbox = {"state": "inbox"}
+    ff.typed(tab, found, "label:core")
+    expect_inbox(tab, ff.CORE)
+    lp.watch_for(tab, f'{cd("filter-note")}, {cd("read-failed")}')
+    lp.watch_toasts(tab, cd("inbox-row"), "")
+    down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+
+    sf.hand_commit(
+        sf.state_path(isolated),
+        {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | inbox | {"title": "Plan the bar anew", "labels": ["p1"]}), f"issues/{DRAW}.md": fc.issue_file(fc.ISSUES[DRAW] | inbox | {"labels": ["c", "core"]})},
+        when=LATER + 60,
+    )
+    ff.stepped_until(tab, found, lambda: len(down.failed) > 2, "the text asked again at the reads that follow a failure")
+
+    expect(tab.locator(cd("inbox-row", name=PLAN))).to_contain_text("Plan the bar anew")
+    expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "3")
+    expect(chip(tab)).to_have_text("label:core")
+    expect(ff.note(tab)).to_have_count(0)
+    assert (inbox_rows(tab), ff.query(tab).get("q"), lp.was_seen(tab), lp.told(tab)) == (ff.CORE, ["label:core"], False, [])
+
+    down.on = False
+    ff.stepped_until(tab, found, lambda: inbox_rows(tab) == [FOLD, FIX, DRAW], "the rows of the text once its ask was answered")
+
+    expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "3")
+    assert (ff.query(tab).get("q"), lp.was_seen(tab), lp.told(tab)) == (["label:core"], False, [])
 
 
 def test_the_inbox_opened_at_an_address_whose_ask_fails_shows_the_note_of_the_failure_and_no_row(server, isolated, tab):

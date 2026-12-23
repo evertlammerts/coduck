@@ -738,7 +738,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   anyone, the names of a read that began under another text, for which the page's clock is held and moved on
   until every read that a change starts has begun before the field takes its text (`reads_begun`, on
   `stepped_until`, which the tests of the inbox and of Home use too), the line of the count, a text on its way to
-  a filter, the note with its times, its copy and its mark, Enter and Escape, Escape before the note shows, an ask
+  a filter, the note with its times, its copy and its mark, which stands on the colon of a word, a colon and a
+  blank, Enter and Escape, Escape before the note shows, an ask
   that waits with its pulse and what reduced motion makes of it, one that a later text overtook, one whose answer
   comes after the field was emptied or the text put back, one that failed and marks nothing, under a state
   repository that the test sets aside so that the server cannot read it (`unreadable`), each other failure that

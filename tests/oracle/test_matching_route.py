@@ -1,9 +1,10 @@
 """Rule 970: `GET /api/matching/issues?q=TEXT`, the route by which the page asks which issues a filter keeps. It
 answers the names of those issues, in the order of names, with the commit of main they were read at; a filter that
 the parse or the table of an issue refuses is refused with 400, the words of the refusal and the place of the
-mistake; an empty filter keeps every issue that can be read; the route takes one `q` and nothing else; and it reads
-what the server holds for the commit of main, so that an answer costs the walk over the issues and no read of git
-beyond what a read of the state repository as a whole costs, a refusal none at all."""
+mistake; an empty filter keeps every issue that can be read; the route takes one `q` and nothing else; while the
+state repository cannot be read it refuses with 409, as every read is refused then; and it reads what the server
+holds for the commit of main, so that an answer costs the walk over the issues and no read of git beyond what a
+read of the state repository as a whole costs, a refusal none at all."""
 
 from pathlib import Path
 from urllib.parse import quote
@@ -105,6 +106,26 @@ def test_a_request_whose_line_is_too_long_never_reaches_the_route(server, isolat
     assert (unread.status, unread.headers["Content-Type"].split(";")[0], unread.body.startswith(b"{")) == (414, "text/html", False)
 
 
+def test_a_state_repository_that_cannot_be_read_refuses_a_filter_as_it_refuses_every_read(server, isolated):
+    """Rules 90 and 970: while the state repository cannot be read, as with a folder at its path that is no git
+    repository, the route answers a filter that the language takes, the empty one among them, with 409 and the
+    words of that refusal, which are those of the listing of the issues and of the watch then: a failure of the
+    state and of no text, which passes once the state can be read. A filter that the language refuses is refused
+    with 400 as ever, since it is refused before anything is read."""
+    path = sf.state_path(isolated)
+    path.mkdir(parents=True)
+    cannot = (409, {"error": f"{path} is no git repository, so CoDuck keeps no state there: move it away, and the next change makes the state repository"})
+
+    kept, empty, refused = asked(server, "label:core"), asked(server, ""), asked(server, "label:")
+    others = [server.get("/api/issues"), server.get("/api/state/watch")]
+    path.rmdir()
+    after = asked(server, "label:core")
+
+    assert [(answer.status, answer.json) for answer in (kept, empty, *others)] == [cannot] * 4
+    assert (refused.status, refused.json) == (400, {"error": 'a value is missing at 7, after "label:"', "place": 7})
+    assert (after.status, after.json) == (200, {"version": None, "names": []})
+
+
 def test_the_answer_follows_main_and_the_comments(server, coduck, isolated, note, tmp_path):
     """Rules 967 and 970: the names are those of the commit that main points at when the route is asked, and for
     `updated:` of the comments as they stand then: a change of a file by anyone and a comment by anyone are in the
@@ -155,12 +176,14 @@ def test_an_answer_reads_no_more_of_git_than_a_read_of_the_state_repository(isol
 
 def test_the_documents_say_what_the_route_answers():
     """Rule 970: the reference lists the route among the routes of the state repository, with what it answers,
-    what it refuses and that an empty text keeps every issue, and the page of the language says, in its part on
-    the errors, that the server answers a refusal with its words and its place."""
+    what it refuses, that an empty text keeps every issue and what a state repository that cannot be read
+    answers, and the page of the language says, in its part on the errors, that the server answers a refusal
+    with its words and its place."""
     reference = " ".join((ROOT / "docs" / "reference.md").read_text(encoding="utf-8").split())
     errors = " ".join((ROOT / "docs" / "filters.md").read_text(encoding="utf-8").split("\n## Errors\n")[1].split("\n## ")[0].split())
 
     assert '- `GET /api/matching/issues?q=TEXT` answers `{"version", "names"}`' in reference
     assert "answers 400 with `error`, the words of the refusal, and `place`, the place of the mistake" in reference
     assert "An empty TEXT, or one of blanks alone, keeps every issue that can be read" in reference
+    assert "A state repository that CoDuck cannot read answers 409 to a filter that the language takes, as to every read, and 400 as ever to one that it refuses" in reference
     assert "`GET /api/matching/issues?q=TEXT`" in errors and "answers 400 with `error`, the words, and `place`, the place" in errors

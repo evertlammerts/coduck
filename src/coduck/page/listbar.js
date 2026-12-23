@@ -171,6 +171,9 @@ const HOW = "How to filter";
 const NO_VIEW = "The text in the field is no filter, so there is no view to pin";
 // What the note says of a text whose request the server could not read, for the status that says so.
 const TOO_LONG = "it is too long for a request";
+// The status of a read that the server refuses while it cannot read the state repository: no filter is refused
+// with it, since one that is no filter is refused before anything is read.
+const UNREADABLE = 409;
 
 // What the server answers for the text of a list of a kind, {text, names, refusal}: the names that the text keeps,
 // as a set, null for a text of blanks alone, which is not asked; or the refusal, {text, words, place}, with no name
@@ -232,9 +235,10 @@ function typed(x, el) {
 }
 
 // An ask that failed, held as a refusal is and shown by the same times: the words of the failure, and no place, so
-// no copy. again says whether a later ask can pass: one that the server did not answer, or answered with a failure
-// of its own, can, and one that the text itself causes cannot, as a text too long for the line of a request.
-const unasked = (text, err) => ({ text, words: `CoDuck could not ask about this text: ${err.status === 414 ? TOO_LONG : err.message}.`, place: 0, failed: true, again: !err.status || err.status >= 500 });
+// no copy. again says whether a later ask can pass: one that the server did not answer, one that it answered with
+// a failure of its own, and one that it refused as it refuses every read while the state repository cannot be
+// read, can; any other the request itself causes, as a text too long for its line, and cannot.
+const unasked = (text, err) => ({ text, words: `CoDuck could not ask about this text: ${err.status === 414 ? TOO_LONG : err.message}.`, place: 0, failed: true, again: !err.status || err.status >= 500 || err.status === UNREADABLE });
 
 async function answer(x, text) {
   let got;

@@ -9,6 +9,8 @@ an empty list say what the text keeps; and the keys, the panel behind the questi
 hears. The page holds no rule of the language: every word about a mistake is the server's. Driven through the
 data-cd hooks, with the page's own clock held where a test counts its times."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -31,13 +33,15 @@ NO_VIEW = "The text in the field is no filter, so there is no view to pin"
 SAME = "Escape does the same"
 MISSING = 'a value is missing at 7, after "label:"'
 NO_TERM = "OR at 12 has no term after it"
-NOT_ASKED = "CoDuck could not ask about this text: the state repository could not be read."
-TOO_LONG = "CoDuck could not ask about this text: it is too long for a request."
+NOT_ASKED = "CoDuck could not ask about this text: "
+TOO_LONG = f"{NOT_ASKED}it is too long for a request."
 NO_STAR = "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here."
 NO_MATCH = "No other issue is kept by the filters."
 NOT_SHOWN = "Nothing shows while the text is refused."
 NO_MISTAKE = "A word, a label or a name that no issue holds is no mistake, so check how it is written."
 DROPPED = "the state or the filters at the left drop."
+# What the page reads when it reads again after a read that it missed, the ask of the route among it.
+READ_AGAIN = (ROUTE, "/api/issues", "/api/products", "/api/projects", "/api/feed")
 # The times of the field, in milliseconds: from an ask without an answer to its mark, and from the last key to the
 # note of a refusal and to the line of the count.
 ASKING_MS, STILL_MS = 300, 1000
@@ -216,6 +220,37 @@ def asked_texts(page) -> list[str]:
 def is_ask(text: str):
     """A matcher of pagefixtures' hold and failing for the ask of exactly this text."""
     return lambda method, url: method == "GET" and urlsplit(url).path == ROUTE and parse_qs(urlsplit(url).query, keep_blank_values=True).get("q") == [text]
+
+
+def unanswered(page, matches) -> pf.Failing:
+    """Fails every request whose method and address match as one sent to a server that is not there, while the
+    answer's on is true, and lets them through while it is false."""
+    told = pf.Failing()
+
+    def handle(route) -> None:
+        if told.on and matches(route.request.method, route.request.url):
+            told.failed.append(route.request.url)
+            route.abort("connectionrefused")
+        else:
+            route.fallback()
+
+    page.route("**/*", handle)
+    return told
+
+
+@contextmanager
+def unreadable(isolated) -> Generator[str]:
+    """While it holds, the state repository cannot be read, rule 90: it is set aside, and a folder that is no git
+    repository stands at its path. Answers the words with which the server refuses every read meanwhile."""
+    path = sf.state_path(isolated)
+    aside = isolated.state / "set-aside.git"
+    path.rename(aside)
+    path.mkdir()
+    try:
+        yield f"{path} is no git repository, so CoDuck keeps no state there: move it away, and the next change makes the state repository"
+    finally:
+        path.rmdir()
+        aside.rename(path)
 
 
 def refusal(text: str) -> tuple[int, str]:
@@ -846,50 +881,88 @@ def test_an_answer_that_a_later_text_overtook_is_dropped_unseen(server, isolated
 
 
 def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolated, tab):
-    """Rule 971: an ask that the server does not answer shows in the note by the rule of a refusal, with the words
-    of the failure and no copy of the text, and the rows stay. Such a note says nothing of the text, so it marks
-    nothing: the field is described by it and is not invalid, it keeps its magnifier, and Pin this view stays
-    on; a refusal that takes its place marks the field and turns Pin this view off, and a failure that takes the
-    place of a refusal takes the marks away. Once the server answers again the page asks the text again and draws
-    its rows."""
+    """Rule 971: an ask that fails shows in the note by the rule of a refusal, with the words of the failure and
+    no copy of the text, and the rows stay: here the failure of a state repository that cannot be read, which the
+    server answers to every read with 409, the route's among them. Such a note says nothing of the text, so it
+    marks nothing: the field is described by it and is not invalid, it keeps its magnifier, and Pin this view
+    stays on; a refusal that takes its place marks the field and turns Pin this view off, and a failure that
+    takes the place of a refusal takes the marks away. Once the state can be read again the page asks the text
+    again and draws its rows."""
     found = opened(tab, server, isolated, held=True)
-    down = pf.failing(tab, is_ask("label:core"))
+    sent = asked_texts(tab)
 
-    typed(tab, found, "label:core")
-    before = note(tab).count()
-    tab.clock.run_for(STILL_MS)
+    with unreadable(isolated) as cannot:
+        typed(tab, found, "label:core")
+        before = note(tab).count()
+        tab.clock.run_for(STILL_MS)
+        lp.settle(tab, found)
 
-    expect(words(tab)).to_have_text(NOT_ASKED)
-    expect(echo(tab)).to_have_count(0)
-    expect(says(tab)).to_have_text(f"The rows are still those without a text. {QUOTES}")
-    expect(field(tab)).to_have_attribute("aria-describedby", note(tab).get_attribute("id") or "no id")
-    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
-    expect(box(tab).locator(".filter-q svg")).to_be_visible()
-    expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
-    expect(pf.view_pin(tab)).to_be_enabled()
-    assert (before, shown(tab), query(tab), field(tab).evaluate(STYLE, "borderTopColor") != WARN) == (0, OPEN, {}, True)
+        expect(words(tab)).to_have_text(f"{NOT_ASKED}{cannot}.")
+        expect(echo(tab)).to_have_count(0)
+        expect(says(tab)).to_have_text(f"The rows are still those without a text. {QUOTES}")
+        expect(field(tab)).to_have_attribute("aria-describedby", note(tab).get_attribute("id") or "no id")
+        expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+        expect(box(tab).locator(".filter-q svg")).to_be_visible()
+        expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
+        expect(pf.view_pin(tab)).to_be_enabled()
+        assert (before, shown(tab), query(tab), field(tab).evaluate(STYLE, "borderTopColor") != WARN) == (0, OPEN, {}, True)
 
-    typed(tab, found, "label:")
+        typed(tab, found, "label:")
 
-    expect(words(tab)).to_have_text(MISSING)
-    expect(field(tab)).to_have_attribute("aria-invalid", "true")
-    expect(box(tab).locator(".filter-bad svg")).to_be_visible()
-    expect(pf.view_pin(tab)).to_be_disabled()
+        expect(words(tab)).to_have_text(MISSING)
+        expect(field(tab)).to_have_attribute("aria-invalid", "true")
+        expect(box(tab).locator(".filter-bad svg")).to_be_visible()
+        expect(pf.view_pin(tab)).to_be_disabled()
 
-    typed(tab, found, "label:core")
+        typed(tab, found, "label:core")
 
-    expect(words(tab)).to_have_text(NOT_ASKED)
-    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
-    expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
-    expect(pf.view_pin(tab)).to_be_enabled()
-    expect(pf.view_pin(tab)).not_to_have_attribute("title", NO_VIEW)
+        expect(words(tab)).to_have_text(f"{NOT_ASKED}{cannot}.")
+        expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+        expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
+        expect(pf.view_pin(tab)).to_be_enabled()
+        expect(pf.view_pin(tab)).not_to_have_attribute("title", NO_VIEW)
 
-    down.on = False
+        polled = len(found.sent)
+        lp.steps(tab, found, 4)
+
+        later = found.sent[polled:]
+        assert ([path for path in later if path in READ_AGAIN], sent) == ([], ["label:core", "label:", "label:core"]), "the page read again while the state could not be read"
+        assert later.count(lp.WATCH) >= 3
+
     lp.steps(tab, found, 4)
 
     expect(note(tab)).to_have_count(0)
     expect_rows(tab, CORE)
     expect_query(tab, {"q": ["label:core"]})
+    assert sent == ["label:core", "label:", "label:core", "label:core"]
+
+
+def test_an_ask_is_asked_again_after_each_failure_that_can_pass(server, isolated, tab):
+    """Rule 971: beside the failure of a state repository that cannot be read, two more can pass, and the page
+    asks the text again at its next read after each: an ask that the server did not answer, as while it is away,
+    and one that it answered with a failure of its own, a status of 500 or more. Each is asked again while it
+    fails, and once the server answers the note goes and the rows and the address are those of the text."""
+    found = opened(tab, server, isolated, held=True)
+    failures = [
+        ("label:core", CORE, unanswered(tab, is_ask("label:core")), NOT_ASKED),
+        ("label:p1", fc.named(411, 414), pf.failing(tab, is_ask("label:p1"), status=500, error="the server failed"), f"{NOT_ASKED}the server failed."),
+    ]
+
+    for text, kept, down, said in failures:
+        typed(tab, found, text)
+        tab.clock.run_for(STILL_MS)
+        lp.steps(tab, found, 4)
+
+        expect(words(tab)).to_contain_text(said)
+        expect(echo(tab)).to_have_count(0)
+        assert (len(down.failed) > 1, query(tab).get("q") == [text]) == (True, False), f"{text} was not asked again while its ask failed"
+
+        down.on = False
+        lp.steps(tab, found, 4)
+
+        expect(note(tab)).to_have_count(0)
+        expect_rows(tab, kept)
+        expect_query(tab, {"q": [text]})
 
 
 def test_a_failure_that_the_text_causes_is_said_once_and_not_asked_again(server, isolated, tab):
@@ -917,7 +990,7 @@ def test_a_failure_that_the_text_causes_is_said_once_and_not_asked_again(server,
     lp.steps(tab, found, 6)
     later = found.sent[asked:]
 
-    assert [path for path in later if path in (ROUTE, "/api/issues", "/api/products", "/api/projects", "/api/feed")] == [], "the page read again for a text that it cannot ask"
+    assert [path for path in later if path in READ_AGAIN] == [], "the page read again for a text that it cannot ask"
     assert later.count(lp.WATCH) >= 5 and sent == [long]
 
     typed(tab, found, over)
@@ -933,7 +1006,7 @@ def test_a_failure_that_the_text_causes_is_said_once_and_not_asked_again(server,
     pf.failing(tab, is_ask("label:p1"), status=403, error="this is not allowed")
     typed(tab, found, "label:p1")
 
-    expect(words(tab)).to_have_text("CoDuck could not ask about this text: this is not allowed.")
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}this is not allowed.")
     lp.steps(tab, found, 6)
     assert (shown(tab), query(tab), sent) == (OPEN, {}, [long, over, "label:p1"]), "a failure that cannot pass was asked again"
 
@@ -1323,7 +1396,8 @@ def test_the_documents_say_that_the_search_field_of_issues_takes_a_filter():
     takes a filter beside the command, and, under a heading of its own in the part on the errors, what the field
     shows for a mistake and for a text that could not be asked about, and which letters words now find; the
     reference gives the placeholder, the words of the note, of Pin this view and of an empty list, the keys of
-    the field, the letters and what a failed ask marks; and the page on finding things names the filter."""
+    the field, the letters, what a failed ask marks and when it is asked again; and the page on finding things
+    names the filter."""
     page = (ROOT / "docs" / "filters.md").read_text(encoding="utf-8")
     first = " ".join(page.split("\n\n")[1].split())
     shown = " ".join(page.split("\n### In the search field of Issues\n")[1].split("\n## ")[0].split())
@@ -1333,5 +1407,5 @@ def test_the_documents_say_that_the_search_field_of_issues_takes_a_filter():
     assert "`coduck issue list -q FILTER`" in first and "the search field of the Issues list" in first
     assert "(#in-the-search-field-of-issues)" in first and "The other lists of the page take none" in first
     assert [said for said in ("stood unchanged for one second, or at Enter", "`OR at 12 has no term after it`", "a click on the copy selects that character in the field", "Pin this view is off", "shows the note at once", "opens How to filter", '`strasse` now finds a title with "Straße"', "the field gets no border and no sign of a warning") if said not in shown] == []
-    assert [said for said in (f'"{PLACEHOLDER}"', '"OR at 12 has no term after it"', '"The rows are still those of label:core."', '"The rows are still those without a text."', "Put label:core back", "Empty the field", f'"{NO_VIEW}"', '"No row shows: this address holds a text that is no filter."', f'"{NOT_SHOWN}"', f'"No issue here is kept by label:cor. {NO_MISTAKE}"', f'"is:closed keeps 2 issues here, all of which {DROPPED}"', "`Esc`, put the text of the list back while it is refused, and else empty the field", '`strasse` finds "Straße"', f'"{TOO_LONG}"', "Escape puts the text of the list back while the text is refused or could not be asked, whether the note shows yet or not", "Pin this view stays on") if said not in reference] == []
+    assert [said for said in (f'"{PLACEHOLDER}"', '"OR at 12 has no term after it"', '"The rows are still those of label:core."', '"The rows are still those without a text."', "Put label:core back", "Empty the field", f'"{NO_VIEW}"', '"No row shows: this address holds a text that is no filter."', f'"{NOT_SHOWN}"', f'"No issue here is kept by label:cor. {NO_MISTAKE}"', f'"is:closed keeps 2 issues here, all of which {DROPPED}"', "`Esc`, put the text of the list back while it is refused, and else empty the field", '`strasse` finds "Straße"', f'"{TOO_LONG}"', "Escape puts the text of the list back while the text is refused or could not be asked, whether the note shows yet or not", "Pin this view stays on", "The page asks the text again once the server can answer it, as after it was away, after it failed, and after it could not read the state repository") if said not in reference] == []
     assert "On Issues the field takes a [filter](filters.md) too" in finding

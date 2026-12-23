@@ -1113,11 +1113,12 @@ text in the field is no filter, so there is no view to pin". While the note show
 text takes its place as it comes; the note goes when a text is taken. A text that the server could not be asked
 about says so in the note, by the same times, "CoDuck could not ask about this text: ...". Such a note says
 nothing of the text, so it marks nothing: the field keeps its magnifier and its border, and Pin this view stays
-on. The page asks the text again once the server answers, but where the text itself is the cause, as a text of
-tens of thousands of characters, which is asked once: "CoDuck could not ask about this text: it is too long for a
-request." An address whose `q` is refused shows the note at once and no row: "No row shows: this address holds a
-text that is no filter.", both sections say "Nothing shows while the text is refused.", every count is 0, and the
-address keeps its `q` until a text is taken.
+on. The page asks the text again once the server can answer it, as after it was away, after it failed, and after
+it could not read the state repository, but where the text itself is the cause, as a text of tens of thousands
+of characters, which is asked once: "CoDuck could not ask about this text: it is too long for a request." An
+address whose `q` is refused shows the note at once and no row: "No row shows: this address holds a text that is
+no filter.", both sections say "Nothing shows while the text is refused.", every count is 0, and the address
+keeps its `q` until a text is taken.
 
 The question mark at the right end of the field opens How to filter, at a click or at Enter: a panel with ten
 lines of the language, boxed examples that a click adds to the field, after a blank where it holds a text, the
@@ -7165,7 +7166,9 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   one of blanks alone, keeps every issue that can be read; an issue that cannot be read is kept by no filter. A
   filter that the language or the attributes of an issue refuse answers 400 with `error`, the words of the refusal,
   and `place`, the place of the mistake, counted from 1 in the characters of TEXT as it was sent. The query is one
-  `q` and nothing else; any other query answers 400. It is the route by which the search field of Issues asks.
+  `q` and nothing else; any other query answers 400. A state repository that CoDuck cannot read answers 409 to a
+  filter that the language takes, as to every read, and 400 as ever to one that it refuses. It is the route by
+  which the search field of Issues asks.
 - `GET /api/names/KIND/TEXT`, KIND being `products`, `projects`, `issues` or `reviews`, answers `{"name"}`, the
   full name that TEXT names as the command reads a name (see [The commands of the state
   repository](#the-commands-of-the-state-repository) and [How a review is named](#how-a-review-is-named)), the one

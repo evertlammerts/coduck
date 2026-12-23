@@ -427,3 +427,58 @@ a state repository of it: the first commit holds the products and the project, t
 by a commit of its `author` at its time `created`, and an issue whose `updated` is later gains a text in a commit
 at that time, so that the history gives each issue its author, its day of creation and its day of activity. The
 issue without the three comes last, in a merge that brings its file in, which gives it none of them.
+
+## A filter as a query
+
+CoDuck keeps issues in files and answers a filter by the walk. A backend that keeps them in a database would answer
+the same tree with a query, and the language is made so that it can: it asks for no code to run over every issue
+when a filter is answered. What a query needs of CoDuck's code is written before, when an issue or a board changes:
+the folded copy of each value and the id that a name starts with, beside the value, and the time of the latest
+activity of an issue, which a comment on it and a file attached to it move too. CoDuck has no backend of that kind.
+A test stands in its place, so that the language still translates when an attribute or an operator is added: in
+CoDuck's repository, `tests/oracle/test_filter_queries.py` makes one `SELECT` with its parameters of the tree of
+every case that keeps issues (`tests/filterqueries.py`), runs it over the world of the cases, loaded into tables,
+and holds the answer to the issues that the case names and to what the walk keeps of the same world. SQLite stands
+for a database.
+
+The tables are `issues`, a row for each issue with its state, its product, its milestone, its twin, its author and
+its two times; `labels` and `assignees`, a row for each of an issue; `relations`, a row for each child, blocker,
+review and pull request that an issue names, with its kind; and `boards`, a row for each issue that a project names.
+A row holds what one file says, of an issue or of a project, with the author and the times of the issue: no table
+holds what follows from several files, as the parents of an issue, what it blocks or the boards above it, which a
+query joins. What a query keeps of the walk, and how:
+
+- **A condition is never unknown.** To SQL, a comparison with a value that is not there is neither true nor false,
+  and neither is its negation, so `-milestone:1.12.0` would lose every issue without a milestone. A comparison of a
+  column of the row of the issue that can be empty is therefore guarded by `IS NOT NULL`. Several values are an
+  `EXISTS` over their rows, which is true or false whatever the rows hold, so a comparison inside it needs no guard:
+  a row of which it is unknown is not taken, as a child whose name starts with no id where a filter asks for an id.
+  "and", `OR` and the negation are then `AND`, `OR` and `NOT` as they are.
+- **The database folds nothing.** Beside each value as written stands the value folded by CoDuck's one function,
+  and a query compares that column with a parameter folded the same way. No value stands in the text of a query.
+- **A thing by its full name or its id.** The id that a name starts with stands in a column beside the name, so
+  that the database reads no id out of a text. A child and a blocker are compared as the names that the issue
+  holds, with no join to the issues, since a name that leads to no issue still counts.
+- **A project through the parents** is one recursive query, of each issue with everything that it is a part of,
+  joined to the boards. It is the one such closure that the language asks for.
+- **A day** is a comparison of a time in seconds with the start of a day in UTC, or of the day after. The two times
+  are whole numbers of 64 bits, `BIGINT` in the tables.
+- **A word** is a search of the folded name and of the folded title for the characters as they are, by the function
+  `instr` and by no pattern, in which a percent sign and an underscore would stand for other characters. It is a
+  search inside a text and no comparison of a value, so it is where a backend may want a text index of its own.
+
+What the test does not prove:
+
+- That a backend exists or how it is built. Nothing in CoDuck writes such tables, and nothing keeps the folded
+  values, the ids and the time of the latest activity, which is a column here, current while issues change.
+- That another database takes the queries and answers them alike: the test runs them on SQLite alone. In the
+  queries, the search of a word is a function that has another name elsewhere, `instr` here and `strpos` in
+  PostgreSQL, and the mark of a parameter, `?` here, is that of the driver. Of the database, two things must hold.
+  It compares two texts by their characters, as SQLite does unless a column is given another collation: one that
+  compares with no regard to case or to accents folds after all, and keeps issues that the walk does not. And it
+  holds a time in 64 bits: an `INTEGER`, which is that wide in SQLite, is 32 bits in PostgreSQL and in DuckDB, where
+  the seconds of a day after 2038 do not fit.
+- How fast a query is. The world has fourteen issues, and the test looks at no index and no plan.
+- What a backend does with an issue that CoDuck cannot read, which the walk keeps out of every filter: the tables
+  have no row for one.
+- The order of a list, which is no part of a filter: a query says which issues, in no order.

@@ -2,11 +2,15 @@
 
 A filter is one line of text that says which things of a kind a list shows: `label:core no:twin is:open` keeps the
 issues that carry the label core, have no twin and are open. This page is the specification of that language: its
-grammar, what a filter means, the attributes of an issue, the errors, the limits, and the tree that a filter is
-parsed into. Three things take a filter: the command `coduck issue list -q FILTER`, which lists the issues that the
-filter keeps, the search field of the Issues list of the page, which shows them (see [In the search field of
+grammar, what a filter means, the attributes of an issue, the errors, the limits, the tree that a filter is parsed
+into, the cases that a reader of filters is held to, and what it takes to answer a filter by a query. Three things
+take a filter: the command `coduck issue list -q FILTER`, which lists the issues that the filter keeps, the search
+field of the Issues list of the page, which shows them (see [In the search field of
 Issues](#in-the-search-field-of-issues)), and the field of the inbox, which takes a filter as that field does. The
-other lists of the page take none. This is version 1.
+other lists of the page take none. A filter also stands in two places where nobody types it: a pinned view of Issues
+keeps the text of the search field, and Home shows the issues that it keeps, and the link that `coduck gh sync plan`
+prints to the Issues list holds a filter that CoDuck made of the sync config (see [The tree](#the-tree)). This is
+version 1.
 
 CoDuck reads a filter in `coduck.filters` (`src/coduck/filters.py`), in steps that this page follows: the parse,
 which makes a tree of the text and knows no attribute; the check, which holds the tree to the table of the

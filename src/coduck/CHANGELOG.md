@@ -8,7 +8,7 @@ section of the version installed, and `coduck changes -s X.Y.Z` every section af
 1.12.1 is a release of fixes alone: of what the page shows where the server cannot answer a filter, and of words that
 a user reads in the page, in the refusal of a filter and in `coduck gh sync setup`. An ask of a filter that fails
 takes down neither Home nor Issues nor the inbox; the empty list of a text that keeps nothing says so in words that
-are also true of a filter that rightly keeps nothing; a pinned view whose text is no filter is unpinned where it
+are also true of a filter that rightly keeps nothing; a pinned view whose text is no filter can be unpinned where it
 opens; a view too long to pin says so before its dialog; three refusals of a filter say how a quote is written as a
 character; a word, a colon and a blank are one refusal, at the colon; and the summary of `setup` says why it shows no
 first sync run. No text is taken that 1.12.0 refused, and none is refused that it took. Nothing is to be done after
@@ -17,8 +17,10 @@ same sync configs. No format changed: the state repository, its reviews and its 
 keep their formats and their limits, the database of the sync stays at its format 1 with the same tables and columns,
 a sync config stays at format 1 with the same keys, the JSON documents of `-j` keep their format 1 with the same
 keys, and `GET /api/matching/issues` answers with the keys it had. The file of the cases of the language,
-`coduck/stored/filter/1/cases.json`, keeps its format 1: it holds nine cases more, 315 in all, and eleven of the
-cases it held give the words of a refusal as 1.12.1 says them.
+`coduck/stored/filter/1/cases.json`, keeps its format 1. It holds nine cases more, 315 in all; no case went, and the
+cases it held keep their order. Eleven of them give the refusal as 1.12.1 says it: ten keep their place, and their
+words end with how a quote is written as a character; and `label: core` is refused at 6, its colon, where it was
+refused at 7.
 
 **A filter that the server could not be asked about:**
 
@@ -37,8 +39,14 @@ cases it held give the words of a refusal as 1.12.1 says them.
   its `q`, and nothing marks the field. At the address of a pinned view Pinned is on, so the view can be unpinned
   there. Once the server answers, the list shows the rows of the text, or the note of its refusal. The inbox opened
   at such an address is drawn whole too, its empty list saying "Nothing shows until CoDuck can ask about the text."
+  Where the text itself is the cause, as one of tens of thousands of characters, the page does not ask again by
+  itself: the note says "CoDuck could not ask about this text: it is too long for a request." and "No row shows,
+  since CoDuck cannot ask about it.", and the text is asked again only once `main`, the comments or the pins move.
 - A list that shows the rows of a text keeps them when a later ask of that text fails, on Issues, in the inbox and on
-  Home: the rows, the counts and the rows checked stay, the page says nothing, and it asks again with each read.
+  Home: the rows, the counts and the rows checked stay, the page says nothing, and it asks again with each read. In
+  1.12.0 such a list stayed as it stood as well, on Issues and in the inbox as on Home, and the page said in a
+  message "CoDuck could not read the state repository: ... The page shows what it read before, and reads again on the
+  next poll."
 - The note of a text that could not be asked about has neither the sentence "To search for a text as it is written,
   put it in quotes." nor How to filter any more, which are about writing a filter: it says the failure and whose rows
   the list still shows, and offers to put that text back.
@@ -94,10 +102,16 @@ cases it held give the words of a refusal as 1.12.1 says them.
   name, as `Fix:the bar` still is, with `"Fix" at 1 is no name of an attribute, ...`. A pattern that took `a value is
   missing`, `the name of an attribute is missing` or `is no name of an attribute` for a word, a colon and a blank
   finds `is followed by a blank` now.
-- The section of 1.12.0 below quotes the words of 1.12.0 for `fix: the bar`, in its point on a colon and in its point
-  on a view that Home refuses. In 1.12.1 the text is refused at its colon, and Home says of a view pinned with it
-  `The text of this view is no filter: the colon at 4 is followed by a blank: ...`. To search for such a title as it
-  is written, put it in quotes, as before: `"fix: the bar"`.
+- The section of 1.12.0, which `coduck changes -s 1.11.1` prints after this one, says three things that 1.12.1
+  changes. It gives the refusal of 1.12.0 for `fix: the bar`: its reason in the point on a colon, a value that is
+  missing after the colon, and its words in the point on a view that Home refuses. In 1.12.1 the text is refused at
+  its colon, and Home says of a view pinned with it `The text of this view is no filter: the colon at 4 is followed
+  by a blank: ...`. To search for such a title as it is written, put it in quotes, as before: `"fix: the bar"`. In
+  that point on Home it also gives the line and the steps of 1.12.0 to mend a refused view: a new view under a name
+  that no view has, and then an unpin on Home. The page now says the two steps that keep the name of the view, which
+  the point on Pinned above gives; the steps of 1.12.0 still work. And where it says, in its point on the note of the
+  field and in its point on pinning a view, that Pin this view is off while the text of the field is refused, that
+  holds where the control reads Pin this view: at a pinned view it reads Pinned and stays on.
 - Every other refusal is as it was: `fix:`, `label:` and `no:` at the end of a text, where what follows is on its
   way, and `Fix:the bar`, with no blank after its colon, keep the words quoted above. A word that starts with another
   character is no condition, so `10: 30` is the two words `10:` and `30`, as before.

@@ -64,7 +64,8 @@ tile at the top of Projects. A second click takes the pin away.
 **A view** is a list as you narrowed it: its words, its state, its facets and its sort, as the address holds them.
 On Issues and on the Reviews list, Pin this view, at the right end of the bar, pins the filters shown under a name
 you give, as "Waiting on me" for the Reviews list at New for you. The view gets a list of its own on Home, and while
-the list shows those filters again the control reads Pinned.
+the list shows those filters again the control reads Pinned. A view of Issues is pinned with the text of its search
+field, a [filter](filters.md) among it: its list on Home shows the issues that Issues shows at its address.
 
 ## Renaming and unpinning a view
 
@@ -109,7 +110,8 @@ given to all of them in one change. Projects lists the projects, with Open and C
 ## The inbox
 
 The inbox, the icon of the top bar, holds every issue nobody has triaged yet, of every product, with facets of its
-own and the issue shown beside the list. [An issue](issue.md#the-inbox-and-triage) shows how to triage it.
+own and the issue shown beside the list. The field of the inbox takes a filter too, as the search field of Issues
+does. [An issue](issue.md#the-inbox-and-triage) shows how to triage it.
 
 ## The way back
 

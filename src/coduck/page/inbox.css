@@ -52,13 +52,30 @@
 .inbox-bar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 0 14px;
   margin: 12px 0 10px;
 }
 
 .inbox-q {
   flex: 0 0 300px;
+}
+
+/* Rule 974: the note of the field stands under the row of the field and its chips, across the page. Its element
+   stands in the page while it is empty, for what a screen reader hears come into it, and takes no room then. */
+.inbox-bar > .inbox-active {
+  flex: 1 1 0;
+}
+
+.inbox-bar > .filter-note {
+  flex: 0 0 100%;
+  order: 1;
+  margin: 8px 0 0;
+}
+
+.inbox-bar > .filter-note:empty {
+  margin: 0;
 }
 
 .inbox-active {

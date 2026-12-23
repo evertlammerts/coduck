@@ -185,7 +185,7 @@ the list in the middle, and at the right the issue shown, with Accept, Cancel, A
 to an issue, its name, product, labels, who reported it, and its text.](pictures/inbox.png)
 
 - **The facets** at the left narrow the list: by product, by label, by who reported it, and by whether a project
-  holds it. The field above the list narrows by words.
+  holds it. The field above the list narrows by words, or by a [filter](filters.md) as `no:label`.
 - **The list** groups the issues by product, or shows them in one list, the newest or the oldest first.
 - **The issue shown**, at the right, has the buttons of triage and its text and comments.
 

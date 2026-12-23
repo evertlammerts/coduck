@@ -1,13 +1,16 @@
 // The view Inbox, at /inbox: the issues in the state inbox, of every product, worked through in a list beside the
 // issue chosen, with facets that narrow the list and a key for each step of triage. Issues can be checked, and then
-// the head of the list offers the actions on them, and the keys of triage act on them, each as one commit.
+// the head of the list offers the actions on them, and the keys of triage act on them, each as one commit. Its
+// search field takes a filter, rule 974, by the code of the field of Issues, rule 973: the server reads the text, and
+// the list keeps the issues that the text and the facets keep.
 // Takes esc and plural from state.js, the requests from things.js, the pieces and behaviours from ui.js, the
-// search, the address, the counts of the list pattern and the actions on the rows checked from listbar.js, the
-// comments of the issue shown from comments.js and the way back from way.js. Offers mount, refresh, keys, key.
+// search with its filter field, the address, the counts of the list pattern and the actions on the rows checked from
+// listbar.js, the comments of the issue shown from comments.js and the way back from way.js. Offers mount, refresh,
+// keys, key.
 import { esc, plural } from "./state.js";
 import { rows, view, viewAt, set, add, remove, create, comment, change, readAgain, href, newest } from "./things.js";
-import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, commit, pending, inTurn, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, timesNow, on } from "./ui.js";
-import { listSearch, listBar, readParams, writeParams, passes, counts, NO_PRODUCT, productKey, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction } from "./listbar.js";
+import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, commit, pending, inTurn, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, timesNow, on } from "./ui.js";
+import { listSearch, filtered, filterAgain, filterRead, filterEmpty, listBar, readParams, writeParams, passes, counts, NO_PRODUCT, productKey, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction } from "./listbar.js";
 import { commentsFor, wireComments, threadMarks, readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
@@ -21,18 +24,23 @@ const DEFAULTS = { product: "", label: [], by: "", inproject: "", q: "", sort: "
 const WHYS = ["A duplicate", "Not a defect", "Cannot reproduce", "Not for this product"];
 const SHOWN_LABELS = 10;
 const GROUP_HEAD = 30;
+const PLACEHOLDER = "Filter by words, or as no:label";
+const LABEL = "Filter the inbox by words of the title or the name, or by a filter";
 
 // The group of the issues under no product is the hook's "", as context-hooks.md has it.
 const groupHook = (key) => (key === NO_PRODUCT ? "" : key);
 const byOf = (r) => (r.created ? r.created.by : "");
 const createdAt = (r) => (r.created ? r.created.at : "");
 const inProject = (r) => r.partOf.projects.length > 0;
+// Rule 974: the text of the list is the server's to read. What it answered for the text, as filtered gives it: the
+// names that the text keeps, none for no text, or its refusal, under which no row shows.
+let held = { names: null, refusal: null };
 const TESTS = {
   product: (r, f) => !f.product || productKey(r) === f.product,
   label: (r, f) => f.label.every((l) => r.labels.includes(l)),
   by: (r, f) => !f.by || byOf(r) === f.by,
   inproject: (r, f) => !f.inproject || inProject(r) === (f.inproject === "yes"),
-  q: (r, f) => matchesWords(`${r.name} ${r.title}`, f.q),
+  q: (r) => !held.names || held.names.has(r.name),
 };
 
 let root = null;
@@ -46,6 +54,8 @@ let projects = new Map();
 let talks = {};
 let order = [];
 let before = [];
+// How many issues the text and the facets keep, those of a folded group among them, as the head of the list says.
+let listed = 0;
 let loads = 0;
 let fetchRows = null;
 let drawn = false;
@@ -81,16 +91,13 @@ async function mount(r) {
     named = true;
   }
   follow = true;
-  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks()]));
+  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks(), filtered("issue", f.q)]));
   wire();
   opens(root, (link, thing) => (link.matches("[data-cd=open-issue]") && thing.name === f.issue ? origin() : null));
   wireComments(repaintComments);
   root.innerHTML = skeleton();
   const x = (k) => root.querySelector(`[data-f="${k}"]`);
   el = { count: x("count"), done: x("done"), q: root.querySelector("[data-cd=list-search]"), active: x("active"), empty: x("empty"), layout: x("layout"), facets: x("facets"), lhead: x("lhead"), rows: x("rows"), detail: x("detail") };
-  el.q.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === "Escape") el.q.blur();
-  });
   await reread(false);
 }
 
@@ -130,13 +137,19 @@ async function reread(again) {
     // An address that names an issue no longer in the inbox does not become the address of another.
     if (!drawn && !inbox.has(f.issue)) named = false;
     draw();
+    // Rule 974: the field was drawn before the names of the text were read, so it hears of a text that is refused
+    // now, and a text that could not be asked is asked again with the rows.
+    filterRead("inbox");
+    if (again) filterAgain("inbox");
   } finally {
     // A write that waits for this read goes on even when drawing failed, so that no later action waits for good.
     settle(mine);
   }
 }
 
-function take([issues, prods, projs, said]) {
+function take([issues, prods, projs, said, names]) {
+  // The names of a text that the field made the list's meanwhile came with that text.
+  if (names.text === f.q) held = names;
   if (said.marks) talks = said.marks.issues;
   every = new Map(issues.map((r) => [r.name, r]));
   all = issues.filter((r) => !r.unreadable && r.state === "inbox");
@@ -148,7 +161,7 @@ function take([issues, prods, projs, said]) {
 function skeleton() {
   return `<div class="ck-wrap inbox-wrap">
     <div class="ck-head inbox-head"><h1 data-cd="page-title">Inbox</h1>${help("Accept gives an issue <b>todo</b>, cancel gives it <b>cancelled</b>; either way it leaves the inbox. An issue can be in a project and still be in the inbox.", "About inbox")}<span class="muted" data-cd="page-count" data-f="count"></span><span class="grow"></span><span class="inbox-done" data-cd="triaged" data-f="done"></span><button type="button" class="btn primary sm" data-cd="report" data-do="inbox-report" title="Report an issue: it lands in the inbox">${IC.plus}Report an issue<kbd>n</kbd></button></div>
-    <div class="inbox-bar">${listSearch("inbox", f.q, "Filter by title or name", { cls: "inbox-q", label: "Filter by words in the title or the name", onSearch: (q) => narrow({ q: q.trim() }) })}<div class="inbox-active" data-cd="active-filters" data-f="active"></div></div>
+    <div class="inbox-bar">${listSearch("inbox", f.q, PLACEHOLDER, { cls: "inbox-q", label: LABEL, filter: FIELD })}<div class="inbox-active" data-cd="active-filters" data-f="active"></div></div>
     <div class="inbox-empty" data-f="empty" hidden></div>
     <div class="inbox-layout" data-f="layout">
       <aside class="inbox-facets" data-f="facets" aria-label="Narrow the inbox"></aside>
@@ -159,6 +172,23 @@ function skeleton() {
 }
 
 // ==== the list
+
+// Rule 974: what the search field needs of the list, as the field of Issues has it. A text that the server took
+// becomes the list's, with the names it keeps; nothing but the note follows a refusal here, since the inbox pins no
+// view; and Enter and Escape leave the field, so that the keys of triage act again.
+const FIELD = {
+  kind: "issue",
+  leaves: true,
+  text: () => f.q,
+  held: () => held,
+  take(text, names) {
+    held = { text, names, refusal: null };
+    narrow({ q: text });
+  },
+  rows: () => el.rows,
+  shown: () => listed,
+  marked: () => {},
+};
 
 const grouped = () => !f.product && f.group !== "off";
 const chosen = () => inbox.get(f.issue) || null;
@@ -197,6 +227,7 @@ function draw() {
   const scope = f.product ? all.filter((r) => productKey(r) === f.product) : all;
   const sign = f.sort === "oldest" ? -1 : 1;
   const list = all.filter((r) => passes(r, f, TESTS)).sort((a, b) => sign * newestFirst(a, b) || byName(a, b));
+  listed = list.length;
   const groups = groupsOf(list);
   order = groups.filter((g) => g.key === null || !folded.has(g.key)).flatMap((g) => g.items.map((r) => r.name));
   if (!order.includes(f.issue)) f.issue = neighbour(f.issue) || order[0] || "";
@@ -256,7 +287,8 @@ function activeHtml(p) {
   for (const l of f.label) chips.push(one("label", l, `${IC.tag}<span>${esc(l)}</span>`, "Drop this label from the filter"));
   if (f.by) chips.push(one("by", f.by, `<span>reported by ${esc(f.by)}</span>`, "Drop the reporter from the filter"));
   if (f.inproject) chips.push(one("inproject", f.inproject, `${IC.project}<span>${f.inproject === "yes" ? "in a project" : "in no project"}</span>`, "Drop this from the filter"));
-  if (f.q) chips.push(one("q", f.q, `${IC.search}<span>"${esc(f.q)}"</span>`, "Drop the words from the filter"));
+  // Rule 974: the chip of the text says the text of the list as it is written.
+  if (f.q) chips.push(one("q", f.q, `${IC.search}<span>${esc(f.q)}</span>`, "Drop the text of the field from the filters"));
   if (!chips.length) return '<span class="muted-sm">No filter: every issue in the inbox, of every product. The facets on the left narrow it, and the address keeps what you choose.</span>';
   return `<span class="muted-sm">Showing only</span>${chips.join("")}<button type="button" class="link inbox-clear" data-cd="clear-all" data-do="inbox-clear">Clear all</button>`;
 }
@@ -333,8 +365,17 @@ function actions(names) {
   return [state, labelAction(list, { ...turn, offered: offers, known }), projectAction(list, { ...turn, projects: [...projects.values()] }), parentAction(list, { ...turn, issues: [...every.values()] })];
 }
 
+// Rule 974: the words of an empty list. At an address whose text is refused it says why; where the text keeps no
+// issue of the inbox it says so, which is no mistake; and else, as where the facets drop what the text keeps, the
+// words it had.
+function noneHtml() {
+  if (held.refusal) return empty("Nothing shows while the text is refused.");
+  if (!held.names || all.some((r) => held.names.has(r.name))) return empty("No issue in the inbox matches these filters.");
+  return `<p class="lsec-empty ck-empty" data-cd="empty">No issue in the inbox is kept by <code>${esc(f.q)}</code>. A word, a label or a name that no issue holds is no mistake, so check how it is written.</p>`;
+}
+
 function rowsHtml(groups, list) {
-  if (!list.length) return `<div class="inbox-none">${empty("No issue in the inbox matches these filters.")}<button type="button" class="btn sm" data-cd="clear-filters" data-do="inbox-clear">Clear all filters</button></div>`;
+  if (!list.length) return `<div class="inbox-none">${noneHtml()}<button type="button" class="btn sm" data-cd="clear-filters" data-do="inbox-clear">Clear all filters</button></div>`;
   const mine = new Set(checked("inbox"));
   return groups
     .map((g) => {
@@ -892,15 +933,16 @@ function wire() {
     "inbox-drop",
     click(({ dataset: d }) => {
       if (d.facet === "label") return narrow({ label: d.value == null ? [] : f.label.filter((l) => l !== d.value) });
-      if (d.facet === "q") el.q.value = "";
+      // Rule 974: the text leaves the filters through the field, which takes the empty text and with it the note.
+      if (d.facet === "q") return filterEmpty("inbox");
       narrow({ [d.facet]: "" });
     }),
   );
   on(
     "inbox-clear",
     click(() => {
-      el.q.value = "";
-      narrow({ product: "", label: [], by: "", inproject: "", q: "" });
+      Object.assign(f, { product: "", label: [], by: "", inproject: "" });
+      filterEmpty("inbox");
     }),
   );
   on(

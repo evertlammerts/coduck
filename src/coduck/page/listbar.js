@@ -8,18 +8,20 @@
 // of its page, rules 143 to 151d and 184; a pinned view is unpinned with its Undo and renamed in its dialog here, on
 // Home and at its list alike, rules 7.1 to 7.6. The search field of a list whose view says so takes a filter, rule
 // 973: the server alone reads the text, and the field shows the rows of the text it took last and, under it, the
-// server's words for a text it refuses.
+// server's words for a text it refuses. Issues and the inbox give it, rule 974, and Home shows the copy of a text
+// that the server refuses for a pinned view.
 // Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from ui.js,
 // and change, below, the pinned views, the names that a filter keeps and newest from things.js. Offers listSearch,
-// filtered, filterRefused, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine,
-// readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil,
-// viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck,
-// selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction.
+// filtered, filterRefused, filterAgain, filterRead, filterEmpty, filterCopy, listBar, listFacets, facetsFolded,
+// listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin,
+// viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT,
+// productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction,
+// labelAction, projectAction, parentAction.
 import { esc, plural, cssEsc } from "./state.js";
 import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, dialogOpen, formError, failed, commit, pending, inTurn, copy } from "./ui.js";
 import { change, below, views, viewHref, pinView, renameView, unpinView, drawn, matching, newest } from "./things.js";
 
-export { listSearch, filtered, filterRefused, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
+export { listSearch, filtered, filterRefused, filterAgain, filterRead, filterEmpty, filterCopy, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
@@ -191,12 +193,12 @@ async function filtered(kind, text) {
 // The filter fields by the id of their bar. o is what the view gives as filter: kind, the kind of thing the list
 // holds; text(), the text of the list, as its address holds it; held(), what the server answered for that text, as
 // filtered gives it; take(text, names), which makes a text the list's, with the names it keeps, null for no text;
-// rows(), the element that holds the rows; shown(), how many rows the list shows; and marked(), which draws what
-// follows the note and is no row, as the control that pins the view. Of each field: refusal, of the text answered
-// last where the server refused it or could not be asked; shows, whether the note shows; invalid, whether the note
-// that shows says a refusal, and not that the server could not be asked; answered, whether the text of the field
-// was taken; eager, whether Enter was pressed on it; rested, whether it stood still for STILL_MS; and the two
-// timers.
+// rows(), the element that holds the rows; shown(), how many rows the list shows; marked(), which draws what
+// follows the note and is no row, as the control that pins the view; and leaves, true for a field that Enter and
+// Escape leave, as that of the inbox, rule 974. Of each field: refusal, of the text answered last where the server
+// refused it or could not be asked; shows, whether the note shows; invalid, whether the note that shows says a
+// refusal, and not that the server could not be asked; answered, whether the text of the field was taken; eager,
+// whether Enter was pressed on it; rested, whether it stood still for STILL_MS; and the two timers.
 const fields = new Map();
 function fieldOf(id, o) {
   if (!fields.has(id)) fields.set(id, { id, ask: newest((text) => filtered(o.kind, text)), refusal: null, shows: false, invalid: false, noted: "", answered: true, eager: false, rested: true, still: 0, pulse: 0 });
@@ -320,15 +322,22 @@ function note(x, shows) {
 
 // The copy of the text that was asked, with the character at the place of the mistake marked, an empty cell where
 // the place is past the end: at most BEFORE characters before it and AFTER after it, an ellipsis at an end that is
-// cut. A character counts once, as the server counts it, also one that a string holds as two units.
-function echoHtml(x, r) {
+// cut. A character counts once, as the server counts it, also one that a string holds as two units. A refusal
+// without a place has no copy.
+function filterCopy(r) {
   if (!r.place) return "";
   const chars = Array.from(r.text);
   const at = r.place - 1;
   const from = Math.max(0, at - BEFORE);
   const to = Math.min(chars.length, at + 1 + AFTER);
   const cut = (yes) => (yes ? "…" : "");
-  return `<button type="button" class="filter-echo" data-cd="filter-echo" data-do="filter-echo" data-bar="${esc(x.id)}" title="Select this place in the field">${cut(from > 0)}${esc(chars.slice(from, at).join(""))}<span class="filter-at" data-cd="filter-at" data-place="${r.place}">${esc(chars[at] || "")}</span>${esc(chars.slice(at + 1, to).join(""))}${cut(to < chars.length)}</button>`;
+  return `${cut(from > 0)}${esc(chars.slice(from, at).join(""))}<span class="filter-at" data-cd="filter-at" data-place="${r.place}">${esc(chars[at] || "")}</span>${esc(chars.slice(at + 1, to).join(""))}${cut(to < chars.length)}`;
+}
+
+// The copy in the note of a field, where a click on it selects the marked character in the field.
+function echoHtml(x, r) {
+  const copy = filterCopy(r);
+  return copy ? `<button type="button" class="filter-echo" data-cd="filter-echo" data-do="filter-echo" data-bar="${esc(x.id)}" title="Select this place in the field">${copy}</button>` : "";
 }
 
 // The note: the words of the refusal as they came, the copy with its mark, whose rows the list shows, and the
@@ -377,6 +386,28 @@ function filterAgain(id) {
   const x = fields.get(id);
   const el = x && partOf(x, "list-search");
   if (el && x.refusal && x.refusal.again && el.value === x.refusal.text) answer(x, el.value);
+}
+
+// A view that draws its field before it read the names of the text of its list, as the inbox does, says so once it
+// read them: where the server refuses that text, as at an address written by hand, and the field still holds it,
+// the note shows at once, as it does where the field is drawn after the read.
+function filterRead(id) {
+  const x = fields.get(id);
+  const el = x && partOf(x, "list-search");
+  const refusal = el && x.o.held().refusal;
+  if (!refusal || x.shows || el.value !== refusal.text) return;
+  x.refusal = refusal;
+  note(x, true);
+}
+
+// The field of a bar emptied by its view, as by the chip of its text: the empty text is taken at once, as where the
+// reader empties the field, and the view draws its list without a text.
+function filterEmpty(id) {
+  const x = fields.get(id);
+  const el = x && partOf(x, "list-search");
+  if (!el) return;
+  el.value = "";
+  typed(x, el);
 }
 
 // The lines of the panel behind the question mark, for a list of issues: what to type, each a boxed example that a
@@ -472,7 +503,9 @@ function wireFilters() {
     field.setSelectionRange(Math.min(start, field.value.length), Math.min(end, field.value.length));
   });
   // Enter shows the refusal of the text at once, also one that is answered after the key. Escape is the page's own
-  // in such a field, so that no browser empties it beside: the shell took it before where it closed something.
+  // in such a field, so that no browser empties it beside: the shell took it before where it closed something. In
+  // a field that the keys leave, rule 974, Escape leaves it after that, and Enter leaves it on a text that was
+  // taken alone: on one that is refused, could not be asked or is not answered yet the reader is not done with it.
   document.addEventListener("keydown", (e) => {
     const el = e.target;
     const x = el.matches && el.matches("[data-cd=list-search]") ? fields.get(el.dataset.bar) : null;
@@ -480,9 +513,11 @@ function wireFilters() {
     if (e.key === "Enter") {
       x.eager = true;
       if (x.refusal && el.value === x.refusal.text) note(x, true);
+      else if (x.o.leaves && x.answered) el.blur();
     } else if (e.key === "Escape") {
       e.preventDefault();
       back(x, el);
+      if (x.o.leaves) el.blur();
     }
   });
 }
@@ -910,8 +945,10 @@ function viewPin(held, hit, refused) {
 
 // A view is pinned under a name, as the address holds it now; a refusal keeps the dialog with what was typed. Gives
 // the promise of an unpin, which ends once the page shows it, so that a second click meanwhile unpins nothing; the
-// focus stays on the control, rule 8.9. held is the views as the page read them.
-function viewPinClicked(b, page, query, held) {
+// focus stays on the control, rule 8.9. held is the views as the page read them, and text the text of the list
+// where its search field takes a filter, rule 974, which the dialog shows as written under the address, since the
+// address holds it percent encoded.
+function viewPinClicked(b, page, query, held, text) {
   if (b.getAttribute("aria-pressed") === "true") {
     const v = held.views.find((x) => x.name === b.dataset.name);
     const again = () => {
@@ -928,6 +965,7 @@ function viewPinClicked(b, page, query, held) {
     body:
       `<label class="ck-field"><span>Name</span><input class="ck-input" data-cd="field" data-field="name" placeholder="A name for this view" autocomplete="off"></label>` +
       `<p class="ck-hint">The view is this address as it is now: <code>${esc(viewHref({ page, query }))}</code>.</p>` +
+      (text ? `<p class="ck-hint" data-cd="view-text">Its text: <code>${esc(text)}</code></p>` : "") +
       `<p class="ck-hint warn" data-cd="ck-error" hidden></p>`,
     onOpen(box) {
       box.querySelector("[data-field=name]").focus();

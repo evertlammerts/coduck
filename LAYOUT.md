@@ -546,14 +546,18 @@ How the page is put together, its views, its controls, its keys and the order it
     refusal under the field with the place marked in a copy of the text (`note`, `noteHtml`, `echoHtml`), the mark
     of an ask that waits, the line of the count, Enter and Escape in the field (`back`), the panel behind the
     question mark (`openPanel`, with its lines, `LINES`, and the names of the attributes, `NAMED`), `filterRefused`,
-    whether the note says a refusal, an ask that failed (`unasked`), and `filterAgain`, which asks again a text
-    that could not be asked where a later ask can pass, all styled in `lists.css`; the bar with its
+    whether the note says a refusal, an ask that failed (`unasked`), `filterAgain`, which asks again a text
+    that could not be asked where a later ask can pass, and for the inbox and Home, rule 974, `filterRead`, by
+    which a view that drew its field before its first read shows the note of a refused address, `filterEmpty`, the
+    field emptied by its view, the keys of a field that Enter and Escape leave, and `filterCopy`, the copy of a
+    refused text, which Home draws too, all styled in `lists.css`; the bar with its
     states, toggles, filter menus and sort, the facets in a panel at the left that folds
     (`listFacets`), the sections Starred and Everything else with their pagers (`listSections` and `pageOf`), the
     filters read from the address or from a view's query and written to the address, `queryOf`, the query of the address
     that a pinned view keeps, the bar's `tail`, Pin this view at its end for Issues and the Reviews list (`pinnedViews`,
     which keeps the views read before while a read fails, `viewsOff`, why the controls of a view are off then,
-    `pinnedOf`, which finds the view whose filters are those shown, `viewPin` and `viewPinClicked`), the unpin of a view
+    `pinnedOf`, which finds the view whose filters are those shown, `viewPin` and `viewPinClicked`, whose dialog shows
+    the text of a list that takes a filter as written), the unpin of a view
     with its Undo (`viewUnpin`), the pencil of a view and the dialog that renames it (`viewPencil` and
     `viewRenameClicked`), which Home and the head of a list at a pinned view share, the counts, the cursor of `j` and
     `k`, the rows checked of each bar, Select all and the action menus, and `selectAll`, the one place that draws an
@@ -567,14 +571,22 @@ How the page is put together, its views, its controls, its keys and the order it
     `home.js` (Home at `/`, with
     `home.css`: the pinned projects as cards, a list for each pinned view, whose head unpins and renames it, and the
     other open items, each starred first and five at a time; a view's list is what `keptBy` of `issues.js` or of
-    `list.js` keeps, the code by which each list keeps its own rows, so that the two cannot differ), `issues.js` (every
+    `list.js` keeps, the code by which each list keeps its own rows, so that the two cannot differ, for a view of
+    Issues by the names that the server answers for its text, asked once for each view in the one read of Home
+    (`reads`, `asked`, rule 974), and a view whose text the server refuses says so in the place of its count and of
+    its rows (`refusedHtml`)), `issues.js` (every
     issue outside the inbox, on the list pattern as the Reviews list is, its search field a filter field, rule 973:
     the names that the text of the list keeps, read with the rows (`held`), what the field needs of the list
-    (`FIELD`) and the words of a section that a text leaves empty (`noneOf`); each issue in a row of one line, which
+    (`FIELD`), the words of a section that a text leaves empty (`noneOf`), and what Home reads a view of Issues by,
+    rule 974: `viewAsked`, what the server answers for the text of a view, and `keptBy`, the rows that the tests of
+    the list keep of it; each issue in a row of one line, which
     takes a second line when its parts do not fit beside its title, by `issueLine` of `ui.js` with
     its star, `star` of `ui.js`, whose clicks every view that draws one hands to `starClicked`, and its labels that add
     themselves to the filters), `issue.js` (with its column, the labels first, its Reviews and its star, the origin a
-    row of its sections records and the row the way back marks there), `inbox.js`, `projects.js` (with the pins),
+    row of its sections records and the row the way back marks there), `inbox.js` (with `inbox.css`: its search field
+    a filter field as that of Issues, rule 974: what the field needs of the list (`FIELD`), the names that the text
+    keeps, read with the rows (`held`), the chip of the text and the words of an empty list (`noneHtml`)),
+    `projects.js` (with the pins),
     `project.js` (with its tab Reviews and the issues on the board that name each review), `products.js` (the list and
     one product, with the counts of their open reviews from the listing, by the product the Product filter of the
     Reviews list keeps a review under), `problems.js` (with the reviews CoDuck cannot read), `held.js` (the actions
@@ -710,6 +722,18 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   opened at a refused address, the way back, the keys, the panel behind the question mark with its examples
   (`EXAMPLES`) held to the server, the panel in a narrow window (`OUTSIDE`), and the contrast of the marks of a
   refusal.
+- `tests/oracle/test_page_filter_views.py` holds the filter in pinned views, on Home and in the inbox to rule 974,
+  on the world of the cases and with the helpers of `tests/oracle/test_page_filter_field.py`, which it imports: the
+  dialog of Pin this view with the text as written, and that of the Reviews list as it was; no view pinned while
+  the text is refused; views pinned with a handful of the cases, each with its state (`VIEWS`), whose lists on
+  Home hold the rows of Issues at their address (`expect_kept`, which presses Show more), also after an issue
+  entered or left the filter; a view of words alone; the asks of Home counted at its load, at rest and after a
+  change of `main`, a comment and a pin, with the page's clock held; a view whose text is refused, and the way
+  that mends it; and the field of the inbox, over an inbox that holds the open issues of the world (`inboxed`):
+  what tells that it takes a filter, a handful of the cases that name no state (`INBOX_HANDFUL`), the facets and
+  a change by anyone, the note with its times and its place under the row of the field and its chips, Enter and
+  Escape, the words of an empty list, an address whose text is refused, the chip of the text and Clear all, an
+  ask that fails, and the panel; and what the documents say of the three.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

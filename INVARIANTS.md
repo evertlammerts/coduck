@@ -888,7 +888,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   only one of them could use. The one table of attributes in the package is that of an issue, in `issues.py` (rule
   966), and a filter is read in two places, both through `issues.issue_filter`: by `coduck issue list -q` (rule
   968) and by the route `GET /api/matching/issues` (rule 972), through which the search field of Issues asks (rule
-  973). The page holds no parser and no rule of the language.
+  973), and with it the field of the inbox and Home, for its pinned views of Issues (rule 974). The page holds no
+  parser and no rule of the language.
   `filters.parsed` makes a tree of a text by the grammar that `docs/filters.md` gives line for line, and knows no
   attribute. Terms side by side are "and", `OR` joins what "and" made, and a minus directly before a term,
   or `NOT` before it, negates that one term: the negation binds first, then "and", then `OR`. `AND`, `OR` and `NOT`
@@ -1020,10 +1021,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   issue holds one item for each attribute of `issues.ISSUE_ATTRIBUTES`, in the order of the table: the name, the
   type in the page's words for it, in parentheses, that it is never empty where it is, and an example that the
   table takes; a new attribute gets its item with it. The page says in its first paragraph what takes a filter,
-  the command `coduck issue list -q FILTER` and the search field of the Issues list, and that the other lists of
-  the page take none: the change that makes another list take one changes that sentence. Its part on the errors
-  says what the route answers and, under a heading of its own, what the search field shows for a mistake. The
-  page keeps its parts: what is said of the search field stands inside them.
+  the command `coduck issue list -q FILTER`, the search field of the Issues list and the field of the inbox, and
+  that the other lists of the page take none: the change that makes another list take one changes that sentence.
+  Its part on the errors says what the route answers and, under a heading of its own, what the search field shows
+  for a mistake, what a pinned view holds of it, what Home shows of such a view and what differs in the inbox (rule
+  974). The page keeps its parts: what is said of the search field stands inside them.
 - The attributes of an issue are one table, `issues.FILTERED` (rule 966): each a `filters.Attribute` beside the
   function that reads it of one usable issue, from which the `filters.Table` of `an issue`, `issues.ISSUE_ATTRIBUTES`,
   and the readers by name, `issues.READS`, are both made, so that no attribute is in the table without its reader.
@@ -1207,8 +1209,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   or the words and the place (rule 973). A text is taken when the server answers names and refused when it answers
   words; the text of the list is the text taken last, `f.q` of the view, which the address holds without the
   blanks around it. `listSearch` of `listbar.js` builds the field as a filter field for a view that gives it
-  `filter`, which Issues does, and its look is in `lists.css`; the Reviews list, Projects and the inbox give none
-  and keep their search of words, and ask the route nothing. What must hold:
+  `filter`, which Issues does, and the inbox (rule 974), and its look is in `lists.css`; the Reviews list and
+  Projects give none and keep their search of words, and ask the route nothing. What must hold:
   - The field asks at every change of its text, with no pause, the text as the field holds it (`typed`), and
     nothing for a text of blanks alone, which is taken at once and keeps every row. A later text is asked while
     an earlier ask is still out, so that a server that is slow to answer one text holds no later one back, and
@@ -1277,11 +1279,65 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   - Where a text leaves both sections empty, Everything else says that the text keeps no issue here, which is no
     mistake, or how many it keeps that the state or the facets drop (`noneOf` of `issues.js`); a section that is
     empty beside one that is not, and a list without a text, keep the words they had.
-  - Home does not ask the route: `keptBy` of `issues.js` still reads the `q` of a pinned view as words of the
-    name and the title. For a text that the language reads as words alone that is what the server answers, but
-    for the letters that `toLowerCase` and `casefold` fold apart; for any other text Home shows other rows than
-    the list at the view's address, until Home asks as the list does.
   `tests/oracle/test_page_filter_field.py` holds the field to each of these on the world of the cases.
+- The text of the search field goes where a list of issues goes: into a pinned view, onto Home and into the inbox
+  (rule 974). Everywhere the server alone reads it, through the route of rule 972, and the page knows the names,
+  or the words and the place. What must hold:
+  - A view of Issues is pinned with the text of its list as the address holds it, `q` of the view's query, so the
+    pins keep their formats (rule 415) and the server still keeps a query without reading it. The dialog of Pin
+    this view shows the address, which holds the text percent encoded, and under it the text as written
+    (`view-text`), which the view gives `viewPinClicked` with its query: Issues gives it, and the Reviews list,
+    whose field takes no filter, gives none and keeps the dialog it had. No view is pinned while the note says
+    that the text of the field is no filter: Pin this view is off then (rule 973), also where it reads Pinned.
+    Nothing but that control keeps a refused text out of the pins: the route pins any query, and a view pinned
+    before the field took a filter may hold words that are no filter now.
+  - Home shows for a view of Issues the rows that the list at the view's address shows, by the list's own code:
+    `viewAsked` of `issues.js` asks for the text that Issues reads from the view's query (`readView`), through
+    `filtered`, as the list asks for the text of its address at its load, and `keptBy` keeps the issue rows by the
+    tests of the list, that of the text being the list's own (`among`: no text, or the row is among the names).
+    So Home holds no rule of its own on a text, and the two can differ only in the commit they were read at,
+    which the watch mends as for every read. A view of the Reviews list is read as before, its `q` as words by
+    `keptBy` of `list.js`, and asks nothing.
+  - Home asks in its one read (`reads` of `home.js`), beside the rows, the pins and the stars, so that a draw is
+    of the rows and the names of one read: once for each view of Issues that has a text, and nothing for a view
+    without a text or with one of blanks alone, nothing for a view of the Reviews list and nothing for a row.
+    The asks are kept as every read is (`matching` of `things.js`): two views of one text are one request, and
+    until something moves a refresh asks nothing again. Home reads at its load and after every change that
+    empties what the page read, of `main`, of the comments, of the pins, of the review refs and of the held
+    actions, and after a read that it missed; each time it asks each text once. A refresh that follows the
+    listing of the reviews alone reads what is kept and asks nothing. Each ask costs what rule 972 says, one walk
+    over the issues.
+  - A view whose text the server refuses holds no issue: `keptBy` answers the refusal and no row, as the list at
+    that address shows none. Home says "filter refused" in the place of the count of the view (`refused-count`),
+    with the sign and in the tone of a warning, and in the place of its rows stands `view-refused`: "The text of
+    this view is no filter: " and the server's words (`view-words`), the copy of the text with the character at
+    the place marked (`view-echo`, by `filterCopy` of `listbar.js`, which the note of a field draws its copy
+    with), and how to mend the view (`view-mend`): open it, mend the text, pin it again and unpin this one. Its
+    `home-list` has `data-n="0"`, its issues stand under Other open issues, and its pin, its pencil and Open the
+    view act as ever. An ask that fails otherwise fails the read of Home as every read that fails does, and is
+    read again at the next poll.
+  - The field of the inbox is the field of Issues: `inbox.js` gives `listSearch` its `filter` (`FIELD`), reads the
+    names of the text of its list with its rows and takes them only while that text is still the list's, and its
+    test of `q` is "no text, or the row is among the names", so the facets and their counts go through the text.
+    Every item of rule 973 holds there but what follows. The placeholder is shorter, for a field of 300 pixels,
+    and the words for a screen reader name the inbox. The field is drawn before the first read, so the view
+    tells the field once it read the names (`filterRead`), and the note of an address whose text is refused shows
+    then, with the first rows; after every later read the view asks again a text that could not be asked
+    (`filterAgain`). The field says `leaves`: Escape does what it does on Issues and then leaves the field, and
+    Enter leaves the field on a text that was taken and on no other, since on a text that is refused, could not
+    be asked or is not answered yet the reader is not done with it, and a key of triage typed then would be
+    meant for the field. The note stands under the row of the field and of the chips (`inbox.css`): the bar
+    wraps, the note takes a line of its own after the chips, and while it is empty it takes no room. The chip of
+    the text says the text of the list as written, with no quotes around it, also while the field holds a text
+    that is refused; a click on it, and Clear all, empty the field through the field (`filterEmpty`), which takes
+    the empty text and with it the note, in one draw. The inbox pins no view, so nothing follows the note there.
+    The line of the count says how many issues the head of the list counts, those of a folded group among them.
+    An empty list (`noneHtml`) says "Nothing shows while the text is refused." at an address whose text is
+    refused, "No issue in the inbox is kept by TEXT." and that this is no mistake where the text keeps no issue
+    of the inbox, and else the words it had, as where the facets drop what the text keeps; Clear all filters
+    stands under each.
+  `tests/oracle/test_page_filter_views.py` holds the three to each of these on the world of the cases, the asks of
+  Home counted with the page's clock held.
 
 ## The server, the network and runs
 

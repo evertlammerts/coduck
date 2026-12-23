@@ -264,7 +264,8 @@ page file or fixtures file an entry of its own.
   comments of a mirrored thread, and
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
   a plan and a report are printed as (`plan_lines`, `report_lines`, and `summary_lines` for the last lines of a
-  plan, the labels of `create_with` that each new issue gets among them),
+  plan, the labels of `create_with` that each new issue gets among them, and the two keys that the links of a plan
+  hold where the local link counts issues shown too many, `LINK_CAVEATS`),
   the blocker or the parent that a failed step of a relation names (`named_beside`, `related_words`), the
   open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`) and
   that of a failure of `parent` with the parent that the pair was to get (`by_parent`, and `parents_named` for
@@ -343,7 +344,10 @@ page file or fixtures file an entry of its own.
   an issue (`no_issue_above`, `SUB_ISSUES`), the create of
   that issue and its pair (`Run.create_twin`, `Run.commit`), its link (`Run.hang`, and `Run.hung` for one that an
   earlier sync run left open), and what a refusal of a look names while there is none (`read_side`), the plan
-  (`plan_of`, with its links, `links_of`, and the page on GitHub among them, `page_of`, whose search names a label
+  (`plan_of`, with its links, `links_of`, the local one the Issues list of the page with the filter of the local
+  issues that a sync run would create twins from, a tree of the filter language made of the sync config,
+  `without_twin`, with `NOTHING`, the filter that keeps no issue, and the issues that a filter cannot leave out,
+  `A_PART`, `OTHER_CASE` and `ONLY_SAID`, and the page on GitHub among them, `page_of`, whose search names a label
   and a milestone of the filter of both sides as GitHub has them, `there_of`, `label_words` and
   `milestone_words`, which the address of `setup` shares), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, those of what
@@ -863,6 +867,18 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   repository it is about, what starts a sync run of a watch, `create_with` of the side on which a sync config
   creates nothing, and what the documents and the help say. It takes its helpers for the comments, the children,
   a parent issue, a GitHub Project and an issue kept as last read from the test files of those.
+- `tests/oracle/test_gh_sync_links.py` is the oracle test of the link of a plan to CoDuck's page (rule 733): the
+  filter of each kind of sync config as a table of the sync config, the text of its tree and the issues that a filter
+  cannot leave out (`FILTERS`), each read back by the language as the same tree and taken by the table of an issue,
+  and the sync configs that have none (`UNSAID`), with no repository; then the commands against the stand-in for
+  GitHub: for a product sync with and without filters, a project sync with a GitHub Project and with a parent issue,
+  and `select` of each value, that the issues which `issues.matching` keeps for the filter of the link are the local
+  issues that the plan has a create for, before a sync run and after one that created some
+  (`shows_what_it_creates_from`); a sync config for files and one whose filter cannot be written, which have no link;
+  the three counts of what the list shows too many, for a part of an issue on a board, an issue commented since the
+  day of `since` and a milestone in another case, with the line of the plan; and the Issues list of the page at the
+  link, which shows a row for each create of the plan. It takes its helpers for a GitHub Project, a parent issue, one
+  that the sync creates and a command with a constant set from the test files of those.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

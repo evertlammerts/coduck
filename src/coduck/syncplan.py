@@ -192,6 +192,9 @@ BLOCKING_ON_GITHUB = ("block", "unblock")
 PROJECT = "project:"
 # Rule 876: the step that writes what a project sync names on GitHub into the twin field of its project.
 RECORD = "pair-project"
+# Rule 733: what the links of a plan hold beside the two links, where the filter of the local link keeps issues that
+# a sync run would not create: how many of them the list shows, and which issues a filter cannot leave out.
+LINK_CAVEATS = ("shown_too_many", "cannot_leave_out")
 
 
 @dataclass(frozen=True)
@@ -1622,9 +1625,12 @@ def in_names(document: Mapping, names: Mapping[str, Mapping[str, str]]) -> dict:
 def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
     """Rule 734: the document of coduck gh sync plan -j: the sync config, its five sets, each a list of issues, a
     local issue by its key and an issue on GitHub by its address; every step of the plan in its order, with where a
-    create creates; the links to look at the issues a sync run would create, with how many issues the local link
-    shows that it would not create; the files that are no issue files; and how many creates on GitHub the plan
-    leaves for a later sync run. Rule 823: it holds the open items that a sync run would leave as well, each as
+    create creates; the links to look at the issues a sync run would create, `local` and `github`, and with them,
+    for a sync config whose local link cannot leave out every issue that a sync run would not create,
+    `shown_too_many`, how many such issues it shows, and `cannot_leave_out`, which issues those can be, where the
+    links of any other sync config have no such keys (`LINK_CAVEATS`); the files that are no issue files; and how
+    many creates on GitHub the plan leaves for a later sync run. Rule 823: it holds the open items that a sync run
+    would leave as well, each as
     the report of a sync run gives one, with since null, since a plan keeps nothing: a conflict and a text that
     waits are no steps, and a plan of the steps alone would say of them that a sync run writes nothing. Rule 905:
     the open item of a failure that no sync run made yet, as that of a link which an issue outside the pairs stops,
@@ -1650,7 +1656,7 @@ def plan_json(plan: Plan, links: Mapping[str, object]) -> dict:
             "missing_local": [{"github": address} for address in found.missing_local],
         },
         "steps": [{"step": step.step, "local": step.local, "github": step.github, "attribute": step.attribute, "from": shown(step.attribute, step.before), "to": shown(step.attribute, step.after), "where": step.where} for step in plan.steps],
-        "links": {"local": links.get("local"), "github": links.get("github"), "shown_too_many": links.get("shown_too_many", 0)},
+        "links": {"local": links.get("local"), "github": links.get("github")} | {key: links[key] for key in LINK_CAVEATS if key in links},
         "not_issue_files": [dict(file) for file in plan.not_issue_files],
         "open_items": [one | ({"answer": plan.answers[(one["local"], one["attribute"])]} if one["kind"] == "failure" and (one["local"], one["attribute"]) in plan.answers else {}) for one in open_items_of(plan)],
         "creates_left": plan.creates_left,
@@ -1884,7 +1890,9 @@ def plan_lines(document: Mapping, names: Mapping[str, str]) -> list[str]:
 def summary_lines(document: Mapping) -> list[str]:
     """Rule 733: the lines the plan of a sync run ends with: how many issues a sync run would create on each side,
     how many messages it would post and how many comments it would bring in, the links to look at the issues it
-    would create first, the files that are no issue files, the open items a sync run would leave, each in the line
+    would create first, and under the local one, where its links count issues that a sync run would not create
+    (`LINK_CAVEATS`), a line with that number and with the issues that a filter cannot leave out, the files that
+    are no issue files, the open items a sync run would leave, each in the line
     that the report of a sync run prints for it (rule 823), with the words of a failure that a sync run would make
     after it (rule 905), that of `blocked-by` once for each blocker it names (rule 922, `item_lines`), that of
     a failure of `parent` with the parent it names (rule 950), and the
@@ -1927,8 +1935,10 @@ def summary_lines(document: Mapping) -> list[str]:
         lines.append("To look at them first:")
         if links["local"]:
             lines.append(f"  on this machine  {links['local']}")
-            if links["shown_too_many"]:
-                lines.append(f"                   (also shows {counted(links['shown_too_many'], 'issue')} that a sync run would not create)")
+            if links.get("shown_too_many"):
+                kept = links["cannot_leave_out"]
+                which = " or ".join(part for part in (", ".join(kept[:-1]), kept[-1]) if part)
+                lines.append(f"                   (also shows {counted(links['shown_too_many'], 'issue')} that a sync run would not create: a filter cannot leave out {which})")
         if links["github"]:
             lines.append(f"  on GitHub        {links['github']}")
     lines += [f"not an issue file: {file['path']}: {file['problem']}" for file in document["not_issue_files"]]

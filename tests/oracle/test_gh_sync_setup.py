@@ -98,6 +98,12 @@ ENGINE, CLIENT, MANUAL = "1-engine", "2-python-client", "3-docs"
 REWRITE, SITE = "4-parser-rewrite", "6-docs-site"
 EPIC = f"{REPO}#128"
 EPIC_PAGE = f"https://github.com/{REPO}/issues/128"
+
+
+def listed(root: str, name: str, more: str = "") -> str:
+    """Rule 733: the address of CoDuck's page under See them first: the Issues list with the filter of a sync
+    config of the product or the project named that asks for no state, and with the terms given after it."""
+    return f"http://localhost:8090/issues?q=no%3Atwin+{root}%3A{name}+-state%3Ainbox%2Cproposed{more}&state=all"
 TITLE = "The split view"
 BRIEF = "Two panes, side by side."
 MADE = "7-the-split-view"
@@ -513,8 +519,7 @@ def test_an_epic_goes_into_a_project_that_exists(sync, isolated, tmp_path):
             *EPIC_LINES[3:],
             run="  The first sync run would create 12 issues in CoDuck and 3 on GitHub.\n"
             "  The text of the project and that of #128 differ: the run overwrites neither\n  and leaves them for you to settle.\n"
-            f"  See them first:\n    {EPIC_PAGE}\n    http://localhost:8090/issues?project={THE_VIEW}&state=all\n"
-            "    (the second also shows 1 issue that the run would not create)\n",
+            f"  See them first:\n    {EPIC_PAGE}\n    {listed('project', THE_VIEW)}\n",
         )
         + SET_UP
         + "> \n"
@@ -652,8 +657,7 @@ def test_a_second_sync_config_of_a_product_names_the_first(sync, isolated, tmp_p
             OTHER,
             run="  The first sync run would create 3 issues in CoDuck and 1 on GitHub.\n"
             + ALSO_COMMENTS
-            + f"  See them first:\n    https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22Python%22\n    http://localhost:8090/issues?product={CLIENT}&state=all\n"
-            "    (the second also shows 3 issues that the run would not create)\n",
+            + f"  See them first:\n    https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22Python%22\n    {listed('product', CLIENT)}\n",
         )
         + SET_UP
         + "> \n"
@@ -682,7 +686,7 @@ TEAM_LINES = (
     "  6  Name          python-client-work\n",
     OTHER,
 )
-TEAM_RUN = f"  The first sync run would create 2 issues on GitHub and none in CoDuck.\n  See them first:\n    http://localhost:8090/issues?product={CLIENT}&state=all\n    (it also shows 1 issue that the run would not create)\n"
+TEAM_RUN = f"  The first sync run would create 2 issues on GitHub and none in CoDuck.\n  See them first:\n    {listed('product', CLIENT)}\n"
 FROM_THE_PRODUCT = (
     FIRST
     + "> \n"
@@ -706,7 +710,7 @@ ISSUE_ABOVE = "Under which issue is the new one created? Paste its address; Ente
 # repository of the design after the issue 128 and its twelve sub-issues, and the issue that the sync creates.
 ABOVE, NEW_EPIC = f"{REPO}#141", f"{REPO}#144"
 OF_ITS_ISSUE = "                   comments; of the project and its issue the title, the\n                   text and open or closed; no relations between issues\n"
-REWRITE_PAGE = f"http://localhost:8090/issues?project={REWRITE}&state=all"
+REWRITE_PAGE = listed("project", REWRITE)
 
 
 def above(sync: gs.Sync, repo: str = REPO, children: int = 2) -> str:
@@ -754,8 +758,7 @@ def test_a_project_that_exists_goes_to_a_new_issue_on_github_under_a_named_issue
             "  6  Name          parser-rewrite\n",
             OTHER,
             run='  The first sync run would create 3 issues on GitHub, "Parser rewrite" under\n  #141 and 2 sub-issues of it, and none in CoDuck.\n'
-            f"  See them first:\n    {REWRITE_PAGE}\n"
-            "    (it also shows 1 issue that the run would not create)\n",
+            f"  See them first:\n    {REWRITE_PAGE}\n",
         )
         + SET_UP
         + "> \n"
@@ -854,7 +857,7 @@ def test_two_numbers_change_two_lines_of_the_summary(sync, isolated, tmp_path):
             TEAM_LINES[3],
             "  5* Kept equal    title, text, state, labels, assignees, comments, and\n                   the children of an issue; not milestone\n",
             *TEAM_LINES[5:],
-            run=TEAM_RUN,
+            run=f"  The first sync run would create 2 issues on GitHub and none in CoDuck.\n  See them first:\n    {listed('product', CLIENT, '+label%3Asearch')}\n",
             under=CHANGED,
         )
         + SET_UP
@@ -998,7 +1001,7 @@ WORK_LINES = (
     "  6  Name          work\n",
     OTHER,
 )
-WORK_RUN = f"  The first sync run would create 2 issues on GitHub and none in CoDuck.\n  See them first:\n    http://localhost:8090/issues?product={PRODUCT}&state=all\n    (it also shows 1 issue that the run would not create)\n"
+WORK_RUN = f"  The first sync run would create 2 issues on GitHub and none in CoDuck.\n  See them first:\n    {listed('product', PRODUCT)}\n"
 # The project that the next project of the state repository of boards becomes, whose projects have the ids 12 and 14.
 B_REWRITE, B_SITE, B_MADE = "12-parser-rewrite", "14-docs-site", "15-parser-rewrite"
 REWRITE_CONFIG = f'format = 1\n\n[project.coduck]\nproject = "{B_REWRITE}"\n\n[project.github]\nproject = "{BOARD}"\ncreate_in = "{REPO}"\n'
@@ -1803,7 +1806,8 @@ def test_the_first_sync_run_of_setup_is_the_sync_run_of_run_with_the_agreement_r
 def test_the_lines_from_here_put_the_words_below_a_command_where_a_line_would_pass_80_columns(sync, isolated, tmp_path):
     """Rule 927: the last lines name each command with what it does beside it. Where such a line would pass 80
     columns, as with a long name of the sync config, the words of every command stand on the line below it,
-    indented, so that no line is wider than 80 columns; a line of exactly 80 columns stays as it is."""
+    indented, so that no line but an address is wider than 80 columns; a line of exactly 80 columns stays as it
+    is."""
     gs.seeded(isolated)
     sync.github.repo(REPO)
     fits, wide = "work-of-the-client", "work-of-the-clients"
@@ -1820,7 +1824,7 @@ def test_the_lines_from_here_put_the_words_below_a_command_where_a_line_would_pa
         f"    coduck gh sync watch {wide}\n"
         "      after that, keeps both sides equal\n"
     )
-    assert max(len(line) for ran in (one_line, below) for line in ran.out.splitlines()) <= 80
+    assert max(len(line) for ran in (one_line, below) for line in ran.out.splitlines() if "://" not in line) <= 80
 
 
 def test_a_first_sync_run_that_leaves_something_prints_its_report_and_ends_with_its_status(sync, isolated, tmp_path):
@@ -3302,17 +3306,16 @@ def test_line_4_and_the_address_say_that_a_new_issue_on_github_lacks_a_label_tha
     given, other, none = ran.out.split("> file\n")[:3]
     each = f"created on both sides: in CoDuck in {PRODUCT}; on GitHub in {REPO}, each with the label"
     search = f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22bug%22"
-    page = f"http://localhost:8090/issues?product={PRODUCT}&state=all"
-    too_many = "(the second also shows 1 issue that the run would not create)"
+    page = listed("product", PRODUCT)
     not_shown = "(the first does not show the issues that the sync creates there without {})"
     assert (ran.status, ran.err, all_of.status, all_of.err) == (1, STOPPED, 0, "")
-    assert (line_of(given, 4), links_of(given)) == (f"{each} bug", [search, page, too_many])
+    assert (line_of(given, 4), links_of(given)) == (f"{each} bug", [search, page])
     assert line_of(other, 4) == f"{each} triage{STAYS_SYNCED.format('the label bug, by which issues are picked there')}"
-    assert " ".join(links_of(other)) == " ".join([search, not_shown.format("the label bug"), page, too_many])
+    assert " ".join(links_of(other)) == " ".join([search, not_shown.format("the label bug"), page])
     assert line_of(none, 4) == f"{ON_BOTH}, with the labels it has in CoDuck; bug is not added{STAYS_SYNCED.format('it')}"
-    assert " ".join(links_of(none)) == " ".join([search, not_shown.format("the label bug"), page, too_many])
+    assert " ".join(links_of(none)) == " ".join([search, not_shown.format("the label bug"), page])
     assert line_of(all_of.out, 4) == f"{each} bug{STAYS_SYNCED.format('the label ui, by which issues are picked there')}"
-    assert " ".join(links_of(all_of.out)) == " ".join([f"{search}+label%3A%22ui%22", not_shown.format("the label ui"), page, too_many])
+    assert " ".join(links_of(all_of.out)) == " ".join([f"{search}+label%3A%22ui%22", not_shown.format("the label ui"), page])
     assert max(len(line) for one in (ran, all_of) for line in one.out.splitlines() if "://" not in line) <= 78
 
 
@@ -3829,7 +3832,7 @@ LONG_REPO = "acme/a-repository-whose-name-is-wider-than-others"
 def test_a_row_of_a_list_that_would_pass_the_width_of_the_form_is_broken_at_a_blank(sync, isolated, tmp_path):
     """Rule 927: a row of a list that would pass 80 columns is broken at a blank, and its further lines are set in
     under its words, so that no line of a list is wider than that: here the row of line 3 that names a repository
-    with a long name. A row that fits stays one line."""
+    with a long name. A row that fits stays one line. An address under the summary is printed whole."""
     gs.seeded(isolated)
     sync.github.repo(LONG_REPO)
 
@@ -3844,7 +3847,7 @@ def test_a_row_of_a_list_that_would_pass_the_width_of_the_form_is_broken_at_a_bl
         f"       {LONG_REPO} comes in\n"
         "> \n"
     ) in ran.out
-    assert max(len(line) for line in ran.out.splitlines()) <= syncsetup.WIDE
+    assert max(len(line) for line in ran.out.splitlines() if "://" not in line) <= syncsetup.WIDE
 
 
 def test_the_repository_of_a_new_issue_under_no_issue_has_the_one_of_the_other_sync_configs_of_the_product_as_its_default(sync, isolated, tmp_path):
@@ -3964,8 +3967,9 @@ def test_the_address_under_see_them_first_follows_the_rules_of_line_3(sync, star
     """Rule 929: the address on GitHub under See them first is a search of the issues of the repository that
     follows the rules of line 3 where GitHub's search can say them: a label, the open ones, a milestone, an
     assignee and an author. Where a rule cannot be said there, as a state that is not the open ones or a date, the
-    address leaves it out, and a line below it says that it also shows issues that the rule leaves out, as the
-    line below the address of CoDuck's page says how many issues it shows that the run would not create."""
+    address leaves it out, and a line below it says that it also shows issues that the rule leaves out. The
+    address of CoDuck's page holds the filter of the sync config, which keeps no issue in the inbox and no proposed
+    one, so no line below it counts issues that the run would not create; a date becomes a term of that filter."""
     gs.seeded(isolated)
     sync.github.repo(REPO, assignable=(LOGIN, "ada"), milestones=("1.8.0",))
     sync.github.issue(REPO, "Search is slow", labels=("search",), assignees=("ada",), milestone="1.8.0", author="mallard")
@@ -3984,12 +3988,28 @@ def test_the_address_under_see_them_first_follows_the_rules_of_line_3(sync, star
     setup.stopped(True)
 
     search = f"https://github.com/{REPO}/issues?q=is%3Aissue+label%3A%22search%22"
-    page = f"http://localhost:8090/issues?product={PRODUCT}&state=all"
-    too_many = "(the second also shows 1 issue that the run would not create)"
-    assert links_of(first) == [search, page, too_many]
-    assert links_of(said) == [f"{search}+author%3Amallard+milestone%3A%221.8.0%22+is%3Aopen+assignee%3Aada", page, too_many]
-    assert links_of(unsaid) == [f"{search}+author%3Amallard+milestone%3A%221.8.0%22+assignee%3Aada", "(the first also shows issues left out by the rules for a state and a date)", page, too_many]
+    page = listed("product", PRODUCT)
+    assert links_of(first) == [search, page]
+    assert links_of(said) == [f"{search}+author%3Amallard+milestone%3A%221.8.0%22+is%3Aopen+assignee%3Aada", page]
+    assert links_of(unsaid) == [f"{search}+author%3Amallard+milestone%3A%221.8.0%22+assignee%3Aada", "(the first also shows issues left out by the rules for a state and a date)", listed("product", PRODUCT, "+updated%3A%3E%3D2020-01-31")]
     assert max(len(line) for line in unsaid.splitlines() if "://" not in line) <= 78
+
+
+def test_the_address_of_the_page_of_a_project_counts_the_parts_of_an_issue_on_its_board(sync, isolated, tmp_path):
+    """Rules 733 and 929: the address of CoDuck's page under See them first holds the filter of the sync config.
+    For a project a filter keeps also an issue that is only a part of an issue on its board, which the run would
+    not create. So a line below that address says how many such issues the list shows and that a filter cannot
+    leave them out, broken between words as every line of the summary; where the list shows none, as for the same
+    project without such a part, the line is not there."""
+    parts = {"1-fold-accents": sf.issue("Fold accents", product=CLIENT, state="todo", children=["9-fold-the-umlaut"]), "9-fold-the-umlaut": sf.issue("Fold the umlaut", product=CLIENT, state="todo")}
+    design(isolated, sync, VIEW_PROJECTS, VIEW_ISSUES | parts)
+
+    ran = piped(sync, tmp_path, [EPIC, "4", "", ""])
+
+    assert (ran.status, ran.err) == (0, "")
+    assert "  The first sync run would create 12 issues in CoDuck and 3 on GitHub.\n" in ran.out
+    assert links_of(ran.out) == [EPIC_PAGE, listed("project", THE_VIEW), "(the second also shows 1 issue that the run would not create: a filter", "cannot leave out an issue that is only a part of an issue on a board)"]
+    assert max(len(line) for line in ran.out.splitlines() if "://" not in line) <= 78
 
 
 def test_the_address_names_an_assignee_of_both_sides_by_the_login_on_github(sync, isolated, tmp_path):

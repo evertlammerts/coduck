@@ -1207,7 +1207,7 @@ def test_the_report_of_a_first_sync_run_that_leaves_something_is_broken_at_blank
     ran = setup.ended()
 
     report = ran.screen.partition("sync run ")[2]
-    wider = [line for line in shown(ran.written, 1000).partition("sync run ")[2].splitlines() if len(line) > 80]
+    wider = [line for line in shown(ran.written, 1000).partition("Run it now?")[2].splitlines() if len(line) > 80]
     assert ran.status == 3 and report.rstrip().endswith("Something is left: this sync run ends with 3.")
     assert "  pushed             2-sort-by-date  acme/work#142  state: Backlog to In\n      progress\n" in report
     assert "  pulled             project:4-parser-rewrite  acme/work#128  twin: none to\n      acme/work#128\n" in report

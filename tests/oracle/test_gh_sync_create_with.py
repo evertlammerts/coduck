@@ -280,7 +280,7 @@ def test_the_last_lines_of_a_plan_name_the_labels_of_each_side_that_gets_a_new_i
 
     def document(steps: Sequence[str], **more: object) -> dict:
         held = [{"step": word, "local": None, "github": None, "attribute": None, "from": None, "to": None, "where": REPO} for word in steps]
-        return {"steps": held, "links": {"local": None, "github": "https://github.com/acme/work/issues", "shown_too_many": 0}, "not_issue_files": [], "open_items": [], "creates_left": 2} | more
+        return {"steps": held, "links": {"local": None, "github": "https://github.com/acme/work/issues"}, "not_issue_files": [], "open_items": [], "creates_left": 2} | more
 
     both = {"github": ["Python"], "local": ["from-github", "triage"]}
     three = {"github": ["Python", "needs triage", "from CoDuck"], "local": []}

@@ -2484,7 +2484,10 @@ board of a project, and only where there is one, and a line says how many issues
 where a rule of line 3 takes the state `inbox` in CoDuck and the run would create a twin from one (see [A sync
 run](#a-sync-run)). While the checks refuse the sync config, with a line `not taken: line N:` above the summary,
 `setup` has no plan to count and no address to show, and says so in their place: `The first sync run cannot be
-planned until the lines above are taken.`
+planned until the lines above are taken.` A refusal that is about no line of the summary stands above it without
+`line N:`, as the one for a sync config that `setup` would replace and that has an open step, which a sync run of
+that sync config finishes. No line holds what was refused then, so the summary says `The first sync run cannot be
+planned until what is not taken above the summary is mended.`
 
 **A public repository starts as picked on GitHub alone.** What a sync creates where anyone can read it cannot be
 taken back, so for a repository that is public `setup` starts with `select = "github"`: its issues come in, none of

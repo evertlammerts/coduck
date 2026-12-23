@@ -3291,9 +3291,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   on GitHub, in CoDuck, which issues, new issues, kept equal, the name, and the other settings; below them what the
   first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). That part
   is never left out without a word. While the checks refuse the sync config of the answers there is no plan, so
-  no number and no link, and one line stands in their place, `syncsetup.UNTIL_TAKEN`: `The first sync run cannot
-  be planned until the lines above are taken.`, in the plain form below line 7 and in the drawn form under the
-  rule of the first sync run, broken within the width of the form as every line is. Where the checks hold and the
+  no number and no link, and one line stands in their place, in the plain form below line 7 and in the drawn form
+  under the rule of the first sync run, broken within the width of the form as every line is. Where the refusal
+  names a line of the summary it is `syncsetup.UNTIL_TAKEN`, `The first sync run cannot be planned until the lines
+  above are taken.` Where it names none, since its check is about no part of the sync config, as the open step of
+  the sync config that setup replaces (`syncrun.retirable`, rule 825), no line holds what was refused, the refusal
+  stands above the summary without `line N:`, and the line is `syncsetup.UNTIL_MENDED`, `The first sync run cannot
+  be planned until what is not taken above the summary is mended.` Where the checks hold and the
   plan cannot be made just then, a line says so and names the command that prints the plan. A plan that creates
   nothing from a side has no link for that side (rule 733), and the line of what the run would create stands.
   The address

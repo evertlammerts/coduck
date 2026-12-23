@@ -3437,9 +3437,13 @@ WORDS`, N being the line that holds what was refused. So does what
 holds 100 sub-issues, the most GitHub takes, so no issue can be linked under it`. A label that another sync config of
 the local issue store gives each new issue, or gives a counterpart, is refused with the line that holds what this
 sync config says of it: line 4 for a label that each new issue gets here, line 3 for a rule of both sides, and line 5
-for a row of the labels. While a refusal stands there is no plan of a first sync run, so where the summary says
-what the run would create, with its links, stands one line, `The first sync run cannot be planned until the lines
-above are taken.`, which the drawn form sets under the rule of the first sync run. A yes
+for a row of the labels. A refusal that is about no line of the summary stands above it without `line N:`, as
+`not taken: the sync config NAME has an open step, ...` where `setup` goes on as the replacement of NAME, which is
+not retired while it has one and whose step a sync run of NAME finishes. While a refusal stands there is no plan of
+a first sync run, so where the summary says what the run would create, with its links, stands one line, which the
+drawn form sets under the rule of the first sync run: `The first sync run cannot be planned until the lines above
+are taken.` where the refusal names a line, and `The first sync run cannot be planned until what is not taken above
+the summary is mended.` where it names none, since no line then holds what was refused. A yes
 while a refusal stands writes nothing: both sides are read again and the summary is made anew.
 
 **The last question** is `Set it up? [Y/n]`, and `Set it up? [y/N]` under the line `warning: Public: what you

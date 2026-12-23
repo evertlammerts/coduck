@@ -81,8 +81,10 @@ CHANGED = "  * changed. Nothing is written yet. A number changes that line (seve
 # What the second part of the summary says where issues are on both sides already: the first sync run reads their
 # comments, and setup does not.
 ALSO_COMMENTS = "  It would also bring the comments of the issues that are on both sides.\n"
-# What the summary says in the place of what the first sync run would do, while the checks refuse the sync config.
+# What the summary says in the place of what the first sync run would do, while the checks refuse the sync config:
+# where the refusal names a line of the summary, and where it names none.
 UNTIL_TAKEN = "  The first sync run cannot be planned until the lines above are taken.\n"
+UNTIL_MENDED = "  The first sync run cannot be planned until what is not taken above the\n  summary is mended.\n"
 SET_UP = "Set it up? [Y/n]\n"
 RUN_NOW = "Run it now? [Y/n]\n"
 # What new refuses a sync config with whose label row maps bug to flaw, beside the sync config other, which maps it
@@ -2867,6 +2869,36 @@ def test_a_sync_that_creates_the_issue_of_the_same_project_is_named_and_setup_go
         settled = f"ok: the project {REWRITE}, about {CLIENT}, which parser-rewrite syncs with {NEW_EPIC} warning: Setup goes on as the replacement of parser-rewrite: after your yes"
         assert (from_github.status, settled in " ".join(from_github.out.split()), "Where does it go in CoDuck?" in from_github.out) == (0, True, False)
         assert line_of(from_github.out, 6) == "parser-rewrite-2, in the place of parser-rewrite"
+
+
+def test_a_refusal_that_names_no_line_stands_without_one_and_the_summary_sends_to_no_line(sync, isolated, tmp_path):
+    """Rules 825 and 929: a refusal of the checks that is about no part of the sync config names no line of the
+    summary. Here setup goes on as the replacement of a sync config whose sync run was cut before its create, so
+    that it has an open step and is not retired while it has one: the refusal stands above the summary with no
+    number of a line, and where what the first sync run would create stands else, with its links, one line says
+    that the run cannot be planned until what is not taken above the summary is mended, and nothing of the lines
+    above, since no line there holds what was refused. A yes while the refusal stands writes nothing and makes
+    the summary anew, which says the same, and a no writes nothing."""
+    design(isolated, sync)
+    assert above(sync) == ABOVE
+    first = sync.run(tmp_path, "gh", "sync", "setup", "-i", REWRITE, "-u", ABOVE, "-y")
+    sync.github.cut("create", "before")
+    cut = sync.run(tmp_path, "gh", "sync", "run", "parser-rewrite", "-y")
+    before = everything(isolated, sync, tmp_path)
+
+    ran = piped(sync, tmp_path, ["y", "n"], "-i", REWRITE, "-u", ABOVE, "-y")
+
+    open_step = (
+        "the sync config parser-rewrite has an open step, step 1, create-github of project:4-parser-rewrite, and is not retired while it has one: "
+        "a sync run finishes it, and the open step of a retired sync config would hold its issue back from every other sync config for good; run coduck gh sync run parser-rewrite first"
+    )
+    block, again = ran.out.split(SET_UP + "> y\n")
+    assert (first.status, cut.status, ran.status, ran.err) == (0, -signal.SIGKILL, 0, "")
+    assert [f"not taken: {open_step} What would be set up:" in " ".join(one.split()) for one in (block, again)] == [True, True]
+    assert block.endswith(OTHER + UNTIL_MENDED + UNDER) and again.endswith(OTHER + UNTIL_MENDED + UNDER + SET_UP + "> n\n" + NOTHING)
+    assert (ran.out.count("not taken: line"), ran.out.count("the lines above"), ran.out.count("The first sync run"), "would create" in ran.out, "See them first" in ran.out) == (0, 0, 2, False, False)
+    assert line_of(block, 6) == "parser-rewrite-2, in the place of parser-rewrite"
+    assert everything(isolated, sync, tmp_path) == before and writes(sync.github) == []
 
 
 def test_lines_1_and_2_open_the_two_sides_again_and_the_other_lines_keep_what_still_fits(sync, started, isolated, tmp_path):

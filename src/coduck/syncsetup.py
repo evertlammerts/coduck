@@ -123,8 +123,10 @@ PUBLIC = "Public: what you change in such an issue, a comment too, anyone can re
 # Rule 931: what the second part of the summary says where issues are on both sides already and the sync config
 # syncs their comments, which no read before the yes asks for.
 ALSO_COMMENTS = "It would also bring the comments of the issues that are on both sides."
-# Rule 929: what the summary says of the first sync run while the checks refuse the sync config of the answers.
+# Rule 929: what the summary says of the first sync run while the checks refuse the sync config of the answers:
+# where the refusal names a line of the summary, and where it names none, since no line then holds what was refused.
 UNTIL_TAKEN = "The first sync run cannot be planned until the lines above are taken."
+UNTIL_MENDED = "The first sync run cannot be planned until what is not taken above the summary is mended."
 # The keys of each table of a sync config in the order setup writes them, which is that of the schema, the plain
 # values of a table before its tables.
 LOCAL_KEYS = ("product", "project", "glob", "create_in", "archive", "create_with")
@@ -2265,8 +2267,10 @@ class Setup:
         sync run, where either changed since the summary before. That plan is made without the comments, which
         a look reads with a request for each issue that is on both sides: the first sync run reads them, and
         the summary says so. A refusal of the checks stands above the summary with the number of its line, the
-        summary says that the first sync run cannot be planned until its lines are taken, and nothing ends;
-        what the checks after a yes refused, and the checks for this summary take, is said once above it. Rule
+        summary says that the first sync run cannot be planned until its lines are taken, and nothing ends; a
+        refusal that is about no part of the sync config, as the open step of the sync config that setup
+        replaces (`syncrun.retirable`), stands there with no number, and the summary then names no line. What
+        the checks after a yes refused, and the checks for this summary take, is said once above it. Rule
         932: `given` says that the yes was given beforehand: where the checks then refuse nothing, no question
         follows the summary, so the lines that say how to answer it are left out."""
         text = toml_of(self.data())
@@ -2646,11 +2650,12 @@ class Setup:
         cannot leave out; where they count issues of the inbox that the run would create a twin from, a line
         says how many the list does not show, and what lists them. A line that starts with a blank is printed
         as it is. While the checks refuse the sync config there is no plan to count and no link, and one line
-        says so in their place (`UNTIL_TAKEN`)."""
+        says so in their place: `UNTIL_TAKEN` where the refusal names a line of the summary, and `UNTIL_MENDED`
+        where it names none, since no line then holds what was refused."""
         thing = self.thing
         assert thing is not None
         if self.refused is not None:
-            return [UNTIL_TAKEN]
+            return [UNTIL_TAKEN if self.refused[0] else UNTIL_MENDED]
         if self.plan is None:
             return [f"The first sync run cannot be planned now: {self.unplanned}; once the sync config is saved, coduck gh sync plan {self.name} prints its plan."]
         document = self.plan

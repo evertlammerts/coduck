@@ -1021,7 +1021,7 @@ def test_an_ask_of_the_inbox_that_fails_marks_nothing_and_is_asked_again(server,
 
 def test_the_question_mark_of_the_inbox_opens_the_panel_of_the_language(server, isolated, tab):
     """Rule 974: the question mark of the field of the inbox opens the panel of the field of Issues, inside the
-    window; a click on a boxed example gives the field that text, the focus and its rows and closes the panel,
+    window; a click on a framed example gives the field that text, the focus and its rows and closes the panel,
     and an ask that waits marks the box of the field and the list."""
     opened_inbox(tab, server, isolated, held=True)
 

@@ -422,7 +422,7 @@ function filterEmpty(id) {
   typed(x, el);
 }
 
-// The lines of the panel behind the question mark, for a list of issues: what to type, each a boxed example that a
+// The lines of the panel behind the question mark, for a list of issues: what to type, each a framed example that a
 // click adds to the field (true) or a pattern, whose names are the reader's own, and what it keeps, as HTML. DAY
 // stands for the first day of the month now, in UTC.
 const LINES = [
@@ -444,13 +444,13 @@ const DOCS = "coduck docs filters";
 function panelHtml() {
   const day = `${new Date().toISOString().slice(0, 8)}01`;
   const dated = (text) => text.replace("DAY21", `${day.slice(0, 8)}21`).replaceAll("DAY", day);
-  const one = ([text, boxed]) => (boxed ? `<button type="button" class="filter-example" data-cd="filter-example" data-text="${esc(dated(text))}" title="Add it to the field"><code>${esc(dated(text))}</code></button>` : `<code>${esc(text)}</code>`);
+  const one = ([text, framed]) => (framed ? `<button type="button" class="filter-example" data-cd="filter-example" data-text="${esc(dated(text))}" title="Add it to the field"><code>${esc(dated(text))}</code></button>` : `<code>${esc(text)}</code>`);
   const lines = LINES.map(([what, keeps]) => `<div class="filter-line"><span class="filter-what">${what.map(one).join("")}</span><span class="filter-keeps">${dated(keeps)}</span></div>`).join("");
   const names = NAMED.map((name) => `<code data-cd="filter-attribute">${esc(name)}</code>`).join(", ");
   return (
     `<div class="ck-bp-h" data-cd="filter-heading">${HOW}</div><div class="filter-help-body"><p class="ck-hint">Words keep the issues whose name or title holds each of them. A filter says more:</p>${lines}` +
     `<p class="ck-hint">A condition names one of: ${names}. The whole language: <button type="button" class="ck-namecopy" data-cd="filter-docs" data-text="${DOCS}" title="Copy the command"><code class="ck-namebox">${DOCS}</code>${IC.copy}</button></p>` +
-    `<p class="ck-hint">The filter joins the state and the filters at the left by "and". A click on a boxed example adds it to the field.</p></div>`
+    `<p class="ck-hint">The filter joins the state and the filters at the left by "and". A click on a framed example adds it to the field.</p></div>`
   );
 }
 
@@ -458,7 +458,7 @@ function panelHtml() {
 // dialog under the field, which Escape and a press outside close as every popover. Its right edge stands at the
 // right edge of the field where the panel stands inside the window so; where it does not, as under a field that is
 // narrower than the panel and stands at the left of the page, its left edge stands at the left edge of the field,
-// as far as the window has room, which is where menu puts it. A click on a boxed example adds it to the text of
+// as far as the window has room, which is where menu puts it. A click on a framed example adds it to the text of
 // the field, after one blank where the field holds a text, and closes the panel.
 function openPanel(x) {
   const btn = partOf(x, "filter-help");

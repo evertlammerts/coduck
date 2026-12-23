@@ -72,7 +72,7 @@ HANDFUL = [
     "created:>=2026-12-01",
     "parent:412 no:child",
 ]
-# The boxed examples of the panel, each a filter that a click adds to the field, DAY standing for the first day of
+# The framed examples of the panel, each a filter that a click adds to the field, DAY standing for the first day of
 # the month now, and the names it lists, those of the server's table of an issue.
 EXAMPLES = ["no:label", "has:twin", "is:open", "is:closed", "is:blocked", 'state:todo,"in progress"', "(no:label OR no:assignee) is:open", "created:>=DAY"]
 SELECTED = "(el) => [el.selectionStart, el.selectionEnd]"
@@ -1303,7 +1303,7 @@ def test_the_keys_of_the_field(server, isolated, tab):
 
 def test_the_question_mark_opens_the_panel_of_the_language(server, isolated, tab):
     """Rule 973: the question mark opens its panel at a click or at Enter and never on hover; the panel is a
-    dialog under the right end of the field that holds the lines of the language, the boxed examples, each a
+    dialog under the right end of the field that holds the lines of the language, the framed examples, each a
     filter that the server takes, the names of the table of an issue and the command that prints the whole; a
     click on an example gives the field that text, the focus and the rows and closes the panel, a second example
     is added after one blank, and Escape closes the panel, gives the question mark the focus and leaves the text
@@ -1311,7 +1311,7 @@ def test_the_question_mark_opens_the_panel_of_the_language(server, isolated, tab
     opened(tab, server, isolated)
     button = help_button(tab)
     day = tab.evaluate("() => new Date().toISOString().slice(0, 8)") + "01"
-    boxed = [text.replace("DAY", day) for text in EXAMPLES]
+    framed = [text.replace("DAY", day) for text in EXAMPLES]
 
     button.hover()
     tab.wait_for_timeout(300)
@@ -1324,12 +1324,12 @@ def test_the_question_mark_opens_the_panel_of_the_language(server, isolated, tab
     expect(panel(tab).locator(cd("filter-heading"))).to_have_text(HOW)
     expect(button).to_have_attribute("aria-expanded", "true")
     assert hovered == (0, 0)
-    assert panel(tab).locator(cd("filter-example")).evaluate_all("(found) => found.map((el) => [el.dataset.text, el.textContent])") == [[text, text] for text in boxed]
-    assert [text for text in boxed if not taken(text)] == []
+    assert panel(tab).locator(cd("filter-example")).evaluate_all("(found) => found.map((el) => [el.dataset.text, el.textContent])") == [[text, text] for text in framed]
+    assert [text for text in framed if not taken(text)] == []
     assert pf.texts(panel(tab).locator(cd("filter-attribute"))) == sorted(one.name for one in issues.ISSUE_ATTRIBUTES.attributes)
     expect(panel(tab).locator(cd("filter-docs"))).to_have_attribute("data-text", "coduck docs filters")
     expect(panel(tab).locator(cd("filter-docs"))).to_have_text("coduck docs filters")
-    for said in ("Words keep the issues whose name or title holds each of them. A filter says more:", "carries one of the two; label:core label:p1 carries both", "does not carry it; NOT before a term says the same", 'side by side is "and"; OR and parentheses as written', f"made on that day or after; updated:{day}..{day[:8]}21 is a range", "A condition names one of:", "The whole language:", 'The filter joins the state and the filters at the left by "and". A click on a boxed example adds it to the field.'):
+    for said in ("Words keep the issues whose name or title holds each of them. A filter says more:", "carries one of the two; label:core label:p1 carries both", "does not carry it; NOT before a term says the same", 'side by side is "and"; OR and parentheses as written', f"made on that day or after; updated:{day}..{day[:8]}21 is a range", "A condition names one of:", "The whole language:", 'The filter joins the state and the filters at the left by "and". A click on a framed example adds it to the field.'):
         expect(panel(tab)).to_contain_text(said)
     at, under = panel(tab).bounding_box(), box(tab).bounding_box()
     assert at is not None and under is not None

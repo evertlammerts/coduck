@@ -138,7 +138,7 @@ def test_every_case_with_a_tree_holds_its_issues_or_the_refusal_of_the_check():
     assert {name: found for name, found in fits.items() if len(found) != 1} == {}
     assert [words for words in CHECK_REFUSALS if words not in used] == []
     assert [case["name"] for case in fc.REFUSED if f" at {case['refused']['place']}" not in case["refused"]["words"]] == []
-    assert (len(fc.KEPT), len(fc.REFUSED)) == (209, 15)
+    assert (len(fc.KEPT), len(fc.REFUSED)) == (210, 15)
     assert len({case["text"] for case in fc.CASES}) == len({case["name"] for case in fc.CASES}) == len(fc.CASES)
 
 
@@ -879,7 +879,7 @@ def test_a_filter_is_refused_before_anything_is_read(coduck, isolated, tmp_path)
     """Rule 968: a filter that does not parse, one that the table of an issue does not take, -q beside another
     option and a second -q are refused with exit 2 where the state repository cannot be read at all, which a filter
     that is taken then says with exit 1; the words of a refusal of the parse stand after -q as those of the check
-    do."""
+    do, those of a word, a colon and a blank and of a quote meant as a character among them."""
     store = sf.state_path(isolated)
     store.parent.mkdir(parents=True, exist_ok=True)
     store.write_text("no repository\n")
@@ -889,7 +889,10 @@ def test_a_filter_is_refused_before_anything_is_read(coduck, isolated, tmp_path)
         "label:": 'a value is missing at 7, after "label:"',
         "label:core OR": "OR at 12 has no term after it",
         "()": "the parentheses at 1 hold nothing",
-        '"fold': "the quote at 1 is never closed",
+        '"fold': 'the quote at 1 is never closed; a quote meant as a character stands inside quotes as \\"',
+        'Say "hello': 'the quote at 5 is never closed; a quote meant as a character stands inside quotes as \\"',
+        "Fix: the bar": "the colon at 4 is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes",
+        "label: core": "the colon at 6 is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes",
         "Label:core": '"Label" at 1 is no name of an attribute, which holds lowercase letters, digits, hyphens and dots alone; a word with a colon stands in quotes',
         "label:a\nlabel:b": "a filter is one line, and this one breaks at 8",
         "x" * 1001: "the character at 1001 is one too many: a filter has at most 1000",

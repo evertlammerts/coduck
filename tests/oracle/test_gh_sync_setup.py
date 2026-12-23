@@ -81,6 +81,10 @@ CHANGED = "  * changed. Nothing is written yet. A number changes that line (seve
 # What the second part of the summary says where issues are on both sides already: the first sync run reads their
 # comments, and setup does not.
 ALSO_COMMENTS = "  It would also bring the comments of the issues that are on both sides.\n"
+# What the summary says in the place of what the first sync run would do, while the checks refuse the sync config:
+# where the refusal names a line of the summary, and where it names none.
+UNTIL_TAKEN = "  The first sync run cannot be planned until the lines above are taken.\n"
+UNTIL_MENDED = "  The first sync run cannot be planned until what is not taken above the\n  summary is mended.\n"
 SET_UP = "Set it up? [Y/n]\n"
 RUN_NOW = "Run it now? [Y/n]\n"
 # What new refuses a sync config with whose label row maps bug to flaw, beside the sync config other, which maps it
@@ -1261,8 +1265,9 @@ def test_an_argument_for_where_it_lands_is_not_taken_where_its_list_does_not_com
 def test_the_yes_that_was_given_beforehand_holds_only_where_the_checks_refuse_nothing(sync, isolated, tmp_path):
     """With -y the yes is given where the checks of new hold. Where they refuse the sync config, here since
     another sync config of the product has the reviewer's name stand for another login, the refusal stands above
-    the summary with the number of its line, the last question is asked, and at the end of the input setup ends
-    with 1 and nothing written."""
+    the summary with the number of its line, the summary says in one line, in the place of what the first sync
+    run would create and of its links, that the run cannot be planned until the lines above are taken, the last
+    question is asked, and at the end of the input setup ends with 1 and nothing written."""
     gs.seeded(isolated)
     sync.github.repo(REPO)
     gs.kept("other", f'format = 1\n\n[product.coduck]\nproduct = "{PRODUCT}"\n\n[product.github]\nrepo = "{DOCS}"\nusername = "ada"\n', "default")
@@ -1273,7 +1278,8 @@ def test_the_yes_that_was_given_beforehand_holds_only_where_the_checks_refuse_no
     clash = f'the sync config other is of the same local issue store and maps a value differently: assignees: the reviewer\'s name "{REVIEWER}" stands for the login "{LOGIN}" on GitHub, and for "ada" in the other sync config; two sync configs of one local issue store map every value alike'
     assert (ran.status, ran.err) == (1, STOPPED)
     assert f"not taken: line 7: {clash} What would be set up:" in " ".join(ran.out.split())
-    assert "The first sync run" not in ran.out and ran.out.endswith(UNDER + SET_UP + "> \n")
+    assert ran.out.endswith(OTHER + UNTIL_TAKEN + UNDER + SET_UP + "> \n")
+    assert (ran.out.count("The first sync run"), "would create" in ran.out, "See them first" in ran.out) == (1, False, False)
     assert everything(isolated, sync, tmp_path) == before and writes(sync.github) == []
 
 
@@ -1492,9 +1498,10 @@ def clashing(setup: Setup, script: Sequence[tuple[str, str]]) -> str:
 @pytest.mark.parametrize("local", ["a product", "a project that is not made yet"])
 def test_a_sync_config_that_new_refuses_goes_back_to_the_summary(sync, started, every, isolated, tmp_path, local):
     """The checks of new run for the summary, and a sync config that they refuse ends nothing: the refusal stands
-    above the summary, in the words of new, with the number of the line that holds what was refused, and the
-    summary says nothing of a first sync run. A yes while the refusal stands writes nothing and makes the summary
-    anew, with the refusal above it still, and a no writes nothing:
+    above the summary, in the words of new, with the number of the line that holds what was refused, and where
+    the summary says what the first sync run would create, with its links, one line says that the run cannot be
+    planned until the lines above are taken. A yes while the refusal stands writes nothing and makes the summary
+    anew, with the refusal above it and that line in it still, and a no writes nothing:
     the project that the user asked for is not made. Here a label has another name on GitHub than a sync config of
     the same state repository gives it."""
     store = boards(isolated, sync)
@@ -1512,8 +1519,9 @@ def test_a_sync_config_that_new_refuses_goes_back_to_the_summary(sync, started, 
 
     said = " ".join(block.split())
     assert f"not taken: line 5: {LABEL_CLASH} What would be set up:" in said and "the label bug is flaw on GitHub" in said
-    assert "The first sync run" not in block and question(block) == SET_UP.strip()
-    assert " ".join(again.split()).startswith(f"not taken: line 5: {LABEL_CLASH} What would be set up:") and question(again) == SET_UP.strip()
+    assert " ".join(again.split()).startswith(f"not taken: line 5: {LABEL_CLASH} What would be set up:")
+    assert [one.endswith(UNTIL_TAKEN + CHANGED + SET_UP) for one in (block, again)] == [True, True]
+    assert [(one.count("The first sync run"), "would create" in one, "See them first" in one) for one in (block, again)] == [(1, False, False)] * 2
     assert '[[sync.value_mappings.labels]]\nlocal = "bug"\ngithub = "flaw"\n' in config_in(printed)
     assert (ran.status, ran.err, ran.out.endswith(NOTHING)) == (0, "", True)
     assert everything(isolated, sync, tmp_path) == before and writes(sync.github) == []
@@ -1548,7 +1556,8 @@ def test_the_return_key_is_a_no_where_the_repository_is_public(sync, started, is
 def test_a_sync_config_that_the_checks_refuse_after_the_yes_goes_back_to_the_summary(sync, started, isolated, tmp_path):
     """After the yes setup runs the checks of new once more, on what both sides hold then, before it makes
     anything. Where they refuse the sync config then, as for a repository that gh can no longer read, nothing is
-    written: the refusal stands above the summary with the number of its line, and the last question comes again.
+    written: the refusal stands above the summary with the number of its line, the summary says in one line that
+    the first sync run cannot be planned until the lines above are taken, and the last question comes again.
     Once the repository is there again, a yes saves the sync config."""
     gs.seeded(isolated)
     sync.github.repo(REPO)
@@ -1572,7 +1581,8 @@ def test_a_sync_config_that_the_checks_refuse_after_the_yes_goes_back_to_the_sum
 
     refusal = f"not taken: line 1: gh cannot read the repository {REPO} as {LOGIN}: GitHub answered 404, Not Found; the GitHub sync makes no repository"
     assert [" ".join(one.partition("  What would be set up:")[0].split()) for one in (block, still)] == [refusal] * 2
-    assert "The first sync run" not in block and question(block) == question(still) == SET_UP.strip()
+    assert [one.endswith(UNTIL_TAKEN + UNDER + SET_UP) for one in (block, still)] == [True, True]
+    assert [(one.count("The first sync run"), "would create" in one, "See them first" in one) for one in (block, still)] == [(1, False, False)] * 2
     assert mended.endswith(summary(*WORK_LINES, run=WORK_RUN) + SET_UP) and "not taken" not in mended
     assert (at_the_refusal[0], at_the_refusal[2:]) == (before[0], before[2:])
     assert (ran.status, ran.err, kept("work"), writes(sync.github)) == (0, "", WORK_CONFIG, [])
@@ -2861,6 +2871,36 @@ def test_a_sync_that_creates_the_issue_of_the_same_project_is_named_and_setup_go
         assert line_of(from_github.out, 6) == "parser-rewrite-2, in the place of parser-rewrite"
 
 
+def test_a_refusal_that_names_no_line_stands_without_one_and_the_summary_sends_to_no_line(sync, isolated, tmp_path):
+    """Rules 825 and 929: a refusal of the checks that is about no part of the sync config names no line of the
+    summary. Here setup goes on as the replacement of a sync config whose sync run was cut before its create, so
+    that it has an open step and is not retired while it has one: the refusal stands above the summary with no
+    number of a line, and where what the first sync run would create stands else, with its links, one line says
+    that the run cannot be planned until what is not taken above the summary is mended, and nothing of the lines
+    above, since no line there holds what was refused. A yes while the refusal stands writes nothing and makes
+    the summary anew, which says the same, and a no writes nothing."""
+    design(isolated, sync)
+    assert above(sync) == ABOVE
+    first = sync.run(tmp_path, "gh", "sync", "setup", "-i", REWRITE, "-u", ABOVE, "-y")
+    sync.github.cut("create", "before")
+    cut = sync.run(tmp_path, "gh", "sync", "run", "parser-rewrite", "-y")
+    before = everything(isolated, sync, tmp_path)
+
+    ran = piped(sync, tmp_path, ["y", "n"], "-i", REWRITE, "-u", ABOVE, "-y")
+
+    open_step = (
+        "the sync config parser-rewrite has an open step, step 1, create-github of project:4-parser-rewrite, and is not retired while it has one: "
+        "a sync run finishes it, and the open step of a retired sync config would hold its issue back from every other sync config for good; run coduck gh sync run parser-rewrite first"
+    )
+    block, again = ran.out.split(SET_UP + "> y\n")
+    assert (first.status, cut.status, ran.status, ran.err) == (0, -signal.SIGKILL, 0, "")
+    assert [f"not taken: {open_step} What would be set up:" in " ".join(one.split()) for one in (block, again)] == [True, True]
+    assert block.endswith(OTHER + UNTIL_MENDED + UNDER) and again.endswith(OTHER + UNTIL_MENDED + UNDER + SET_UP + "> n\n" + NOTHING)
+    assert (ran.out.count("not taken: line"), ran.out.count("the lines above"), ran.out.count("The first sync run"), "would create" in ran.out, "See them first" in ran.out) == (0, 0, 2, False, False)
+    assert line_of(block, 6) == "parser-rewrite-2, in the place of parser-rewrite"
+    assert everything(isolated, sync, tmp_path) == before and writes(sync.github) == []
+
+
 def test_lines_1_and_2_open_the_two_sides_again_and_the_other_lines_keep_what_still_fits(sync, started, isolated, tmp_path):
     """Line 1 of the summary opens the question for the address again, where the return key keeps what it holds,
     and line 2 the list of where it lands. A rule of line 3 that both sides can still hold stays, the name follows
@@ -3681,9 +3721,10 @@ def test_u_is_not_taken_beside_an_argument_that_names_no_project(sync, isolated,
 
 def test_what_new_checks_for_a_new_issue_stands_above_the_summary_with_the_number_of_line_1(sync, started, isolated, tmp_path):
     """What coduck gh sync new checks for a sync config that creates the issue of its project is checked before
-    the summary, and a refusal stands above it as every refusal of the checks does, with the number of line 1 and
-    with no part for the first sync run: here the issue above holds a hundred sub-issues, the most GitHub takes.
-    Line 1 takes another issue, and the summary comes without the refusal."""
+    the summary, and a refusal stands above it as every refusal of the checks does, with the number of line 1,
+    and the summary says of the first sync run that it cannot be planned until the lines above are taken: here
+    the issue above holds a hundred sub-issues, the most GitHub takes. Line 1 takes another issue, and the
+    summary comes without the refusal, with what the run would create."""
     design(isolated, sync)
     full = above(sync, children=100)
     roadmap = sync.github.issue(REPO, "Roadmap")
@@ -3698,7 +3739,8 @@ def test_what_new_checks_for_a_new_issue_stands_above_the_summary_with_the_numbe
 
     assert f'  ok: {full} "Python client", open, 100 sub-issues\n' in block
     assert " ".join(block.partition("  What would be set up:")[0].rpartition("sub-issues\n")[2].split()) == f"not taken: line 1: {full} holds 100 sub-issues, the most GitHub takes, so no issue can be linked under it"
-    assert ("The first sync run" in block, "not taken" in mended, "  The first sync run would create 3 issues on GitHub" in mended) == (False, False, True)
+    assert (UNTIL_TAKEN in block, block.count("The first sync run"), "would create" in block) == (True, 1, False)
+    assert ("not taken" in mended, UNTIL_TAKEN in mended, "  The first sync run would create 3 issues on GitHub" in mended) == (False, False, True)
     assert (ran.status, ran.err, ran.out.endswith(NOTHING), registered()) == (0, "", True, {})
 
 

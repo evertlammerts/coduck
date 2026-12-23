@@ -750,9 +750,9 @@ def test_the_summary_stands_between_rules_with_a_star_at_a_changed_line(capsys, 
 
 
 @BOTH
-def test_a_summary_that_the_checks_refuse_has_no_part_for_the_first_sync_run(capsys, look):
-    """Where the wizard hands the summary nothing about the first sync run, as while a refusal of the checks
-    stands, the summary is its lines between two rules."""
+def test_a_summary_with_nothing_about_the_first_sync_run_is_its_lines_between_two_rules(capsys, look):
+    """Where the summary is handed nothing about the first sync run, it is its lines between two rules, with no
+    rule for the run."""
     drawn(look).summary([(6, "Name", "the-split-view", False)], [], "Nothing is written yet.")
 
     assert capsys.readouterr().out == look.of(
@@ -762,6 +762,89 @@ def test_a_summary_that_the_checks_refuse_has_no_part_for_the_first_sync_run(cap
         "└─────────────────────────────────────────────────────────────────────────────\n"
         "  Nothing is written yet.\n"
     )
+
+
+@BOTH
+def test_a_summary_that_the_checks_refuse_says_that_the_first_sync_run_cannot_be_planned(capsys, look):
+    """Rule 929: while a refusal of the checks stands, the wizard hands the summary one line where what the first
+    sync run would create stands else, with its links: that the run cannot be planned until the lines above are
+    taken. The drawn form sets it under the rule of the first sync run, without the words that the rule holds,
+    and breaks it within the width of a narrower terminal; the plain form prints it whole below the last line
+    of the summary. No line of either form is wider than the form."""
+    lines = [(6, "Name", "the-split-view", False)]
+    run = [syncsetup.UNTIL_TAKEN]
+
+    drawn(look).summary(lines, run, "Nothing is written yet.")
+    wide = capsys.readouterr().out
+    drawn(look, columns=44).summary(lines, run, "Nothing is written yet.")
+    narrow = capsys.readouterr().out
+    syncsetup.Plain().summary(lines, run, "Nothing is written yet.")
+    plain = capsys.readouterr().out
+
+    assert run == ["The first sync run cannot be planned until the lines above are taken."]
+    assert wide == look.of(
+        "\n"
+        "┌─ What would be set up ──────────────────────────────────────────────────────\n"
+        "│ 6  Name          the-split-view\n"
+        "├─ The first sync run ────────────────────────────────────────────────────────\n"
+        "│ cannot be planned until the lines above are taken.\n"
+        "└─────────────────────────────────────────────────────────────────────────────\n"
+        "  Nothing is written yet.\n"
+    )
+    assert narrow == look.of(
+        "\n"
+        "┌─ What would be set up ──────────────────\n"
+        "│ 6  Name          the-split-view\n"
+        "├─ The first sync run ────────────────────\n"
+        "│ cannot be planned until the lines above\n"
+        "│ are taken.\n"
+        "└─────────────────────────────────────────\n"
+        "  Nothing is written yet.\n"
+    )
+    assert plain == "  What would be set up:\n  6  Name          the-split-view\n  The first sync run cannot be planned until the lines above are taken.\n  Nothing is written yet.\n"
+    assert [max(len(line) for line in printed.splitlines()) for printed in (wide, narrow, plain)] == [78, 42, 71]
+    assert syncsetup.WIDTH == 78
+
+
+@BOTH
+def test_a_summary_under_a_refusal_that_names_no_line_says_what_is_to_be_mended(capsys, look):
+    """Rule 929: where the refusal of the checks names no line of the summary, the wizard hands the summary a line
+    that names none either: the first sync run cannot be planned until what is not taken above the summary is
+    mended. The drawn form sets it under the rule of the first sync run, without the words that the rule holds,
+    and breaks it within the width of a narrower terminal; the plain form breaks it within its 78 columns. No
+    line of either form is wider than the form."""
+    lines = [(6, "Name", "the-split-view", False)]
+    run = [syncsetup.UNTIL_MENDED]
+
+    drawn(look).summary(lines, run, "Nothing is written yet.")
+    wide = capsys.readouterr().out
+    drawn(look, columns=44).summary(lines, run, "Nothing is written yet.")
+    narrow = capsys.readouterr().out
+    syncsetup.Plain().summary(lines, run, "Nothing is written yet.")
+    plain = capsys.readouterr().out
+
+    assert run == ["The first sync run cannot be planned until what is not taken above the summary is mended."]
+    assert wide == look.of(
+        "\n"
+        "┌─ What would be set up ──────────────────────────────────────────────────────\n"
+        "│ 6  Name          the-split-view\n"
+        "├─ The first sync run ────────────────────────────────────────────────────────\n"
+        "│ cannot be planned until what is not taken above the summary is mended.\n"
+        "└─────────────────────────────────────────────────────────────────────────────\n"
+        "  Nothing is written yet.\n"
+    )
+    assert narrow == look.of(
+        "\n"
+        "┌─ What would be set up ──────────────────\n"
+        "│ 6  Name          the-split-view\n"
+        "├─ The first sync run ────────────────────\n"
+        "│ cannot be planned until what is not\n"
+        "│ taken above the summary is mended.\n"
+        "└─────────────────────────────────────────\n"
+        "  Nothing is written yet.\n"
+    )
+    assert plain == "  What would be set up:\n  6  Name          the-split-view\n  The first sync run cannot be planned until what is not taken above the\n  summary is mended.\n  Nothing is written yet.\n"
+    assert [max(len(line) for line in printed.splitlines()) for printed in (wide, narrow, plain)] == [78, 42, 72]
 
 
 @BOTH
@@ -1388,6 +1471,69 @@ def test_setup_takes_the_plain_form_at_a_terminal_that_cannot_draw(sync, isolate
 
     assert unkeyed(ran.screen) == su.FIRST + f"> {EPIC_PAGE}\n  Reading {EPIC} as {LOGIN} ...\n  ok: {READ}\n" + su.WHERE + ">\n" + STOPPED
     assert (ran.status, ESC in ran.written) == (1, False)
+
+
+@pytest.mark.parametrize("columns", [80, 44])
+def test_a_summary_that_the_checks_refuse_says_so_under_the_rule_of_the_first_sync_run_at_a_terminal(sync, isolated, terminal, tmp_path, columns):
+    """Rule 929, drawn: at a terminal, where another sync config of the product has the reviewer's name stand for
+    another login, the refusal stands above the summary behind its marker, and under the rule of the first sync
+    run, where what the run would create stands else, with its links, one line says that the run cannot be
+    planned until the lines above are taken. On a terminal of 44 columns that line is broken at a blank, and at
+    either width nothing that setup drew is wider than the form. The last question follows, and a no writes
+    nothing."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+    gs.kept("other", f'format = 1\n\n[product.coduck]\nproduct = "{PRODUCT}"\n\n[product.github]\nrepo = "{su.DOCS}"\nusername = "ada"\n', "default")
+    before = su.everything(isolated, sync, tmp_path)
+    width = columns - 2
+    setup = terminal(REPO, "-p", PRODUCT, "-y", columns=columns)
+
+    setup.asked("? Set it up? [Y/n] ")
+    setup.type("n\n")
+    ran = setup.ended()
+
+    said = ["│ cannot be planned until the lines above are taken."] if columns == 80 else ["│ cannot be planned until the lines above", "│ are taken."]
+    part = [f"├─ The first sync run {'─' * (width - 22)}", *said, f"└{'─' * (width - 1)}"]
+    lines = ran.screen.splitlines()
+    assert ran.status == 0 and " ".join(ran.screen.split()).endswith("? Set it up? [Y/n] n Nothing was set up, and nothing was written.")
+    assert [line for line in lines if line.startswith("├")] == part[:1] and lines[lines.index(part[0]) :][: len(part)] == part
+    assert "✗ line 7: the sync config other is of the same local issue store and maps a value differently: assignees: " in " ".join(ran.screen.split())
+    assert (ran.screen.count("The first sync run"), "would create" in ran.screen, "See them first" in ran.screen) == (1, False, False)
+    assert max(len(line) for line in lines) <= width, ran.screen
+    assert su.everything(isolated, sync, tmp_path) == before and su.writes(sync.github) == []
+
+
+@pytest.mark.parametrize("columns", [80, 44])
+def test_a_refusal_that_names_no_line_says_what_is_to_be_mended_under_the_rule_of_the_first_sync_run_at_a_terminal(sync, isolated, terminal, tmp_path, columns):
+    """Rules 825 and 929, drawn: at a terminal, where setup goes on as the replacement of a sync config whose
+    sync run was cut before its create, the refusal of its open step stands above the summary behind its marker
+    with no number of a line, and under the rule of the first sync run one line says that the run cannot be
+    planned until what is not taken above the summary is mended, and nothing of the lines above. On a terminal
+    of 44 columns that line is broken at a blank, and at either width nothing that setup drew is wider than the
+    form. The last question follows, and a no writes nothing."""
+    su.design(isolated, sync)
+    assert su.above(sync) == su.ABOVE
+    first = sync.run(tmp_path, "gh", "sync", "setup", "-i", su.REWRITE, "-u", su.ABOVE, "-y")
+    sync.github.cut("create", "before")
+    cut = sync.run(tmp_path, "gh", "sync", "run", "parser-rewrite", "-y")
+    before = su.everything(isolated, sync, tmp_path)
+    width = columns - 2
+    setup = terminal("-i", su.REWRITE, "-u", su.ABOVE, "-y", columns=columns)
+
+    setup.asked("? Set it up? [Y/n] ")
+    setup.type("n\n")
+    ran = setup.ended()
+
+    said = ["│ cannot be planned until what is not taken above the summary is mended."] if columns == 80 else ["│ cannot be planned until what is not", "│ taken above the summary is mended."]
+    part = [f"├─ The first sync run {'─' * (width - 22)}", *said, f"└{'─' * (width - 1)}"]
+    lines = ran.screen.splitlines()
+    screen = " ".join(ran.screen.split())
+    assert (first.status, cut.status, ran.status) == (0, -signal.SIGKILL, 0) and screen.endswith("? Set it up? [Y/n] n Nothing was set up, and nothing was written.")
+    assert [line for line in lines if line.startswith("├")] == part[:1] and lines[lines.index(part[0]) :][: len(part)] == part
+    assert "✗ the sync config parser-rewrite has an open step, step 1, create-github of project:4-parser-rewrite, and is not retired while it has one: " in screen
+    assert (screen.count("✗ line"), screen.count("the lines above"), ran.screen.count("The first sync run"), "would create" in ran.screen, "See them first" in ran.screen) == (0, 0, 1, False, False)
+    assert max(len(line) for line in lines) <= width, ran.screen
+    assert su.everything(isolated, sync, tmp_path) == before and su.writes(sync.github) == []
 
 
 def test_a_terminal_of_60_columns_is_drawn_at_its_width(sync, isolated, terminal):

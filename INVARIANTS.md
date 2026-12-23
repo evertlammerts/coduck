@@ -897,7 +897,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   condition, and what stands before its first colon must be a name, a lowercase letter and then lowercase letters,
   digits, hyphens and dots, so that `Label:core` and `blocked_by:1` are refused and never searched for as words;
   any other bare term is a word, colons and all. `filters._names` is that one test of what is a condition, which
-  the parse and the writer share. A comma has its meaning after the colon of a condition alone: anywhere else it is
+  the parse and the writer share. A condition goes on right after its colon: such a term whose one colon is its
+  last character, with a blank after it, is refused at that colon before its name is looked at, whatever stands
+  before the colon, so that `Fix: the bar`, `fix: the bar`, `label: core` and `no: label` are one refusal; at the
+  end of the text, where a value is on its way, and where the term goes on after its colon, the refusals are
+  those of the name and of what is missing. No text is taken for it that was refused, and none refused that was
+  taken. A comma has its meaning after the colon of a condition alone: anywhere else it is
   a character of a word, so that a title with a comma is searched for as it is written, `fix, the bar` being three
   words, and `fold,x:y` is a condition whose name is none. `has:NAME` and `no:NAME` take one name, without quotes.
   After the colon of any other name stand values with commas between, or one of `>=`, `<=`, `>` and `<` with one
@@ -905,7 +910,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   two dots in a row, a comma has a value on each side of it, and three dots in a row are refused, since `a...b`
   reads in two ways. Two terms stand apart by a blank: only a parenthesis that opens and a minus stand directly
   before what follows them, and only a parenthesis that closes directly after what it follows. A term is negated
-  once. In quotes `\"` is a quote and `\\` a backslash, and a backslash before anything else is refused. Where a
+  once. In quotes `\"` is a quote and `\\` a backslash, and a backslash before anything else is refused. A quote
+  is a character there alone: one that is never closed, one that opens in the middle of a word and text that goes
+  on right after a closing quote are refused, as `Say "hello`, `5" screen` and `"Say "hello" on start"`. Where a
   text could be read in two ways the parse refuses it, on purpose: what is refused today can be given a meaning
   later, and what is read today cannot be given another. The limits are `filters.LENGTH`, 1000 characters,
   `filters.DEPTH`, parentheses 8 deep, and one line: a line feed or a carriage return is refused wherever it
@@ -979,7 +986,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   which is no name, and not for the quote after it; that a parenthesis is never closed shows only at the end of
   the text. Before that read, a line break or a control character is refused wherever it stands, and then a text
   that is too long. The words of a refusal name what stands at its place: the second of two negations is named as
-  the minus or the `NOT` it is. A name that nothing holds, as a label no thing carries, is no error. The words of
+  the minus or the `NOT` it is. Two mistakes are refused in words that say what to type: the words of the three
+  refusals that a quote meant as a character causes end with `; a quote meant as a character stands inside quotes
+  as \"` (`filters.AS_A_CHARACTER`), in a word and in a value alike, and no other refusal does; and a word that
+  starts with a letter, its colon and a blank are refused with `the colon at N is followed by a blank: a condition
+  goes on right after its colon, and a word with a colon stands in quotes`, N being the place of the colon, which
+  a page marks. A name that nothing holds, as a label no
+  thing carries, is no error. The words of
   each refusal of the parse are pinned twice, by the cases of the file and by the list `PARSE_REFUSALS` of the
   test; those of the check by the list `CHECK_REFUSALS` on the table of the test, and against the table of an issue
   by the cases that hold them under `refused` (rule 969), each of which `coduck issue list -q` must say. The page
@@ -3277,7 +3290,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   words after what is one. The host is that of `links.default_forge`.
 - The summary of setup (rule 929). It has seven numbered lines in the order of the user's concern, `Setup.lines`:
   on GitHub, in CoDuck, which issues, new issues, kept equal, the name, and the other settings; below them what the
-  first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). The address
+  first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). That part
+  is never left out without a word. While the checks refuse the sync config of the answers there is no plan, so
+  no number and no link, and one line stands in their place, in the plain form below line 7 and in the drawn form
+  under the rule of the first sync run, broken within the width of the form as every line is. Where the refusal
+  names a line of the summary it is `syncsetup.UNTIL_TAKEN`, `The first sync run cannot be planned until the lines
+  above are taken.` Where it names none, since its check is about no part of the sync config, as the open step of
+  the sync config that setup replaces (`syncrun.retirable`, rule 825), no line holds what was refused, the refusal
+  stands above the summary without `line N:`, and the line is `syncsetup.UNTIL_MENDED`, `The first sync run cannot
+  be planned until what is not taken above the summary is mended.` Where the checks hold and the
+  plan cannot be made just then, a line says so and names the command that prints the plan. A plan that creates
+  nothing from a side has no link for that side (rule 733), and the line of what the run would create stands.
+  The address
   on GitHub among those links follows the rules of line 3 where GitHub's search can say them (`Setup.page`): for a
   repository the link of the plan is a search of its issues, and setup writes the words of that search anew: a
   label, every one of several in a word of its own and any one of several in one word with commas, one author,

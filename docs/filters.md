@@ -65,10 +65,17 @@ the tree and not from the text.
   value stands in quotes where it ends with a dot and the last where it starts with one: `created:"a."..b`. Inside
   quotes, `\"` is a quote and `\\` is a backslash, and a backslash stands before nothing else. Outside quotes a
   backslash is a character like any other.
+- **A quote as a character.** A quote is a character inside quotes alone, written `\"`: `"Say \"hello"` searches
+  for `Say "hello`. Anywhere else a quote opens or closes text in quotes, so `Say "hello`, `5" screen` and a
+  title with quotes that is put in quotes as it is, `"Say "hello" on start"`, are refused, each in words that end
+  with how such a quote is written.
 - **A colon.** A word that starts with a letter and holds a colon is a condition, and what stands before its
   first colon must be a name, whatever it holds: `fold,x:y` is refused, since `fold,x` is no name. Any other word
   may hold colons: `10:30`. After the first colon of a condition, a colon is a character of the value:
-  `review:1-lantern:fold-the-list`.
+  `review:1-lantern:fold-the-list`. A condition goes on right after its colon: a word that starts with a letter
+  and ends with its one colon, with a blank after it, is refused at that colon, whatever name or word stands
+  before it, the name of an attribute as in `label: core` or a word of a title as in `Fix: the bar`, which is
+  searched for in quotes: `"Fix: the bar"`.
 - **A comma** after the colon of a condition stands between two values, with a value on each side of it:
   `label:core,` is refused, since a comma promises a value. Anywhere else a comma is a character of a word, so
   that a title can be searched for as it is written: `fix, the bar` is the three words `fix,`, `the` and `bar`.
@@ -252,11 +259,11 @@ filter holds there:
 a filter is one line, and this one breaks at N
 the character at N is a control character, and a filter holds none but the tab
 the character at N is one too many: a filter has at most 1000
-the quote at N is never closed
+the quote at N is never closed; a quote meant as a character stands inside quotes as \"
 the backslash at N is followed by neither a quote nor a backslash
 the quotes at N hold nothing
-the quote at N opens in the middle of a word: text in quotes starts a term or a value
-the character at N goes on right after text in quotes, which ends a term or a value
+the quote at N opens in the middle of a word: text in quotes starts a term or a value; a quote meant as a character stands inside quotes as \"
+the character at N goes on right after text in quotes, which ends a term or a value; a quote meant as a character stands inside quotes as \"
 a blank is missing before the character at N
 the parenthesis at N is never closed
 the parenthesis at N closes nothing
@@ -267,6 +274,7 @@ X at N has no term after it
 the minus at N stands directly before no term
 the minus at N negates a negation: a negation that is negated stands in parentheses
 NOT at N negates a negation: a negation that is negated stands in parentheses
+the colon at N is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes
 a value is missing at N, after X
 the name of an attribute is missing at N, after X
 the quote at N stands after "X", which takes one name, without quotes
@@ -282,6 +290,19 @@ refuses the first thing it cannot read past, so a later mistake shows once the e
 refused for its `OR`, which has no term before it, and not for the quote that is never closed, and `has:Twin"x"`
 for `Twin`, which is no name, and not for the quote after it. That a parenthesis is never closed shows only at the
 end of the text.
+
+Two mistakes are refused in words that say what to type. A quote meant as a character causes one of three
+refusals, and each ends with how it is written: `Say "hello` is refused with `the quote at 5 is never closed; a
+quote meant as a character stands inside quotes as \"`, `5" screen` for the quote at 2, which opens in the middle
+of a word, and `"Say "hello" on start"`, a title with quotes that was put in quotes as it is, for the character at
+7, which goes on right after text in quotes. `"Say \"hello"` is taken. And a word that starts with a letter, its
+colon and a blank are one refusal, whatever stands before the colon, since a title and a condition typed with a
+blank look alike: `Fix: the bar` and `fix: the bar` are refused with `the colon at 4 is followed by a blank: a
+condition goes on right after its colon, and a word with a colon stands in quotes`, `label: core` at 6 and `no:
+label` at 3, each before the word is looked at as a name. Without that blank the refusals are those of the name
+and of what is missing: `label:` and `fix:` at the end of the text, where a value is on its way, and `Fix:the
+bar`, where `Fix` is no name. A word that starts with another character is no condition, so `10: 30` is taken, as
+the two words `10:` and `30`.
 
 A text that parses is then held to the table of attributes of its kind, and refused with one of these:
 

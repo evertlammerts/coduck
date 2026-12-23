@@ -54,6 +54,8 @@ TOO_DEEP = f"its text has parentheses more than {DEPTH} deep"
 QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 A_NODE_IS = "a node is an and or an or of a list of nodes, a not of one node, or a condition of an attribute, an operator and its values, each of them text"
 UNFIT = "does not fit: after the colon stand values with commas between, or one comparison, or one range as a..b"
+# What ends the words of each refusal that a quote meant as a character causes.
+AS_A_CHARACTER = '; a quote meant as a character stands inside quotes as \\"'
 
 # What a reader gives of one attribute of a thing: one text or several, a time in seconds since the epoch, or
 # None where the thing has none.
@@ -267,7 +269,7 @@ def _quoted(text: str, at: int) -> tuple[str, int]:
         else:
             raise Invalid(n + 1, f"the backslash at {n + 1} is followed by neither a quote nor a backslash")
     if n >= len(text) or text[n] != '"':
-        raise Invalid(at + 1, f"the quote at {at + 1} is never closed")
+        raise Invalid(at + 1, f"the quote at {at + 1} is never closed{AS_A_CHARACTER}")
     if not held:
         raise Invalid(at + 1, f"the quotes at {at + 1} hold nothing")
     return "".join(held), n + 1
@@ -276,11 +278,11 @@ def _quoted(text: str, at: int) -> tuple[str, int]:
 def _ended(text: str, at: int) -> None:
     """Text in quotes ends a term or a value: a blank, a parenthesis or the end follows it."""
     if _upto(text, at) != at:
-        raise Invalid(at + 1, f"the character at {at + 1} goes on right after text in quotes, which ends a term or a value")
+        raise Invalid(at + 1, f"the character at {at + 1} goes on right after text in quotes, which ends a term or a value{AS_A_CHARACTER}")
 
 
 def _in_a_word(at: int) -> Invalid:
-    return Invalid(at + 1, f"the quote at {at + 1} opens in the middle of a word: text in quotes starts a term or a value")
+    return Invalid(at + 1, f"the quote at {at + 1} opens in the middle of a word: text in quotes starts a term or a value{AS_A_CHARACTER}")
 
 
 def _value(text: str, at: int, after: str) -> tuple[str, int]:
@@ -354,7 +356,9 @@ def _names(word: str) -> bool:
 
 def _term(text: str, at: int) -> tuple[_Token, int]:
     """The token that starts at `at`, where no blank, parenthesis or minus stands, and where it ends: text in
-    quotes, a condition, one of AND, OR and NOT, or a word."""
+    quotes, a condition, one of AND, OR and NOT, or a word. A word that would be a condition, whose one colon is
+    its last character and which a blank follows, is refused at that colon before its name is looked at: a title
+    as `Fix: the bar` and a condition typed with a blank are one mistake, whatever stands before the colon."""
     if text[at] == '"':
         value, end = _quoted(text, at)
         _ended(text, end)
@@ -363,6 +367,8 @@ def _term(text: str, at: int) -> tuple[_Token, int]:
     word = text[at:end]
     if _names(word):
         name = word[: word.index(":")]
+        if word == f"{name}:" and text[end : end + 1].isspace():
+            raise Invalid(end, f"the colon at {end} is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes")
         if not NAME.fullmatch(name):
             raise Invalid(at + 1, f'"{name}" at {at + 1} is no name of an attribute, which holds lowercase letters, digits, hyphens and dots alone; a word with a colon stands in quotes')
         node, end = _condition(text, at, name, at + len(name) + 1)

@@ -1366,5 +1366,5 @@ def test_select_all_is_disabled_when_no_row_shows(server, isolated, tab):
     seeded(isolated, "list")
     tab.goto(server.url(f"{ISSUES}?q=nothing+by+these+words"))
 
-    expect(pf.section(tab, pf.REST)).to_contain_text(lc.NO_MATCH)
+    expect(pf.section(tab, pf.REST)).to_contain_text("No issue here is kept by nothing by these words. A word, a label or a name that no issue holds is no mistake, so check how it is written.")
     expect(pf.select_all(tab, "issues")).to_be_disabled()

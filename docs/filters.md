@@ -3,8 +3,9 @@
 A filter is one line of text that says which things of a kind a list shows: `label:core no:twin is:open` keeps the
 issues that carry the label core, have no twin and are open. This page is the specification of that language: its
 grammar, what a filter means, the attributes of an issue, the errors, the limits, and the tree that a filter is
-parsed into. One command takes a filter, `coduck issue list -q FILTER`, which lists the issues that the filter keeps;
-the lists of the page take none. This is version 1.
+parsed into. Two things take a filter: the command `coduck issue list -q FILTER`, which lists the issues that the
+filter keeps, and the search field of the Issues list of the page, which shows them (see [In the search field of
+Issues](#in-the-search-field-of-issues)). The other lists of the page take none. This is version 1.
 
 CoDuck reads a filter in `coduck.filters` (`src/coduck/filters.py`), in steps that this page follows: the parse,
 which makes a tree of the text and knows no attribute; the check, which holds the tree to the table of the
@@ -233,8 +234,9 @@ Where it differs, and why:
 A filter is refused before any thing is read, since an error needs the text and the table of attributes alone.
 Every refusal is one class, `filters.Invalid`, with the place of what is wrong, counted from 1 in the characters
 of the text, and words that name that place. `coduck issue list -q` refuses such a filter as a usage error, with
-exit 2 and these words after `-q:`, and the class is made so that the server can answer it as a malformed request
-with the same words.
+exit 2 and these words after `-q:`, and the server answers it as a malformed request with the same words: `GET
+/api/matching/issues?q=TEXT`, the route by which the page asks which issues a text keeps, answers 400 with
+`error`, the words, and `place`, the place.
 
 A text that does not parse is refused with one of these, where `N` stands for the place and `X` for what the
 filter holds there:
@@ -289,6 +291,40 @@ as the states, or the words that `is:` takes, each as a filter writes it, so one
 several such mistakes, the first in the text is the one refused.
 
 A name that nothing holds, as a label that no thing carries, is no error: such a filter keeps nothing.
+
+### In the search field of Issues
+
+The search field above the Issues list takes a filter. Words alone keep the issues whose name or title holds each
+of them, as they did before the field took a filter, with one difference: they are compared as every value is, by
+case folding, where the page compared them in lower case. So a few letters find each other that did not, as `ß` and
+`ss`: `strasse` now finds a title with "Straße", and `ß` every title that holds "ss"; a text with such a letter
+finds more than it did and never less. Anything else that this page describes says more. The page itself reads
+nothing of the language: it sends the text to the server as the field holds it, at every change of it, and shows
+what the server answers. The list keeps what the text, the state and the facets at the left all keep, and the
+address holds the text as `q` once the server took it.
+
+A text that the server refuses is a mistake only once it is finished, and `label:` is on its way to `label:core`.
+So nothing changes at first: the rows and the address stay those of the text that was taken last. Once the text
+stood unchanged for one second, or at Enter, a note under the field says the refusal:
+
+- the server's words, as `OR at 12 has no term after it`;
+- a copy of the text with the character at that place marked, tinted and underlined, or an empty cell where the
+  place is past the end of the text, as after `label:`; a click on the copy selects that character in the field;
+- whose rows the list still shows, and that a text in quotes is searched for as it is written;
+- Put TEXT back, which gives the field the text that was taken last, as Escape does, and How to filter.
+
+The field then has the border and the sign of a warning, and Pin this view is off, since the rows are not those
+of the text. While the note shows, the refusal of each further text takes its place as it comes, and the note goes
+when a text is taken. An address whose `q` the server refuses, as a link written by hand, shows the note at once,
+no row, and every count 0, and keeps its `q` until a text is taken.
+
+A text that the server could not be asked about is no mistake that anyone knows of: the note says that CoDuck
+could not ask, and the field gets no border and no sign of a warning. A text too long for a request, of tens of
+thousands of characters, is one such: the server cannot read it, so it cannot say that a filter has at most 1000
+characters.
+
+The question mark at the right end of the field opens How to filter: ten lines of the language, examples that a
+click adds to the field, the names that a condition takes, and the command that prints this page.
 
 ## Limits
 

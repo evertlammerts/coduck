@@ -3,6 +3,130 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.12.1, 2026-12-23
+
+1.12.1 is a release of fixes alone: of what the page shows where the server cannot answer a filter, and of words that
+a user reads in the page, in the refusal of a filter and in `coduck gh sync setup`. An ask of a filter that fails
+takes down neither Home nor Issues nor the inbox; the empty list of a text that keeps nothing says so in words that
+are also true of a filter that rightly keeps nothing; a pinned view whose text is no filter is unpinned where it
+opens; a view too long to pin says so before its dialog; three refusals of a filter say how a quote is written as a
+character; a word, a colon and a blank are one refusal, at the colon; and the summary of `setup` says why it shows no
+first sync run. No text is taken that 1.12.0 refused, and none is refused that it took. Nothing is to be done after
+the upgrade: 1.12.0 and 1.12.1 read and write the same state, the same pins, the same database of the sync and the
+same sync configs. No format changed: the state repository, its reviews and its comments are as they were, the pins
+keep their formats and their limits, the database of the sync stays at its format 1 with the same tables and columns,
+a sync config stays at format 1 with the same keys, the JSON documents of `-j` keep their format 1 with the same
+keys, and `GET /api/matching/issues` answers with the keys it had. The file of the cases of the language,
+`coduck/stored/filter/1/cases.json`, keeps its format 1: it holds nine cases more, 315 in all, and eleven of the
+cases it held give the words of a refusal as 1.12.1 says them.
+
+**A filter that the server could not be asked about:**
+
+- On Home, a view of Issues whose ask fails, as while the server fails on one text, fails no read of Home. In 1.12.0
+  a Home that loaded so drew no list and said "CoDuck could not read the state repository: ...", and one that was
+  drawn already kept every list as it stood and said the same in a message. Now every other list is drawn and follows
+  every change. A view for whose text Home holds an earlier answer keeps its rows and its count, and Home says
+  nothing. A view for whose text it holds none says "not read" in the place of its count, in the grey of a count and
+  with no warning sign, and in the place of its rows stand "CoDuck could not ask which issues this view keeps: ...",
+  with the words of the failure, and "Home asks again by itself; meanwhile its issues stand under Other open issues."
+  Home asks again with each read.
+- Issues opened at an address whose ask fails is drawn whole, where 1.12.0 drew no list there, so that a view pinned
+  with such a text could be unpinned nowhere in the page. The note under the field says "CoDuck could not ask about
+  this text: ..." and "No row shows until CoDuck can ask about it; it asks again by itself.", and offers Empty the
+  field; both sections say "Nothing shows until CoDuck can ask about the text."; every count is 0, the address keeps
+  its `q`, and nothing marks the field. At the address of a pinned view Pinned is on, so the view can be unpinned
+  there. Once the server answers, the list shows the rows of the text, or the note of its refusal. The inbox opened
+  at such an address is drawn whole too, its empty list saying "Nothing shows until CoDuck can ask about the text."
+- A list that shows the rows of a text keeps them when a later ask of that text fails, on Issues, in the inbox and on
+  Home: the rows, the counts and the rows checked stay, the page says nothing, and it asks again with each read.
+- The note of a text that could not be asked about has neither the sentence "To search for a text as it is written,
+  put it in quotes." nor How to filter any more, which are about writing a filter: it says the failure and whose rows
+  the list still shows, and offers to put that text back.
+- An answer that is not the server's, as the page of a proxy in the place of the names, is an ask that failed: the
+  note says "CoDuck could not ask about this text: the server's answer could not be read.", and the page asks again.
+  1.12.0 showed the words of an error of the browser for such an answer and did not ask again, or, where the answer
+  was JSON without names, showed an empty list, as for a filter that keeps nothing.
+
+**The search field and the pinned views:**
+
+- The empty list of a text that keeps no issue says "No issue here is kept by TEXT now. If you expected some, check
+  how it is written: a word, a label or a name that no issue holds keeps nothing, with no warning.", and in the inbox
+  the same after "No issue in the inbox is kept by TEXT now." 1.12.0 said "No issue here is kept by TEXT. A word, a
+  label or a name that no issue holds is no mistake, so check how it is written.", also of a filter that rightly
+  keeps nothing, as that of the link of a plan once every issue has its twin.
+- Pinned is never off for a text. At a pinned view whose text is no filter, as one opened from Home, Pinned is on,
+  its title "Pinned as NAME, whose text is no filter; a click unpins it", and the note says "No row shows: the view
+  NAME holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again." A click unpins the
+  view, with Undo in its toast; the control then reads Pin this view and is off while the text is refused, and the
+  focus is in the field. Once the text is mended, Pin this view pins it, and its dialog takes the name that the view
+  had, which is free by then. 1.12.0 turned Pinned off while the text was refused, so such a view was unpinned on
+  Home alone, after it was pinned anew under another name. On Home the line under a view whose text is refused says
+  the two steps, "Open the view, unpin it there with Pinned, then mend the text and pin it again.", where it said
+  "Open the view, mend the text and pin it again; then unpin this one."
+- Pin this view is off for a view too long to pin, on Issues and on the Reviews list, from the moment its text is
+  that long: a filter of up to 1000 characters can make an address longer than the 2000 characters that a pinned view
+  holds after the `?`. Its title says "Too long to pin: a pinned view holds at most 2000 characters after the ? of
+  its address, and this one has N, since an address writes a quote, a colon or a comma as three. Shorten the text to
+  pin it." 1.12.0 opened the dialog and refused the view once a name was typed.
+- Pin this view is also off at an address whose own text is refused while the note speaks of another text, typed over
+  it, that could not be asked about. 1.12.0 pinned the refused text of the address there.
+- How to filter says how a quote is written inside quotes: its line of `"list bar"` now ends with the words: and
+  inside them a quote is written `\"`.
+
+**The refusals of a filter:**
+
+- Three refusals end with how a quote is written as a character. A quote that is never closed, as `Say "hello`, was
+  refused with `the quote at 5 is never closed`; a quote that opens in the middle of a word, as `5" screen`, with
+  `the quote at 2 opens in the middle of a word: text in quotes starts a term or a value`; and text that goes on
+  right after a closing quote, as `"Say "hello" on start"`, a title with quotes that was put in quotes as it is, with
+  `the character at 7 goes on right after text in quotes, which ends a term or a value`. Each is refused at the place
+  it had, and its words go on with `; a quote meant as a character stands inside quotes as \"`, so that the first
+  reads `the quote at 5 is never closed; a quote meant as a character stands inside quotes as \"`. A text written so,
+  as `"Say \"hello"`, keeps the issues whose name or title holds `Say "hello`, as in 1.12.0. A pattern that took the
+  whole of the old words finds the clause after them: take their start, or the words with the clause.
+- A word that starts with a letter, its one colon and a blank after it are one refusal, at the colon, whatever stands
+  before it: `fix: the bar` and `Fix: the bar` are refused with `the colon at 4 is followed by a blank: a condition
+  goes on right after its colon, and a word with a colon stands in quotes`, `label: core` in the same words with `the
+  colon at 6`, and `no: label` with `the colon at 3`. 1.12.0 refused the four in three different words: `fix: the
+  bar` and `label: core` for the value that is missing, as `fix:` and `label:` at the end of a text still are, with
+  `a value is missing at 5, after "fix:"` and `a value is missing at 7, after "label:"`; `no: label` as `no:` at the
+  end of a text still is, with `the name of an attribute is missing at 4, after "no:"`; and `Fix: the bar` for its
+  name, as `Fix:the bar` still is, with `"Fix" at 1 is no name of an attribute, ...`. A pattern that took `a value is
+  missing`, `the name of an attribute is missing` or `is no name of an attribute` for a word, a colon and a blank
+  finds `is followed by a blank` now.
+- The section of 1.12.0 below quotes the words of 1.12.0 for `fix: the bar`, in its point on a colon and in its point
+  on a view that Home refuses. In 1.12.1 the text is refused at its colon, and Home says of a view pinned with it
+  `The text of this view is no filter: the colon at 4 is followed by a blank: ...`. To search for such a title as it
+  is written, put it in quotes, as before: `"fix: the bar"`.
+- Every other refusal is as it was: `fix:`, `label:` and `no:` at the end of a text, where what follows is on its
+  way, and `Fix:the bar`, with no blank after its colon, keep the words quoted above. A word that starts with another
+  character is no condition, so `10: 30` is the two words `10:` and `30`, as before.
+- The words stand where they stood: after `-q:` in the last line of the error of `coduck issue list -q`, exit 2; as
+  `error` in the answer 400 of `GET /api/matching/issues`; in the note under the search field; and on Home under a
+  view that is refused. `place` in the answer of the route is the place that the words name, so for a word, a colon
+  and a blank it is the place of the colon: 4 for `fix: the bar`, where it was 5, 6 for `label: core`, where it was
+  7, 3 for `no: label`, where it was 4, and 4 for `Fix: the bar`, where it was 1. The note marks the colon in its
+  copy of the text.
+
+**`coduck gh sync setup`:**
+
+- The summary says why it shows no first sync run. While the checks refuse the sync config, with `not taken: line N:
+  WORDS` above the summary, as where another sync config of the same local issue store maps a value differently,
+  1.12.0 printed no number of issues and no address under the summary, and no word of why. One line stands in their
+  place now: `The first sync run cannot be planned until the lines above are taken.` A refusal that is about no line
+  of the summary stands above it without `line N:`, as the one for a sync config that `setup` would replace and that
+  has an open step, which a sync run of that sync config finishes. The line is then `The first sync run cannot be
+  planned until what is not taken above the summary is mended.` The plain form prints the line below line 7, the
+  second one on two lines, and the drawn form sets it under its rule `The first sync run`, without those four words.
+  A pattern that took `Nothing is written yet.` right after line 7 of a summary that is refused finds the line
+  between.
+
+**The guide:**
+
+- `coduck docs filters` says the two refusals in its parts on a quote and on a colon and in its list of refusals, and
+  what the field, Pinned and Home do where an ask fails; `coduck docs reference`, `coduck docs finding-things` and
+  `coduck docs sync` say the same of the page and of `setup`. No help text and nothing of the skill changed.
+
 ## 1.12.0, 2026-12-23
 
 1.12.0 brings a filter language for issues: one line of text that says which issues a list shows, as `label:core

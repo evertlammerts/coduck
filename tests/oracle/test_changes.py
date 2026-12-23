@@ -4,7 +4,9 @@ section newer than a version, newest first, and with -j each as its version, dat
 holds the table of what each command of 1.5.0 became, as `tests/commandcases.py` holds it, and the section of 1.7.0
 the table of what became of the commands of 1.6.0 that went, rule 526. The section of 1.12.0 is held to the code
 where it quotes it: the texts that it gives as refused and as taken to the filter of an issue, and the keys of
-`links` that it names to the document of a plan."""
+`links` that it names to the document of a plan. So is the section of 1.12.1: the refusals whose words or place it
+gives as changed, those it gives as kept and the texts it gives as taken to the filter of an issue, and the line of
+a refused summary to `coduck gh sync setup`."""
 
 import datetime
 import json
@@ -18,7 +20,7 @@ from typing import NamedTuple
 import pytest
 
 import commandcases as cc
-from coduck import filters, issues, syncplan, syncrun
+from coduck import filters, issues, syncplan, syncrun, syncsetup
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "coduck"
@@ -369,11 +371,15 @@ IN_CAPITALS_IN_1_12_0 = (("fold AND bar", "fold bar"), ("NOT fold", "-fold"))
 ERROR_LINE_IN_1_12_0 = ("lable:bug", 'coduck issue list: error: -q: "lable" at 1 is no attribute of an issue: a filter names assignee, author, ...')
 
 
-def said_by_1_12_0() -> tuple[str, list[str]]:
-    """The section of 1.12.0 with each run of blanks and line ends as one blank, and its code spans."""
-    (section,) = [s for s in changelog() if s.version == "1.12.0"]
+def said_by(version: str) -> tuple[str, list[str]]:
+    """The section of a version with each run of blanks and line ends as one blank, and its code spans."""
+    (section,) = [s for s in changelog() if s.version == version]
     said = " ".join(section.text.split())
     return said, re.findall(r"`([^`]+)`", said)
+
+
+def said_by_1_12_0() -> tuple[str, list[str]]:
+    return said_by("1.12.0")
 
 
 def filters_shown(spans: list[str]) -> set[str]:
@@ -434,3 +440,78 @@ def test_the_changelog_of_1_12_0_names_the_keys_of_the_links_of_a_plan():
 
     assert named == {"local", "github", *syncplan.LINK_CAVEATS}
     assert [words for words in (syncrun.A_PART, syncrun.OTHER_CASE, syncrun.ONLY_SAID) if words not in spans] == []
+
+
+# What the section of 1.12.1 shows of the filter language. Each text whose refusal ends with how a quote is written
+# as a character, with its place and the words that it had before, which the section quotes, and the clause that
+# stands after them now.
+WITH_THE_CLAUSE_IN_1_12_1 = (
+    ('Say "hello', 5, "the quote at 5 is never closed"),
+    ('5" screen', 2, "the quote at 2 opens in the middle of a word: text in quotes starts a term or a value"),
+    ('"Say "hello" on start"', 7, "the character at 7 goes on right after text in quotes, which ends a term or a value"),
+)
+CLAUSE_IN_1_12_1 = '; a quote meant as a character stands inside quotes as \\"'
+# Each text that it gives as refused at its colon, with the place of that colon, and what the words say after the
+# place.
+AT_THE_COLON_IN_1_12_1 = (("fix: the bar", 4), ("Fix: the bar", 4), ("label: core", 6), ("no: label", 3))
+AFTER_THE_COLON_IN_1_12_1 = "is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes"
+# Each text that it gives as refused as before, with the words that it quotes, cut off by ... where it quotes their
+# start alone: the words with which the version before refused the four texts above.
+AS_BEFORE_IN_1_12_1 = (
+    ("fix:", 5, 'a value is missing at 5, after "fix:"'),
+    ("label:", 7, 'a value is missing at 7, after "label:"'),
+    ("no:", 4, 'the name of an attribute is missing at 4, after "no:"'),
+    ("Fix:the bar", 1, '"Fix" at 1 is no name of an attribute, ...'),
+)
+# Each text that it gives as searched for as it is written, with the characters that are searched for, and the
+# text that it gives as two words, with the two.
+AS_WRITTEN_IN_1_12_1 = (('"Say \\"hello"', 'Say "hello'), ('"fix: the bar"', "fix: the bar"))
+TWO_WORDS_IN_1_12_1 = ("10: 30", ("10:", "30"))
+# The two filters that the section names for the line of the error of the command.
+AT_THE_COMMAND_IN_1_12_1 = ("fix: the bar", 'Say "hello')
+
+
+def refusal(text: str) -> tuple[int, str] | None:
+    """The place and the words with which the filter of an issue refuses a text, or None where it takes it."""
+    try:
+        issues.issue_filter(text)
+    except filters.Invalid as refused:
+        return refused.place, refused.words
+    return None
+
+
+def test_the_changelog_of_1_12_1_gives_each_refusal_as_the_language_says_it_now(coduck, tmp_path):
+    """The section of 1.12.1 shows each text of the tables above as a code span, and the filter of an issue does
+    with each what the section says. A text whose refusal got the clause on a quote is refused at the place it
+    had, in the words that the section quotes for the version before and the clause after them. A word, a colon
+    and a blank are refused at the colon, in the words that the section quotes, with the place that it names.
+    A text given as refused as before is refused in the words quoted, at their place; a text given as searched
+    for as it is written is one word of those characters; and `10: 30` is two words. The command refuses with
+    those words after `-q:` in the last line of its error, exit 2. So the notice of the release and the language
+    cannot part."""
+    said, spans = said_by("1.12.1")
+    shown = filters_shown(spans)
+    given = [text for table in (WITH_THE_CLAUSE_IN_1_12_1, AT_THE_COLON_IN_1_12_1, AS_BEFORE_IN_1_12_1, AS_WRITTEN_IN_1_12_1) for text, *_ in table]
+    word = {"attribute": filters.TEXT, "op": "holds"}
+
+    at_the_command = {text: coduck(tmp_path, "issue", "list", "-q", text) for text in AT_THE_COMMAND_IN_1_12_1}
+
+    assert [text for text in (*given, TWO_WORDS_IN_1_12_1[0]) if text not in shown] == []
+    assert [text for text, place, before in WITH_THE_CLAUSE_IN_1_12_1 if before not in spans or refusal(text) != (place, before + CLAUSE_IN_1_12_1)] == []
+    assert CLAUSE_IN_1_12_1 in spans and WITH_THE_CLAUSE_IN_1_12_1[0][2] + CLAUSE_IN_1_12_1 in spans
+    assert [text for text, place in AT_THE_COLON_IN_1_12_1 if f"the colon at {place}" not in said or refusal(text) != (place, f"the colon at {place} {AFTER_THE_COLON_IN_1_12_1}")] == []
+    assert f"the colon at 4 {AFTER_THE_COLON_IN_1_12_1}" in spans
+    assert [text for text, place, words in AS_BEFORE_IN_1_12_1 if words not in spans or (refusal(text) or (0, ""))[0] != place or not quoted_truly(read(text), words)] == []
+    assert [text for text, characters in AS_WRITTEN_IN_1_12_1 if read(text) != word | {"values": [characters]}] == []
+    assert read(TWO_WORDS_IN_1_12_1[0]) == {"and": [word | {"values": [one]} for one in TWO_WORDS_IN_1_12_1[1]]}
+    assert {text: (r.status, r.out) for text, r in at_the_command.items()} == dict.fromkeys(AT_THE_COMMAND_IN_1_12_1, (2, ""))
+    assert {text: r.err.rstrip("\n").rsplit("\n", 1)[-1] for text, r in at_the_command.items()} == {text: f"coduck issue list: error: -q: {read(text)}" for text in AT_THE_COMMAND_IN_1_12_1}
+
+
+def test_the_changelog_of_1_12_1_quotes_the_line_of_a_refused_summary_as_setup_says_it():
+    """The section of 1.12.1 quotes the line that the summary of `coduck gh sync setup` holds while the checks
+    refuse the sync config, where the refusal names a line of the summary and where it names none, each as setup
+    says it."""
+    _, spans = said_by("1.12.1")
+
+    assert [line for line in (syncsetup.UNTIL_TAKEN, syncsetup.UNTIL_MENDED) if line not in spans] == []

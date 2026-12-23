@@ -12,26 +12,26 @@ search field of the inbox; and the link to CoDuck's page that `coduck gh sync pl
 `coduck docs filters` prints the page of the language, The filter language. Nothing is to be done after the upgrade,
 but look at two things. On Home, a pinned view of Issues whose text the language refuses holds no issue and says
 "filter refused", with how to mend it. And a search text of Issues that you kept, in a pinned view, a bookmark or a
-link, means something else where it holds a colon, a quote, a parenthesis, a word that starts with a minus, or `AND`,
-`OR` or `NOT` in capitals: the points on the search field say what, and how to search for such words now. No format
-changed: the state repository, its reviews and its comments are as they were, the pins keep their formats, the
-database of the sync stays at its format 1 with the same tables and columns, a sync config stays at format 1 with the
-same keys, and the JSON documents of `-j` keep their format 1, with the keys of `links` in the document of a plan
-changed as the points on the sync say. So 1.11.1 and 1.12.0 read and write the same state, the same database of the
-sync and the same sync configs. A version before 1.12.0 knows no filter. It reads the text of a view that 1.12.0
-pinned with a filter, and the `q` of an address with one, as words, each of which must stand as it is written, case
-aside, in the name or the title of an issue: so a view pinned with `label:core no:twin` nearly always shows "The view
-keeps no issue now." on its Home and an empty list on its Issues, with nothing that says why. That is so after going
-back, and on a machine of an earlier version that shares the state repository through its remote, which carries the
-pins; such a view can be renamed and unpinned there as any other.
+link, means something else where it holds a word that starts with a letter and has a colon in it, a double quote, a
+parenthesis, a word that starts with a minus, or `AND`, `OR` or `NOT` in capitals: the points on the search field say
+what, and how to search for such words now. No format changed: the state repository, its reviews and its comments are
+as they were, the pins keep their formats, the database of the sync stays at its format 1 with the same tables and
+columns, a sync config stays at format 1 with the same keys, and the JSON documents of `-j` keep their format 1, with
+the keys of `links` in the document of a plan changed as the points on the sync say. So 1.11.1 and 1.12.0 read and
+write the same state, the same database of the sync and the same sync configs. A version before 1.12.0 knows no
+filter. It reads the text of a view that 1.12.0 pinned with a filter, and the `q` of an address with one, as words,
+each of which must stand as it is written, case aside, in the name or the title of an issue: so a view pinned with
+`label:core no:twin` nearly always shows "The view keeps no issue now." on its Home and an empty list on its Issues,
+with nothing that says why. That is so after going back, and on a machine of an earlier version that shares the state
+repository through its remote, which carries the pins; such a view can be renamed and unpinned there as any other.
 
 **The filter language:**
 
 - A filter is made of terms. A term is a condition, `ATTRIBUTE:VALUE`, as `label:core`; a word, or text in double
   quotes, which is searched in the name and in the title of an issue; or a group of terms in parentheses. Terms side
-  by side mean "and", `OR` between two terms keeps what one of them keeps, and a minus directly before a term, or
-  `NOT` before it, keeps what the term does not keep. The negation binds first, then "and", then `OR`. `AND`, `OR`
-  and `NOT` are words of the language only in capitals.
+  by side mean "and", and `AND` between two terms means the same; `OR` between two terms keeps what one of them
+  keeps; and a minus directly before a term, or `NOT` before it, keeps what the term does not keep. The negation
+  binds first, then "and", then `OR`. `AND`, `OR` and `NOT` are words of the language only in capitals.
 - Several values with commas between are "one of these", as `label:core,p1`, and the same attribute twice is "both",
   as `label:core label:p1`. `has:ATTRIBUTE` keeps what has a value of the attribute and `no:ATTRIBUTE` what has none.
   `is:open`, `is:closed` and `is:blocked` are true or false of an issue. A day is written `2026-12-01` and meant in
@@ -54,7 +54,7 @@ pins; such a view can be renamed and unpinned there as any other.
   missing at 7, after "label:"`; an attribute that an issue does not have, as `lable:bug`, which is a mistake and
   never an empty list; and a value that its attribute does not take, as `state:open`. A name that no issue holds, as
   a label that none carries, is no mistake: such a filter keeps nothing. A filter is one line of at most 1000
-  characters, with parentheses at most 8 deep, and an empty one keeps every issue.
+  characters, with parentheses at most 8 deep, and an empty one keeps every issue that can be read.
 - The whole of it is written in the page The filter language, which `coduck docs filters` prints: the grammar, twenty
   examples, each attribute of an issue with its type, the words of every refusal, the limits, the tree that a filter
   is parsed into, with its JSON form, and what it takes to answer a filter by a query on a database. The package
@@ -102,23 +102,28 @@ pins; such a view can be renamed and unpinned there as any other.
 - The address keeps the text as `q`, once the server took it, so the address of a list with a filter can be kept,
   sent and pinned. An address whose `q` the server refuses, as a link written by hand, shows the note at once, no row
   and every count 0, and keeps its `q` until a text is taken.
-- **Some texts of `q` change their meaning.** Words alone mean what they meant: an issue is kept where its name or
-  its title holds each of them. A text that holds a colon, a quote, a parenthesis, a word that starts with a minus,
-  or `AND`, `OR` or `NOT` in capitals is read as the language now, so a text that searched for those characters in
-  1.11.1 is a filter now, or is refused. The next five points say what each has become.
+- **Some texts of `q` change their meaning.** Words alone mean what they meant, but for the case folding of the last
+  point of this group: an issue is kept where its name or its title holds each of them. A text means something else
+  where it holds one of these five: a word that starts with a letter and has a colon in it, a double quote, a
+  parenthesis, a word that starts with a minus, or `AND`, `OR` or `NOT` in capitals. Such a text searched for those
+  characters in 1.11.1 and is a filter now, or is refused. The next five points say what each has become.
 - A colon: a word that starts with a letter and holds a colon is a condition. `label:core` keeps the issues that
   carry the label, where it searched for those ten characters; `fix:this` is refused, since `fix` is no attribute of
   an issue, and `fix: the bar`, since a value is missing after the colon. A word that starts with another character
-  keeps its colons, as `10:30`.
-- A double quote: text in quotes is searched for as a whole, so `"list bar"` keeps what holds those words together,
-  where 1.11.1 searched for `"list` and for `bar"`, each with its quote. A quote that is never closed, and one that
-  opens in the middle of a word, as `a"b`, are refused.
-- A parenthesis: parentheses group terms, and one that is never closed, one that closes nothing, as `x)`, and one
-  directly after a word, as `f(x)`, are refused.
+  keeps its colons, as `10:30`, and is searched for as before.
+- A double quote: text in double quotes is searched for as a whole, so `"list bar"` keeps what holds those words
+  together, where 1.11.1 searched for `"list` and for `bar"`, each with its quote. A quote that is never closed, one
+  that opens in the middle of a word, as `a"b`, and two quotes with nothing between them, `""`, are refused. A single
+  quote is a character like any other, so `don't` is searched for as before.
+- A parenthesis: parentheses group terms, and one that is never closed, one that closes nothing, as `x)`, one
+  directly after a word, as `f(x)`, and a pair with nothing between them, `()`, are refused.
 - A minus at the start of a word: `-fold` keeps what does not hold `fold`, where it searched for the five characters.
   A minus that stands alone, as in `a - b`, and a word that starts with two of them are refused.
 - `AND`, `OR` and `NOT` in capitals: `fold OR bar` keeps what holds one of the two words, where it kept what held
-  `fold`, `or` and `bar`. In any other case, as `and`, they are words to search for, as before.
+  `fold`, `or` and `bar`; `fold AND bar` keeps what holds both words, where it asked for `and` too; and `NOT fold`
+  keeps what does not hold `fold`, where it kept what held `not` and `fold`. Each is refused where a term that it
+  needs is missing: `AND` and `OR` stand between two terms, so `OR` alone and `fold AND` are refused, and `NOT`
+  stands before one, so `NOT` alone is. In any other case, as `and`, they are words to search for, as before.
 - To search for such a text as it is written, put it in double quotes: `"fix:this"`, `"-fold"`, `"f(x)"`, `"OR"`.
   Inside quotes `\"` is a quote and `\\` a backslash. Also refused now are a text of more than 1000 characters and
   one with a control character other than the tab, which is a blank.

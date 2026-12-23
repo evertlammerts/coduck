@@ -937,6 +937,43 @@ def test_the_walk_reads_only_the_attributes_that_the_answer_needs():
     assert asked == ["state", "state", "state"]
 
 
+def test_one_walk_folds_the_texts_of_an_attribute_once(monkeypatch):
+    """Rule 963: for one thing, a walk reads and folds the texts of an attribute once, however many conditions of
+    the filter compare them: the texts that a word is searched in, under a filter of many words, and the values
+    of an attribute that a filter names many times. A condition folds each of its own values once. So what a walk
+    folds is the texts of the thing that the filter compares and the values of its conditions, each once, and
+    never the texts of the thing again for each condition. The book is one of the test's own, each attribute
+    with its texts, and no value of the two filters is a text of it as the book holds it, which tells the two
+    apart."""
+    book = {"text": ["2-tides", "Tide Tables"], "tag": ["maps", "sea"], "series": ["7-the-skies", "12-field-guides"], "state": ["Lent"]}
+    words = filters.checked(filters.parsed(" ".join(["TIDE", "TABLES", "2-T", "IDES"] * 30)), TABLE)
+    named = filters.checked(filters.parsed("-tag:NIGHT " * 30 + "tag:SEA,FIELD series:12 -series:3,7-THE series:7-THE-SKIES state:LENT -state:lost"), TABLE)
+    folds: list[str] = []
+    reads: list[str] = []
+    fold = filters.folded
+
+    def folded(value: str) -> str:
+        folds.append(value)
+        return fold(value)
+
+    def read(attribute: str) -> list[str] | None:
+        reads.append(attribute)
+        return book.get(attribute)
+
+    def walked(tree: filters.Node) -> tuple[bool, list[str], list[str]]:
+        del folds[:], reads[:]
+        return filters.matches(tree, TABLE, read), sorted(folds), list(reads)
+
+    monkeypatch.setattr(filters, "folded", folded)
+
+    of_words = walked(words)
+    of_names = walked(named)
+
+    assert (len(list(filters.conditions(words))), len(list(filters.conditions(named)))) == (120, 36)
+    assert of_words == (True, sorted([*book["text"], *(one.values[0] for one in filters.conditions(words))]), ["text"])
+    assert of_names == (True, sorted([*book["tag"], *book["series"], *book["state"], *(value for one in filters.conditions(named) for value in one.values)]), ["tag", "series", "state"])
+
+
 def test_one_function_folds_every_value():
     """Rule 963: values are compared without regard to case by filters.folded, which is Python's casefold, and no
     other line of the module changes the case of a letter."""

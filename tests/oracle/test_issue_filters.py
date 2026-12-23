@@ -9,6 +9,7 @@ repository of."""
 
 import json
 import re
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -724,6 +725,36 @@ def test_what_a_filter_needs_is_read_once_and_only_where_it_names_it(isolated, m
     assert with_it == (fc.named(410, 411, 412, 414, 416, 417, 419, 420, 422), {"comments": 1, "attaches": 1, "boards": 0})
     assert derived == (fc.named(410, 412, 413, 414, 415, 416, 417, 419), {"comments": 2, "attaches": 1, "boards": 3})
     assert again == (derived[0], {"comments": 3, "attaches": 1, "boards": 3})
+
+
+def test_a_filter_folds_the_name_the_title_and_each_value_of_an_issue_once(isolated, monkeypatch):
+    """Rules 963 and 967: a filter of many words folds the name and the title of each issue once, and not again
+    for each word, and a filter that names one attribute many times folds each value that an issue holds of it
+    once; a condition folds its own value once for each issue. So what a filter costs grows with its conditions
+    and the issues, and not with its conditions times what each issue holds. No issue of the world holds the
+    word or carries the label, so the walk reaches every condition for every issue."""
+    fc.seed(isolated)
+    cat = issues.catalog(state.read())
+    words = issues.issue_filter(" ".join(["-ZEBRA"] * 100))
+    labels = issues.issue_filter(" ".join(["-label:NOTHING"] * 60))
+    folds: Counter[str] = Counter()
+    fold = filters.folded
+
+    def folded(value: str) -> str:
+        folds[value] += 1
+        return fold(value)
+
+    def walked(tree: filters.Node) -> tuple[list[str], Counter[str]]:
+        folds.clear()
+        return issues.matching(cat, tree), Counter(folds)
+
+    monkeypatch.setattr(filters, "folded", folded)
+
+    of_words = walked(words)
+    of_labels = walked(labels)
+
+    assert of_words == (EVERY, Counter([*EVERY, *(one["title"] for one in fc.WORLD["issues"])]) + Counter({"ZEBRA": 100 * len(EVERY)}))
+    assert of_labels == (EVERY, Counter(label for one in fc.WORLD["issues"] for label in one.get("labels", [])) + Counter({"NOTHING": 60 * len(EVERY)}))
 
 
 def test_a_filter_of_issues_is_parsed_and_checked_before_it_is_answered(isolated):

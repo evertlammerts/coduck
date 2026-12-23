@@ -649,22 +649,44 @@ def _on(op: str, start: int, when: float) -> bool:
     return {EQUALS: start <= when < end, ">=": when >= start, ">": when >= end, "<": when < start, "<=": when < end}[op]
 
 
-def _true(one: Condition, table: Table, read: Read) -> bool:
+def _texts(attribute: str, read: Read, folds: dict[str, list[str]]) -> list[str]:
+    """The texts of one attribute of a thing as they are compared, folded. One walk reads and folds them once, at
+    the first condition that compares them, and keeps them in `folds` for every other."""
+    if attribute not in folds:
+        folds[attribute] = [folded(value) for value in _held(read(attribute)) if isinstance(value, str)]
+    return folds[attribute]
+
+
+def _true(one: Condition, table: Table, read: Read, folds: dict[str, list[str]]) -> bool:
     if one.op == HOLDS:
-        return any(folded(one.values[0]) in folded(text) for text in _held(read(one.attribute)) if isinstance(text, str))
+        word = folded(one.values[0])
+        # A loop, here and over the names below: any() of a generator took as long as the rest of a word's search.
+        for text in _texts(one.attribute, read, folds):
+            if word in text:
+                return True
+        return False
     known = table.of(one.attribute)
     days = known is not None and known.type == DAY
     starts = [start for value in one.values if (start := day_start(value)) is not None] if days else []
     if known is None or (days and len(starts) < len(one.values)) or (not days and one.op in COMPARISONS):
         raise ValueError(f"no checked tree of {table.kind}: {written(one)}")
-    held = _held(read(one.attribute))
     if one.op == HAS:
-        return bool(held)
+        return bool(_held(read(one.attribute)))
     if known.type == DAY:
-        return any(_on(one.op, start, when) for when in held if not isinstance(when, str) for start in starts)
+        return any(_on(one.op, start, when) for when in _held(read(one.attribute)) if not isinstance(when, str) for start in starts)
     wanted = {folded(value) for value in one.values}
-    names = [folded(value) for value in held if isinstance(value, str)]
-    return any(name in wanted or (known.type == THING and id_of(name) in wanted) for name in names)
+    for name in _texts(one.attribute, read, folds):
+        if name in wanted or (known.type == THING and id_of(name) in wanted):
+            return True
+    return False
+
+
+def _answer(tree: Node, table: Table, read: Read, folds: dict[str, list[str]]) -> bool:
+    if isinstance(tree, Condition):
+        return _true(tree, table, read, folds)
+    if isinstance(tree, Not):
+        return not _answer(tree.node, table, read, folds)
+    return (all if isinstance(tree, And) else any)(_answer(node, table, read, folds) for node in tree.nodes)
 
 
 def matches(tree: Node, table: Table, read: Read) -> bool:
@@ -672,11 +694,9 @@ def matches(tree: Node, table: Table, read: Read) -> bool:
     text, several, a time in seconds since the epoch, or None where the thing has none; for `text` the texts
     that a word is searched in. A condition is true or false, never unknown: on a value that is not there it is
     false, so that its negation is true. Values are compared folded, a thing by its full name or its id, a time
-    with a day in UTC, and a word is held by one of the texts. A condition that the check would refuse and that
-    has no answer, on an attribute that the table lacks, a comparison of what is no day or a day that is none,
-    fails as a mistake of the code that walked a tree it did not check."""
-    if isinstance(tree, Condition):
-        return _true(tree, table, read)
-    if isinstance(tree, Not):
-        return not matches(tree.node, table, read)
-    return (all if isinstance(tree, And) else any)(matches(node, table, read) for node in tree.nodes)
+    with a day in UTC, and a word is held by one of the texts. One walk folds the texts of an attribute once,
+    those that a word is searched in among them, however many conditions compare them, so that a filter costs
+    its conditions and not its conditions times what the thing holds. A condition that the check would refuse
+    and that has no answer, on an attribute that the table lacks, a comparison of what is no day or a day that
+    is none, fails as a mistake of the code that walked a tree it did not check."""
+    return _answer(tree, table, read, {})

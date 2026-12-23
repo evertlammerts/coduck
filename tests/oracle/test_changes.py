@@ -318,6 +318,9 @@ REFUSED_IN_1_12_0 = (
     ("fold AND", None),
     ("NOT", None),
 )
+# The text whose refusal changed its words in the version after 1.12.0, so that the words the section quotes for it
+# are held to the section alone, and the text is still held to be refused.
+REWORDED_AFTER_1_12_0 = "fix: the bar"
 # The words of a refusal that the section quotes without its text, as the note under the field says them.
 WORDS_ALONE_IN_1_12_0 = (("label:core OR", "OR at 12 has no term after it"),)
 # Each text that it gives as a filter that the language takes.
@@ -396,7 +399,8 @@ def quoted_truly(made: dict | str, quoted: str) -> bool:
 def test_the_changelog_of_1_12_0_gives_as_refused_and_as_taken_what_the_language_refuses_and_takes(coduck, tmp_path):
     """The section of 1.12.0 shows each text of the tables above, as a code span or as the argument after -q of a
     command in one, and the filter of an issue does with each what the section says: it refuses those given as
-    refused, with the words that the section quotes; it takes those given as taken; a text given as searched for as
+    refused, with the words that the section quotes, but for the one text whose refusal changed its words since
+    (`REWORDED_AFTER_1_12_0`); it takes those given as taken; a text given as searched for as
     it is written is one word of those characters; `AND` between two terms and `NOT` before one mean what a blank
     and a minus mean; and the command refuses with the line that the section shows, exit 2. So the notice of the
     release and the language cannot part."""
@@ -411,7 +415,7 @@ def test_the_changelog_of_1_12_0_gives_as_refused_and_as_taken_what_the_language
 
     assert [text for text in given if text not in shown] == []
     assert [text for text, made in refused.items() if not isinstance(made, str)] == []
-    assert [(text, words) for text, words in quoted if words.removesuffix(cc.REST) not in said or not quoted_truly(read(text), words)] == []
+    assert [(text, words) for text, words in quoted if words.removesuffix(cc.REST) not in said or (text != REWORDED_AFTER_1_12_0 and not quoted_truly(read(text), words))] == []
     assert [text for text in TAKEN_IN_1_12_0 if isinstance(read(text), str)] == []
     assert [text for text, characters in AS_WRITTEN_IN_1_12_0 if read(text) != {"attribute": filters.TEXT, "op": "holds", "values": [characters]}] == []
     assert [text for text, same in IN_CAPITALS_IN_1_12_0 if isinstance(read(text), str) or read(text) != read(same)] == []

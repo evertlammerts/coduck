@@ -38,11 +38,12 @@ MISSING = 'a value is missing at 7, after "label:"'
 NO_TERM = "OR at 12 has no term after it"
 NOT_ASKED = "CoDuck could not ask about this text: "
 TOO_LONG = f"{NOT_ASKED}it is too long for a request."
+NO_NAMES = f"{NOT_ASKED}the server's answer could not be read."
 NO_STAR = "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here."
 NO_MATCH = "No other issue is kept by the filters."
 NOT_SHOWN = "Nothing shows while the text is refused."
-# What the note and the sections say at an address whose ask failed: where a later ask can pass, and where the text
-# itself is the cause.
+# What the note and the sections say at an address whose ask failed: where the page asks the text again with every
+# read, and where it does not, as for a text too long for a request.
 NO_ROW_UNTIL = "No row shows until CoDuck can ask about it; it asks again by itself."
 NO_ROW_SINCE = "No row shows, since CoDuck cannot ask about it."
 NOT_ASKED_YET = "Nothing shows until CoDuck can ask about the text."
@@ -247,6 +248,23 @@ def unanswered(page, matches) -> pf.Failing:
         if told.on and matches(route.request.method, route.request.url):
             told.failed.append(route.request.url)
             route.abort("connectionrefused")
+        else:
+            route.fallback()
+
+    page.route("**/*", handle)
+    return told
+
+
+def answered_without_names(page, matches, kind: str, body: str) -> pf.Failing:
+    """Answers every request whose method and address match with the status 200 and a body of this kind that
+    holds no names, as what stands between the page and the server may, while the answer's on is true, and lets
+    them through while it is false."""
+    told = pf.Failing()
+
+    def handle(route) -> None:
+        if told.on and matches(route.request.method, route.request.url):
+            told.failed.append(route.request.url)
+            route.fulfill(status=200, content_type=kind, body=body)
         else:
             route.fallback()
 
@@ -1411,6 +1429,140 @@ def test_escape_at_an_address_whose_ask_fails_empties_the_field(server, isolated
     expect(note(tab)).to_have_count(0)
     expect_rows(tab, OPEN + CLOSED)
     expect_query(tab, {"state": ["all"]})
+
+
+def test_the_note_of_a_text_typed_over_a_failed_address_follows_the_rows_once_the_ask_is_answered(server, isolated, tab):
+    """Rule 973: the note of a text typed since says whose rows the list shows, so it is drawn again with the
+    read that changes them. At an address whose ask fails, the note of a refused text typed over it says that no
+    row shows until CoDuck can ask about the text of the address, and offers to empty the field; once that ask
+    is answered the rows of the address come, and the note, still that of the refused text, says that the rows
+    are those of the text of the address and offers to put it back, as Escape then does."""
+    fc.seed(isolated)
+    down = pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
+    stopped(tab)
+    found = lp.asked(tab)
+    tab.goto(server.url("/issues?q=label%3Acore&state=all"))
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
+
+    field(tab).fill("label:")
+    field(tab).press("Enter")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(says(tab)).to_have_text(f"No row shows until CoDuck can ask about label:core; it asks again by itself. {QUOTES}")
+    expect(back(tab)).to_have_text("Empty the field")
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == CORE, "the rows of the text of the address once its ask was answered")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(says(tab)).to_have_text(f"The rows are still those of label:core. {QUOTES}")
+    expect(back(tab)).to_have_text("Put label:core back")
+    expect(field(tab)).to_have_value("label:")
+    assert query(tab) == {"q": ["label:core"], "state": ["all"]}
+
+    field(tab).press("Escape")
+
+    expect(field(tab)).to_have_value("label:core")
+    expect(note(tab)).to_have_count(0)
+    assert (shown(tab), query(tab)) == (CORE, {"q": ["label:core"], "state": ["all"]})
+
+
+def test_an_address_whose_ask_is_turned_down_says_that_it_asks_again_and_does(server, isolated, tab):
+    """Rule 973: the note of an address whose ask failed says what the page does. An ask that the server turns
+    down otherwise than by refusing the text, as with a 403, is no answer that the page keeps, so the page asks
+    the text of its list again with every read, as after a failure of the server's own, and the note says that
+    it asks again by itself, of the address's own text and where it names that text beside the refusal of
+    another; only where the page keeps the failure as the route's answer, as for a text too long for a request,
+    does the note say that CoDuck cannot ask. Once the ask is answered the rows come and the note goes."""
+    fc.seed(isolated)
+    down = pf.failing(tab, is_ask("label:core"), status=403, error="this is not allowed")
+    tab.clock.install()
+    found = lp.asked(tab)
+
+    tab.goto(server.url("/issues?q=label%3Acore"))
+
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}this is not allowed.")
+    lp.pause(tab, found)
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+    expect(empty(tab, pf.REST)).to_have_text(NOT_ASKED_YET)
+    expect(pf.view_pin(tab)).to_be_enabled()
+
+    asks, reads, polls = len(down.failed), found.count(ROWS), found.count(lp.WATCH)
+    lp.steps(tab, found, 6)
+    asks, reads, polls = len(down.failed) - asks, found.count(ROWS) - reads, found.count(lp.WATCH) - polls
+
+    assert asks == reads and 2 <= asks <= polls, f"the text was asked {asks} times in {reads} reads of the rows and {polls} polls"
+
+    field(tab).fill("label:")
+    field(tab).press("Enter")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(says(tab)).to_have_text(f"No row shows until CoDuck can ask about label:core; it asks again by itself. {QUOTES}")
+
+    field(tab).fill("label:core")
+    lp.settle(tab, found)
+
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}this is not allowed.")
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == CORE, "the rows of the text once its ask was answered")
+
+    expect(note(tab)).to_have_count(0)
+    assert (counts(tab), address(tab)) == (["3", "0", "3"], "/issues?q=label%3Acore")
+
+
+def test_an_answer_that_holds_no_names_is_an_ask_that_failed_and_is_asked_again(server, isolated, tab):
+    """Rule 973: an answer with the status 200 that holds no names, as the page of what stands between the
+    browser and the server in the place of the server's JSON, is neither names nor a refusal of the text, so it
+    is an ask that failed, and a read that the page missed: the page keeps no such answer. At an address the
+    list is drawn whole, the note says in words of CoDuck's own that the answer could not be read and that it
+    asks again by itself, and the text is asked again with every read, once for a read; once the server
+    answers, the rows come. A text typed whose answer is JSON without names says the same over the rows of the
+    list and is asked again too, until the server answers it."""
+    fc.seed(isolated)
+    down = answered_without_names(tab, is_ask("label:core"), "text/html", "<!doctype html><title>Sign in</title>")
+    tab.clock.install()
+    found = lp.asked(tab)
+
+    tab.goto(server.url("/issues?q=label%3Acore"))
+
+    expect(words(tab)).to_have_text(NO_NAMES)
+    lp.pause(tab, found)
+    expect(tab.locator(cd("read-failed"))).to_have_count(0)
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+    expect(back(tab)).to_have_text("Empty the field")
+    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(empty(tab, pf.REST)).to_have_text(NOT_ASKED_YET)
+    assert (shown(tab), counts(tab), address(tab)) == ([], ["0", "0", "0"], "/issues?q=label%3Acore")
+
+    asks, reads, polls = len(down.failed), found.count(ROWS), found.count(lp.WATCH)
+    lp.steps(tab, found, 6)
+    asks, reads, polls = len(down.failed) - asks, found.count(ROWS) - reads, found.count(lp.WATCH) - polls
+
+    assert asks == reads and 2 <= asks <= polls, f"the text was asked {asks} times in {reads} reads of the rows and {polls} polls"
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == CORE, "the rows of the text once its ask was answered")
+
+    expect(note(tab)).to_have_count(0)
+
+    empty_answer = answered_without_names(tab, is_ask("label:p1"), "application/json", "{}")
+    typed(tab, found, "label:p1")
+    field(tab).press("Enter")
+
+    expect(words(tab)).to_have_text(NO_NAMES)
+    expect(says(tab)).to_have_text("The rows are still those of label:core.")
+    assert (shown(tab), query(tab)) == (CORE, {"q": ["label:core"]})
+
+    lp.steps(tab, found, 4)
+    assert len(empty_answer.failed) > 1, "a text typed whose answer held no names was not asked again"
+
+    empty_answer.on = False
+    stepped_until(tab, found, lambda: shown(tab) == fc.named(411, 414), "the rows of the text typed once its ask was answered")
+
+    expect(note(tab)).to_have_count(0)
+    expect_query(tab, {"q": ["label:p1"]})
 
 
 def test_an_address_whose_ask_failed_shows_the_refusal_once_the_server_answers_with_one(server, isolated, tab):

@@ -308,6 +308,54 @@ def test_no_view_is_pinned_while_the_text_of_the_field_is_refused(server, isolat
     assert dialog.count() == 0
 
 
+def test_no_view_is_pinned_at_a_refused_address_while_the_note_speaks_of_another_text(server, isolated, tab):
+    """Rules 973 and 974: at an address whose own text is refused the rows are those of no text that the server
+    took, so Pin this view is off there also while the note speaks of another text, one typed since whose ask
+    failed, which says nothing of any text and marks nothing: a press opens no dialog and pins nothing, where it
+    would pin the refused text of the address. Where that address is a pinned view, Pinned is on under such a
+    note too, its title saying that the text of the view is no filter; a click unpins the view, and the control,
+    which then reads Pin this view, is off again and pins nothing."""
+    fc.seed(isolated)
+    pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+    pin, dialog = pf.view_pin(tab), pf.dialog(tab, "view-pin")
+    failure = f"{ff.NOT_ASKED}the server failed."
+    ff.stopped(tab)
+    found = lp.asked(tab)
+    tab.goto(server.url("/issues?q=label%3A"))
+    expect(ff.words(tab)).to_have_text(ff.MISSING)
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+
+    ff.typed(tab, found, "label:core")
+    ff.field(tab).press("Enter")
+
+    expect(ff.words(tab)).to_have_text(failure)
+    expect(ff.says(tab)).to_have_text("No row shows: this address holds a text that is no filter.")
+    expect(ff.field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    pin.click(force=True)
+    lp.settle(tab, found)
+    assert (dialog.count(), pf.views_of(server)) == (0, [])
+
+    pf.pin_view(server, "issues", "No value", "q=label%3A")
+    ff.stepped_until(tab, found, lambda: pin.text_content() == "Pinned", "the view of the address pinned")
+
+    expect(pin).to_be_enabled()
+    expect(pin).to_have_attribute("title", "Pinned as No value, whose text is no filter; a click unpins it")
+    expect(ff.words(tab)).to_have_text(failure)
+
+    pin.click()
+    ff.stepped_until(tab, found, lambda: pin.text_content() == "Pin this view", "the view unpinned")
+
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    expect(ff.words(tab)).to_have_text(failure)
+    pin.click(force=True)
+    lp.settle(tab, found)
+    assert (dialog.count(), pf.views_of(server), ff.shown(tab)) == (0, [], [])
+
+
 # ==== Home
 
 
@@ -515,8 +563,9 @@ def test_a_failed_ask_at_a_refresh_keeps_the_rows_that_home_drew_for_the_view(se
     """Rule 974: a failure never takes the place of an answer. Where Home holds what the server answered for the
     text of a view at an earlier read, an ask of that text that fails at a refresh keeps it: the view keeps its
     rows and its count and never says "not read", the page says nothing, and every other list follows the
-    change, while Home asks the text again with every read. Once the route answers, the view follows what
-    changed too."""
+    change, while Home asks the text again with every read. The answer is held for the text, so a second view
+    of that text, pinned while its ask fails, shows the rows that the answer keeps too, by its own state. Once
+    the route answers, both views follow what changed."""
     fc.seed(isolated)
     pf.pin_view(server, "issues", "Core", view_query("label:core"))
     pf.pin_view(server, "issues", "Urgent", view_query("label:p1"))
@@ -538,11 +587,20 @@ def test_a_failed_ask_at_a_refresh_keeps_the_rows_that_home_drew_for_the_view(se
     expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("3 open issues")
     assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
 
+    pf.pin_view(server, "issues", "Core of any state", view_query("label:core", "all"))
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Core of any state").count() == 1, "the view pinned while the ask of its text fails")
+
+    expect_kept(home_view(tab, "Core of any state"), ff.CORE)
+    expect(home_view(tab, "Core of any state").locator(cd("list-head"))).to_contain_text("3 issues")
+    expect_kept(home_view(tab, "Core"), ff.CORE)
+    assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
+
     down.on = False
     ff.stepped_until(tab, found, lambda: home_view(tab, "Core").get_attribute("data-n") == "2", "the rows of the view once its ask was answered")
 
     expect_kept(home_view(tab, "Core"), [FOLD, FIX])
     expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("2 open issues")
+    expect_kept(home_view(tab, "Core of any state"), [FOLD, FIX])
     assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
 
 
@@ -743,6 +801,34 @@ def test_a_view_of_the_reviews_list_too_long_to_pin_turns_pin_this_view_off(serv
     ff.field(tab).fill("x" * (most - 2))
 
     expect(pin).to_be_enabled()
+
+
+def test_a_failed_read_of_the_views_gives_its_reason_before_a_refused_text(server, isolated, tab):
+    """Rules 7.7 and 974: Pin this view gives one reason for being off, the first that holds, and a failed read
+    of the views stands before a refused text: while the text of the field is refused and a read of the views
+    fails, the title says that CoDuck could not read the pinned views, since no pin can be made then whatever
+    the text is; once the views are read again, the title is that of the refused text."""
+    found = ff.opened(tab, server, isolated, held=True)
+    pin = pf.view_pin(tab)
+    off = "CoDuck could not read the pinned views: the pins are down for a moment"
+    ff.typed(tab, found, "label:core OR")
+    ff.field(tab).press("Enter")
+    expect(ff.words(tab)).to_have_text(ff.NO_TERM)
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    down = pf.failing(tab, lp.is_get("/api/pins/views"), status=503, error="the pins are down for a moment")
+
+    pf.pin_view(server, "reviews", "Folds", "q=fold")
+    ff.stepped_until(tab, found, lambda: pin.get_attribute("title") == off, "the title of a failed read of the views")
+
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(ff.words(tab)).to_have_text(ff.NO_TERM)
+
+    down.on = False
+    ff.stepped_until(tab, found, lambda: pin.get_attribute("title") == ff.NO_VIEW, "the title of a refused text once the views are read")
+
+    expect(pin).to_be_disabled()
+    assert ff.shown(tab) == ff.OPEN
 
 
 def test_a_refused_view_is_mended_by_a_view_of_the_mended_text(server, isolated, tab):

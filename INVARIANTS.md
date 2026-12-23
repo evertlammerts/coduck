@@ -1246,7 +1246,11 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     the text that the field holds: neither the still second nor Enter shows that of an earlier text while a later
     one is being asked, and Enter shows no refusal of a text typed after it.
   - An ask fails when the server answers it with neither names nor a refusal of the text: with a status of 500
-    or more, with the 409 of a state repository that cannot be read, with a 414, or not at all. A failure is no
+    or more, with the 409 of a state repository that cannot be read, with a 414, or not at all. So does one
+    that is answered with the status 200 and no names, as by what stands between the browser and the server, a
+    page in the place of the server's JSON: `matching` of `things.js` takes it as a read that the page missed,
+    keeps it for no later read and fails it in words of its own, "the server's answer could not be read", so
+    that no such answer is taken for a text that keeps nothing. A failure is no
     answer and never takes the place of one, and it fails no read: `filtered` gives it as a refusal is given,
     with no name kept and a refusal that says `failed` (`unasked`), and `filterKept` decides what a view holds
     for a text after a read. Where the view holds what the server answered for that very text at an earlier
@@ -1259,9 +1263,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     copy (`unasked`).
     Such a note says nothing of the text, so it marks nothing and says nothing of how a filter is written: the
     field is not invalid and keeps its magnifier and its border, Pin this view stays on, the rows and the address
-    being those of the text of the list, and the note has neither the sentence on quotes nor `filter-how`. The
+    being those of the text of the list, and the note has neither the sentence on quotes nor `filter-how`. Only
+    at an address whose own text is refused is Pin this view off under such a note too, since the rows there are
+    those of no text that the server took (rule 974). The
     view asks the text again at its next read (`filterAgain`) only where a later ask can pass: a failure without
-    a status, as a server that is away or the limit of a request, a status of 500 or more, and the 409 with which
+    a status, as a server that is away, the limit of a request or an answer that holds no names, a status of 500
+    or more, and the 409 with which
     the server refuses every read while the state repository cannot be read (rule 972). No text causes that 409,
     and the read of the rows fails with it, so the view asks again only once the state can be read. Every other
     failure the request itself causes, and it is asked once. Of those, the 414 of a request line too long for the
@@ -1281,9 +1288,13 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     it, is drawn whole in the same way, since that ask alone failed: no row, every count 0, both sections saying
     "Nothing shows until CoDuck can ask about the text.", the address keeping its `q`, and the note with the
     first draw, which says the words of the failure, then "No row shows until CoDuck can ask about it; it asks
-    again by itself.", or "No row shows, since CoDuck cannot ask about it." where no later ask can pass, and
-    offers to empty the field, as Escape does; where the note is about another text, typed since, the sentence
-    names the text of the list in the place of "it" (`whoseRows`). Nothing marks the field, and Pin this view
+    again by itself.", or "No row shows, since CoDuck cannot ask about it." where the page keeps the failure as
+    the route's answer and so asks the text no more until `main`, the comments or the pins move: the 414 of a
+    text too long for a request, and a 404 (`KEPT` of `listbar.js`, which repeats what `matching` of `things.js`
+    keeps beside a refusal). The sentence says what the page does: every other failure of the text of the list
+    is asked again with the rows at every read, also one that a text typed is asked only once for, as a 403. The
+    note offers to empty the field, as Escape does; where the note is about another text, typed since, the
+    sentence names the text of the list in the place of "it" (`whoseRows`). Nothing marks the field, and Pin this view
     stays on. The view tells the field after each read (`filterRead`), so that the note comes and goes with the
     draw of that read: while the field holds the text of the list, the note says what the read answered for it,
     its refusal or its failure, and goes once the server took the text; while the field holds another text, the
@@ -1320,7 +1331,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     (`view-text`), which the view gives `viewPinClicked` with its query: Issues gives it, and the Reviews list,
     whose field takes no filter, gives none and keeps the dialog it had. No view is pinned while the note says
     that the text of the field is no filter, or while the list's own text is none: Pin this view is off then
-    (rule 973).
+    (rule 973), at a refused address also while the note speaks of another text, one typed since whose ask
+    failed, since a press would pin the refused `q` of the address.
     Nothing but that control keeps a refused text out of the pins: the route pins any query, and a view pinned
     before the field took a filter may hold words that are no filter now.
   - Pinned is never off for a text. It unpins the view whose filters the rows show (`pinnedOf`), which a text
@@ -1371,9 +1383,12 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     `home-list` has `data-n="0"`, its issues stand under Other open issues, and its pin, its pencil and Open the
     view act as ever.
   - An ask of a view that fails fails that ask alone and no read of Home (rule 973): `viewAsked` never rejects,
-    and `load` of `home.js` holds for each view what `filterKept` gives. A view for which Home holds what the
-    server answered at an earlier read keeps it, with its rows and its count, and Home says nothing. A view for
-    which it holds none, as at its load or one pinned since, is a third state beside taken and refused: its head
+    and `load` of `home.js` holds for each view what `filterKept` gives. A view for whose text Home holds what
+    the server answered at an earlier read keeps it, with its rows and its count, and Home says nothing; the
+    answer is held for the text, whichever view it was read for, so a second view of a text, as one of every
+    state beside one of the open issues, pinned while the ask of that text fails, shows its rows too. A view for
+    whose text it holds none, as at its load or a view of another text pinned since, is a third state beside
+    taken and refused: its head
     keeps its pin, its name, its pencil and Open the view, which act as ever, and says "not read" in the place of
     its count (`failed-count`), in the grey of a count and with no sign, since nothing is known to be wrong with
     its text, its title saying what could not be asked; in the place of its rows stands `view-failed`, with the

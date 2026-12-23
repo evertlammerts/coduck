@@ -180,15 +180,19 @@ const UNREADABLE = 409;
 const EDGE = 8;
 // The most characters that the query of a pinned view holds, as the pins take it (pins.QUERY_LENGTH).
 const PIN_QUERY = 2000;
+// The statuses of a failed ask that the page keeps as the route's own answer, as matching of things.js keeps them,
+// so that the text is not asked again until main, the comments or the pins move.
+const KEPT = [404, 414];
 
 // An ask that failed, held as a refusal is and shown by the same times: the words of the failure, alone as failure
 // and in the sentence of the note as words, and no place, so no copy. again says whether a later ask can pass: one
 // that the server did not answer, one that it answered with a failure of its own, and one that it refused as it
 // refuses every read while the state repository cannot be read, can; any other the request itself causes, as a
-// text too long for its line, and cannot.
+// text too long for its line, and cannot. kept says whether the page keeps the failure as an answer: a list whose
+// own text failed so is not asked again with its rows, where every other failure of that text is.
 function unasked(text, err) {
   const failure = err.status === 414 ? TOO_LONG : err.message;
-  return { text, words: `CoDuck could not ask about this text: ${failure}.`, failure, place: 0, failed: true, again: !err.status || err.status >= 500 || err.status === UNREADABLE };
+  return { text, words: `CoDuck could not ask about this text: ${failure}.`, failure, place: 0, failed: true, again: !err.status || err.status >= 500 || err.status === UNREADABLE, kept: KEPT.includes(err.status) };
 }
 
 // What the server answers for the text of a list of a kind, {text, names, refusal}: the names that the text keeps,
@@ -366,15 +370,16 @@ function echoHtml(x, r) {
 
 // Whose rows the list shows, for the note: those of its text, or none while the server refuses its own text, as
 // at an address written by hand, or could not be asked about it. Of a text that could not be asked the sentence
-// says whether CoDuck asks again; where the note is about another text, typed since, it names the text of the
-// list. Of a refused text of a pinned view it names the view and how to mend it: unpin, mend, pin again.
+// says what the page does: the view asks the text of its list again with its rows at every read, but where the
+// page keeps the failure as an answer; where the note is about another text, typed since, it names the text of
+// the list. Of a refused text of a pinned view it names the view and how to mend it: unpin, mend, pin again.
 function whoseRows(x) {
   const own = x.o.held().refusal;
   const text = x.o.text();
   if (!own) return text ? `The rows are still those of <code>${esc(text)}</code>.` : "The rows are still those without a text.";
   if (own.failed) {
     const it = x.refusal.text === own.text ? "it" : `<code>${esc(own.text)}</code>`;
-    return own.again ? `No row shows until CoDuck can ask about ${it}; it asks again by itself.` : `No row shows, since CoDuck cannot ask about ${it}.`;
+    return own.kept ? `No row shows, since CoDuck cannot ask about ${it}.` : `No row shows until CoDuck can ask about ${it}; it asks again by itself.`;
   }
   const view = x.o.view ? x.o.view() : null;
   return view ? `No row shows: the view ${esc(view)} holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again.` : "No row shows: this address holds a text that is no filter.";

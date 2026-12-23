@@ -329,9 +329,12 @@ no row, and every count 0, and keeps its `q` until a text is taken.
 
 A text that the server could not be asked about is no mistake that anyone knows of: the note says that CoDuck
 could not ask, and the field gets no border and no sign of a warning. Such a note says whose rows the list still
-shows and nothing of how a filter is written, so it has neither the sentence on quotes nor How to filter. A text
+shows and nothing of how a filter is written, so it has neither the sentence on quotes nor How to filter. Pin
+this view stays on under such a note, unless the text of the list is itself refused, as at an address written by
+hand, where it is off whatever the note says. A text
 too long for a request, of tens of thousands of characters, is one such: the server cannot read it, so it cannot
-say that a filter has at most 1000 characters.
+say that a filter has at most 1000 characters. An answer that is not the server's, as the page of a proxy in the
+place of the names, is one such too, and the page asks again.
 
 An ask that fails never takes the place of an answer. A list that holds what the server answered for its text
 keeps that, with its rows, when an ask of the text fails later, says nothing, and asks again with each read. A list
@@ -352,8 +355,9 @@ that are no filter now, holds no issue: its heading says "filter refused", and i
 server's words, the copy of the text with the place marked, and how to mend it, in two steps that keep its name:
 open the view and unpin it there with Pinned, then mend the text and pin it again. Pinned stays on over a refused
 text for that: it unpins the view whose filters the rows show, which a text in the field does not change, so only
-Pin this view is off for a refused text. A view whose ask fails fails no read of Home: it keeps the rows that Home
-read for it before, and where Home read none its heading says "not read", in the place of its rows stand the
+Pin this view is off for a refused text. A view whose ask fails fails no read of Home: it keeps the rows of what
+Home read for its text before, and where Home read nothing for that text its heading says "not read", in the place
+of its rows stand the
 words of the failure and that Home asks again by itself, and every other list is drawn and follows every change.
 
 A filter of up to 1000 characters can make a query longer than the 2000 characters that a pinned view holds, since

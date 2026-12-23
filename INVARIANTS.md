@@ -681,7 +681,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`remote.fetch`, rule 386): `git fetch origin` with the refspecs of `remote.REFSPECS` on its command line, into
   `refs/incoming/` alone, with no setting, tag, `FETCH_HEAD`, prune or maintenance, every `FETCH_SHOWN` seconds while
   the server answered a page within `SHOWN` seconds, every `FETCH_IDLE` seconds otherwise, at once when it starts and on
-  Try again (rule 430); then, under the write lock and with no network, it reads each ref's step, `model.sync_step` of
+  Try again (`Pusher.due`; the docstrings of `remote.py` and the tests of the sync give this pace the number 430, which
+  in this file is that of the registry of clones alone); then, under the write lock and with no network, it reads each
+  ref's step, `model.sync_step` of
   the local tip against the incoming tip, takes in and replays (`remote.take_in`, through `actions.take_in` and
   `actions.replay`), and outside both locks pushes every ref whose step is to push, all in one push, every ref at a
   start, Try again or a new setting. Each ref of a push ends by git's porcelain words (`remote.outcome_of`): taken,

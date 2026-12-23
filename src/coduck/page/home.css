@@ -192,6 +192,35 @@ a.home-card-t:hover span {
   background: #fbfcfd;
 }
 
+/* Rule 974: a view whose text is no filter says so in the place of its count, with the sign and the tone of a
+   warning, and in the place of its rows stand the server's words, the copy of the text and how to mend the view. */
+.home-seg-n.home-refused-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #8a4b08;
+}
+
+.home-seg-h .home-refused-n .ic {
+  color: #8a4b08;
+}
+
+.home-refused {
+  padding: 10px 14px;
+}
+
+.home-refused .ck-hint {
+  margin: 4px 0 0;
+}
+
+.home-refused .ck-hint:first-child {
+  margin-top: 0;
+}
+
+.home-refused .filter-echo {
+  cursor: auto;
+}
+
 .home-empty {
   margin: 0;
   padding: 10px 14px;

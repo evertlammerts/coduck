@@ -5,16 +5,16 @@
 // was opened from, and the way back lands on it again, rules 193 and 197.
 // Takes esc and plural from state.js, the requests, names and stars from things.js, the pieces from ui.js, the list
 // pattern, its filter field, the actions on the rows checked and the pinned views from listbar.js, the marks of open
-// threads from comments.js and the origin of the way back from way.js. Offers mount, refresh, keys, key and keptBy,
-// which Home's segments of the views of Issues read.
+// threads from comments.js and the origin of the way back from way.js. Offers mount, refresh, keys, key, and
+// viewAsked and keptBy, by which Home reads the list of a view of Issues, rule 974.
 import { esc, plural } from "./state.js";
 import { rows, stars, create, href, newest } from "./things.js";
-import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, keepFocus, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed } from "./ui.js";
+import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, keepFocus, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, on, dialog, wrote, failed } from "./ui.js";
 import { listSearch, filtered, filterRefused, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
-export { mount, refresh, keys, key, keptBy };
+export { mount, refresh, keys, key, viewAsked, keptBy };
 
 const keys = { title: "Issues", rows: [["j k", "move"], ["x", "select the row"], ["Enter", "open the issue"], ["s", "star or unstar it"], ["/", "search"], ["n", "new issue"]] };
 // The keys of 1.1.0 keep their order, so that a query written by 1.1.0 and one written now name the filters alike.
@@ -30,16 +30,15 @@ const LABEL = "Search the issues by words of the title or the name, or by a filt
 // Rule 973: the text of the list is the server's to read. What it answered for the text, as filtered gives it: the
 // names that the text keeps, none for no text, or its refusal, under which no row shows.
 let held = { names: null, refusal: null };
+// The test of a text: no text, or the row is among the names that the server answered for it.
+const among = (answer) => (r) => !answer.names || answer.names.has(r.name);
 const TESTS = {
   state: (r, f) => f.state === "all" || isOpen(r.state) === (f.state === "open"),
   product: (r, f) => !f.product || productKey(r) === f.product,
   project: (r, f) => !f.project || (f.project === NO_PROJECT ? !r.projects.length : r.projects.includes(f.project)),
   label: (r, f) => f.label.every((l) => r.labels.includes(l)),
-  q: (r) => !held.names || held.names.has(r.name),
+  q: (r) => among(held)(r),
 };
-// A view on Home reads its text as words of the name and the title, which a text of words alone means to the server
-// too; it does not ask the server.
-const AS_WORDS = { ...TESTS, q: (r, f) => matchesWords(`${r.name} ${r.title}`, f.q) };
 // Rule 183: a state or a sort the list does not know reads as its default.
 function fix(g) {
   if (!STATES.includes(g.state)) g.state = "open";
@@ -53,12 +52,19 @@ function dropGone(g, things) {
   return g;
 }
 
-// Rule 219: what a view of Issues keeps, by the code that keeps the list's own rows, so that a segment of Home and the
-// list at the view's address cannot differ: the query read as Issues reads its address, and the issue rows outside
-// the inbox that pass its tests. products are the readable products. Answers {f, rows}.
-function keptBy(query, issues, things) {
+// Rule 974: what the server answers for the text of a view of Issues, as filtered gives it: the text that Issues
+// reads from the view's address, asked as the list asks it at its load, and nothing asked for a view without one.
+const viewAsked = (query) => filtered("issue", readView(query).q);
+
+// Rules 219 and 974: what a view of Issues keeps, by the code that keeps the list's own rows, so that a segment of
+// Home and the list at the view's address cannot differ: the query read as Issues reads its address, and the issue
+// rows outside the inbox that pass its tests, that of its text by the names that the server answered for it, answer,
+// as viewAsked gives it. products are the readable products. Answers {f, rows, refusal}, the refusal that of a text
+// that the server refuses, under which no row is kept, as the list at that address shows none.
+function keptBy(query, issues, things, answer) {
   const g = dropGone(readView(query), things);
-  return { f: g, rows: issues.filter((r) => !r.unreadable && r.state !== "inbox" && passes(r, g, AS_WORDS)) };
+  const tests = { ...TESTS, q: among(answer) };
+  return { f: g, refusal: answer.refusal, rows: issues.filter((r) => !r.unreadable && r.state !== "inbox" && passes(r, g, tests)) };
 }
 
 let root = null;
@@ -122,7 +128,7 @@ async function mount(el) {
   f = fix(readParams(DEFAULTS));
   landing = taken();
   on("new-issue", (b, e) => e.type === "click" && newIssue());
-  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "issues", queryOf(f, VIEW), pinned) : undefined));
+  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "issues", queryOf(f, VIEW), pinned, f.q.trim()) : undefined));
   on("view-rename", viewRenameClicked);
   on("star", starClicked);
   on("label-filter", labelFilter);

@@ -3,9 +3,10 @@
 A filter is one line of text that says which things of a kind a list shows: `label:core no:twin is:open` keeps the
 issues that carry the label core, have no twin and are open. This page is the specification of that language: its
 grammar, what a filter means, the attributes of an issue, the errors, the limits, and the tree that a filter is
-parsed into. Two things take a filter: the command `coduck issue list -q FILTER`, which lists the issues that the
-filter keeps, and the search field of the Issues list of the page, which shows them (see [In the search field of
-Issues](#in-the-search-field-of-issues)). The other lists of the page take none. This is version 1.
+parsed into. Three things take a filter: the command `coduck issue list -q FILTER`, which lists the issues that the
+filter keeps, the search field of the Issues list of the page, which shows them (see [In the search field of
+Issues](#in-the-search-field-of-issues)), and the field of the inbox, which takes a filter as that field does. The
+other lists of the page take none. This is version 1.
 
 CoDuck reads a filter in `coduck.filters` (`src/coduck/filters.py`), in steps that this page follows: the parse,
 which makes a tree of the text and knows no attribute; the check, which holds the tree to the table of the
@@ -325,6 +326,21 @@ characters.
 
 The question mark at the right end of the field opens How to filter: ten lines of the language, examples that a
 click adds to the field, the names that a condition takes, and the command that prints this page.
+
+A pinned view of Issues holds the text of the field as the address holds it, so a view is pinned with its filter,
+and the dialog that pins it shows the text as it is written under the address, which holds it percent encoded. On
+Home the list of such a view shows the issues that the list at its address shows: Home asks the server which issues
+the text of each view keeps, once for each text and never for a row, when it loads and whenever it reads again
+after a change. A view whose text the server refuses, as one pinned before the field took a filter, with words
+that are no filter now, holds no issue: its heading says "filter refused", and in the place of its rows stand the
+server's words, the copy of the text with the place marked, and how to mend it: open the view, mend the text, pin
+it again, and unpin the old one.
+
+The field of the inbox takes a filter by the same rules, with the same note, times and help. A few things differ
+there, since the inbox is worked through by its keys: Enter leaves the field once its text is taken, and stays in
+it on a text that is refused; Escape puts the text of the list back or empties the field, as on Issues, and then
+leaves the field; the note stands under the row of the field and of the filters chosen; and where a text keeps no
+issue of the inbox, the empty list says so.
 
 ## Limits
 

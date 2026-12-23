@@ -764,7 +764,7 @@ def test_show_all_products_from_an_empty_inbox_of_one(server, example_state, tab
 def test_clear_filters_when_nothing_matches(server, example_state, tab):
     tab.goto(server.url("/inbox?group=off&q=nothing+by+these+words"))
 
-    expect(tab.locator(cd("empty"))).to_contain_text("No issue in the inbox matches these filters.")
+    expect(tab.locator(cd("empty"))).to_contain_text("No issue in the inbox is kept by nothing by these words.")
     expect(rows(tab)).to_have_count(0)
     tab.locator(cd("clear-filters")).click()
 

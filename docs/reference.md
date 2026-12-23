@@ -218,7 +218,15 @@ section says "No project is pinned. Pin one on Projects or on its page."
 
 **Reviews** holds a list for each view of the review list you pinned, in the order you pinned them, and **Issues** one
 for each view of Issues: what the view keeps, read by the list's own code, its state among its filters, so that it holds
-what the list shows at the view's address. Its heading has the pin of a view, pressed, its name, a pencil, how many it
+what the list shows at the view's address. The text of a view of Issues is a filter, which the server reads (see
+[Issues](#issues)): Home asks the server which issues the text of each such view keeps, once for each text, when it
+loads and whenever it reads again after a change of `main`, of a comment or of a pin, and never once for a row; a view
+without a text, and a view of the review list, whose words the page reads as before, ask nothing. A view whose text
+the server refuses, as one pinned before the field took a filter, holds no issue: its heading says "filter refused" in
+the place of its count, and in the place of its rows stand the server's words, as "The text of this view is no filter:
+OR at 12 has no term after it", a copy of the text in which the character at that place is marked, and "Open the view,
+mend the text and pin it again; then unpin this one."; its issues stand under Other open issues, and its pin, its
+pencil and Open the view act as ever. Its heading has the pin of a view, pressed, its name, a pencil, how many it
 keeps, as "8 open reviews, 1 starred", or for a view of New for you "18 reviews new for you, 1 starred", and Open the
 view. A click on the pin, "Unpin the view NAME", unpins the view at once: its list leaves Home, its rows go to the other
 lists that hold them, and the toast "Unpinned the view NAME." offers Undo, which pins a view of that name, page and
@@ -977,8 +985,9 @@ CoDuck does not merge. How a branch lands is ordinary git work outside it.
 Issues, the review list, Projects and the board of a project list their things in one way, and the inbox in part:
 
 - **The search field** above the list keeps the rows whose title or name holds every word typed, in any case; on the
-  review list a review's id, author, branch, product and projects count too. On [Issues](#issues) the field takes
-  a filter of [the filter language](filters.md) as well, which the server reads.
+  review list a review's id, author, branch, product and projects count too. On [Issues](#issues) and in
+  [the inbox](#the-inbox) the field takes a filter of [the filter language](filters.md) as well, which the server
+  reads.
 - **Labels are links** on an issue's page and on a review's page: a label's words open [Issues](#issues) or the
   review list filtered by that label alone, as `/issues?label=docs`; its cross and Add label act as ever. On a row
   of Issues and of the review list a label is a link to the list with that label added to the filters shown, at the
@@ -1161,10 +1170,13 @@ field adding one. An issue made in the inbox goes there; any other shows in the 
 page of its section.
 
 **Pin this view**, at the right end of the bar while no row is checked, pins the filters as the address holds them:
-the search words, the state, the product, the project, the labels and the sort, and no page. It asks for a name, one
-line of up to 80 characters other than `.` and `..`; a name that another pinned view has already, of Issues or of
-the review list, or an address that another view of Issues has, is refused in words that name it, and the dialog
-keeps what you typed. A pinned view has a list of its own on Home (see [Home](#home)). While the
+the text of the search field, the state, the product, the project, the labels and the sort, and no page. It asks
+for a name, one line of up to 80 characters other than `.` and `..`; a name that another pinned view has already,
+of Issues or of the review list, or an address that another view of Issues has, is refused in words that name it,
+and the dialog keeps what you typed. The dialog shows the address that the view is, and where the list has a text,
+which the address holds percent encoded, the text as it is written under it, as "Its text: label:core no:twin".
+No view is pinned while the text of the field is refused: Pin this view is off then, since the rows are not those
+of that text. A pinned view has a list of its own on Home (see [Home](#home)). While the
 filters shown are those of a pinned view, each read as the list reads an address, the control reads Pinned, and a
 click unpins that view, keeps the focus on the control, which then reads Pin this view, and offers Undo in its toast,
 as an unpin on Home does; so a view pinned with 1.1.0 reads Pinned when it opens, and shows the issues of projects
@@ -1278,8 +1290,9 @@ title, the text and the labels, and makes the issue in the inbox. The page has t
 - **The facets**, at the left, narrow the list: Product, with "Under no product" for the issues whose `product`
   names no product; Label, where an issue needs every label chosen; Reported by, who made the issue, as the history
   of the state repository says; and Projects, In a project or In no project, since an issue can be on a board and
-  still be in the inbox. Each count is of the issues that the other facets keep. Above the list, a field filters by
-  the words of the title or the name, and beside it each filter chosen shows with a cross, and Clear all.
+  still be in the inbox. Each count is of the issues that the other facets and the text of the search field keep.
+  Above the list stands the search field, "Filter by words, or as no:label", and beside it each filter chosen
+  shows with a cross, and Clear all.
 - **The list**: the issues the filters keep, by product or in one list, the newest or the oldest made first. A click
   on one shows it. A row is two lines: the title, cut with an ellipsis, with the id and when the issue was made, and
   under it one line that fades at its end: who reported it, a name of more than sixteen letters cut with an ellipsis
@@ -1289,6 +1302,24 @@ title, the text and the labels, and makes the issue in the inbox. The page has t
   its name, Open the issue, its product, its labels with their crosses, what it is a part of, who reported it and
   when, its problems, its text and its comments, as on the issue's page. A comment there leaves the issue in the
   inbox.
+
+The search field takes a filter of [the filter language](filters.md), as the search field of
+[Issues](#issues) does and by its rules: words alone keep the issues whose name or title holds each of them, the
+page asks the server at every change of the text, the address holds the text as `q` once the server took it, a
+text that the server refuses shows its note once it stood unchanged for one second or at Enter, with the server's
+words, the copy of the text and Put TEXT back, and the question mark opens How to filter. What differs in the
+inbox: the note stands under the row of the field and of the filters chosen; the chip of the text says the text of
+the list as it is written, also while the field holds a text that is refused, and its cross empties the field, as
+Clear all does with the facets; Enter on a text that is taken leaves the field, so that the keys of triage act
+again; on a text whose answer has not come it leaves the field when the answer takes that text, and not where the
+text was changed or the field was left meanwhile; and on a text that is refused or could not be asked it stays in
+the field; Escape puts the text of the list back while the text is refused and else empties the field, as on
+Issues, and then leaves the field; and How to filter opens with its left edge at the left edge of the field,
+since the field is narrower than the panel, where on Issues its right edge stands at the right edge of the field
+while the window has room for that. An empty list says "No issue in the inbox matches these filters.", or, where
+the text keeps no issue of the inbox, "No issue in the inbox is kept by label:cor. A word, a label or a name that no
+issue holds is no mistake, so check how it is written.", or, at an address whose text is refused, "Nothing shows
+while the text is refused."; under each stands Clear all filters.
 
 Accept gives the issue `todo`, and Cancel opens a dialog that gives it `cancelled`, not done and not to be done.
 Either way the issue leaves the inbox, and the next issue of the list is shown, or the one before it when there is
@@ -1816,9 +1847,11 @@ review list the keys act as they always did.
   refused; `Esc`, put the text of the list back while it is refused, and else empty the field.
 - **The inbox**: `j` and `k`, or the arrows down and up, the next and the previous issue; `x`, check or uncheck the
   issue shown; `a`, accept; `c`, cancel; `l`, add a label; `L`, with Shift, take one of its labels away; `p`, add it
-  to a project; `m`, add it to an issue, as a child; `o`, open the issue; `u`, undo the last triage; `/`, the filter
-  field, which Enter or Escape leaves; `n`, report an issue. While issues are checked, `a`, `c`, `l`, `L`, `p` and
-  `m` act on them, and `Escape` lets them go.
+  to a project; `m`, add it to an issue, as a child; `o`, open the issue; `u`, undo the last triage; `/`, the search
+  field; `n`, report an issue. In the search field: `Enter`, leave the field on a text that is taken, and show at
+  once why a text is refused; `Esc`, put the text of the list back while it is refused, or else empty the field,
+  and leave the field. While issues are checked, `a`, `c`, `l`, `L`, `p` and `m` act on them, and `Escape` lets them
+  go.
 - **Projects**: `j` and `k`, the next and the previous row; `Enter`, open the project marked; `p`, pin it or take
   its pin away; `/`, the search field; `n`, New project.
 - **A project**: `1`, `2` and `3`, the tabs Board, Brief and Reviews; on the board `j` and `k`, the next and the
@@ -7204,7 +7237,8 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   and `place`, the place of the mistake, counted from 1 in the characters of TEXT as it was sent. The query is one
   `q` and nothing else; any other query answers 400. A state repository that CoDuck cannot read answers 409 to a
   filter that the language takes, as to every read, and 400 as ever to one that it refuses. It is the route by
-  which the search field of Issues asks.
+  which the search field of Issues asks, and with it the search field of the inbox and Home, for the text of each
+  pinned view of Issues.
 - `GET /api/names/KIND/TEXT`, KIND being `products`, `projects`, `issues` or `reviews`, answers `{"name"}`, the
   full name that TEXT names as the command reads a name (see [The commands of the state
   repository](#the-commands-of-the-state-repository) and [How a review is named](#how-a-review-is-named)), the one

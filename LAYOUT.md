@@ -549,8 +549,9 @@ How the page is put together, its views, its controls, its keys and the order it
     whether the note says a refusal, an ask that failed (`unasked`), `filterAgain`, which asks again a text
     that could not be asked where a later ask can pass, and for the inbox and Home, rule 974, `filterRead`, by
     which a view that drew its field before its first read shows the note of a refused address, `filterEmpty`, the
-    field emptied by its view, the keys of a field that Enter and Escape leave, and `filterCopy`, the copy of a
-    refused text, which Home draws too, all styled in `lists.css`; the bar with its
+    field emptied by its view, the keys of a field that Enter and Escape leave, Enter before the answer among them
+    (`parting`), and `filterCopy`, the copy of a refused text, which Home draws too, all styled in `lists.css`; the
+    bar with its
     states, toggles, filter menus and sort, the facets in a panel at the left that folds
     (`listFacets`), the sections Starred and Everything else with their pagers (`listSections` and `pageOf`), the
     filters read from the address or from a view's query and written to the address, `queryOf`, the query of the address
@@ -728,12 +729,15 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   the text is refused; views pinned with a handful of the cases, each with its state (`VIEWS`), whose lists on
   Home hold the rows of Issues at their address (`expect_kept`, which presses Show more), also after an issue
   entered or left the filter; a view of words alone; the asks of Home counted at its load, at rest and after a
-  change of `main`, a comment and a pin, with the page's clock held; a view whose text is refused, and the way
-  that mends it; and the field of the inbox, over an inbox that holds the open issues of the world (`inboxed`):
-  what tells that it takes a filter, a handful of the cases that name no state (`INBOX_HANDFUL`), the facets and
-  a change by anyone, the note with its times and its place under the row of the field and its chips, Enter and
-  Escape, the words of an empty list, an address whose text is refused, the chip of the text and Clear all, an
-  ask that fails, and the panel; and what the documents say of the three.
+  change of `main`, a comment and a pin, with the page's clock held; an ask of a view that fails, at the load of
+  Home and at a refresh; a view whose text is refused, and the way that mends it; and the field of the inbox,
+  over an inbox that holds the open issues of the world (`inboxed`): what tells that it takes a filter and that
+  its bar is as high as its one row while no note shows (`expect_bar_of_one_row`), a handful of the cases that
+  name no state (`INBOX_HANDFUL`), the facets and a change by anyone, the names read with the rows, the line of
+  the count over a folded group, the note with its times and its place under the row of the field and its chips,
+  Enter and Escape, Enter before the answer, the words of an empty list, an address whose text is refused with
+  its counts and a facet, the chip of the text and Clear all, an ask that fails, the panel, and the place of the
+  panel on Issues and in the inbox; and what the documents say of the three.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

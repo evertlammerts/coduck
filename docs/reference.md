@@ -1311,12 +1311,15 @@ words, the copy of the text and Put TEXT back, and the question mark opens How t
 inbox: the note stands under the row of the field and of the filters chosen; the chip of the text says the text of
 the list as it is written, also while the field holds a text that is refused, and its cross empties the field, as
 Clear all does with the facets; Enter on a text that is taken leaves the field, so that the keys of triage act
-again, and on a text that is refused, could not be asked or is not answered yet it stays in the field; Escape puts
-the text of the list back while the text is refused and else empties the field, as on Issues, and then leaves the
-field. An empty list says "No issue in the inbox matches these filters.", or, where the text keeps no issue of the
-inbox, "No issue in the inbox is kept by label:cor. A word, a label or a name that no issue holds is no mistake, so
-check how it is written.", or, at an address whose text is refused, "Nothing shows while the text is refused."; under
-each stands Clear all filters.
+again; on a text whose answer has not come it leaves the field when the answer takes that text, and not where the
+text was changed or the field was left meanwhile; and on a text that is refused or could not be asked it stays in
+the field; Escape puts the text of the list back while the text is refused and else empties the field, as on
+Issues, and then leaves the field; and How to filter opens with its left edge at the left edge of the field,
+since the field is narrower than the panel, where on Issues its right edge stands at the right edge of the field
+while the window has room for that. An empty list says "No issue in the inbox matches these filters.", or, where
+the text keeps no issue of the inbox, "No issue in the inbox is kept by label:cor. A word, a label or a name that no
+issue holds is no mistake, so check how it is written.", or, at an address whose text is refused, "Nothing shows
+while the text is refused."; under each stands Clear all filters.
 
 Accept gives the issue `todo`, and Cancel opens a dialog that gives it `cancelled`, not done and not to be done.
 Either way the issue leaves the inbox, and the next issue of the list is shown, or the one before it when there is

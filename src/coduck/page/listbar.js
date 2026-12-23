@@ -176,6 +176,8 @@ const TOO_LONG = "it is too long for a request";
 // The status of a read that the server refuses while it cannot read the state repository: no filter is refused
 // with it, since one that is no filter is refused before anything is read.
 const UNREADABLE = 409;
+// The room that a popover keeps to the edge of the window, in pixels, as placed of ui.js keeps it.
+const EDGE = 8;
 
 // What the server answers for the text of a list of a kind, {text, names, refusal}: the names that the text keeps,
 // as a set, null for a text of blanks alone, which is not asked; or the refusal, {text, words, place}, with no name
@@ -198,10 +200,12 @@ async function filtered(kind, text) {
 // Escape leave, as that of the inbox, rule 974. Of each field: refusal, of the text answered last where the server
 // refused it or could not be asked; shows, whether the note shows; invalid, whether the note that shows says a
 // refusal, and not that the server could not be asked; answered, whether the text of the field was taken; eager,
-// whether Enter was pressed on it; rested, whether it stood still for STILL_MS; and the two timers.
+// whether Enter was pressed on it; parting, whether Enter was pressed, in a field that it leaves, on a text whose
+// answer had not come, and the reader neither changed the text nor left the field since, so that the field is left
+// once that text is taken; rested, whether it stood still for STILL_MS; and the two timers.
 const fields = new Map();
 function fieldOf(id, o) {
-  if (!fields.has(id)) fields.set(id, { id, ask: newest((text) => filtered(o.kind, text)), refusal: null, shows: false, invalid: false, noted: "", answered: true, eager: false, rested: true, still: 0, pulse: 0 });
+  if (!fields.has(id)) fields.set(id, { id, ask: newest((text) => filtered(o.kind, text)), refusal: null, shows: false, invalid: false, noted: "", answered: true, eager: false, parting: false, rested: true, still: 0, pulse: 0 });
   const x = fields.get(id);
   x.o = o;
   return x;
@@ -220,6 +224,7 @@ function typed(x, el) {
   clearTimeout(x.still);
   clearTimeout(x.pulse);
   x.eager = false;
+  x.parting = false;
   x.rested = false;
   x.answered = false;
   say(x, "");
@@ -254,16 +259,22 @@ async function answer(x, text) {
   asking(x, false);
   if (!got.refusal) return taken(x, text, got.names);
   x.refusal = got.refusal;
+  x.parting = false;
   if (x.shows || x.eager || x.rested) note(x, true);
 }
 
-// A text is taken: the note goes, and the view draws the rows of the text and writes its address.
+// A text is taken: the note goes, and the view draws the rows of the text and writes its address. Where Enter was
+// pressed on the text before its answer came, in a field that Enter leaves, the field is left now, as Enter leaves
+// it on a text that was taken already.
 function taken(x, text, names) {
+  const el = x.parting && partOf(x, "list-search");
   x.refusal = null;
   x.answered = true;
+  x.parting = false;
   note(x, false);
   x.o.take(text.trim(), names);
   if (x.rested) settled(x);
+  if (el && el === document.activeElement) el.blur();
 }
 
 // What the page says of a text once it stood still: its refusal, or how many rows the list shows.
@@ -374,6 +385,7 @@ function back(x, el) {
   el.value = text;
   x.refusal = null;
   x.eager = false;
+  x.parting = false;
   x.rested = true;
   x.answered = true;
   note(x, false);
@@ -443,8 +455,11 @@ function panelHtml() {
 }
 
 // The panel opens at a click on the question mark, or at Enter on it, and never on hover, since it holds buttons: a
-// dialog under the right end of the field, which Escape and a press outside close as every popover. A click on a
-// boxed example adds it to the text of the field, after one blank where the field holds a text, and closes the panel.
+// dialog under the field, which Escape and a press outside close as every popover. Its right edge stands at the
+// right edge of the field where the panel stands inside the window so; where it does not, as under a field that is
+// narrower than the panel and stands at the left of the page, its left edge stands at the left edge of the field,
+// as far as the window has room, which is where menu puts it. A click on a boxed example adds it to the text of
+// the field, after one blank where the field holds a text, and closes the panel.
 function openPanel(x) {
   const btn = partOf(x, "filter-help");
   if (!btn || closesOwn(btn, "filter-help")) return;
@@ -453,7 +468,8 @@ function openPanel(x) {
   panel.dataset.cd = "filter-panel";
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", HOW);
-  panel.style.left = `${Math.max(8, under.right - panel.offsetWidth)}px`;
+  const left = under.right - panel.offsetWidth;
+  if (left >= EDGE) panel.style.left = `${left}px`;
   btn.setAttribute("aria-expanded", "true");
   const closed = new MutationObserver(() => {
     if (panel.isConnected) return;
@@ -504,21 +520,29 @@ function wireFilters() {
   });
   // Enter shows the refusal of the text at once, also one that is answered after the key. Escape is the page's own
   // in such a field, so that no browser empties it beside: the shell took it before where it closed something. In
-  // a field that the keys leave, rule 974, Escape leaves it after that, and Enter leaves it only on a text that
-  // was taken: on one that is refused, could not be asked or is not answered yet the reader is not done with it.
+  // a field that the keys leave, rule 974, Escape leaves it after that, and Enter leaves it on a text that was
+  // taken: at once, or, on a text whose answer has not come, when the answer takes it, since until then a key
+  // typed is meant for the field. Enter on a text that is refused or could not be asked stays in the field.
+  const fieldIn = (el) => (el.matches && el.matches("[data-cd=list-search]") ? fields.get(el.dataset.bar) : null);
   document.addEventListener("keydown", (e) => {
     const el = e.target;
-    const x = el.matches && el.matches("[data-cd=list-search]") ? fields.get(el.dataset.bar) : null;
+    const x = fieldIn(el);
     if (!x || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") {
       x.eager = true;
       if (x.refusal && el.value === x.refusal.text) note(x, true);
       else if (x.o.leaves && x.answered) el.blur();
+      else if (x.o.leaves) x.parting = true;
     } else if (e.key === "Escape") {
       e.preventDefault();
       back(x, el);
       if (x.o.leaves) el.blur();
     }
+  });
+  // A reader who left the field after Enter, by a click or a key, and came back to it means to type again.
+  document.addEventListener("focusout", (e) => {
+    const x = fieldIn(e.target);
+    if (x) x.parting = false;
   });
 }
 

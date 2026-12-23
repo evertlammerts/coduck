@@ -49,6 +49,16 @@ VIEWS = [
     ("Not core", "-label:core", "all"),
 ]
 BY_STATE = {"open": ff.OPEN, "closed": ff.CLOSED, "all": ff.OPEN + ff.CLOSED}
+READ_FAILED = "CoDuck could not read the state repository: the server failed. "
+# Whether the search field has the focus.
+FOCUSED = "() => document.activeElement !== null && document.activeElement.dataset.cd === 'list-search'"
+# The left and the right edge of an element, in whole pixels, and the heights of the bar of the inbox and of what
+# stands in its row: the box of the field, the chips, and the note under them.
+EDGES = "(el) => { const at = el.getBoundingClientRect(); return [Math.round(at.left), Math.round(at.right)]; }"
+BAR = """() => {
+  const high = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().height);
+  return { bar: high(".inbox-bar"), field: high("[data-cd=filter-box]"), chips: high("[data-cd=active-filters]"), note: high("[data-f=filter-note]") };
+}"""
 
 
 def view_query(text: str, state: str = "open") -> str:
@@ -151,6 +161,22 @@ def chip(page: Page) -> Locator:
 
 def list_empty(page: Page) -> Locator:
     return page.locator("[data-f=rows]").locator(cd("empty"))
+
+
+def expect_bar_of_one_row(page: Page) -> None:
+    """Waits until the bar of the inbox is as high as the taller of its field and its chips, and the place of the
+    note takes no room: the bar of an inbox that shows no note."""
+    last: dict[str, int] = {}
+
+    def holds() -> bool:
+        nonlocal last
+        last = page.evaluate(BAR)
+        return last["note"] == 0 and last["bar"] == max(last["field"], last["chips"])
+
+    try:
+        pf.until(holds)
+    except AssertionError:
+        raise AssertionError(f"the bar of the inbox is higher than its row: {last}") from None
 
 
 # ==== pinned views
@@ -379,6 +405,48 @@ def test_home_asks_the_route_once_for_each_text_of_a_view_and_not_for_each_row(s
     assert after_pin == {"label:core": 4, "fold": 4, "no:label": 1}
 
 
+def test_an_ask_of_a_view_that_fails_fails_the_read_of_home_and_is_read_again(server, isolated, tab):
+    """Rule 974: an ask of the text of a view that fails otherwise than by a refusal fails the read of Home, as
+    every read that fails does, and makes no view that keeps every issue or none. At its load Home says that it
+    could not read, draws no list, asks again at each poll, and draws itself once the route answers, with the
+    rows of every view. Where Home is drawn and an ask fails at a refresh, the lists stay as they were drawn, the
+    page says so once, and once the route answers again the lists follow what changed."""
+    fc.seed(isolated)
+    path = sf.state_path(isolated)
+    pf.pin_view(server, "issues", "Core", view_query("label:core"))
+    pf.pin_view(server, "issues", "Urgent", view_query("label:p1"))
+    down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+
+    tab.goto(server.url("/"))
+
+    expect(tab.locator(cd("read-failed"))).to_have_text(f"{READ_FAILED}The page draws itself once it answers again.")
+    pf.until(lambda: tab.evaluate("true") and len(down.failed) > 2, what="the ask read again at the polls")
+    assert (tab.locator(cd("home-list")).count(), tab.locator(cd("read-failed")).count()) == (0, 1)
+
+    down.on = False
+
+    expect_kept(home_view(tab, "Core"), ff.CORE)
+    expect_kept(home_view(tab, "Urgent"), [PLAN, SORT])
+    expect(tab.locator(cd("read-failed"))).to_have_count(0)
+
+    lp.watch_toasts(tab, cd("home-list"), "")
+    down.on = True
+    failed = len(down.failed)
+    sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["fresh"]})}, when=LATER)
+
+    expect(pf.toast(tab)).to_have_text(f"{READ_FAILED}The page shows what it read before, and reads again on the next poll.")
+    pf.until(lambda: tab.evaluate("true") and len(down.failed) > failed + 2, what="the ask read again at the polls")
+    assert [words for words, _ in lp.told(tab)] == [f"{READ_FAILED}The page shows what it read before, and reads again on the next poll."]
+    expect_kept(home_view(tab, "Core"), ff.CORE)
+    expect_kept(home_view(tab, "Urgent"), [PLAN, SORT])
+    expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("3 open issues")
+
+    down.on = False
+
+    expect_kept(home_view(tab, "Core"), [FOLD, FIX])
+    expect_kept(home_view(tab, "Urgent"), [SORT])
+
+
 def test_a_view_whose_text_is_refused_says_so_on_home_and_holds_no_issue(server, isolated, tab):
     """Rule 974: a view whose text the language refuses, as one pinned by an older version, holds no issue on
     Home: its head says "filter refused" in the place of its count, and in the place of its rows stand the
@@ -459,7 +527,8 @@ def test_a_refused_view_is_mended_by_a_view_of_the_mended_text(server, isolated,
 def test_the_field_of_the_inbox_says_that_it_takes_a_filter(server, isolated, tab):
     """Rule 974: the field of the inbox says by its shorter placeholder that it takes a filter, a screen reader
     hears that it takes words or a filter, and the question mark stands at its right end; until a text is
-    refused no note stands in the page, and the note has its place in the page for what comes into it."""
+    refused no note stands in the page, and the note has its place in the page for what comes into it, which
+    takes no room: the bar is as high as its one row."""
     opened_inbox(tab, server, isolated)
 
     expect(ff.field(tab)).to_have_attribute("placeholder", INBOX_PLACEHOLDER)
@@ -471,6 +540,7 @@ def test_the_field_of_the_inbox_says_that_it_takes_a_filter(server, isolated, ta
     expect(tab.locator("[data-f=filter-note]")).to_have_attribute("role", "status")
     expect(ff.count_line(tab)).to_have_attribute("role", "status")
     expect(chip(tab)).to_have_count(0)
+    expect_bar_of_one_row(tab)
     inside, mark_box = ff.field(tab).bounding_box(), ff.help_button(tab).bounding_box()
     assert inside is not None and mark_box is not None
     assert inside["x"] + inside["width"] - 34 <= mark_box["x"] and mark_box["x"] + mark_box["width"] <= inside["x"] + inside["width"]
@@ -531,13 +601,65 @@ def test_the_text_of_the_inbox_joins_its_facets_and_follows_a_change_by_anyone(s
     expect(ff.field(tab)).to_have_value("label:fresh")
 
 
+def test_the_names_read_with_the_rows_of_the_inbox_are_taken_only_for_the_text_of_its_list(server, isolated, tab):
+    """Rule 974: the rows and the names that the inbox draws are of one text. A read of the rows that began
+    before the field made another text the list's brings the names of the text that the list had then, and the
+    inbox does not take them: the rows, the address and the chip stay those of the text of the field, from no
+    text to a text and from one text to another."""
+    found = opened_inbox(tab, server, isolated)
+    path = sf.state_path(isolated)
+    inbox = {"state": "inbox"}
+
+    rows_read = pf.hold(tab, lp.is_get("/api/issues"))
+    sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | inbox | {"labels": ["core", "p1", "fresh"]})}, when=LATER + 60)
+    pf.until(lambda: tab.evaluate("true") and rows_read.seen == 1, timeout=15, what="the read of the rows after the change held")
+    ff.field(tab).fill("label:core")
+    expect_inbox(tab, ff.CORE)
+    ff.expect_query(tab, {"group": ["off"], "q": ["label:core"]})
+    rows_read.release()
+    lp.settle(tab, found)
+
+    assert (inbox_rows(tab), ff.query(tab), ff.field(tab).input_value(), chip(tab).text_content()) == (ff.CORE, {"group": ["off"], "q": ["label:core"]}, "label:core", "label:core")
+
+    names_read = pf.hold(tab, ff.is_ask("label:core"))
+    sf.hand_commit(path, {f"issues/{FOLD}.md": fc.issue_file(fc.ISSUES[FOLD] | inbox | {"labels": ["core", "fresh"]})}, when=LATER + 120)
+    pf.until(lambda: tab.evaluate("true") and names_read.seen == 1, timeout=15, what="the read of the names after the change held")
+    ff.field(tab).fill("label:p1")
+    expect_inbox(tab, [PLAN, SORT])
+    ff.expect_query(tab, {"group": ["off"], "q": ["label:p1"]})
+    names_read.release()
+    lp.settle(tab, found)
+
+    assert (inbox_rows(tab), ff.query(tab), ff.field(tab).input_value(), chip(tab).text_content()) == ([PLAN, SORT], {"group": ["off"], "q": ["label:p1"]}, "label:p1", "label:p1")
+
+
+def test_the_line_of_the_count_of_the_inbox_counts_the_issues_of_a_folded_group(server, isolated, tab):
+    """Rule 974: the line that no eye sees says, one second after the last change of the text, how many issues
+    the head of the list counts, those of a group that is folded among them, of which no row shows."""
+    found = opened_inbox(tab, server, isolated, path="/inbox", held=True)
+    lantern = [name for name in INBOX if fc.ISSUES[name]["product"] == "1-lantern"]
+    kept = in_inbox("label:core,p1")
+
+    tab.locator(cd("group-head", group="1-lantern")).click()
+    expect_inbox(tab, [name for name in INBOX if name not in lantern])
+    ff.typed(tab, found, "label:core,p1")
+    expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "4")
+    tab.clock.run_for(ff.STILL_MS - 1)
+    early = ff.count_line(tab).text_content()
+    tab.clock.run_for(1)
+
+    expect(ff.count_line(tab)).to_have_text("4 issues shown")
+    expect(tab.locator(cd("list-group", group="1-lantern"))).to_have_attribute("data-n", "4")
+    assert (early, inbox_rows(tab), len(kept), [name for name in kept if name not in lantern]) == ("", [], 4, [])
+
+
 def test_a_refusal_in_the_inbox_shows_under_the_row_of_the_field_and_its_chips(server, isolated, tab):
     """Rules 973 and 974: in the inbox a text that the server refuses shows nothing while it is typed, and its
     note one second after the last change of the text and not before: the server's words, the copy with its
     mark, whose rows the list still shows and how to put that text back. The note stands under the row of the
     field and its chips and above the list, and draws no row; the field is marked invalid and described by it;
     the rows, the address and the chip stay those of the text taken last; a further refusal takes its place as
-    it comes, and a text that is taken takes the note away."""
+    it comes, and a text that is taken takes the note away, with the room it took."""
     found = opened_inbox(tab, server, isolated, held=True)
     lp.watch_for(tab, cd("filter-note"))
 
@@ -598,6 +720,7 @@ def test_a_refusal_in_the_inbox_shows_under_the_row_of_the_field_and_its_chips(s
     ff.expect_query(tab, {"group": ["off"], "q": ["label:p1"]})
     expect(ff.field(tab)).not_to_have_attribute("aria-invalid", "true")
     assert ff.field(tab).get_attribute("aria-describedby") is None
+    expect_bar_of_one_row(tab)
 
     tab.clock.run_for(ff.STILL_MS)
 
@@ -607,9 +730,10 @@ def test_a_refusal_in_the_inbox_shows_under_the_row_of_the_field_and_its_chips(s
 def test_enter_and_escape_leave_the_field_of_the_inbox_but_enter_on_a_text_that_is_not_taken(server, isolated, tab):
     """Rule 974: the keys of the field that differ in the inbox. `/` puts the cursor in the field. Enter on a
     text that is taken leaves the field, with the text and its rows, so that the keys of the list act again;
-    Enter on a text that is refused shows the refusal at once and stays in the field, and so does Enter on a
-    text whose answer has not come. Escape does what it does on Issues, it puts the text of the list back while
-    the text is refused and else empties the field, and then leaves the field."""
+    Enter on a text that is refused shows the refusal at once and stays in the field. Escape does what it does
+    on Issues, it puts the text of the list back while the text is refused and else empties the field, and then
+    leaves the field. Enter on a text whose answer has not come stays in the field until the answer, and leaves
+    it when the answer takes the text, so that the keys of the list act on the rows of that text."""
     found = opened_inbox(tab, server, isolated, held=True)
     folds = fc.named(410, 416)
 
@@ -660,12 +784,81 @@ def test_enter_and_escape_leave_the_field_of_the_inbox_but_enter_on_a_text_that_
     ff.field(tab).fill("unfold")
     pf.until(lambda: tab.evaluate("true") and waits.seen == 1, what="the ask of the text held")
     ff.field(tab).press("Enter")
-    still = ff.field(tab).evaluate("(el) => el === document.activeElement")
+    still = (tab.evaluate(FOCUSED), inbox_rows(tab))
     waits.release()
 
     expect_inbox(tab, fc.named(416))
+    expect(ff.field(tab)).not_to_be_focused()
+    expect(ff.field(tab)).to_have_value("unfold")
+    assert still == (True, INBOX)
+
+    tab.keyboard.press("x")
+
+    expect(pf.row_check(tab, fc.named(416)[0])).to_be_checked()
+    expect(ff.field(tab)).to_have_value("unfold")
+
+
+def test_enter_before_the_answer_leaves_the_field_of_the_inbox_only_for_the_text_it_was_pressed_on(server, isolated, tab):
+    """Rule 974: Enter on a text whose answer has not come leaves the field of the inbox only when the answer
+    takes that text while the reader stayed with it. A key typed after Enter is meant for the field, and the
+    field keeps the focus when the text that it made is taken; so it does for a reader who left the field after
+    Enter and came back to it; and where the answer refuses the text or fails, the note shows at once and the
+    field keeps the focus, also when the text is asked again and taken."""
+    found = opened_inbox(tab, server, isolated)
+    folds = fc.named(410, 416)
+
+    first = pf.hold(tab, ff.is_ask("fol"))
+    ff.field(tab).fill("fol")
+    pf.until(lambda: tab.evaluate("true") and first.seen == 1, what="the ask of the text held")
+    ff.field(tab).press("Enter")
+    tab.keyboard.type("d")
+    first.release()
+
+    expect_inbox(tab, folds)
+    ff.expect_query(tab, {"group": ["off"], "q": ["fold"]})
+    lp.settle(tab, found)
+    assert tab.evaluate(FOCUSED)
+
+    second = pf.hold(tab, ff.is_ask("fold list"))
+    ff.field(tab).fill("fold list")
+    pf.until(lambda: tab.evaluate("true") and second.seen == 1, what="the ask of the text held")
+    ff.field(tab).press("Enter")
+    tab.locator(cd("page-title")).click()
+    away = tab.evaluate(FOCUSED)
+    tab.keyboard.press("/")
     expect(ff.field(tab)).to_be_focused()
-    assert still
+    second.release()
+
+    expect_inbox(tab, [FOLD])
+    lp.settle(tab, found)
+    assert (away, tab.evaluate(FOCUSED)) == (False, True)
+
+    third = pf.hold(tab, ff.is_ask("label:"))
+    ff.field(tab).fill("label:")
+    pf.until(lambda: tab.evaluate("true") and third.seen == 1, what="the ask of the text held")
+    ff.field(tab).press("Enter")
+    third.release()
+
+    expect(ff.words(tab)).to_have_text(ff.MISSING)
+    expect(ff.field(tab)).to_be_focused()
+    assert inbox_rows(tab) == [FOLD]
+
+    down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+    fourth = pf.hold(tab, ff.is_ask("label:core"))
+    ff.field(tab).fill("label:core")
+    pf.until(lambda: tab.evaluate("true") and fourth.seen == 1, what="the ask of the text held")
+    ff.field(tab).press("Enter")
+    fourth.release()
+
+    expect(ff.words(tab)).to_have_text(f"{ff.NOT_ASKED}the server failed.")
+    expect(ff.field(tab)).to_be_focused()
+
+    down.on = False
+
+    expect_inbox(tab, ff.CORE)
+    expect(ff.note(tab)).to_have_count(0)
+    lp.settle(tab, found)
+    assert tab.evaluate(FOCUSED)
 
 
 def test_an_empty_list_of_the_inbox_says_what_the_text_keeps(server, isolated, tab):
@@ -710,9 +903,10 @@ def test_an_empty_list_of_the_inbox_says_what_the_text_keeps(server, isolated, t
 def test_the_inbox_opened_at_a_refused_address_shows_the_note_at_once_and_no_row(server, isolated, tab):
     """Rule 974: at an address of the inbox whose `q` the server refuses, the note stands with the first rows
     read, with no wait: the server's words, the copy with its mark, that no row shows and how to empty the
-    field; the list is empty and says why, under it Clear all filters, the chip says the text of the address,
-    and the address keeps its `q` until a text is taken, which brings its rows and its address. Escape there
-    empties the field, since the list has no text to put back."""
+    field; the list is empty and says why, under it Clear all filters, every count is 0, that of the head of the
+    list and that of each value of a facet, the chip says the text of the address, and the address keeps its `q`
+    until a text is taken, also through a click on a facet, which then narrows the rows of the text that is
+    taken. Escape there empties the field, since the list has no text to put back."""
     inboxed(isolated)
     tab.clock.install()
     tab.clock.pause_at(fc.seconds("2026-12-23T08:00:00+00:00"))
@@ -730,16 +924,33 @@ def test_the_inbox_opened_at_a_refused_address_shows_the_note_at_once_and_no_row
     expect(list_empty(tab)).to_have_text(ff.NOT_SHOWN)
     expect(tab.locator(cd("clear-filters"))).to_be_visible()
     expect(chip(tab)).to_have_text("label:")
+    expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "0")
+    expect(tab.locator(cd("list-count"))).to_have_text("0 issues of 12")
     assert (inbox_rows(tab), ff.query(tab)) == ([], {"group": ["off"], "q": ["label:"]})
+    assert tab.locator(cd("facet-value")).evaluate_all(pf.FACET_VALUES) == [["yes", 0], ["no", 0]]
 
     ff.typed(tab, found, "label:,")
 
     expect(ff.words(tab)).to_have_text(ff.refusal("label:,")[1])
     assert ff.query(tab) == {"group": ["off"], "q": ["label:"]}
 
+    tab.locator(cd("facet", facet="inproject")).locator(cd("facet-value", value="no")).click()
+
+    expect(tab.locator(cd("active-filter", facet="inproject"))).to_be_visible()
+    expect(ff.words(tab)).to_have_text(ff.refusal("label:,")[1])
+    expect(chip(tab)).to_have_text("label:")
+    assert (inbox_rows(tab), ff.query(tab)) == ([], {"group": ["off"], "inproject": ["no"], "q": ["label:"]})
+    assert tab.locator(cd("facet-value")).evaluate_all(pf.FACET_VALUES) == [["yes", 0], ["no", 0]]
+
     ff.typed(tab, found, "label:core")
 
     expect(ff.note(tab)).to_have_count(0)
+    expect_inbox(tab, [PLAN, FIX])
+    ff.expect_query(tab, {"group": ["off"], "inproject": ["no"], "q": ["label:core"]})
+    assert tab.locator(cd("facet", facet="inproject")).locator(cd("facet-value")).evaluate_all(pf.FACET_VALUES) == [["yes", 1], ["no", 2]]
+
+    tab.locator(cd("active-filter", facet="inproject")).click()
+
     expect_inbox(tab, ff.CORE)
     ff.expect_query(tab, {"group": ["off"], "q": ["label:core"]})
 
@@ -847,6 +1058,41 @@ def test_the_question_mark_of_the_inbox_opens_the_panel_of_the_language(server, 
     expect(tab.locator("[data-f=rows]")).not_to_have_attribute("aria-busy", "true")
 
 
+def test_the_panel_stands_at_the_right_edge_of_its_field_or_else_at_its_left_edge(server, isolated, tab):
+    """Rule 974: the panel of the question mark stands with its right edge at the right edge of its field where
+    it stands inside the window so, as on Issues; under the field of the inbox, which is narrower than the
+    panel and stands at the left of the page, its left edge stands at the left edge of the field; and in a
+    window too narrow for either it stands inside the window, with nothing of it cut."""
+    at = {}
+
+    def opened_at(where: str, width: int) -> None:
+        tab.set_viewport_size({"width": width, "height": 900})
+        ff.help_button(tab).click()
+        expect(ff.panel(tab)).to_be_visible()
+        at[where, width] = (ff.box(tab).evaluate(EDGES), ff.panel(tab).evaluate(EDGES), ff.panel(tab).evaluate(ff.OUTSIDE))
+        tab.keyboard.press("Escape")
+        expect(ff.panel(tab)).to_have_count(0)
+
+    ff.opened(tab, server, isolated)
+    for width in (1280, 700, 640, 480):
+        opened_at("issues", width)
+    tab.goto(server.url("/inbox?group=off"))
+    expect(ff.field(tab)).to_be_visible()
+    for width in (1280, 700, 480):
+        opened_at("inbox", width)
+
+    assert {where: out for where, (_, _, out) in at.items() if out} == {}
+    for where in (("issues", 1280), ("issues", 700)):
+        (_, right), (left, edge), _ = at[where]
+        assert (edge, left >= 8) == (right, True), f"the panel of {where} stands at the right edge of its field"
+    for where in (("inbox", 1280), ("inbox", 700)):
+        (left, right), (edge, end), _ = at[where]
+        assert (edge, end > right) == (left, True), f"the panel of {where} stands at the left edge of its field"
+    for where, width in (("issues", 640), ("issues", 480), ("inbox", 480)):
+        _, (left, right), _ = at[where, width]
+        assert 8 <= left and right <= width - 8, f"the panel of {where} at {width} pixels stands inside the window"
+
+
 # ==== the documents
 
 
@@ -854,8 +1100,9 @@ def test_the_documents_say_where_else_a_filter_is_taken():
     """Rule 974: the page of the language names the field of the inbox beside the field of Issues in its first
     paragraph and says, where it describes the field, what a pinned view holds, what Home shows of it and what
     differs in the inbox; the reference gives the line of the dialog of Pin this view, what Home asks and what
-    it shows for a refused view, and the placeholder, the keys, the chip and the words of an empty list of the
-    inbox; and the page on finding things names the inbox's field."""
+    it shows for a refused view, and the placeholder, the keys, Enter before the answer, the place of the
+    panel, the chip and the words of an empty list of the inbox; and the page on finding things names the inbox's
+    field."""
     page = (ROOT / "docs" / "filters.md").read_text(encoding="utf-8")
     first = " ".join(page.split("\n\n")[1].split())
     shown = " ".join(page.split("\n### In the search field of Issues\n")[1].split("\n## ")[0].split())
@@ -874,6 +1121,8 @@ def test_the_documents_say_where_else_a_filter_is_taken():
             f'"{MEND}"',
             f'"{INBOX_PLACEHOLDER}"',
             "Enter on a text that is taken leaves the field",
+            "on a text whose answer has not come it leaves the field when the answer takes that text",
+            "How to filter opens with its left edge at the left edge of the field",
             f'"No issue in the inbox is kept by label:cor. {ff.NO_MISTAKE}"',
             f'"{NONE_MATCHES}"',
             "the chip of the text says the text of the list as it is written",

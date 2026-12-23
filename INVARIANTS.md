@@ -1317,7 +1317,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     with), and how to mend the view (`view-mend`): open it, mend the text, pin it again and unpin this one. Its
     `home-list` has `data-n="0"`, its issues stand under Other open issues, and its pin, its pencil and Open the
     view act as ever. An ask that fails otherwise fails the read of Home as every read that fails does, and is
-    read again at the next poll.
+    read again at the next poll: no view shows every issue or none for it. At its load Home then says that it
+    could not read and draws no list, also of a view whose ask was answered, and draws itself once the route
+    answers; a Home that is drawn keeps every list as it was, says so once, and follows what changed once the
+    route answers again.
   - The field of the inbox is the field of Issues: `inbox.js` gives `listSearch` its `filter` (`FIELD`), reads the
     names of the text of its list with its rows and takes them only while that text is still the list's, and its
     test of `q` is "no text, or the row is among the names", so the facets and their counts go through the text.
@@ -1326,10 +1329,17 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     tells the field once it read the names (`filterRead`), and the note of an address whose text is refused shows
     then, with the first rows; after every later read the view asks again a text that could not be asked
     (`filterAgain`). The field says `leaves`: Escape does what it does on Issues and then leaves the field, and
-    Enter leaves the field on a text that was taken and on no other, since on a text that is refused, could not
-    be asked or is not answered yet the reader is not done with it, and a key of triage typed then would be
-    meant for the field. The note stands under the row of the field and of the chips (`inbox.css`): the bar
-    wraps, the note takes a line of its own after the chips, and while it is empty it takes no room. The chip of
+    Enter leaves the field on a text that was taken, so that the keys of triage act on its rows. On a text whose
+    answer has not come Enter leaves nothing at the key, since a key of triage typed then would be meant for
+    the field: the field is left when the answer takes that text (`parting`, `taken`), and it is not where the
+    reader changed the text or left the field meanwhile, or where the answer refuses the text or fails, which
+    shows the note at once. On a text that is refused or could not be asked Enter stays in the field, also once
+    that text is asked again and taken. The note stands under the row of the field and of the chips
+    (`inbox.css`): the bar wraps, the note takes a line of its own after the chips, and while it is empty it
+    takes no room, so that the bar is as high as its one row. The panel of the question mark stands with its
+    right edge at the right edge of its field where it stands inside the window so, as on Issues; under the
+    field of the inbox, which is narrower than the panel and stands at the left of the page, its left edge
+    stands at the left edge of the field, as far as the window has room (`openPanel`, over `menu`). The chip of
     the text says the text of the list as written, with no quotes around it, also while the field holds a text
     that is refused; a click on it, and Clear all, empty the field through the field (`filterEmpty`), which takes
     the empty text and with it the note, in one draw. The inbox pins no view, so nothing follows the note there.

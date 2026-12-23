@@ -1012,8 +1012,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   makes that one filter itself.
 - `docs/filters.md` is the specification of the language (rule 965), which `coduck docs filters` prints: what a
   filter means in words, the grammar, the twenty examples, the attributes of an issue, what is taken from GitHub
-  and where it differs, the words of every refusal, the limits, the tree with its JSON form, and the file of cases
-  with its world. The index of the pages, the README and the reference lead to it. Its part on the attributes of an
+  and where it differs, the words of every refusal, the limits, the tree with its JSON form, the file of cases with
+  its world, and what a query on a database keeps of the walk (rule 970). The index of the pages, the README and
+  the reference lead to it. Its part on the attributes of an
   issue holds one item for each attribute of `issues.ISSUE_ATTRIBUTES`, in the order of the table: the name, the
   type in the page's words for it, in parentheses, that it is never empty where it is, and an example that the
   table takes; a new attribute gets its item with it. The page says in its first paragraph which command takes a
@@ -1052,7 +1053,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   that a query over tables of issues, of the labels and assignees by issue, of the relations between issues and of the
   issues of each board answers, with one closure over the parents for `project`: nothing here reads the text of an
   issue, a thread of comments, a place on a board or anything that holds on one machine alone, and a new attribute
-  keeps to that.
+  keeps to that, which the test of rule 970 holds it to.
 - `issues.matching` answers a checked tree with the names of the issues of a catalog that it keeps, in the order of
   names (rule 967), by `filters.matches` over each usable issue. An issue that CoDuck cannot read is kept by no
   filter, not by the empty one, not by a negation and not by `no:`, since none of its fields is used and a filter
@@ -1114,6 +1115,49 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   the world hold no letter; that a label, a milestone, a twin and a pull request which starts with an id and a hyphen
   is still compared whole, since none of the world does; an issue that cannot be read; and an issue with two projects,
   two parents, two reviews or two pull requests, which the test holds beyond the file.
+- A filter of issues translates to one query on a database (rule 970), and `tests/oracle/test_filter_queries.py` is
+  the standing proof of it, in the tests alone: CoDuck has no backend that keeps issues in a database, and no code
+  of the package is a part of the translation. `tests/filterqueries.py` holds the tables of an issue (`SCHEMA`:
+  `issues`, `labels`, `assignees`, `relations` and `boards`), `load`, which fills them from a world in the form of
+  the world of the file of cases and reads no state repository, and `query`, which makes of a checked tree the text
+  of one SELECT and its parameters; SQLite, through `sqlite3` of the standard library, stands for the database.
+  Every attribute of `issues.ISSUE_ATTRIBUTES`, every type of `filters.TYPES` and every operator of
+  `filters.OPERATORS` has its translation there, so whoever adds one adds its SQL: the place of the attribute in the
+  schema (`PLACES`, `TIMES` or `PROPERTIES`), a column or a table where it needs one, with what the loader writes
+  there, and its form in `SHAPES` of the test. The test fails until then: it holds the places to the table of an
+  issue, answers a condition on every attribute with every operator that its type takes, and asks that the
+  conditions it tries name every attribute and every operator. An attribute that no query over tables can say does
+  not belong to the language (rule 966): the test is not bent to pass, and the case that shows it is marked as an
+  expected failure, with the reason, until the maintainer decides. The test answers every case of the file that
+  keeps issues three times, by the issues that the case names, by the query and by `issues.matching` over the state
+  repository of the world, and the three are one list. So are the negation of every case; a condition on each
+  attribute with each value that the world holds, as written, in other case, in part, by its id and held by none; a
+  filter at the limits of rule 958, which is a query of up to a thousand parameters; and, over a world of the test's
+  own, what the cases lack (rule 969): two parents, two boards, two reviews and two pull requests, children that
+  name each other, values that start with an id and a hyphen, a milestone in other case, a product that is none and
+  starts with no id, a letter that folds to two, and a percent sign and an underscore in a word. What a query keeps
+  of the walk (rule 963), since SQL does not keep it by itself: a condition is 1 or 0 of every issue and never NULL,
+  so that `AND`, `OR` and `NOT` are right as they are. A comparison of a column that can be NULL is guarded by `IS
+  NOT NULL`, the id of a product among them, and several values are an `EXISTS` over their rows. No value stands in
+  the text of a query: each is a parameter, the kind of a relation and the open states among them, and the text
+  follows from the shape of the tree alone. The database folds nothing and reads no id out of a name: beside each
+  value that is compared stands the value folded by `filters.folded`, in a column named `_f`, and beside each name
+  of a thing the id that `filters.id_of` reads of the folded name; a state stands once, each of the seven being its
+  own fold. A `THING` is compared by its folded name and by its id, and no other type by an id, so a review and a
+  pull request have none in the table. `child` and `blocked-by` compare the target of a relation as the header holds
+  it, with no join to the issues, so that a name that leads nowhere counts; `parent` and `blocks` are the relations
+  that name the issue, joined to the issue that holds each; `is:blocked` joins the blockers of the issue to the
+  issues, for their state. `project` is one recursive query at the head of the query, of each issue with itself and
+  everything that it is a part of, joined to the boards; its `UNION` ends it where children name each other, and the
+  loader stops a query that runs too long (`STEPS`), so that a closure that never ends fails. A day is compared as
+  seconds since the epoch with the start of the day or of the day after, as the walk compares it. A word is `instr`
+  of the folded name or of the folded title, the characters as they are, and not `LIKE`, whose pattern would read a
+  percent sign and an underscore of the word as any text and any character, and which SQLite answers with no regard
+  to the case of a letter of ASCII. The empty filter is a query with no WHERE. A query says which issues and no
+  order: `kept` puts the names in the order of names. What the test does not hold: that a backend exists, which
+  would have to keep the folded values, the ids and `updated_at`, the latest activity, current while issues change;
+  that another database than SQLite takes the queries; how fast one is; and an issue that cannot be read, which has
+  no row.
 
 ## The server, the network and runs
 

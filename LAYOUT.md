@@ -662,6 +662,21 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   starts with a minus (`AS_OPTIONS`), a filter refused before anything is read, the command without `-q`, and what
   the page, the reference and the skill say of it. One test holds the file to those tables: every row of them is
   a case of the file with the same issues.
+- `tests/filterqueries.py` holds a filter of issues as one query on a database, rule 970, for a backend that keeps
+  issues in tables, which CoDuck does not have: the tables of an issue (`SCHEMA`); `load`, which fills a SQLite
+  database in memory from a world in the form of the world of the cases and stops a query that runs too long
+  (`STEPS`); where the schema holds each attribute (`PLACES`, `TIMES`, `PROPERTIES`) and the one recursive query
+  over the parents (`ABOVE`); `query`, the text of one SELECT and its parameters for a checked tree, made of
+  `condition` and `where`; `kept`, the names it answers in the order of names; and `truth`, what its condition is of
+  each issue.
+- `tests/oracle/test_filter_queries.py` holds that translation to rule 970: the tables and what the loader writes
+  into them (`TABLES`); the place of every attribute of the table of an issue; the SQL of each kind of condition
+  (`SHAPES`); that no value stands in the text of a query and that the database folds nothing; every case of the
+  file that keeps issues by the case, by the query and by `issues.matching` over the state repository of the world,
+  and the negation of each; a condition on every attribute with every operator that its type takes, with the values
+  of the world (`conditions_on`, `words_of`); a value that is not there; a filter at the limits (`AT_THE_LIMITS`);
+  what the cases lack, over a world of the test's own with its state repository (`OTHER_WORLD`, `BEYOND`,
+  `seed_other`); and the part of the page on a filter as a query.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

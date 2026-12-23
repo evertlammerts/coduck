@@ -32,6 +32,7 @@ SAME = "Escape does the same"
 MISSING = 'a value is missing at 7, after "label:"'
 NO_TERM = "OR at 12 has no term after it"
 NOT_ASKED = "CoDuck could not ask about this text: the state repository could not be read."
+TOO_LONG = "CoDuck could not ask about this text: it is too long for a request."
 NO_STAR = "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here."
 NO_MATCH = "No other issue is kept by the filters."
 NOT_SHOWN = "Nothing shows while the text is refused."
@@ -85,6 +86,16 @@ WHITE = "rgb(255, 255, 255)"
 WARN = "rgb(138, 75, 8)"
 FAINT = "rgb(138, 148, 163)"
 STYLE = "(el, name) => getComputedStyle(el)[name]"
+# What of a panel stands out of it or out of the window, each by its hook or its tag and the start of its text.
+OUTSIDE = """(panel) => {
+  const box = panel.getBoundingClientRect();
+  const out = box.left < 0 || box.right > innerWidth || panel.scrollWidth > panel.clientWidth ? ["the panel"] : [];
+  for (const el of panel.querySelectorAll("*")) {
+    const at = el.getBoundingClientRect();
+    if (at.width && (at.left < box.left - 0.5 || at.right > box.right + 0.5)) out.push(`${el.dataset.cd || el.tagName}: ${el.textContent.slice(0, 40)}`);
+  }
+  return out;
+}"""
 
 
 def field(page):
@@ -412,6 +423,78 @@ def test_the_rows_of_a_filter_follow_a_change_by_anyone(server, isolated, tab):
     expect(field(tab)).to_have_value("label:fresh")
 
 
+def test_the_names_read_with_the_rows_are_taken_only_for_the_text_of_the_list(server, isolated, tab):
+    """Rule 971: the rows and the names drawn are of one text. A read of the rows that began before the field
+    made another text the list's brings the names of the text that the list had then, and the view does not take
+    them: the rows and the address stay those of the text of the field, from no text to a text and from one text
+    to another."""
+    found = opened(tab, server, isolated)
+    path = sf.state_path(isolated)
+
+    rows_read = pf.hold(tab, lp.is_get("/api/issues"))
+    sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["core", "p1", "fresh"]})}, when=fc.seconds("2026-12-22T12:00:00+00:00"))
+    pf.until(lambda: tab.evaluate("true") and rows_read.seen == 1, timeout=15, what="the read of the rows after the change held")
+    field(tab).fill("label:core")
+    expect_rows(tab, CORE)
+    expect_query(tab, {"q": ["label:core"]})
+    rows_read.release()
+    lp.settle(tab, found)
+
+    assert (shown(tab), query(tab), field(tab).input_value()) == (CORE, {"q": ["label:core"]}, "label:core")
+
+    names_read = pf.hold(tab, is_ask("label:core"))
+    sf.hand_commit(path, {f"issues/{FOLD}.md": fc.issue_file(fc.ISSUES[FOLD] | {"labels": ["core", "fresh"]})}, when=fc.seconds("2026-12-22T13:00:00+00:00"))
+    pf.until(lambda: tab.evaluate("true") and names_read.seen == 1, timeout=15, what="the read of the names after the change held")
+    field(tab).fill("label:p1")
+    expect_rows(tab, fc.named(411, 414))
+    expect_query(tab, {"q": ["label:p1"]})
+    names_read.release()
+    lp.settle(tab, found)
+
+    assert (shown(tab), query(tab), field(tab).input_value()) == (fc.named(411, 414), {"q": ["label:p1"]}, "label:p1")
+
+
+def test_words_alone_are_compared_as_the_server_folds_them(server, isolated, tab):
+    """Rules 963 and 971: words alone keep the rows whose name or title holds each of them, compared as the
+    server compares every value, by case folding, where the page once lowered both sides. The two differ for a
+    few letters, of which the sharp s is the one of the titles here: it and `ss` find each other, in either
+    case, so that such a text keeps more rows than it kept and never fewer."""
+    fc.seed(isolated)
+    street, grades = "430-name-the-street", "431-sort-by-grade"
+    sf.hand_commit(
+        sf.state_path(isolated),
+        {f"issues/{street}.md": sf.issue("Name the Straße", product="1-lantern", state="todo"), f"issues/{grades}.md": sf.issue("Sort by CLASS", product="1-lantern", state="todo")},
+        when=fc.seconds("2026-12-22T12:00:00+00:00"),
+    )
+    tab.goto(server.url("/issues"))
+    expect_rows(tab, [*OPEN, street, grades])
+    kept = {}
+
+    for text in ("straße", "strasse", "STRASSE", "ß", "ss", "class", "ſtraße"):
+        field(tab).fill(text)
+        expect_query(tab, {"q": [text]})
+        kept[text] = shown(tab)
+
+    assert kept == {"straße": [street], "strasse": [street], "STRASSE": [street], "ß": [street, grades], "ss": [street, grades], "class": [grades], "ſtraße": [street]}
+
+
+def test_the_panel_stands_inside_a_narrow_window(server, isolated, tab):
+    """Rule 971: in a window too narrow for what to type and what it keeps side by side, the panel of the
+    question mark stands inside the window and nothing of it stands out of it or is cut."""
+    opened(tab, server, isolated)
+    out = {}
+
+    for width in (700, 560, 480, 420, 340):
+        tab.set_viewport_size({"width": width, "height": 900})
+        help_button(tab).click()
+        expect(panel(tab)).to_be_visible()
+        out[width] = panel(tab).evaluate(OUTSIDE)
+        tab.keyboard.press("Escape")
+        expect(panel(tab)).to_have_count(0)
+
+    assert {width: found for width, found in out.items() if found} == {}
+
+
 def test_a_status_line_says_the_count_a_second_after_the_last_key(server, isolated, tab):
     """Rule 971: a line that no eye sees says how many issues the list shows, one second after the last change of
     the text and not before, for a text that is taken and for a field that was emptied."""
@@ -642,10 +725,45 @@ def test_escape_puts_the_text_of_the_list_back_and_then_empties_the_field(server
     expect(note(tab)).to_have_count(0)
 
 
+def test_escape_puts_the_text_of_the_list_back_before_the_note_of_a_refusal_shows(server, isolated, tab):
+    """Rule 971: what Escape does hangs on no clock: on a text that the server refused, or could not be asked
+    about, it puts the text of the list back also in the second before the note shows, with the rows and the
+    address as they are, and no note comes after it; on a text whose answer has not come it empties the field."""
+    found = opened(tab, server, isolated, held=True)
+    typed(tab, found, "label:core")
+    expect_rows(tab, CORE)
+    lp.watch_for(tab, cd("filter-note"))
+
+    typed(tab, found, "label:core OR")
+    field(tab).press("Escape")
+
+    expect(field(tab)).to_have_value("label:core")
+    assert (shown(tab), query(tab)) == (CORE, {"q": ["label:core"]})
+
+    pf.failing(tab, is_ask("label:core ("))
+    typed(tab, found, "label:core (")
+    field(tab).press("Escape")
+
+    expect(field(tab)).to_have_value("label:core")
+    tab.clock.run_for(2 * STILL_MS)
+    lp.settle(tab, found)
+    assert (shown(tab), query(tab), lp.was_seen(tab)) == (CORE, {"q": ["label:core"]}, False)
+
+    waits = pf.hold(tab, is_ask("label:core OR label:p1"))
+    field(tab).fill("label:core OR label:p1")
+    pf.until(lambda: tab.evaluate("true") and waits.seen == 1, what="the ask of the text held")
+    field(tab).press("Escape")
+
+    expect(field(tab)).to_have_value("")
+    expect_rows(tab, OPEN)
+    expect_query(tab, {})
+
+
 def test_an_ask_that_waits_is_marked_after_300_ms_and_the_rows_stay_usable(server, isolated, tab):
     """Rule 971: until the answer nothing changes; from 300 milliseconds without one the box of the field says
-    that it asks and the region of the rows is busy, both until the answer; the rows of the text taken last stay
-    and a click on one opens its issue."""
+    that it asks and the region of the rows is busy, both until the answer, and the magnifier pulses, or stands
+    at half strength for a reader who asked for less motion; the rows of the text taken last stay and a click on
+    one opens its issue."""
     opened(tab, server, isolated, held=True)
     first = pf.hold(tab, is_ask("label:core"))
 
@@ -658,6 +776,14 @@ def test_an_ask_that_waits_is_marked_after_300_ms_and_the_rows_stay_usable(serve
     expect(box(tab)).to_have_attribute("data-state", "asking")
     expect(region(tab)).to_have_attribute("aria-busy", "true")
     assert (early, shown(tab), query(tab), note(tab).count()) == ((None, None), OPEN, {}, 0)
+
+    magnifier = box(tab).locator(".filter-q svg")
+    pulse = [magnifier.evaluate(STYLE, name) for name in ("animationName", "animationDuration", "animationIterationCount")]
+    tab.emulate_media(reduced_motion="reduce")
+    still = [magnifier.evaluate(STYLE, name) for name in ("animationName", "opacity")]
+    tab.emulate_media(reduced_motion="no-preference")
+
+    assert (pulse, still) == (["ck-asking", "1.2s", "infinite"], ["none", "0.5"])
 
     first.release()
 
@@ -721,8 +847,11 @@ def test_an_answer_that_a_later_text_overtook_is_dropped_unseen(server, isolated
 
 def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolated, tab):
     """Rule 971: an ask that the server does not answer shows in the note by the rule of a refusal, with the words
-    of the failure and no copy of the text, and the rows stay; once the server answers again the page asks the
-    text again and draws its rows."""
+    of the failure and no copy of the text, and the rows stay. Such a note says nothing of the text, so it marks
+    nothing: the field is described by it and is not invalid, it keeps its magnifier, and Pin this view stays
+    on; a refusal that takes its place marks the field and turns Pin this view off, and a failure that takes the
+    place of a refusal takes the marks away. Once the server answers again the page asks the text again and draws
+    its rows."""
     found = opened(tab, server, isolated, held=True)
     down = pf.failing(tab, is_ask("label:core"))
 
@@ -733,7 +862,27 @@ def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolat
     expect(words(tab)).to_have_text(NOT_ASKED)
     expect(echo(tab)).to_have_count(0)
     expect(says(tab)).to_have_text(f"The rows are still those without a text. {QUOTES}")
-    assert (before, shown(tab), query(tab)) == (0, OPEN, {})
+    expect(field(tab)).to_have_attribute("aria-describedby", note(tab).get_attribute("id") or "no id")
+    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(box(tab).locator(".filter-q svg")).to_be_visible()
+    expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
+    expect(pf.view_pin(tab)).to_be_enabled()
+    assert (before, shown(tab), query(tab), field(tab).evaluate(STYLE, "borderTopColor") != WARN) == (0, OPEN, {}, True)
+
+    typed(tab, found, "label:")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(field(tab)).to_have_attribute("aria-invalid", "true")
+    expect(box(tab).locator(".filter-bad svg")).to_be_visible()
+    expect(pf.view_pin(tab)).to_be_disabled()
+
+    typed(tab, found, "label:core")
+
+    expect(words(tab)).to_have_text(NOT_ASKED)
+    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
+    expect(pf.view_pin(tab)).to_be_enabled()
+    expect(pf.view_pin(tab)).not_to_have_attribute("title", NO_VIEW)
 
     down.on = False
     lp.steps(tab, found, 4)
@@ -743,6 +892,132 @@ def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolat
     expect_query(tab, {"q": ["label:core"]})
 
 
+def test_a_failure_that_the_text_causes_is_said_once_and_not_asked_again(server, isolated, tab):
+    """Rules 970 and 971: a text whose request the server cannot read, since its line is longer than a server
+    reads, shows in the note as an ask that failed, in words of its own, and marks nothing; the text itself is
+    the cause, so the page does not ask it again and reads nothing again for it: in the seconds after, it sends
+    its polls alone. A text of one character more than the language takes is the server's to refuse, at the
+    place of that character, with the copy cut at its start. And an ask that the server turns down in another
+    way than by failing itself is asked once: only a failure that can pass is asked again."""
+    found = opened(tab, server, isolated, held=True)
+    sent = asked_texts(tab)
+    long, over = ":" * 22000, "x" * 1001
+
+    typed(tab, found, long)
+    tab.clock.run_for(STILL_MS)
+    lp.settle(tab, found)
+
+    expect(words(tab)).to_have_text(TOO_LONG)
+    expect(echo(tab)).to_have_count(0)
+    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(pf.view_pin(tab)).to_be_enabled()
+    assert (shown(tab), query(tab), sent) == (OPEN, {}, [long])
+
+    asked = len(found.sent)
+    lp.steps(tab, found, 6)
+    later = found.sent[asked:]
+
+    assert [path for path in later if path in (ROUTE, "/api/issues", "/api/products", "/api/projects", "/api/feed")] == [], "the page read again for a text that it cannot ask"
+    assert later.count(lp.WATCH) >= 5 and sent == [long]
+
+    typed(tab, found, over)
+
+    expect(words(tab)).to_have_text("the character at 1001 is one too many: a filter has at most 1000")
+    expect(mark(tab)).to_have_attribute("data-place", "1001")
+    expect(mark(tab)).to_have_text("x")
+    expect(echo(tab)).to_have_text("…" + "x" * 31)
+    expect(field(tab)).to_have_attribute("aria-invalid", "true")
+    expect(pf.view_pin(tab)).to_be_disabled()
+    assert (shown(tab), query(tab), sent) == (OPEN, {}, [long, over])
+
+    pf.failing(tab, is_ask("label:p1"), status=403, error="this is not allowed")
+    typed(tab, found, "label:p1")
+
+    expect(words(tab)).to_have_text("CoDuck could not ask about this text: this is not allowed.")
+    lp.steps(tab, found, 6)
+    assert (shown(tab), query(tab), sent) == (OPEN, {}, [long, over, "label:p1"]), "a failure that cannot pass was asked again"
+
+
+def test_an_answer_is_dropped_when_the_field_was_emptied_or_its_text_put_back(server, isolated, tab):
+    """Rule 971: only the answer of the text that the field holds is drawn, also where no later ask overtook it:
+    the names of a text that is answered after the field was emptied, by hand or by Escape, and after the text
+    of the list was put back, by Escape or by the action of the note, never become the rows or the address."""
+    found = opened(tab, server, isolated, held=True)
+
+    first = pf.hold(tab, is_ask("label:p1"))
+    field(tab).fill("label:p1")
+    pf.until(lambda: tab.evaluate("true") and first.seen == 1, what="the ask of the first text held")
+    field(tab).fill("")
+    first.release()
+    lp.settle(tab, found)
+
+    assert (shown(tab), query(tab), field(tab).input_value()) == (OPEN, {}, "")
+
+    second = pf.hold(tab, is_ask("label:a"))
+    field(tab).fill("label:a")
+    pf.until(lambda: tab.evaluate("true") and second.seen == 1, what="the ask of the second text held")
+    field(tab).press("Escape")
+    second.release()
+    lp.settle(tab, found)
+
+    assert (shown(tab), query(tab), field(tab).input_value()) == (OPEN, {}, "")
+
+    typed(tab, found, "label:core")
+    expect_rows(tab, CORE)
+    for text, put_back in (("label:b", lambda: field(tab).press("Escape")), ("label:c", lambda: back(tab).click())):
+        typed(tab, found, "label:core OR")
+        field(tab).press("Enter")
+        expect(words(tab)).to_have_text(NO_TERM)
+        later = pf.hold(tab, is_ask(text))
+        field(tab).fill(text)
+        pf.until(lambda later=later: tab.evaluate("true") and later.seen == 1, what="the ask of a later text held")
+        put_back()
+
+        expect(field(tab)).to_have_value("label:core")
+        expect(note(tab)).to_have_count(0)
+
+        later.release()
+        lp.settle(tab, found)
+
+        assert (shown(tab), query(tab), field(tab).input_value(), note(tab).count()) == (CORE, {"q": ["label:core"]}, "label:core", 0), text
+
+
+def test_a_refusal_is_said_only_of_the_text_that_the_field_holds(server, isolated, tab):
+    """Rule 971: Enter shows the refusal of the text that the field holds then and of no later one: a text typed
+    after Enter is refused in silence until it stood still for a second. And a refusal is said only of the text
+    that the field holds: while a second refused text is still being asked, neither the second after the last
+    key nor Enter shows the refusal of the first, which never showed."""
+    found = opened(tab, server, isolated, held=True)
+    typed(tab, found, "label:core")
+    expect_rows(tab, CORE)
+    field(tab).press("Enter")
+    lp.watch_for(tab, cd("filter-note"))
+
+    typed(tab, found, "label:")
+    tab.clock.run_for(STILL_MS - 1)
+    early = lp.was_seen(tab)
+    tab.clock.run_for(1)
+
+    expect(words(tab)).to_have_text(MISSING)
+    assert not early, "a text typed after Enter showed its refusal at once"
+
+    typed(tab, found, "label:core")
+    expect(note(tab)).to_have_count(0)
+    typed(tab, found, "label:")
+    lp.watch_for(tab, cd("filter-note"))
+    late = pf.hold(tab, is_ask("label:core OR"))
+    field(tab).fill("label:core OR")
+    pf.until(lambda: tab.evaluate("true") and late.seen == 1, what="the ask of the second refused text held")
+    tab.clock.run_for(STILL_MS)
+    still = lp.was_seen(tab)
+    field(tab).press("Enter")
+    entered = lp.was_seen(tab)
+    late.release()
+
+    expect(words(tab)).to_have_text(NO_TERM)
+    assert (still, entered) == (False, False), "the refusal of a text that the field no longer holds showed"
+
+
 # ==== an empty answer, and a page opened at a refused address
 
 
@@ -750,7 +1025,8 @@ def test_a_text_that_leaves_the_list_empty_says_which_of_two_things_happened(ser
     """Rule 971: where a text leaves both sections empty, Everything else says that the text keeps no issue here,
     which is no mistake, or how many issues it keeps that the state or the facets drop, the count of the other
     state; Starred keeps its words, no note shows, and the counts of the states are those through the text. A
-    section that is empty beside one that is not, and a list that the clicks alone empty, keep their words."""
+    section that is empty beside one that is not, Everything else under a Starred that holds the one issue of the
+    text among them, and a list that the clicks alone empty, keep their words."""
     opened(tab, server, isolated)
 
     field(tab).fill("label:zzz")
@@ -784,6 +1060,13 @@ def test_a_text_that_leaves_the_list_empty_says_which_of_two_things_happened(ser
     expect_rows(tab, CORE)
     expect(empty(tab, pf.STARRED)).to_have_text(NO_STAR)
     expect(empty(tab, pf.REST)).to_have_count(0)
+
+    pf.star(server, "issues", FIX)
+    field(tab).fill("412")
+
+    pf.expect_names(pf.section(tab, pf.STARRED).locator(cd("issue-row")), [FIX], timeout=15)
+    expect(empty(tab, pf.REST)).to_have_text(NO_MATCH)
+    expect(empty(tab, pf.STARRED)).to_have_count(0)
 
     tab.goto(server.url("/issues?state=closed&product=1-lantern"))
 
@@ -1038,8 +1321,9 @@ def test_the_marks_of_a_refusal_rest_on_no_colour_alone_and_keep_their_contrast(
 def test_the_documents_say_that_the_search_field_of_issues_takes_a_filter():
     """Rule 971: the page of the language says in its first paragraph that the search field of the Issues list
     takes a filter beside the command, and, under a heading of its own in the part on the errors, what the field
-    shows for a mistake; the reference gives the placeholder, the words of the note, of Pin this view and of an
-    empty list, and the keys of the field; and the page on finding things names the filter."""
+    shows for a mistake and for a text that could not be asked about, and which letters words now find; the
+    reference gives the placeholder, the words of the note, of Pin this view and of an empty list, the keys of
+    the field, the letters and what a failed ask marks; and the page on finding things names the filter."""
     page = (ROOT / "docs" / "filters.md").read_text(encoding="utf-8")
     first = " ".join(page.split("\n\n")[1].split())
     shown = " ".join(page.split("\n### In the search field of Issues\n")[1].split("\n## ")[0].split())
@@ -1048,6 +1332,6 @@ def test_the_documents_say_that_the_search_field_of_issues_takes_a_filter():
 
     assert "`coduck issue list -q FILTER`" in first and "the search field of the Issues list" in first
     assert "(#in-the-search-field-of-issues)" in first and "The other lists of the page take none" in first
-    assert [said for said in ("stood unchanged for one second, or at Enter", "`OR at 12 has no term after it`", "a click on the copy selects that character in the field", "Pin this view is off", "shows the note at once", "opens How to filter") if said not in shown] == []
-    assert [said for said in (f'"{PLACEHOLDER}"', '"OR at 12 has no term after it"', '"The rows are still those of label:core."', '"The rows are still those without a text."', "Put label:core back", "Empty the field", f'"{NO_VIEW}"', '"No row shows: this address holds a text that is no filter."', f'"{NOT_SHOWN}"', f'"No issue here is kept by label:cor. {NO_MISTAKE}"', f'"is:closed keeps 2 issues here, all of which {DROPPED}"', "`Esc`, put the text of the list back while it is refused, and else empty the field") if said not in reference] == []
+    assert [said for said in ("stood unchanged for one second, or at Enter", "`OR at 12 has no term after it`", "a click on the copy selects that character in the field", "Pin this view is off", "shows the note at once", "opens How to filter", '`strasse` now finds a title with "Straße"', "the field gets no border and no sign of a warning") if said not in shown] == []
+    assert [said for said in (f'"{PLACEHOLDER}"', '"OR at 12 has no term after it"', '"The rows are still those of label:core."', '"The rows are still those without a text."', "Put label:core back", "Empty the field", f'"{NO_VIEW}"', '"No row shows: this address holds a text that is no filter."', f'"{NOT_SHOWN}"', f'"No issue here is kept by label:cor. {NO_MISTAKE}"', f'"is:closed keeps 2 issues here, all of which {DROPPED}"', "`Esc`, put the text of the list back while it is refused, and else empty the field", '`strasse` finds "Straße"', f'"{TOO_LONG}"', "Escape puts the text of the list back while the text is refused or could not be asked, whether the note shows yet or not", "Pin this view stays on") if said not in reference] == []
     assert "On Issues the field takes a [filter](filters.md) too" in finding

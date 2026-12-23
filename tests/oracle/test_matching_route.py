@@ -93,6 +93,18 @@ def test_the_route_takes_one_q_and_nothing_else(server, isolated):
     assert [answer.status for answer in others] == [404, 404, 404, 404]
 
 
+def test_a_request_whose_line_is_too_long_never_reaches_the_route(server, isolated):
+    """Rule 970: the server reads a request line of at most 65536 bytes. A longer one it answers with 414 and no
+    JSON before any route sees it, whatever the text; a text that it can read and that is longer than a filter
+    may be is the language's to refuse, at the place of the first character too many."""
+    fc.seed(isolated)
+
+    read, unread = asked(server, "x" * 65000), asked(server, "x" * 66000)
+
+    assert (read.status, read.json) == (400, {"error": "the character at 1001 is one too many: a filter has at most 1000", "place": 1001})
+    assert (unread.status, unread.headers["Content-Type"].split(";")[0], unread.body.startswith(b"{")) == (414, "text/html", False)
+
+
 def test_the_answer_follows_main_and_the_comments(server, coduck, isolated, note, tmp_path):
     """Rules 967 and 970: the names are those of the commit that main points at when the route is asked, and for
     `updated:` of the comments as they stand then: a change of a file by anyone and a comment by anyone are in the

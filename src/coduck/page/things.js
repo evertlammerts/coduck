@@ -205,8 +205,9 @@ const stars = () => read("/api/pins/stars", [404, 409]).then((a) => a.stars);
 const search = (q) => read(`/api/search?q=${encodeURIComponent(q)}`);
 // The names of the things of a kind that the filter of a text keeps, which the server alone reads. A text that it
 // refuses is the route's own answer, kept as an answer is: an error with the status 400, the server's words as its
-// message and the place of the mistake in its body.
-const matching = (kind, text) => read(`/api/matching/${FOLDER[kind]}?q=${encodeURIComponent(text)}`, [400, 404]).then((a) => a.names);
+// message and the place of the mistake in its body. So is the 414 of a text too long for the line of a request:
+// the text itself causes it, so that no read after it can pass, and it is no read that the page missed.
+const matching = (kind, text) => read(`/api/matching/${FOLDER[kind]}?q=${encodeURIComponent(text)}`, [400, 404, 414]).then((a) => a.names);
 const problems = () => read("/api/problems").then((a) => a.problems);
 const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
 // The version of the comments is the tip of their ref, and main the commit of main they were read at. A ref this

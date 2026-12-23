@@ -295,10 +295,13 @@ A name that nothing holds, as a label that no thing carries, is no error: such a
 ### In the search field of Issues
 
 The search field above the Issues list takes a filter. Words alone keep the issues whose name or title holds each
-of them, as they did before the field took a filter; anything else that this page describes says more. The page
-itself reads nothing of the language: it sends the text to the server as the field holds it, at every change of
-it, and shows what the server answers. The list keeps what the text, the state and the facets at the left all
-keep, and the address holds the text as `q` once the server took it.
+of them, as they did before the field took a filter, with one difference: they are compared as every value is, by
+case folding, where the page compared them in lower case. So a few letters find each other that did not, as `ß` and
+`ss`: `strasse` now finds a title with "Straße", and `ß` every title that holds "ss"; a text with such a letter
+finds more than it did and never less. Anything else that this page describes says more. The page itself reads
+nothing of the language: it sends the text to the server as the field holds it, at every change of it, and shows
+what the server answers. The list keeps what the text, the state and the facets at the left all keep, and the
+address holds the text as `q` once the server took it.
 
 A text that the server refuses is a mistake only once it is finished, and `label:` is on its way to `label:core`.
 So nothing changes at first: the rows and the address stay those of the text that was taken last. Once the text
@@ -314,6 +317,11 @@ The field then has the border and the sign of a warning, and Pin this view is of
 of the text. While the note shows, the refusal of each further text takes its place as it comes, and the note goes
 when a text is taken. An address whose `q` the server refuses, as a link written by hand, shows the note at once,
 no row, and every count 0, and keeps its `q` until a text is taken.
+
+A text that the server could not be asked about is no mistake that anyone knows of: the note says that CoDuck
+could not ask, and the field gets no border and no sign of a warning. A text too long for a request, of tens of
+thousands of characters, is one such: the server cannot read it, so it cannot say that a filter has at most 1000
+characters.
 
 The question mark at the right end of the field opens How to filter: ten lines of the language, examples that a
 click adds to the field, the names that a condition takes, and the command that prints this page.

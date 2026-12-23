@@ -160,6 +160,15 @@
   font-size: 12.5px;
 }
 
+/* In a window too narrow for the two side by side, what a line keeps stands under what to type, so that nothing
+   of the panel stands out of it. */
+@media (max-width: 559px) {
+  .filter-line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
 .filter-what {
   display: flex;
   flex-wrap: wrap;

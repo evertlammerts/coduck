@@ -11,7 +11,7 @@
 // server's words for a text it refuses.
 // Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from ui.js,
 // and change, below, the pinned views, the names that a filter keeps and newest from things.js. Offers listSearch,
-// filtered, filterShows, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine,
+// filtered, filterRefused, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine,
 // readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil,
 // viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck,
 // selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction.
@@ -19,7 +19,7 @@ import { esc, plural, cssEsc } from "./state.js";
 import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, dialogOpen, formError, failed, commit, pending, inTurn, copy } from "./ui.js";
 import { change, below, views, viewHref, pinView, renameView, unpinView, drawn, matching, newest } from "./things.js";
 
-export { listSearch, filtered, filterShows, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
+export { listSearch, filtered, filterRefused, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
@@ -139,10 +139,11 @@ const listSearch = (id, value, placeholder, o) => {
     x.refusal = refusal;
     x.shows = true;
   }
+  x.invalid = x.shows && !x.refusal.failed;
   x.noted = x.shows ? noteHtml(x) : "";
-  const described = x.shows ? ` aria-invalid="true" aria-describedby="${noteId(id)}"` : "";
+  const described = `${x.invalid ? ' aria-invalid="true"' : ""}${x.shows ? ` aria-describedby="${noteId(id)}"` : ""}`;
   return (
-    `<label class="search ${opts.cls || "ck-lsearch"} ck-filter${x.shows ? " filter-refused" : ""}" data-cd="filter-box" ${bar}><span class="filter-q">${IC.search}</span><span class="filter-bad">${IC.alert}</span>${input(described)}<button type="button" class="ck-help filter-help" data-cd="filter-help" data-do="filter-help" ${bar} aria-haspopup="dialog" aria-expanded="false" aria-label="${HOW}" title="${HOW}">?</button></label>` +
+    `<label class="search ${opts.cls || "ck-lsearch"} ck-filter${x.invalid ? " filter-refused" : ""}" data-cd="filter-box" ${bar}><span class="filter-q">${IC.search}</span><span class="filter-bad">${IC.alert}</span>${input(described)}<button type="button" class="ck-help filter-help" data-cd="filter-help" data-do="filter-help" ${bar} aria-haspopup="dialog" aria-expanded="false" aria-label="${HOW}" title="${HOW}">?</button></label>` +
     `<div class="filter-note" id="${noteId(id)}" data-f="filter-note" ${bar} role="status"${x.shows ? ' data-cd="filter-note"' : ""}>${x.noted}</div>` +
     `<span class="ck-unseen" data-cd="filter-count" ${bar} role="status"></span>`
   );
@@ -168,6 +169,8 @@ const BEFORE = 30;
 const AFTER = 20;
 const HOW = "How to filter";
 const NO_VIEW = "The text in the field is no filter, so there is no view to pin";
+// What the note says of a text whose request the server could not read, for the status that says so.
+const TOO_LONG = "it is too long for a request";
 
 // What the server answers for the text of a list of a kind, {text, names, refusal}: the names that the text keeps,
 // as a set, null for a text of blanks alone, which is not asked; or the refusal, {text, words, place}, with no name
@@ -187,12 +190,13 @@ async function filtered(kind, text) {
 // filtered gives it; take(text, names), which makes a text the list's, with the names it keeps, null for no text;
 // rows(), the element that holds the rows; shown(), how many rows the list shows; and marked(), which draws what
 // follows the note and is no row, as the control that pins the view. Of each field: refusal, of the text answered
-// last where the server refused it or could not be asked; shows, whether the note shows; answered, whether the text
-// of the field was taken; eager, whether Enter was pressed on it; rested, whether it stood still for STILL_MS; and
-// the two timers.
+// last where the server refused it or could not be asked; shows, whether the note shows; invalid, whether the note
+// that shows says a refusal, and not that the server could not be asked; answered, whether the text of the field
+// was taken; eager, whether Enter was pressed on it; rested, whether it stood still for STILL_MS; and the two
+// timers.
 const fields = new Map();
 function fieldOf(id, o) {
-  if (!fields.has(id)) fields.set(id, { id, ask: newest((text) => filtered(o.kind, text)), refusal: null, shows: false, noted: "", answered: true, eager: false, rested: true, still: 0, pulse: 0 });
+  if (!fields.has(id)) fields.set(id, { id, ask: newest((text) => filtered(o.kind, text)), refusal: null, shows: false, invalid: false, noted: "", answered: true, eager: false, rested: true, still: 0, pulse: 0 });
   const x = fields.get(id);
   x.o = o;
   return x;
@@ -201,8 +205,9 @@ const noteId = (id) => `filter-note-${id}`;
 const partOf = (x, hook) => document.querySelector(`[data-cd="${hook}"][data-bar="${cssEsc(x.id)}"]`);
 const noteOf = (x) => document.getElementById(noteId(x.id));
 
-// Whether the note of the field of a bar shows, so that its view draws what is off meanwhile.
-const filterShows = (id) => fields.has(id) && fields.get(id).shows;
+// Whether the note of the field of a bar says that its text is no filter, so that its view draws what is off
+// meanwhile. A note that says that the server could not be asked says nothing of the text.
+const filterRefused = (id) => fields.has(id) && fields.get(id).invalid;
 
 // The text of the field changed: the timers start anew, and the text is asked, or taken at once where it is empty.
 function typed(x, el) {
@@ -226,12 +231,17 @@ function typed(x, el) {
   return answer(x, text);
 }
 
+// An ask that failed, held as a refusal is and shown by the same times: the words of the failure, and no place, so
+// no copy. again says whether a later ask can pass: one that the server did not answer, or answered with a failure
+// of its own, can, and one that the text itself causes cannot, as a text too long for the line of a request.
+const unasked = (text, err) => ({ text, words: `CoDuck could not ask about this text: ${err.status === 414 ? TOO_LONG : err.message}.`, place: 0, failed: true, again: !err.status || err.status >= 500 });
+
 async function answer(x, text) {
   let got;
   try {
     got = await x.ask(text);
   } catch (err) {
-    got = { refusal: { text, words: `CoDuck could not ask about this text: ${err.message}.`, place: 0, failed: true } };
+    got = { refusal: unasked(text, err) };
   }
   if (!got) return;
   clearTimeout(x.pulse);
@@ -273,31 +283,35 @@ function asking(x, on) {
   else if (rows) rows.removeAttribute("aria-busy");
 }
 
-// The note shown with the refusal held, or taken away: the field is invalid and described by it while it shows, and
-// the view draws what follows it when it comes and when it goes. It is drawn by itself and draws no row. Its element
-// stands in the page empty while no note shows, so that a screen reader hears what comes into it.
+// The note shown with the refusal held, or taken away: the field is described by it while it shows. While it says
+// a refusal the field is invalid, with the border and the sign of a warning, and the view draws what follows that
+// when it comes and when it goes; a note that says that the server could not be asked marks nothing, since it says
+// nothing of the text. It is drawn by itself and draws no row. Its element stands in the page empty while no note
+// shows, so that a screen reader hears what comes into it.
 function note(x, shows) {
   const was = x.shows;
+  const marked = x.invalid;
   x.shows = shows;
+  x.invalid = shows && !x.refusal.failed;
   const box = partOf(x, "filter-box");
   const el = partOf(x, "list-search");
   const slot = noteOf(x);
   const html = shows ? noteHtml(x) : "";
   if (box && el && slot && (was !== shows || x.noted !== html)) {
     x.noted = html;
-    box.classList.toggle("filter-refused", shows);
+    box.classList.toggle("filter-refused", x.invalid);
     slot.innerHTML = html;
     if (shows) {
       slot.dataset.cd = "filter-note";
-      el.setAttribute("aria-invalid", "true");
       el.setAttribute("aria-describedby", slot.id);
     } else {
       delete slot.dataset.cd;
-      el.removeAttribute("aria-invalid");
       el.removeAttribute("aria-describedby");
     }
+    if (x.invalid) el.setAttribute("aria-invalid", "true");
+    else el.removeAttribute("aria-invalid");
   }
-  if (was !== shows) x.o.marked();
+  if (marked !== x.invalid) x.o.marked();
 }
 
 // The copy of the text that was asked, with the character at the place of the mistake marked, an empty cell where
@@ -328,10 +342,13 @@ function noteHtml(x) {
   );
 }
 
-// Escape, and the first action of the note: while the note shows over a list that has a text, the field gets that
-// text back and the note goes, with the rows as they are; else the field is emptied, which takes the empty text.
+// Escape, and the first action of the note: while the text of the field is refused or could not be asked, whether
+// its note shows yet or not, and while a note shows, over a list that has a text, the field gets that text back
+// and the note goes, with the rows as they are; else the field is emptied, which takes the empty text. So Escape
+// does the same in the second before the note of a refusal as after it.
 function back(x, el) {
-  const text = x.shows && !x.o.held().refusal ? x.o.text() : "";
+  const refused = x.shows || (x.refusal && el.value === x.refusal.text);
+  const text = refused && !x.o.held().refusal ? x.o.text() : "";
   if (!text) {
     if (!el.value) return;
     el.value = "";
@@ -350,11 +367,12 @@ function back(x, el) {
 }
 
 // A view that read its rows again asks again a text of the field that could not be asked, as every read that failed
-// is read again once the server answers.
+// is read again once the server answers, where a later ask can pass: a failure that the text itself causes is not
+// asked again, since it would fail at every read and each failure would make the page read again.
 function filterAgain(id) {
   const x = fields.get(id);
   const el = x && partOf(x, "list-search");
-  if (el && x.refusal && x.refusal.failed && el.value === x.refusal.text) answer(x, el.value);
+  if (el && x.refusal && x.refusal.again && el.value === x.refusal.text) answer(x, el.value);
 }
 
 // The lines of the panel behind the question mark, for a list of issues: what to type, each a boxed example that a

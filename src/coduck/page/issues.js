@@ -10,7 +10,7 @@
 import { esc, plural } from "./state.js";
 import { rows, stars, create, href, newest } from "./things.js";
 import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, keepFocus, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed } from "./ui.js";
-import { listSearch, filtered, filterShows, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
+import { listSearch, filtered, filterRefused, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
@@ -358,7 +358,7 @@ function barHtml(order, view) {
     ],
     state: f.state,
     sort: { id: "sort", label: "Sort", choices: SORTS, chosen: [f.sort], def: "activity" },
-    tail: viewPin(pinned, view, filterShows("issues")),
+    tail: viewPin(pinned, view, filterRefused("issues")),
     select: { rows: order, all: order, actions, onSelect: () => keepPlace(root, draw) },
     onState: (v) => change({ state: v, spage: "1", page: "1" }),
     onMenu: (id, values) => change({ sort: values[0] || "activity", spage: "1", page: "1" }),

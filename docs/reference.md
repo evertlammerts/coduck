@@ -1091,11 +1091,16 @@ files](#attached-files)).
 
 The search field takes a filter of [the filter language](filters.md). Words alone keep the issues whose name or
 title holds each of them, in any case; a text as `label:core no:twin is:open` says more: a label, a state, a
-project, what an issue lacks, "or" and "not". The server reads the text and the page does not: at every change of
-the text the page asks the server which issues the text keeps, and for an empty text it asks nothing. The list
-keeps what the text, the state and the facets all keep, the counts of the states and of the facets are taken
-through the text, and the address holds the text as `q` once the server took it. Until the answer nothing
-changes; when it takes longer than 300 milliseconds the magnifier pulses, and the rows stay usable.
+project, what an issue lacks, "or" and "not". Words are compared as the server compares every value, by case
+folding, which finds a little more than the lower case that the page compared them in before the field took a
+filter: `ß` and `ss` find each other, so that `strasse` finds "Straße" and `ß` every title that holds "ss", and so
+do the long s and `s`, the final sigma and `σ`, the micro sign and `μ`, and a ligature as `ﬁ` and `fi`. A text with
+such a letter finds more than it did and never less. The server reads the text and the page does not: at every
+change of the text the page asks the server which issues the text keeps, and for an empty text it asks nothing. The
+list keeps what the text, the state and the facets all keep, the counts of the states and of the facets are taken
+through the text, and the address holds the text as `q` once the server took it. Until the answer nothing changes;
+when it takes longer than 300 milliseconds the magnifier pulses, or stands at half strength where the reader asked
+the browser for less motion, and the rows stay usable.
 
 A text that the server refuses changes nothing at first, since `label:` is on its way to `label:core`: the rows
 and the address stay those of the text taken last. Once the text stood unchanged for one second, or at Enter, a
@@ -1106,16 +1111,20 @@ a text in quotes is searched for as it is written, and offers Put label:core bac
 filter. The field has the border and the sign of a warning meanwhile, and Pin this view is off, its title "The
 text in the field is no filter, so there is no view to pin". While the note shows, the refusal of each further
 text takes its place as it comes; the note goes when a text is taken. A text that the server could not be asked
-about says so in the note, "CoDuck could not ask about this text: ...", and is asked again once the server
-answers. An address whose `q` is refused shows the note at once and no row: "No row shows: this address holds a
+about says so in the note, by the same times, "CoDuck could not ask about this text: ...". Such a note says
+nothing of the text, so it marks nothing: the field keeps its magnifier and its border, and Pin this view stays
+on. The page asks the text again once the server answers, but where the text itself is the cause, as a text of
+tens of thousands of characters, which is asked once: "CoDuck could not ask about this text: it is too long for a
+request." An address whose `q` is refused shows the note at once and no row: "No row shows: this address holds a
 text that is no filter.", both sections say "Nothing shows while the text is refused.", every count is 0, and the
 address keeps its `q` until a text is taken.
 
 The question mark at the right end of the field opens How to filter, at a click or at Enter: a panel with ten
 lines of the language, boxed examples that a click adds to the field, after a blank where it holds a text, the
 names a condition takes, and `coduck docs filters`, the command that prints the whole, with a button that copies
-it. In the field, Enter shows a refusal at once; Escape puts the text of the list back while the note shows, and
-else empties the field.
+it. In a narrow window what a line keeps stands under what to type. In the field, Enter shows a refusal at once;
+Escape puts the text of the list back while the text is refused or could not be asked, whether the note shows yet
+or not, and else empties the field.
 
 A row is one line: its checkbox, its [star](#stars), the state menu, the title with the id right after it, the
 product, its first project, at most two labels and "+N", with a label that its product does not offer drawn dashed,

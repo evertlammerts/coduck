@@ -724,7 +724,8 @@ a filter in its search field (see [The filter language](filters.md)) and every s
 that the sync config selects and that have no twin, which are the ones a sync run creates twins from. It says
 `no:twin`, then the product or the project of the sync config, the states that its filter of both sides and its
 local filter pass, which is `-state:inbox,proposed` where neither names a state, and then their labels, assignees
-and milestones, the projects of the local filter and the day of `since`:
+and milestones, each by the name it has in CoDuck, also where an attribute value mapping gives it another on GitHub,
+the projects of the local filter and the day of `since`:
 
 ```
 no:twin product:2-client -state:inbox,proposed label:shared
@@ -748,10 +749,21 @@ To look at them first:
                    (also shows 2 issues that a sync run would not create: a filter cannot leave out an issue that is only a part of an issue on a board)
 ```
 
-The Issues list never shows the inbox. Where the filters of a sync config name the state `inbox`, the issues of the
-inbox that a sync run would create from stand in the inbox of the page and not in that list; `coduck issue list -q`
-with the filter of the link lists them. A sync config whose filter would be longer than a filter may be, 1000
-characters, has no link to CoDuck's page.
+The Issues list leaves out the inbox, whatever its filter keeps. Where the filters of a sync config pass the state
+`inbox`, the issues of the inbox that a sync run would create a twin from stand in the inbox of the page and not in
+that list. For such a sync config `plan` counts them, and where there are any, a line under the link says how many
+the list does not show; `coduck issue list -q` with the filter of the link lists them with the others:
+
+```
+To look at them first:
+  on this machine  http://localhost:8090/issues?q=no%3Atwin+product%3A2-client+state%3Ainbox%2Ctodo&state=all
+                   (does not show 1 issue in the inbox that a sync run would create a twin from: coduck issue list -q with this filter lists it)
+```
+
+Some sync configs have no link to CoDuck's page. One that selects issues on GitHub alone, or whose filters pass no
+state together, selects no local issue: its plan creates no twin, and there is nothing to look at first on this
+machine. One whose filter would be longer than a filter may be, 1000 characters, or would hold a value that no
+filter holds, as one with a line end, has none either: its plan creates twins and prints no line for this machine.
 
 For issues on GitHub the link is the list of the repository's issues, with a search text of the labels, the author
 and the milestone of the filters. A label and a milestone of the filter of both sides are names of CoDuck: where an
@@ -772,9 +784,11 @@ With `-j`, `plan` prints one JSON document: `format`, 1; `config`; `sets`, with 
 `local`, `github`, `attribute`, `from`, `to`, and `where`, for a create, for a step of a project, for a step of
 a parent and for one of a blocker; `links`, with
 `local` and `github`, each an address or null, and, only where `local` is an address whose filter cannot leave out
-every issue that a sync run would not create, which is so for a project sync and for a sync config whose filters
-name a project, a milestone or `since`, also `shown_too_many`, how many such issues the list at `local` shows, and
-`cannot_leave_out`, a list of words for which issues those can be; `not_issue_files`, the files under the pattern
+every issue that a sync run would not create, which is so for a project sync, for a sync config whose filters name
+a project or a milestone, and for one that names `since`, also `shown_too_many`, how many such issues the list at
+`local` shows, and `cannot_leave_out`, a list of words for which issues those can be, and, only where `local` is an
+address and the filters of the sync config pass the state `inbox`, `not_shown`, how many issues of the inbox a sync
+run would create a twin from, which the list at `local` leaves out; `not_issue_files`, the files under the pattern
 that are no issue files, each with `path`, `problem` and `github`; `open_items`, the open items a sync run would
 leave, each with `kind`, `local`, `github`, `attribute` and `since`, as in the report, with `since` null, since a
 plan keeps nothing, for a failure that a sync run would make and none made yet also `answer`, the words of
@@ -2466,7 +2480,9 @@ does not get, a line below it says that it does not show the issues that the syn
 label. The address of CoDuck's page is the link of a plan: the Issues list with the filter of the sync config, which
 shows the issues that the run would create from. A line below it counts issues that it shows and that the run
 would not create only where a filter cannot leave them out, as an issue that is only a part of an issue on the
-board of a project, and only where there is one (see [A sync run](#a-sync-run)).
+board of a project, and only where there is one, and a line says how many issues of the inbox it does not show
+where a rule of line 3 takes the state `inbox` in CoDuck and the run would create a twin from one (see [A sync
+run](#a-sync-run)).
 
 **A public repository starts as picked on GitHub alone.** What a sync creates where anyone can read it cannot be
 taken back, so for a repository that is public `setup` starts with `select = "github"`: its issues come in, none of

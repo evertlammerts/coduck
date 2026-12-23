@@ -265,7 +265,8 @@ without the program, a command that runs it says so, and everything else works a
   `coduck gh sync list ISSUE` says which sync configs select an issue, and `coduck gh sync retire NAME` ends one.
   `coduck gh sync run NAME` makes one sync run: it prints its plan and asks before it writes, or with `-y` writes
   without asking, and ends with 3 where something is left, as a conflict. `coduck gh sync plan NAME` prints what a
-  sync run would do and writes nothing, and `coduck gh sync log NAME` prints what the sync runs did.
+  sync run would do and writes nothing, with a link to the Issues list of the page whose [filter](filters.md) keeps
+  the local issues that it would create twins from, and `coduck gh sync log NAME` prints what the sync runs did.
   `coduck gh sync watch NAME` runs until it is stopped and makes a sync run whenever something changed, on this
   machine or on GitHub, writing without asking; it creates nothing until one `coduck gh sync run NAME` was agreed
   to. `coduck gh sync status NAME` lists what a sync run left for you to settle, and ends with 3 while anything

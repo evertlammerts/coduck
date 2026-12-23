@@ -676,8 +676,9 @@ What each fixtures file holds, and what a test must do so that it does not fail 
 - `tests/oracle/test_matching_route.py` holds the route `GET /api/matching/issues` to rule 970, on the state
   repository of the world: the names of every case of the file that keeps issues, the words and the place of every
   refusal of the parse and of the check, the place counted in the text as it was sent, an empty filter, the one
-  `q` the route takes, a request line too long for the server, that an answer follows `main` and the comments,
-  and what an answer starts of git, counted by the stand-in of `tests/gitstarts.py`.
+  `q` the route takes, a request line too long for the server, a state repository that cannot be read, that an
+  answer follows `main` and the comments, and what an answer starts of git, counted by the stand-in of
+  `tests/gitstarts.py`.
 - `tests/oracle/test_page_filter_field.py` holds the search field of Issues to rule 971, on the world of the
   cases, with the page's clock held (`tests/latencypage.py`) where a test counts the times of the field and asks
   held or failed by the fixtures of the page (`is_ask`): what tells that the field takes a filter, the lists that
@@ -686,9 +687,11 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   anyone, the names of a read that began under another text, the line of the count, a text on its way to a
   filter, the note with its times, its copy and its mark, Enter and Escape, Escape before the note shows, an ask
   that waits with its pulse and what reduced motion makes of it, one that a later text overtook, one whose answer
-  comes after the field was emptied or the text put back, one that failed and marks nothing, a failure that the
-  text causes, as a request line too long for the server, which is asked once, the words of an empty list, a
-  page opened at a refused address, the way back, the keys, the panel behind the question mark with its examples
+  comes after the field was emptied or the text put back, one that failed and marks nothing, under a state
+  repository that the test sets aside so that the server cannot read it (`unreadable`), each other failure that
+  can pass, a server that is away (`unanswered`) and one that fails, which are asked again, a failure that the
+  text causes, as a request line too long for the server, which is asked once, the words of an empty list, a page
+  opened at a refused address, the way back, the keys, the panel behind the question mark with its examples
   (`EXAMPLES`) held to the server, the panel in a narrow window (`OUTSIDE`), and the contrast of the marks of a
   refusal.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the

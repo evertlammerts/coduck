@@ -1126,7 +1126,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   with `place`, the place of the mistake, which `server.told` adds for a `filters.Invalid`. The place counts in
   the text as it was sent, the blanks before the filter among it, which is why a page sends the text of its field
   as it stands. The query is one `q` and nothing else (`server.filter_query`); an empty `q`, and one of blanks
-  alone, is the empty filter, which keeps every issue that can be read. The names are read from the catalog that
+  alone, is the empty filter, which keeps every issue that can be read. While the state repository cannot be read
+  (rule 90) a filter that the language takes is refused with 409 and the words of that refusal, as every read is
+  then, the listing of the issues and the watch among them, and one that the language refuses with 400 as ever: a
+  409 of the route is a failure of the state and of no text, and it passes. The names are read from the catalog that
   the server holds for the commit of `main` (`issues.current()`), so an answer costs one walk over the issues and
   no start of git beyond what a read of the state repository as a whole starts, the one listing of its refs; the
   first filter that names `updated:` starts two more, one for the newest commits of the comments refs that the
@@ -1186,11 +1189,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     Such a note says nothing of the text, so it marks nothing: the field is not invalid and keeps its magnifier
     and its border, and Pin this view stays on, the rows and the address being those of the text of the list. The
     view asks the text again at its next read (`filterAgain`) only where a later ask can pass: a failure without
-    a status, as a server that is away or the limit of a request, and a status of 500 or more. A failure that the
-    text itself causes is asked once. Of those, the 414 of a request line too long for the server (rule 970) is
-    kept as an answer of the route (`matching` of `things.js`), so that it is no read that the page missed, and
-    the note says of it `it is too long for a request`. Asked again, such a text would fail at every read and
-    each failure would make the page read everything again, twice a second for as long as the text stood.
+    a status, as a server that is away or the limit of a request, a status of 500 or more, and the 409 with which
+    the server refuses every read while the state repository cannot be read (rule 970). No text causes that 409,
+    and the read of the rows fails with it, so the view asks again only once the state can be read. Every other
+    failure the request itself causes, and it is asked once. Of those, the 414 of a request line too long for the
+    server (rule 970) is kept as an answer of the route (`matching` of `things.js`), so that it is no read that
+    the page missed, and the note says of it `it is too long for a request`. Asked again, such a text would fail
+    at every read and each failure would make the page read everything again, twice a second for as long as the
+    text stood.
   - From `ASKING_MS`, 300 milliseconds, without an answer the box of the field carries `data-state="asking"` and
     the region of the rows `aria-busy`, both until the answer, and the magnifier pulses (the keyframes `ck-asking`),
     or stands at half strength under `prefers-reduced-motion: reduce`. Until the answer nothing else changes.

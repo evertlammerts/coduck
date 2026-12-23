@@ -4,13 +4,15 @@ A filter is one line of text that says which things of a kind a list shows: `lab
 issues that carry the label core, have no twin and are open. This page is the specification of that language: its
 grammar, what a filter means, the attributes of an issue, the errors, the limits, the tree that a filter is parsed
 into, the cases that a reader of filters is held to, and what it takes to answer a filter by a query. Three things
-take a filter: the command `coduck issue list -q FILTER`, which lists the issues that the filter keeps, the search
-field of the Issues list of the page, which shows them (see [In the search field of
-Issues](#in-the-search-field-of-issues)), and the field of the inbox, which takes a filter as that field does. The
-other lists of the page take none. A filter also stands in two places where nobody types it: a pinned view of Issues
-keeps the text of the search field, and Home shows the issues that it keeps, and the link that `coduck gh sync plan`
-prints to the Issues list holds a filter that CoDuck made of the sync config (see [The tree](#the-tree)). This is
-version 1.
+take a filter: the command `coduck issue list -q FILTER`, which lists the issues that the filter keeps (see [The
+attributes of an issue](#the-attributes-of-an-issue)), the search field of the Issues list of the page, which shows
+them (see [In the search field of Issues](#in-the-search-field-of-issues)), and the field of the inbox, which takes a
+filter as that field does. The other lists of the page take none. A filter also stands in two places where nobody
+types it: in a pinned view of Issues, which keeps the text of the search field and whose list on Home shows the
+issues that it keeps (see [In the search field of Issues](#in-the-search-field-of-issues), which describes the
+pinned views and the inbox too); and in the link to the Issues list that `coduck gh sync plan` and `coduck gh sync
+setup` print, which holds a filter that CoDuck made of the sync config (see [The tree](#the-tree)). This is version
+1.
 
 CoDuck reads a filter in `coduck.filters` (`src/coduck/filters.py`), in steps that this page follows: the parse,
 which makes a tree of the text and knows no attribute; the check, which holds the tree to the table of the
@@ -303,10 +305,11 @@ The search field above the Issues list takes a filter. Words alone keep the issu
 of them, as they did before the field took a filter, with one difference: they are compared as every value is, by
 case folding, where the page compared them in lower case. So a few letters find each other that did not, as `ß` and
 `ss`: `strasse` now finds a title with "Straße", and `ß` every title that holds "ss"; a text with such a letter
-finds more than it did and never less. Anything else that this page describes says more. The page itself reads
-nothing of the language: it sends the text to the server as the field holds it, at every change of it, and shows
-what the server answers. The list keeps what the text, the state and the facets at the left all keep, and the
-address holds the text as `q` once the server took it.
+finds more than it did and never less. A text that holds anything else of the language, as a condition, text in
+quotes, a minus before a term or `OR`, is read as a filter. The page itself reads nothing of the language: it sends
+the text to the server as the field holds it, at every change of it, and shows what the server answers. The list
+keeps what the text, the state and the facets at the left all keep, and the address holds the text as `q` once the
+server took it.
 
 A text that the server refuses is a mistake only once it is finished, and `label:` is on its way to `label:core`.
 So nothing changes at first: the rows and the address stay those of the text that was taken last. Once the text
@@ -316,7 +319,8 @@ stood unchanged for one second, or at Enter, a note under the field says the ref
 - a copy of the text with the character at that place marked, tinted and underlined, or an empty cell where the
   place is past the end of the text, as after `label:`; a click on the copy selects that character in the field;
 - whose rows the list still shows, and that a text in quotes is searched for as it is written;
-- Put TEXT back, which gives the field the text that was taken last, as Escape does, and How to filter.
+- Put TEXT back, which gives the field the text that was taken last, or Empty the field where the list has no
+  text, each as Escape does, and How to filter.
 
 The field then has the border and the sign of a warning, and Pin this view is off, since the rows are not those
 of the text. While the note shows, the refusal of each further text takes its place as it comes, and the note goes
@@ -352,7 +356,7 @@ issue of the inbox, the empty list says so.
   character but the tab.
 - A filter has at most 1000 characters.
 - Parentheses stand at most 8 deep inside each other.
-- An empty filter, and one of blanks alone, keeps all.
+- An empty filter, and one of blanks alone, keeps every thing that CoDuck can read.
 - The limits hold for a tree as they hold for a text: a tree whose text would be longer or deeper is no tree of a
   filter, and is refused where it is read from its JSON form and where it is held to a table. That holds for a
   tree that code joined of two filters too, each of which keeps the limits: the two together may not.

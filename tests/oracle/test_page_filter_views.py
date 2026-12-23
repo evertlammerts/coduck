@@ -903,8 +903,7 @@ def test_the_inbox_opened_at_a_refused_address_shows_the_note_at_once_and_no_row
     until a text is taken, also through a click on a facet, which then narrows the rows of the text that is
     taken. Escape there empties the field, since the list has no text to put back."""
     inboxed(isolated)
-    tab.clock.install()
-    tab.clock.pause_at(fc.seconds("2026-12-23T08:00:00+00:00"))
+    ff.stopped(tab)
     found = lp.asked(tab)
 
     tab.goto(server.url("/inbox?group=off&q=label%3A"))

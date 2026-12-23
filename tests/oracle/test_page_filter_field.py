@@ -10,6 +10,7 @@ hears. The page holds no rule of the language: every word about a mistake is the
 data-cd hooks, with the page's own clock held where a test counts its times, or needs every read that a change
 starts to have begun."""
 
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -287,6 +288,14 @@ def opened(page, server, isolated, path: str = "/issues", rows=OPEN, held: bool 
     if held:
         lp.pause(page, found)
     return found
+
+
+def stopped(page) -> None:
+    """Installs the page's clock before the page loads and stops it a minute from now, so that from its first
+    draw the page's timers run only as the test moves the clock. The clock goes forward alone, so a day written
+    here would stop no clock once that day has passed."""
+    page.clock.install()
+    page.clock.pause_at(time.time() + 60)
 
 
 def typed(page, found: lp.Asked, text: str, holding: int = 0) -> None:
@@ -1181,8 +1190,7 @@ def test_a_page_opened_at_a_refused_address_shows_the_note_at_once_and_no_row(se
     both sections say why, every count is 0, Pin this view is off, and the address stays as it is, also through
     a click on a state, until a text is taken, which brings its rows and its address."""
     fc.seed(isolated)
-    tab.clock.install()
-    tab.clock.pause_at(fc.seconds("2026-12-23T08:00:00+00:00"))
+    stopped(tab)
     found = lp.asked(tab)
 
     tab.goto(server.url("/issues?q=label%3A&state=all"))

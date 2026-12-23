@@ -3225,7 +3225,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   every rule, is named in a line below it, which says that the address also shows issues left out by those rules.
   The address of CoDuck's page is the link of a plan, with the filter of the sync config (rule 733,
   `syncrun.without_twin`), and a line below it counts issues that the run would not create only where a filter
-  cannot leave them out and the list shows one.
+  cannot leave them out and the list shows one; a second line counts the issues of the inbox that the run would
+  create a twin from, which the list does not show, only where there is one.
   Where that address is a search for a label that a new issue on GitHub does not get (`Setup.unpicked`), a line
   below it says that it does not show the issues that the sync creates there without that label. The
   numbers
@@ -3886,15 +3887,18 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   (`filters.written`) into `q` of the address of the Issues list, with `state=all` and nothing else, escaped as a
   query is. The link of the summary of `setup` is that link, since the summary is made of the document of a plan
   (`syncrun.first_plan`). The tree holds, in this order: `no:twin`; the product or the project; the states that the
-  filter of both sides and the local filter pass, as one condition on those of the seven that pass both, or the
-  negation of `inbox` and `proposed` where neither names a state (rule 664); the labels and then the assignees of the
-  two filters, a condition for each value of which an issue holds every one and one condition for those of which it
-  holds one; their milestones; the projects of the local filter; and `updated` from the day of `since` on. With
-  `select = "github"`, and where the two filters pass no state together, it is the filter that keeps nothing,
-  `has:twin no:twin` (`syncrun.NOTHING`); a plan has a local link only where it creates a twin, so no link holds that
-  one. `filters.checked` holds the tree to the table of an issue before it is written, which is the proof that the
+  filter of both sides and the local filter pass (`syncrun.states_passed`), as one condition on those of the seven
+  that pass both, or the negation of `inbox` and `proposed` where neither names a state (rule 664); the labels and
+  then the assignees of the two filters, a condition for each value of which an issue holds every one and one
+  condition for those of which it holds one; their milestones; the projects of the local filter; and `updated` from
+  the day of `since` on. Each value is the one that the filter names, which is the local one, whatever an attribute
+  value mapping calls it on GitHub. A sync config that selects no local issue has no filter and so no link to the
+  page, as a sync config for files has none, since there is nothing to look at first on that side: one with
+  `select = "github"`, and one whose two filters pass no state together. No filter that keeps nothing is written for
+  it. `filters.checked` holds the tree to the table of an issue before it is written, which is the proof that the
   table can say it, and a tree that no text within the limits says, as one longer than 1000 characters or one with a
-  value that holds a line end, gives no link. A state that is none of the seven is left out of the condition, since
+  value that holds a line end, gives no link either: the plan of such a sync config creates twins and prints no line
+  for that side, which the help of `plan` says. A state that is none of the seven is left out of the condition, since
   the sync compares a state as it is written and no issue holds it. What the tree says as the sync reads it: the twin
   field, which is empty or names an issue in every issue that can be read; the product; a state; a label and an
   assignee, which both compare without regard to case (rules 810 and 963). The tree names the product and the project
@@ -3907,19 +3911,28 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   case, where the sync compares it as it is written (`syncconfig.folded`). The table of an issue has no attribute for
   an issue on a board itself and none for the last change of the file, and no operator compares with regard to case.
   So for a sync config with a project, as its root or in its local filter, with `since` or with a milestone in a
-  filter, and for no other, the links that hold a local link hold two keys more (`syncplan.LINK_CAVEATS`):
-  `shown_too_many`, how many issues `issues.matching` keeps for the tree, on the catalog of `main` as the store reads
-  it now, that are no issue of `Sets.missing_remote` last changed on or after `since`, and `cannot_leave_out`, which
-  issues a filter cannot leave out for that sync config, in words (`syncrun.A_PART`, `OTHER_CASE`, `ONLY_SAID`).
-  `syncplan.plan_json` holds the two keys only where the links hold them, `syncplan.summary_lines` and
-  `Setup.first_run_lines` print a line under the link only where the number is not 0, with the number and those words,
-  and the links of every other sync config count nothing. An issue whose create the cap of rule 750, a failure that
-  stays or an open step holds back is an issue of the local sync set without a twin: the list shows it, and it is none
-  of those counted. The Issues list of the page leaves out the inbox whatever its filter (rule 173), so where the
-  filters of a sync config name the state `inbox`, an issue of the inbox that the plan creates from is kept by the
-  filter and not shown by that list. `tests/oracle/test_gh_sync_links.py` holds the filter of each kind of sync config
-  as a table, the issues that `issues.matching` keeps for the link to the creates of the plan, before a sync run and
-  after one, the three counts, and the list of the page at the link.
+  filter, and for no other, the links that hold a local link hold two keys more, of `syncplan.LINK_CAVEATS`:
+  `shown_too_many`, how many issues outside the inbox `issues.matching` keeps for the tree that are no issue of
+  `Sets.missing_remote` last changed on or after `since`, and `cannot_leave_out`, which issues a filter cannot leave
+  out for that sync config, in words (`syncrun.A_PART`, `OTHER_CASE`, `ONLY_SAID`). An issue whose create the cap of
+  rule 750, a failure that stays or an open step holds back is an issue of the local sync set without a twin: the
+  list shows it, and it is none of those counted. The Issues list of the page leaves out the inbox whatever its
+  filter keeps (rule 173), so where the filters of a sync config pass the state `inbox`, an issue of the inbox that
+  the plan creates from is kept by the filter and not shown by that list. For such a sync config, and for no other,
+  the links that hold a local link hold the third key of `LINK_CAVEATS`, `not_shown`: how many issues of
+  `Sets.missing_remote` last changed on or after `since` are in the inbox. An issue of the inbox that the filter
+  keeps and that a sync run would not create, as a part of an issue on a board, the list does not show either, so it
+  is none of those shown too many. The numbers are counted on the catalog of `main` that the look of the plan read
+  its local issues from (`Look.catalog`, which `syncrun.looked` reads once and hands to `CoduckStore.read_of`), so
+  they and the plan are of one commit of `main`, and counting reads `main` no second time: an issue that comes to
+  `main` while the look reads GitHub is in neither. `syncplan.plan_json` holds each key only where the links hold
+  it, `syncplan.summary_lines` and `Setup.first_run_lines` print a line under the link for each number only where it
+  is not 0, the one of `shown_too_many` with those words and the one of `not_shown` with `coduck issue list -q`,
+  which lists the issues of the inbox with the others, and the links of every other sync config count nothing.
+  `tests/oracle/test_gh_sync_links.py` holds the filter of each kind of sync config as a table, a filter over
+  attribute value mappings among them, the issues that `issues.matching` keeps for the link to the creates of the
+  plan, before a sync run and after one, the three counts of what is shown too many and the one of what is not shown,
+  a plan made while `main` moves, and the list of the page at the link, with an issue of the inbox and without.
 - The last lines of a plan count the relations (rule 925). Where the steps of a plan hold a step of a relation
   between issues, one of `syncplan.KIN` or `BLOCKING`, `syncplan.summary_lines` says in one line how many relations
   a sync run would change on GitHub and how many locally, each such step being one, after the line that counts

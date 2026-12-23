@@ -216,7 +216,11 @@ class CoduckStore:
         in the order of names, and for any other with none. Rule 914: for a sync config that syncs what blocks an
         issue, an issue comes with the issues that its field `blocked-by` names, in the order of that field, and
         for any other with none."""
-        cat = self.catalog(stamps=True)
+        return self.read_of(self.catalog(stamps=True))
+
+    def read_of(self, cat: issues.Catalog) -> list[Local]:
+        """What `read` gives, of a catalog with its stamps that the caller read: for a look, which keeps that
+        catalog so that what is counted beside its plan is counted on the same commit of main (rule 733)."""
         above = cat.parents_of if syncplan.syncs_children(self.config) else {}
         blocked = syncplan.syncs_blockers(self.config)
         found = []

@@ -2,16 +2,21 @@
 keeps the local issues which a sync run of the sync config would create twins from: those of its local sync set
 that have no twin. The filter is a tree made of the sync config (`syncrun.without_twin`): no twin, the product or
 the project, the states that the filter of both sides and the local filter pass, with the default of the local
-side where neither names one, their labels, assignees and milestones, the projects of the local filter, and the
-day of `since`; with `select = "github"` it keeps nothing, and a sync config for files has none. The address holds
-the text of that tree in `q` and `state=all`, and nothing else.
+side where neither names one, their labels, assignees and milestones, each by the name the local side has for
+it, the projects of the local filter, and the day of `since`. A sync config that has no local issue of the page to
+look at first has no filter and so no such link: one for files, one with `select = "github"`, and one whose filters
+pass no state together. The address holds the text of that tree in `q` and `state=all`, and nothing else.
 
 So the list at the link shows the issues that the plan has a create for, and neither the lines of a plan nor its
 document count issues shown too many. Three rules of a sync config the language says more widely than the sync
 reads them: a project, which a filter keeps also for a part of an issue on the board; `since`, which a filter
 reads of the latest activity; and a milestone, which a filter compares without regard to case. For a sync config
 that holds one of them, the links of a plan hold how many issues the list shows that a sync run would not create
-and which issues a filter cannot leave out, and a plan says both in a line where that number is not 0.
+and which issues a filter cannot leave out, and a plan says both in a line where that number is not 0. The
+Issues list of the page leaves out the inbox whatever its filter keeps. So for a sync config whose filters pass the
+state `inbox`, the links hold how many issues of the inbox a sync run would create a twin from, and a plan says in
+a line that the list does not show them. Every such number is counted on the commit of main that the plan was made
+of.
 
 The table of the filters needs no repository; the rest run the commands in the child Python of
 `tests/ghsyncfixtures.py` against the stand-in for GitHub of `tests/ghapi.py`. No test reaches GitHub."""
@@ -41,14 +46,24 @@ NAME = "work"
 PAGE = "http://localhost:8090/issues"
 # What a filter cannot leave out, as the links of a plan name it.
 A_PART = "an issue that is only a part of an issue on a board"
-ONLY_SAID = "an issue of which only a comment or an attached file is newer than the day of since"
+ONLY_SAID = "an issue of which only a comment or an attached file is from the day of since or later"
 OTHER_CASE = "an issue whose milestone differs from the one named by the case of a letter"
 # The start of the filter of the smallest product sync of the tests, and its default of the states.
 ROOTED = f"no:twin product:{PRODUCT}"
 TAKEN_ON = "-state:inbox,proposed"
-NOTHING = "has:twin no:twin"
+# The line under the link of a plan for the issues of the inbox, which the list at the link leaves out.
+ONE_IN_THE_INBOX = "                   (does not show 1 issue in the inbox that a sync run would create a twin from: coduck issue list -q with this filter lists it)"
 BOTH, LOCAL = "[sync.filters]\n", "[product.coduck.filters]\n"
 SEVEN = '["inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled"]'
+# A filter of both sides on a label, an assignee, a milestone and a state, with a row of each that gives the value
+# another name on GitHub: the filter names the local one.
+MAPPED = (
+    '[sync.filters]\nlabels = { all = ["bug"] }\nassignees = { any = ["ada"] }\nmilestone = ["next"]\nstate = ["todo"]\n\n'
+    '[[sync.value_mappings.labels]]\nlocal = "bug"\ngithub = "defect"\n\n'
+    '[[sync.value_mappings.assignees]]\nlocal = "ada"\ngithub = "alovelace"\n\n'
+    '[[sync.value_mappings.milestone]]\nlocal = "next"\ngithub = "1.9"\n\n'
+    '[[sync.value_mappings.state]]\nlocal = "paused"\ngithub = "In review"\n'
+)
 # Each kind of sync config with the text of its filter and what that filter cannot leave out.
 FILTERS = [
     ("a product sync", gs.coduck_config(), f"{ROOTED} {TAKEN_ON}", []),
@@ -62,8 +77,7 @@ FILTERS = [
     ("states of both sides under the default of the local side", gs.coduck_config(more=f'{BOTH}state = ["proposed", "todo", "complete"]\n'), f"{ROOTED} state:todo,complete", []),
     ("states of both filters", gs.coduck_config(more=f'{BOTH}state = ["todo", "paused"]\n\n{LOCAL}state = ["paused", "inbox"]\n'), f"{ROOTED} state:paused", []),
     ("every state", gs.coduck_config(more=f"{LOCAL}state = {SEVEN}\n"), ROOTED, []),
-    ("states that no issue passes together", gs.coduck_config(more=f'{BOTH}state = ["todo"]\n\n{LOCAL}state = ["paused"]\n'), NOTHING, []),
-    ("a state that is none, which the sync compares as it is written", gs.coduck_config(more=f'{LOCAL}state = ["Todo", "open"]\n'), NOTHING, []),
+    ("a state that is none beside one that is, which the sync compares as it is written", gs.coduck_config(more=f'{LOCAL}state = ["Todo", "open", "paused"]\n'), f"{ROOTED} state:paused", []),
     (
         "assignees",
         gs.coduck_config(more=f'{BOTH}assignees = {{ any = ["ada", "grace"] }}\n\n{LOCAL}assignees = {{ all = ["mallard", "drake"] }}\n'),
@@ -78,7 +92,7 @@ FILTERS = [
     ("a project sync that creates its parent issue", tc.creating(), f"no:twin project:{tp.PROJECT} {TAKEN_ON}", [A_PART]),
     ("issues selected on both sides", gs.coduck_config(more='[sync]\nselect = "both"\n'), f"{ROOTED} {TAKEN_ON}", []),
     ("issues selected locally alone", gs.coduck_config(more='[sync]\nselect = "local"\n'), f"{ROOTED} {TAKEN_ON}", []),
-    ("issues selected on GitHub alone", gs.coduck_config(more=f'[sync]\nselect = "github"\nsince = "2026-12-01"\n\n{BOTH}labels = {{ all = ["shared"] }}\n'), NOTHING, []),
+    ("values that have another name on GitHub", gs.coduck_config(more=MAPPED), f"{ROOTED} state:todo label:bug assignee:ada milestone:next", [OTHER_CASE]),
     (
         "every rule at once",
         tp.parent_config(
@@ -89,10 +103,16 @@ FILTERS = [
         [A_PART, OTHER_CASE, ONLY_SAID],
     ),
 ]
-# The sync configs that have no filter: one for files, one whose filter would be longer than a filter may be, and
-# one that names a value with a character that no filter holds.
+# The sync configs that have no filter. Three have no local issue of the page to look at first: one for files, one
+# that selects issues on GitHub alone, and one whose filters pass no state together. Two have a filter that no text
+# says: one that would be longer than a filter may be, and one that names a value with a character that no filter
+# holds.
 UNSAID = [
     ("a sync config for files", gs.files_config(Path("/tmp/issues"))),
+    ("issues selected on GitHub alone", gs.coduck_config(more=f'[sync]\nselect = "github"\nsince = "2026-12-01"\n\n{BOTH}labels = {{ all = ["shared"] }}\n')),
+    ("states that no issue passes together", gs.coduck_config(more=f'{BOTH}state = ["todo"]\n\n{LOCAL}state = ["paused"]\n')),
+    ("a state of both sides that the default of the local side leaves out", gs.coduck_config(more=f'{BOTH}state = ["inbox", "proposed"]\n')),
+    ("states that are none, which the sync compares as it is written", gs.coduck_config(more=f'{LOCAL}state = ["Todo", "open"]\n')),
     ("a filter of more than a thousand characters", gs.coduck_config(more=f"{BOTH}labels = {{ all = {json.dumps([f'a-label-of-some-length-{n}' for n in range(40)])} }}\n")),
     ("a label with a line end", gs.coduck_config(more=f'{BOTH}labels = {{ all = ["two\\nlines"] }}\n')),
 ]
@@ -178,10 +198,12 @@ def test_the_filter_of_a_sync_config_is_a_tree_with_one_text(config, text, left_
 
 
 @pytest.mark.parametrize("config", [case[1] for case in UNSAID], ids=[case[0] for case in UNSAID])
-def test_a_sync_config_whose_filter_cannot_be_written_has_none(config):
-    """A sync config for files has no filter, since its issues are no issues of the page. Neither has one whose
-    filter no text says: one longer than a filter may be, and one that names a value with a control character,
-    which no filter holds."""
+def test_a_sync_config_with_nothing_to_look_at_or_no_text_for_its_filter_has_none(config):
+    """A sync config for files has no filter, since its issues are no issues of the page, and neither has one
+    that selects no local issue, one with `select = "github"` and one whose filters pass no state together:
+    there is nothing to look at first on that side, and no filter that keeps nothing is written for it. Neither
+    has one whose filter no text says: one longer than a filter may be, and one that names a value with a control
+    character, which no filter holds."""
     assert syncrun.without_twin(config_of(config)) is None
 
 
@@ -244,6 +266,70 @@ def test_the_link_of_a_product_sync_with_filters_shows_exactly_what_the_plan_cre
     assert (links["shown_too_many"], links["cannot_leave_out"], printed(sync, tmp_path)[2:]) == (0, [OTHER_CASE], [])
 
 
+def test_the_filter_names_each_value_as_the_local_side_has_it_where_github_has_another_name(sync, isolated, tmp_path):
+    """The filters of a sync config hold the values of the local side, and an attribute value mapping gives one
+    another name on GitHub. The filter of the link names the local one: each issue but one fails one rule by
+    holding the name that GitHub has for a label, an assignee or a milestone, or a state that the filter of both
+    sides leaves out, and the link shows the one that the plan creates from; after a sync run it shows the one
+    that came since."""
+    held = {
+        "1-fold-accents": issue("Fold accents", labels=["bug"], assignees=["ada"], milestone="next"),
+        "2-the-label-of-github": issue("The label of GitHub", labels=["defect"], assignees=["ada"], milestone="next"),
+        "3-the-login-of-github": issue("The login of GitHub", labels=["bug"], assignees=["alovelace"], milestone="next"),
+        "4-the-milestone-of-github": issue("The milestone of GitHub", labels=["bug"], assignees=["ada"], milestone="1.9"),
+        "5-another-state": issue("Another state", state="paused", labels=["bug"], assignees=["ada"], milestone="next"),
+    }
+    store = gs.seeded(isolated, held)
+    sync.github.repo(REPO, assignable=(gh.LOGIN, "alovelace"), milestones=("1.9",))
+    sync.registered(NAME, gs.coduck_config(more=MAPPED))
+
+    before = shows_what_it_creates_from(sync, tmp_path)
+    links = planned(sync, tmp_path)["links"]
+    made = synced(sync, tmp_path)["created"]["github"]
+    sf.hand_commit(store, {"issues/9-wrap-lines.md": issue("Wrap lines", labels=["Bug", "more"], assignees=["Ada"], milestone="next")}, when=None)
+    after = shows_what_it_creates_from(sync, tmp_path)
+
+    text = f"{ROOTED} state:todo label:bug assignee:ada milestone:next"
+    twin = sync.github.state_of(made[0]["github"])
+    assert before == (text, ["1-fold-accents"])
+    assert (twin["labels"], twin["assignees"], twin["milestone"]) == (["defect"], ["alovelace"], "1.9")
+    assert after == (text, ["9-wrap-lines"])
+    assert links == {"local": f"{PAGE}?q=no%3Atwin+product%3A{PRODUCT}+state%3Atodo+label%3Abug+assignee%3Aada+milestone%3Anext&state=all", "github": None, "shown_too_many": 0, "cannot_leave_out": [OTHER_CASE]}
+
+
+def test_a_link_of_a_sync_config_that_takes_the_inbox_counts_the_issues_that_the_list_does_not_show(sync, isolated, tmp_path, coduck):
+    """The Issues list of the page leaves out the inbox whatever its filter keeps. Where the filters of a sync
+    config pass the state `inbox`, the filter of the link keeps the issue of the inbox that the plan creates
+    from, and the list at the link does not show it. So the links of such a sync config hold how many issues of
+    the inbox a sync run would create a twin from, the plan says so in a line under the link while that number is
+    not 0, and `coduck issue list -q` with the filter lists them. After a sync run the number is that of the
+    issues that came since."""
+    store = gs.seeded(isolated, gs.ISSUES)
+    sync.github.repo(REPO)
+    sync.registered(NAME, gs.coduck_config(more=f'{LOCAL}state = ["inbox", "todo"]\n'))
+
+    before = shows_what_it_creates_from(sync, tmp_path)
+    document = planned(sync, tmp_path)
+    lines = printed(sync, tmp_path)
+    listed = coduck.ok(tmp_path, "issue", "list", "-q", before[0]).out
+    synced(sync, tmp_path)
+    sf.hand_commit(store, {"issues/5-wrap-lines.md": issue("Wrap lines"), "issues/6-undo.md": issue("Undo", state="inbox"), "issues/7-redo.md": issue("Redo", state="inbox")}, when=None)
+    after = shows_what_it_creates_from(sync, tmp_path)
+    then = planned(sync, tmp_path)["links"]
+    emptied = {name: issue(title) for name, title in (("6-undo", "Undo"), ("7-redo", "Redo"))}
+    sf.hand_commit(store, {f"issues/{name}.md": text for name, text in emptied.items()}, when=None)
+    none_there = (planned(sync, tmp_path)["links"], printed(sync, tmp_path))
+
+    text = f"{ROOTED} state:inbox,todo"
+    link = f"{PAGE}?q=no%3Atwin+product%3A{PRODUCT}+state%3Ainbox%2Ctodo&state=all"
+    assert before == (text, ["1-fold-accents", "3-crash-on-paste"])
+    assert document["links"] == {"local": link, "github": None, "not_shown": 1}
+    assert lines == ["To look at them first:", f"  on this machine  {link}", ONE_IN_THE_INBOX]
+    assert sorted(line.split()[0] for line in listed.splitlines() if line.split()[0] in gs.ISSUES) == ["1-fold-accents", "3-crash-on-paste"]
+    assert (after, then) == ((text, ["5-wrap-lines", "6-undo", "7-redo"]), {"local": link, "github": None, "not_shown": 2})
+    assert none_there == ({"local": link, "github": None, "not_shown": 0}, ["To look at them first:", f"  on this machine  {link}"])
+
+
 def test_the_link_of_a_project_sync_with_a_github_project_shows_exactly_what_the_plan_creates_from(sync, isolated, tmp_path):
     """A project sync with a GitHub Project: the filter names the project, and the link shows the issues of the
     board that the plan creates twins from, not the one off the board and not the proposed one on it."""
@@ -281,18 +367,26 @@ def test_the_link_of_a_project_sync_with_a_parent_issue_shows_exactly_what_the_p
 @pytest.mark.parametrize("select", ["both", "local"])
 def test_the_link_shows_exactly_what_the_plan_creates_from_where_local_issues_are_selected(sync, isolated, tmp_path, select):
     """`select` of `both` and of `local` select the local issues alike, so the link and its filter are those of
-    a sync config that names no `select`."""
-    gs.seeded(isolated, gs.ISSUES)
+    a sync config that names no `select`: before a sync run the link shows the issues that the plan creates
+    from, and after one, which gave each its twin, the one that came since."""
+    store = gs.seeded(isolated, gs.ISSUES)
     sync.github.repo(REPO)
     sync.github.issue(REPO, "Search is slow")
     sync.registered(NAME, gs.coduck_config(more=f'[sync]\nselect = "{select}"\n'))
 
-    assert shows_what_it_creates_from(sync, tmp_path) == (f"{ROOTED} {TAKEN_ON}", ["1-fold-accents", "2-sort-by-date"])
+    before = shows_what_it_creates_from(sync, tmp_path)
+    synced(sync, tmp_path)
+    sf.hand_commit(store, {"issues/9-wrap-lines.md": issue("Wrap lines")}, when=None)
+    after = shows_what_it_creates_from(sync, tmp_path)
+
+    assert before == (f"{ROOTED} {TAKEN_ON}", ["1-fold-accents", "2-sort-by-date"])
+    assert after == (f"{ROOTED} {TAKEN_ON}", ["9-wrap-lines"])
 
 
-def test_a_sync_config_that_selects_on_github_alone_has_no_local_link_and_a_filter_that_keeps_nothing(sync, isolated, tmp_path):
-    """With `select = "github"` no local issue is selected, so the plan has no create of a twin and no link to
-    CoDuck's page, and the filter of the sync config keeps no issue."""
+def test_a_sync_config_that_selects_on_github_alone_has_no_link_to_the_page(sync, isolated, tmp_path):
+    """With `select = "github"` no local issue is selected, so the plan has no create of a twin: there is nothing
+    to look at first on this machine, the sync config has no filter, and its plan has no link to CoDuck's page,
+    before a sync run and after one."""
     gs.seeded(isolated, gs.ISSUES)
     sync.github.repo(REPO)
     arriving = sync.github.issue(REPO, "Search is slow")
@@ -300,12 +394,16 @@ def test_a_sync_config_that_selects_on_github_alone_has_no_local_link_and_a_filt
     sync.registered(NAME, config)
 
     document = planned(sync, tmp_path)
-    found = syncrun.without_twin(config_of(config))
+    lines = printed(sync, tmp_path)
+    synced(sync, tmp_path)
+    after = planned(sync, tmp_path)
 
-    assert found is not None
-    assert (creates(document), document["links"]) == ([], {"local": None, "github": f"https://github.com/{REPO}/issues?q=is%3Aissue"})
+    on_github = f"https://github.com/{REPO}/issues?q=is%3Aissue"
+    assert syncrun.without_twin(config_of(config)) is None
+    assert (creates(document), document["links"]) == ([], {"local": None, "github": on_github})
     assert [step["github"] for step in document["steps"]] == [arriving]
-    assert (filters.written(found[0]), kept(filters.written(found[0]))) == (NOTHING, [])
+    assert lines == ["To look at them first:", f"  on GitHub        {on_github}"]
+    assert (creates(after), after["links"]) == ([], {"local": None, "github": None})
 
 
 def test_a_sync_config_for_files_has_no_link_to_the_page(sync, isolated, tmp_path):
@@ -364,10 +462,59 @@ def test_a_project_link_counts_the_parts_of_an_issue_on_the_board(sync, isolated
     assert lines[:3] == ["To look at them first:", f"  on this machine  {document['links']['local']}", f"                   (also shows 2 issues that a sync run would not create: a filter cannot leave out {A_PART})"]
 
 
+def test_a_part_in_the_inbox_is_not_counted_as_shown_since_the_list_leaves_out_the_inbox(sync, isolated, tmp_path):
+    """A project sync whose local filter passes the state `inbox`: the filter keeps a part of an issue on the
+    board that is in the inbox, which a sync run would not create and which the list does not show either, so it
+    is none of the issues shown too many; and the issue of the inbox on the board, which the plan creates from, is
+    counted as not shown. The plan says both in a line each."""
+    held = {
+        "1-read-tokens": tj.issue("Read tokens", children=["2-read-a-number", "3-read-a-word"]),
+        "2-read-a-number": tj.issue("Read a number"),
+        "3-read-a-word": tj.issue("Read a word", state="inbox"),
+        "4-build-a-tree": tj.issue("Build a tree", state="inbox"),
+    }
+    tj.started(sync, isolated, held, ("1-read-tokens", "4-build-a-tree"), tj.project_config(more='[project.coduck.filters]\nstate = ["inbox", "todo"]\n'))
+
+    document = planned(sync, tmp_path, tj.NAME)
+    lines = printed(sync, tmp_path, tj.NAME)
+
+    text = text_of(document["links"]["local"])
+    assert (text, creates(document), kept(text)) == (f"no:twin project:{tj.PROJECT} state:inbox,todo", ["1-read-tokens", "4-build-a-tree"], ["1-read-tokens", "2-read-a-number", "3-read-a-word", "4-build-a-tree"])
+    assert {key: document["links"][key] for key in syncplan.LINK_CAVEATS} == {"shown_too_many": 1, "cannot_leave_out": [A_PART], "not_shown": 1}
+    assert lines[2:4] == [f"                   (also shows 1 issue that a sync run would not create: a filter cannot leave out {A_PART})", ONE_IN_THE_INBOX]
+
+
+def test_the_numbers_of_the_links_are_counted_on_the_commit_of_main_that_the_plan_was_made_of(sync, isolated, monkeypatch):
+    """The links count on the catalog that the look of the plan read its local issues from, so the numbers and
+    the plan are of one commit of main, and counting reads main no second time. Here a part of an issue on the
+    board comes to main after the look, while its plan is not made yet: the plan knows nothing of it and neither
+    do its links, and the next plan counts it."""
+    for name, value in sync.stand_in.env().items():
+        monkeypatch.setenv(name, value)
+    held = {"1-read-tokens": tj.issue("Read tokens", children=["2-read-a-number"]), "2-read-a-number": tj.issue("Read a number")}
+    store = tj.started(sync, isolated, held, ("1-read-tokens",))
+    row, config = syncrun.at_home(tj.NAME)
+    looked = syncrun.looked
+
+    def then_main_moves(sides: syncrun.Sides) -> syncrun.Look:
+        look = looked(sides)
+        tj.edited(store, {"issues/1-read-tokens.md": tj.issue("Read tokens", children=["2-read-a-number", "3-read-a-word"]), "issues/3-read-a-word.md": tj.issue("Read a word")})
+        return look
+
+    monkeypatch.setattr(syncrun, "looked", then_main_moves)
+    _, plan, links = syncrun.planned(syncrun.sides_of(tj.NAME, row, config))
+    monkeypatch.setattr(syncrun, "looked", looked)
+    later = syncrun.planned(syncrun.sides_of(tj.NAME, row, config))[2]
+
+    assert ([local.key for local in plan.world.locals], links["shown_too_many"]) == (["1-read-tokens", "2-read-a-number"], 1)
+    assert (kept(text_of(str(later["local"]))), later["shown_too_many"]) == (["1-read-tokens", "2-read-a-number", "3-read-a-word"], 2)
+
+
 def test_a_link_of_a_sync_config_with_since_counts_the_issues_that_were_only_commented_since(sync, isolated, tmp_path, coduck, note):
     """`since` is read of the last change of the file of an issue, and a filter knows the latest activity alone,
     which a comment moves too. So the filter holds `updated:` from the day of `since` on, and the links count the
-    issue that was last changed before that day and commented after it, which a sync run would not create."""
+    issue that was last changed before that day and commented on it or later, here on that very day, which a
+    sync run would not create."""
     day = sf.iso(sf.T1)[:10]
     held = {"1-fold-accents": issue("Fold accents"), "2-sort-by-date": issue("Sort by date"), "3-crash-on-paste": issue("Crash on paste")}
     store = gs.seeded(isolated, held)
@@ -402,7 +549,8 @@ def test_a_link_of_a_sync_config_with_a_milestone_counts_the_issues_of_another_c
 def test_the_line_under_the_link_says_the_number_and_what_a_filter_cannot_leave_out():
     """The last lines of a plan, of documents made by hand: under the local link stands a line only where the
     links count an issue that a sync run would not create, with that number and with the issues that a filter
-    cannot leave out, joined as a sentence lists them; links that hold no count have no such line."""
+    cannot leave out, joined as a sentence lists them, and a line only where they count an issue of the inbox
+    that the list does not show, after the first; links that hold no count, or one of 0, have no such line."""
     link = f"{PAGE}?q=no%3Atwin+project%3A{tj.PROJECT}+-state%3Ainbox%2Cproposed&state=all"
 
     def lines(**more) -> list[str]:
@@ -414,6 +562,9 @@ def test_the_line_under_the_link_says_the_number_and_what_a_filter_cannot_leave_
     assert lines(shown_too_many=1, cannot_leave_out=[A_PART]) == [*linked, under.format("1 issue", A_PART)]
     assert lines(shown_too_many=2, cannot_leave_out=[A_PART, ONLY_SAID]) == [*linked, under.format("2 issues", f"{A_PART} or {ONLY_SAID}")]
     assert lines(shown_too_many=12, cannot_leave_out=[A_PART, OTHER_CASE, ONLY_SAID]) == [*linked, under.format("12 issues", f"{A_PART}, {OTHER_CASE} or {ONLY_SAID}")]
+    several = "                   (does not show 3 issues in the inbox that a sync run would create twins from: coduck issue list -q with this filter lists them)"
+    assert (lines(not_shown=0), lines(not_shown=1), lines(not_shown=3)) == (linked, [*linked, ONE_IN_THE_INBOX], [*linked, several])
+    assert lines(shown_too_many=1, cannot_leave_out=[A_PART], not_shown=3) == [*linked, under.format("1 issue", A_PART), several]
 
 
 def test_the_list_at_the_link_shows_the_issues_that_the_plan_creates_from(sync, isolated, tmp_path, server, tab):
@@ -438,3 +589,21 @@ def test_the_list_at_the_link_shows_the_issues_that_the_plan_creates_from(sync, 
     assert (creates(document), link) == (want, f"{PAGE}?q=no%3Atwin+product%3A{PRODUCT}+-state%3Ainbox%2Cproposed+label%3Asearch&state=all")
     pf.until(lambda: sorted(tab.locator(cd("issue-row")).evaluate_all(pf.NAMES), key=issues.order) == want, what=f"the list showing {want}")
     assert tab.locator(cd("list-search")).input_value() == f"{ROOTED} {TAKEN_ON} label:search"
+
+
+def test_the_list_at_the_link_leaves_out_the_issue_of_the_inbox_that_the_filter_keeps(sync, isolated, tmp_path, server, tab):
+    """The page: for a sync config whose filters pass the state `inbox`, the Issues list at the address of the
+    link shows a row for each issue outside the inbox that the plan has a create for, and none for the one in
+    the inbox, which the filter of its search field keeps and the links count as not shown."""
+    gs.seeded(isolated, gs.ISSUES)
+    sync.github.repo(REPO)
+    sync.registered(NAME, gs.coduck_config(more=f'{LOCAL}state = ["inbox", "todo", "in progress"]\n'))
+    document = planned(sync, tmp_path)
+    link = document["links"]["local"]
+
+    tab.goto(server.url(link.removeprefix("http://localhost:8090")))
+
+    text = f'{ROOTED} state:inbox,todo,"in progress"'
+    assert (creates(document), kept(text), document["links"]["not_shown"]) == (["1-fold-accents", "2-sort-by-date", "3-crash-on-paste"], ["1-fold-accents", "2-sort-by-date", "3-crash-on-paste"], 1)
+    pf.until(lambda: sorted(tab.locator(cd("issue-row")).evaluate_all(pf.NAMES), key=issues.order) == ["1-fold-accents", "2-sort-by-date"], what="the list showing the two issues outside the inbox")
+    assert tab.locator(cd("list-search")).input_value() == text

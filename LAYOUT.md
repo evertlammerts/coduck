@@ -264,8 +264,9 @@ page file or fixtures file an entry of its own.
   comments of a mirrored thread, and
   the JSON of a plan, of a report and of the open items (`plan_json`, `report_json`, `status_json`), with the lines
   a plan and a report are printed as (`plan_lines`, `report_lines`, and `summary_lines` for the last lines of a
-  plan, the labels of `create_with` that each new issue gets among them, and the two keys that the links of a plan
-  hold where the local link counts issues shown too many, `LINK_CAVEATS`),
+  plan, the labels of `create_with` that each new issue gets among them, and the keys that the links of a plan
+  hold where the list at the local link can differ from what a sync run would create twins from, two for issues
+  shown too many and one for issues of the inbox that it does not show, `LINK_CAVEATS`),
   the blocker or the parent that a failed step of a relation names (`named_beside`, `related_words`), the
   open items as `status` lists them, that of `blocked-by` once for each blocker that failed (`by_blocker`) and
   that of a failure of `parent` with the parent that the pair was to get (`by_parent`, and `parents_named` for
@@ -285,7 +286,9 @@ page file or fixtures file an entry of its own.
 - `src/coduck/syncstores.py`: the two local issue stores, each a `Store` (`store_of`): CoDuck's (`CoduckStore`),
   which writes through the makers of `issues.py` and the actions of `comments.py` under the name `WRITER`, and that
   of files (`FilesStore`), which reads headers with `tasks.parse_header`, writes them with `tasks.with_field` and
-  skips a write where the file changed (`Skipped`); what puts an issue into the project of a project sync and takes
+  skips a write where the file changed (`Skipped`); the local issues of CoDuck's store of a catalog that the caller
+  read (`CoduckStore.read_of`), for a look, which keeps that catalog; what puts an issue into the project of a
+  project sync and takes
   it out (`put`), onto the board and off it, or for a file into the archive and back; what makes an issue of CoDuck
   a child of another and takes it out (`CoduckStore.nest`, which shares `listed` with `put`), and what has one
   blocked by another or not any more (`CoduckStore.block`); for a project sync with a
@@ -346,8 +349,10 @@ page file or fixtures file an entry of its own.
   earlier sync run left open), and what a refusal of a look names while there is none (`read_side`), the plan
   (`plan_of`, with its links, `links_of`, the local one the Issues list of the page with the filter of the local
   issues that a sync run would create twins from, a tree of the filter language made of the sync config,
-  `without_twin`, with `NOTHING`, the filter that keeps no issue, and the issues that a filter cannot leave out,
-  `A_PART`, `OTHER_CASE` and `ONLY_SAID`, and the page on GitHub among them, `page_of`, whose search names a label
+  `without_twin`, with the states that its filters pass, `states_passed`, the issues that a filter cannot leave out,
+  `A_PART`, `OTHER_CASE` and `ONLY_SAID`, and the state that the list leaves out, `INBOX`, each number beside the
+  links counted on the catalog of main that the look read, `Look.catalog`, and the page on GitHub among them,
+  `page_of`, whose search names a label
   and a milestone of the filter of both sides as GitHub has them, `there_of`, `label_words` and
   `milestone_words`, which the address of `setup` shares), the
   agreement (`Asked`), the rounds, the execution of the steps with their entries in the sync log, those of what
@@ -872,14 +877,18 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   cannot leave out (`FILTERS`), each read back by the language as the same tree and taken by the table of an issue,
   and the sync configs that have none (`UNSAID`), with no repository; then the commands against the stand-in for
   GitHub: for a product sync with and without filters, a project sync with a GitHub Project and with a parent issue,
-  and `select` of each value, that the issues which `issues.matching` keeps for the filter of the link are the local
-  issues that the plan has a create for, before a sync run and after one that created some
-  (`shows_what_it_creates_from`); a sync config for files and one whose filter cannot be written, which have no link;
-  the three counts of what the list shows too many, for a part of an issue on a board, an issue commented since the
-  day of `since` and a milestone in another case, with the line of the plan; that line of documents made by hand,
-  with one, two and three kinds of issue that a filter cannot leave out; and the Issues list of the page at the
-  link, which shows a row for each create of the plan. It takes its helpers for a GitHub Project, a parent issue, one
-  that the sync creates and a command with a constant set from the test files of those.
+  `select` of each value, and a filter whose values an attribute value mapping gives other names on GitHub
+  (`MAPPED`), that the issues which `issues.matching` keeps for the filter of the link are the local issues that the
+  plan has a create for, before a sync run and after one that created some (`shows_what_it_creates_from`); a sync
+  config for files, one that selects on GitHub alone and one whose filter cannot be written, which have no link; the
+  three counts of what the list shows too many, for a part of an issue on a board, an issue commented from the day
+  of `since` on and a milestone in another case, with the line of the plan; the count of the issues of the inbox
+  that the list does not show, with its line, and a part in the inbox, which is not counted as shown; a plan made
+  while main moves, in the test's own process, whose numbers are of the commit that its look read; the two lines
+  of documents made by hand, with one, two and three kinds of issue that a filter cannot leave out; and the Issues
+  list of the page at the link, which shows a row for each create of the plan, and none for one in the inbox. It
+  takes its helpers for a GitHub Project, a parent issue, one that the sync creates and a command with a constant
+  set from the test files of those.
 - `tests/syncconfigcases.py`, `tests/syncvaluecases.py`, `tests/syncmergecases.py` and `tests/syncpaircases.py` are
   the tables of the pure modules of the GitHub sync, which their tests read with no repository, no database and no
   GitHub: sync configs that are taken and refused, with the words of each refusal; attribute value mappings and

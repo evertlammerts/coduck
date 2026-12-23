@@ -4012,6 +4012,29 @@ def test_the_address_of_the_page_of_a_project_counts_the_parts_of_an_issue_on_it
     assert max(len(line) for line in ran.out.splitlines() if "://" not in line) <= 78
 
 
+def test_the_address_of_the_page_counts_the_issues_of_the_inbox_that_its_list_does_not_show(sync, started, isolated, tmp_path):
+    """Rules 733 and 929: the Issues list of CoDuck's page leaves out the inbox whatever its filter keeps. Where
+    a rule of line 3 takes the state inbox in CoDuck, the run would create a twin from an issue of the inbox,
+    which the filter of the address keeps and the list does not show. So a line below that address says how many
+    such issues the list does not show and what lists them, broken between words as every line of the summary;
+    without such a rule the line is not there."""
+    gs.seeded(isolated)
+    sync.github.repo(REPO)
+    setup = started(REPO, "-p", PRODUCT)
+
+    first = at_the_summary(setup, [])
+    setup.type("3")
+    setup.answers(PICKED, ("Which issues?", "6"), ("Where must an issue carry it?", "3"), ("Which state?", "inbox, todo"), ("Another rule for which issues?", ""))
+    taken = setup.asked() or ""
+    setup.stopped(True)
+
+    page = f"http://localhost:8090/issues?q=no%3Atwin+product%3A{PRODUCT}+state%3Ainbox%2Ctodo&state=all"
+    assert links_of(first) == [listed("product", PRODUCT)]
+    assert "  The first sync run would create 2 issues on GitHub and none in CoDuck.\n" in taken
+    assert links_of(taken) == [page, "(it does not show 1 issue in the inbox that the run would create a twin", "from: coduck issue list -q with this filter lists it)"]
+    assert max(len(line) for line in taken.splitlines() if "://" not in line) <= 78
+
+
 def test_the_address_names_an_assignee_of_both_sides_by_the_login_on_github(sync, isolated, tmp_path):
     """Rule 929: an assignee that a rule asks for on both sides is a name in CoDuck, and the address under See
     them first names the login that it stands for on GitHub, as the reviewer's name stands for the login of gh;

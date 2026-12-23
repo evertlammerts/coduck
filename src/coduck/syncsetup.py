@@ -2640,7 +2640,9 @@ class Setup:
         on GitHub does not get (`unpicked`), a line below it says that it does not show the issues that the
         sync creates there without the label. Where the links count issues that the list of CoDuck's page shows
         and that the run would not create, a line below its address says how many, and which issues a filter
-        cannot leave out. A line that starts with a blank is printed as it is."""
+        cannot leave out; where they count issues of the inbox that the run would create a twin from, a line
+        says how many the list does not show, and what lists them. A line that starts with a blank is printed
+        as it is."""
         thing = self.thing
         assert thing is not None
         if self.refused is not None:
@@ -2679,9 +2681,12 @@ class Setup:
                 lines += wrapped(f"({first} does not show the issues that the sync creates there without {labelled(lacking)})", WIDTH - 2, "  ", "   ")
         if found["local"]:
             lines.append(f"  {found['local']}")
+            which = "the second" if found["github"] else "it"
             if found.get("shown_too_many"):
-                which = "the second" if found["github"] else "it"
                 lines += wrapped(f"({which} also shows {counted(found['shown_too_many'], 'issue')} that the run would not create: a filter cannot leave out {joined(found['cannot_leave_out'], 'or')})", WIDTH - 2, "  ", "   ")
+            if found.get("not_shown"):
+                twins, them = ("a twin", "it") if found["not_shown"] == 1 else ("twins", "them")
+                lines += wrapped(f"({which} does not show {counted(found['not_shown'], 'issue')} in the inbox that the run would create {twins} from: coduck issue list -q with this filter lists {them})", WIDTH - 2, "  ", "   ")
         return lines
 
     def page(self, link: str) -> tuple[str, list[str]]:

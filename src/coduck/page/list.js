@@ -365,7 +365,7 @@ function barHtml(all, view) {
       { value: "all", label: "All", n: byState.get("all") || 0, icon: IC.lines },
     ],
     state: f.state,
-    tail: viewPin(pinned, view),
+    tail: viewPin(pinned, view, queryOf(f, VIEW)),
     onState: (v) => change({ state: v, spage: "1", page: "1" }),
     onSearch: (q) => change({ q, spage: "1", page: "1" }),
   });

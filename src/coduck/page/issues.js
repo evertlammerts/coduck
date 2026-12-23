@@ -10,7 +10,7 @@
 import { esc, plural } from "./state.js";
 import { rows, stars, create, href, newest } from "./things.js";
 import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, keepFocus, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, on, dialog, wrote, failed } from "./ui.js";
-import { listSearch, filtered, filterRefused, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
+import { listSearch, filtered, filterKept, filterRead, filterAgain, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
@@ -28,7 +28,8 @@ const SORTS = [
 const PLACEHOLDER = "Search the issues by title or name, or filter them: label:core no:twin";
 const LABEL = "Search the issues by words of the title or the name, or by a filter";
 // Rule 973: the text of the list is the server's to read. What it answered for the text, as filtered gives it: the
-// names that the text keeps, none for no text, or its refusal, under which no row shows.
+// names that the text keeps, none for no text, or its refusal, under which no row shows, as none shows under an ask
+// that failed where the list holds no answer for the text.
 let held = { names: null, refusal: null };
 // The test of a text: no text, or the row is among the names that the server answered for it.
 const among = (answer) => (r) => !answer.names || answer.names.has(r.name);
@@ -101,8 +102,9 @@ async function load() {
   const got = await fetchRows();
   if (!got) return false;
   const [issues, things, plans, said, told, marks, names] = got;
-  // The names of a text that the field made the list's meanwhile came with that text.
-  if (names.text === f.q) held = names;
+  // The names of a text that the field made the list's meanwhile came with that text, and an ask that failed
+  // takes the place of no answer that the list holds for its text.
+  if (names.text === f.q) held = filterKept(held, names);
   if (told) pinned = told;
   if (marks) {
     starred = marks;
@@ -160,6 +162,7 @@ async function refresh() {
   }
   if (!drawn) return build();
   keepPlace(root, draw);
+  filterRead("issues");
   filterAgain("issues");
   toLanded();
   if (reveal) {
@@ -215,11 +218,15 @@ function toLanded() {
 
 // Rule 973: what the search field needs of the list. A text that the server took becomes the list's, at the first
 // page of each section, with the names it keeps; the note of a refusal draws the bar again, whose Pin this view is off
-// while it shows, and no row.
+// while it shows, and no row; and the note of a refused address names the pinned view that the address is.
 const FIELD = {
   kind: "issue",
   text: () => f.q,
   held: () => held,
+  view() {
+    const view = pinnedOf("issues", pinned, f, readView);
+    return view ? view.name : null;
+  },
   take(text, names) {
     held = { text, names, refusal: null };
     change({ q: text, spage: "1", page: "1" });
@@ -232,16 +239,17 @@ const FIELD = {
   marked: () => keepFocus(root, drawBar),
 };
 
-// Rule 973: the words of an empty section. At an address whose text is refused both say why. Where a text leaves
-// both sections empty, Everything else says that the text keeps no issue here, which is no mistake, or how many it
-// keeps that the state and the facets drop.
+// Rule 973: the words of an empty section. At an address whose text is refused, or could not be asked about, both
+// say why. Where a text leaves both sections empty, Everything else says that the text keeps no issue here now, in
+// words that are true of a name written otherwise and of a filter that rightly keeps nothing, or how many it keeps
+// that the state and the facets drop.
 function noneOf(section, now) {
-  if (held.refusal) return { none: "Nothing shows while the text is refused." };
+  if (held.refusal) return { none: held.refusal.failed ? "Nothing shows until CoDuck can ask about the text." : "Nothing shows while the text is refused." };
   if (section === "starred") return { none: "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here." };
   if (!held.names || now.starred.length) return { none: "No other issue is kept by the filters." };
   const text = `<code>${esc(f.q)}</code>`;
   const n = all.filter((r) => held.names.has(r.name)).length;
-  if (!n) return { noneHtml: `No issue here is kept by ${text}. A word, a label or a name that no issue holds is no mistake, so check how it is written.` };
+  if (!n) return { noneHtml: `No issue here is kept by ${text} now. If you expected some, check how it is written: a word, a label or a name that no issue holds keeps nothing, with no warning.` };
   return { noneHtml: `${text} keeps ${n === 1 ? "1 issue here, which" : `${n} issues here, all of which`} the state or the filters at the left drop.` };
 }
 
@@ -364,7 +372,7 @@ function barHtml(order, view) {
     ],
     state: f.state,
     sort: { id: "sort", label: "Sort", choices: SORTS, chosen: [f.sort], def: "activity" },
-    tail: viewPin(pinned, view, filterRefused("issues")),
+    tail: viewPin(pinned, view, queryOf(f, VIEW), "issues"),
     select: { rows: order, all: order, actions, onSelect: () => keepPlace(root, draw) },
     onState: (v) => change({ state: v, spage: "1", page: "1" }),
     onMenu: (id, values) => change({ sort: values[0] || "activity", spage: "1", page: "1" }),

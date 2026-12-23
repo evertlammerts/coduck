@@ -225,8 +225,16 @@ without a text, and a view of the review list, whose words the page reads as bef
 the server refuses, as one pinned before the field took a filter, holds no issue: its heading says "filter refused" in
 the place of its count, and in the place of its rows stand the server's words, as "The text of this view is no filter:
 OR at 12 has no term after it", a copy of the text in which the character at that place is marked, and "Open the view,
-mend the text and pin it again; then unpin this one."; its issues stand under Other open issues, and its pin, its
-pencil and Open the view act as ever. Its heading has the pin of a view, pressed, its name, a pencil, how many it
+unpin it there with Pinned, then mend the text and pin it again."; its issues stand under Other open issues, and its
+pin, its pencil and Open the view act as ever. An ask that fails otherwise, as while the server fails on one text,
+fails no read of Home: a view for whose text Home holds an earlier answer keeps its rows and its count, also a
+second view of that text pinned meanwhile, and Home says nothing; a view for whose text it holds none says "not
+read" in the place of its count, in the grey of a count and with no
+sign, its tooltip "CoDuck could not ask which issues this view keeps", and in the place of its rows stand "CoDuck
+could not ask which issues this view keeps: ..." with the words of the failure and "Home asks again by itself;
+meanwhile its issues stand under Other open issues."; every other list is drawn and follows every change, and Home
+asks again with each read, which a failure brings within one poll.
+Its heading has the pin of a view, pressed, its name, a pencil, how many it
 keeps, as "8 open reviews, 1 starred", or for a view of New for you "18 reviews new for you, 1 starred", and Open the
 view. A click on the pin, "Unpin the view NAME", unpins the view at once: its list leaves Home, its rows go to the other
 lists that hold them, and the toast "Unpinned the view NAME." offers Undo, which pins a view of that name, page and
@@ -321,7 +329,9 @@ Open. **Pin this view** pins the filters under a name, as on [Issues](#issues), 
 the view has a list of its own on Home; the pages are no part of a view. While the
 filters are those of a view of the review list that you pinned, each read as the list reads an address, the control
 reads Pinned and a click unpins it at once, its toast offering Undo, while the focus stays on the control, which then
-reads Pin this view; so a view pinned with 1.1.0 opens as pinned too. The head's "the pinned view NAME" then carries
+reads Pin this view; so a view pinned with 1.1.0 opens as pinned too. Pin this view is off, its title saying why,
+while the address of the view is longer than a pinned view holds, as on Issues.
+The head's "the pinned view NAME" then carries
 a pencil that renames the view. One name serves one view of either page, and the same address on Issues and here is
 two views.
 
@@ -1122,12 +1132,28 @@ text in the field is no filter, so there is no view to pin". While the note show
 text takes its place as it comes; the note goes when a text is taken. A text that the server could not be asked
 about says so in the note, by the same times, "CoDuck could not ask about this text: ...". Such a note says
 nothing of the text, so it marks nothing: the field keeps its magnifier and its border, and Pin this view stays
-on. The page asks the text again once the server can answer it, as after it was away, after it failed, and after
+on, but at an address whose own text is refused, where it is off whatever the note says, since the rows there are
+those of no filter; it says whose rows the list still shows and offers to put that text back, and has neither the
+sentence on quotes nor How to filter, which are about writing a filter.
+The page asks the text again once the server can answer it, as after it was away, after it failed, and after
 it could not read the state repository, but where the text itself is the cause, as a text of tens of thousands
 of characters, which is asked once: "CoDuck could not ask about this text: it is too long for a request." An
+answer that is not the server's, as the page of a proxy in the place of the names, is an ask that failed too,
+"CoDuck could not ask about this text: the server's answer could not be read.", and is asked again. An
 address whose `q` is refused shows the note at once and no row: "No row shows: this address holds a text that is
 no filter.", both sections say "Nothing shows while the text is refused.", every count is 0, and the address
 keeps its `q` until a text is taken.
+
+An ask that fails never takes the place of an answer. Where the list holds what the server answered for its text
+at an earlier read, an ask of that text that fails keeps it: the rows, the counts and the rows checked stay, the
+page says nothing, and it asks again with each read, which a failure brings within one poll. Where the list holds
+no answer, as at an address whose ask fails, the page is drawn whole all the same, and the note shows at once:
+"CoDuck could not ask about this text: ...", then "No row shows until CoDuck can ask about it; it asks again by
+itself.", or, where it does not ask again, as for a text too long for a request, "No row shows, since CoDuck
+cannot ask about it.", and Empty
+the field. Both sections say "Nothing shows until CoDuck can ask about the text.", every count is 0, the address
+keeps its `q`, nothing marks the field, and Pin this view stays on. Once the server answers, the list draws the
+rows of the text and the note goes, or the note says the refusal of the text.
 
 The question mark at the right end of the field opens How to filter, at a click or at Enter: a panel with ten
 lines of the language, framed examples that a click adds to the field, after a blank where it holds a text, the
@@ -1154,7 +1180,9 @@ and the project; that no file holds its product is said on the page of the issue
 opens the issue. An empty Starred says "No starred issue is kept by the filters. A star on a row, or s on the row
 under the cursor, puts it here.", an empty Everything else "No other issue is kept by the filters." Where a text in
 the search field leaves both empty, Everything else says which of two things happened: "No issue here is kept by
-label:cor. A word, a label or a name that no issue holds is no mistake, so check how it is written.", or, where
+label:cor now. If you expected some, check how it is written: a word, a label or a name that no issue holds keeps
+nothing, with no warning.", which is as true of a filter that rightly keeps nothing as of a label written
+otherwise, or, where
 the text keeps issues that the clicks drop, as `is:closed` under Open, "is:closed keeps 2 issues here, all of which
 the state or the filters at the left drop."
 
@@ -1176,7 +1204,18 @@ of Issues or of the review list, or an address that another view of Issues has, 
 and the dialog keeps what you typed. The dialog shows the address that the view is, and where the list has a text,
 which the address holds percent encoded, the text as it is written under it, as "Its text: label:core no:twin".
 No view is pinned while the text of the field is refused: Pin this view is off then, since the rows are not those
-of that text. A pinned view has a list of its own on Home (see [Home](#home)). While the
+of that text. Nor is a view pinned whose query is longer than the 2000 characters that a pinned view holds, which
+a filter of up to 1000 characters can make, since an address writes a quote, a colon or a comma as three
+characters: Pin this view is off from the moment the text is that long, before any dialog, its title "Too long to
+pin: a pinned view holds at most 2000 characters after the ? of its address, and this one has 2487, since an
+address writes a quote, a colon or a comma as three. Shorten the text to pin it." Pinned is never off for a text:
+it unpins the view whose filters the rows show, which a text in the field does not change. So a view whose text
+is refused, as one opened from Home, is mended at its address in two steps that keep its name. Pinned is on
+there, its title "Pinned as NAME, whose text is no filter; a click unpins it", and the note says "No row shows:
+the view NAME holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again."; a click
+unpins the view, with its Undo, after which the control reads Pin this view and is off and the focus is in the
+field, its caret at the end; and once the text is mended, Pin this view pins it under the name that the view had.
+A pinned view has a list of its own on Home (see [Home](#home)). While the
 filters shown are those of a pinned view, each read as the list reads an address, the control reads Pinned, and a
 click unpins that view, keeps the focus on the control, which then reads Pin this view, and offers Undo in its toast,
 as an unpin on Home does; so a view pinned with 1.1.0 reads Pinned when it opens, and shows the issues of projects
@@ -1317,9 +1356,11 @@ the field; Escape puts the text of the list back while the text is refused and e
 Issues, and then leaves the field; and How to filter opens with its left edge at the left edge of the field,
 since the field is narrower than the panel, where on Issues its right edge stands at the right edge of the field
 while the window has room for that. An empty list says "No issue in the inbox matches these filters.", or, where
-the text keeps no issue of the inbox, "No issue in the inbox is kept by label:cor. A word, a label or a name that no
-issue holds is no mistake, so check how it is written.", or, at an address whose text is refused, "Nothing shows
-while the text is refused."; under each stands Clear all filters.
+the text keeps no issue of the inbox, "No issue in the inbox is kept by label:cor now. If you expected some, check
+how it is written: a word, a label or a name that no issue holds keeps nothing, with no warning.", or, at an
+address whose text is refused, "Nothing shows while the text is refused.", or, at one whose ask failed, where the
+inbox is drawn whole as Issues is, "Nothing shows until CoDuck can ask about the text."; under each stands Clear
+all filters.
 
 Accept gives the issue `todo`, and Cancel opens a dialog that gives it `cancelled`, not done and not to be done.
 Either way the issue leaves the inbox, and the next issue of the list is shown, or the one before it when there is

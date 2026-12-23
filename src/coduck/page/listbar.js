@@ -9,10 +9,10 @@
 // Home and at its list alike, rules 7.1 to 7.6. The search field of a list whose view says so takes a filter, rule
 // 973: the server alone reads the text, and the field shows the rows of the text it took last and, under it, the
 // server's words for a text it refuses. Issues and the inbox give it, rule 974, and Home shows the copy of a text
-// that the server refuses for a pinned view.
+// that the server refuses for a pinned view. An ask that fails is no answer and takes the place of none.
 // Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from ui.js,
 // and change, below, the pinned views, the names that a filter keeps and newest from things.js. Offers listSearch,
-// filtered, filterRefused, filterAgain, filterRead, filterEmpty, filterCopy, listBar, listFacets, facetsFolded,
+// filtered, filterKept, filterAgain, filterRead, filterEmpty, filterCopy, listBar, listFacets, facetsFolded,
 // listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin,
 // viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT,
 // productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction,
@@ -21,7 +21,7 @@ import { esc, plural, cssEsc } from "./state.js";
 import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, dialogOpen, formError, failed, commit, pending, inTurn, copy } from "./ui.js";
 import { change, below, views, viewHref, pinView, renameView, unpinView, drawn, matching, newest } from "./things.js";
 
-export { listSearch, filtered, filterRefused, filterAgain, filterRead, filterEmpty, filterCopy, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
+export { listSearch, filtered, filterKept, filterAgain, filterRead, filterEmpty, filterCopy, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
@@ -178,25 +178,47 @@ const TOO_LONG = "it is too long for a request";
 const UNREADABLE = 409;
 // The room that a popover keeps to the edge of the window, in pixels, as placed of ui.js keeps it.
 const EDGE = 8;
+// The most characters that the query of a pinned view holds, as the pins take it (pins.QUERY_LENGTH).
+const PIN_QUERY = 2000;
+// The statuses of a failed ask that the page keeps as the route's own answer, as matching of things.js keeps them,
+// so that the text is not asked again until main, the comments or the pins move.
+const KEPT = [404, 414];
+
+// An ask that failed, held as a refusal is and shown by the same times: the words of the failure, alone as failure
+// and in the sentence of the note as words, and no place, so no copy. again says whether a later ask can pass: one
+// that the server did not answer, one that it answered with a failure of its own, and one that it refused as it
+// refuses every read while the state repository cannot be read, can; any other the request itself causes, as a
+// text too long for its line, and cannot. kept says whether the page keeps the failure as an answer: a list whose
+// own text failed so is not asked again with its rows, where every other failure of that text is.
+function unasked(text, err) {
+  const failure = err.status === 414 ? TOO_LONG : err.message;
+  return { text, words: `CoDuck could not ask about this text: ${failure}.`, failure, place: 0, failed: true, again: !err.status || err.status >= 500 || err.status === UNREADABLE, kept: KEPT.includes(err.status) };
+}
 
 // What the server answers for the text of a list of a kind, {text, names, refusal}: the names that the text keeps,
 // as a set, null for a text of blanks alone, which is not asked; or the refusal, {text, words, place}, with no name
-// kept. A read that fails otherwise fails as every read does.
+// kept. An ask that fails, which the server answers with neither, fails no read with it: it is held as a refusal
+// is, with no name kept, and its refusal, as unasked gives it, says failed.
 async function filtered(kind, text) {
   if (!text.trim()) return { text, names: null, refusal: null };
   try {
     return { text, names: new Set(await matching(kind, text)), refusal: null };
   } catch (err) {
-    if (err.status !== 400) throw err;
-    return { text, names: new Set(), refusal: { text, words: err.message, place: (err.body && err.body.place) || 0 } };
+    return { text, names: new Set(), refusal: err.status === 400 ? { text, words: err.message, place: (err.body && err.body.place) || 0 } : unasked(text, err) };
   }
 }
+
+// A failure never takes the place of an answer: what a view holds for a text once a read answered got for it,
+// where it held was. That is got, but where got is a failure and was is what the server answered for the same
+// text, its names or its refusal, which then stays, with its rows, until an ask of the text is answered.
+const filterKept = (was, got) => (got.refusal && got.refusal.failed && was && was.text === got.text && !(was.refusal && was.refusal.failed) ? was : got);
 
 // The filter fields by the id of their bar. o is what the view gives as filter: kind, the kind of thing the list
 // holds; text(), the text of the list, as its address holds it; held(), what the server answered for that text, as
 // filtered gives it; take(text, names), which makes a text the list's, with the names it keeps, null for no text;
 // rows(), the element that holds the rows; shown(), how many rows the list shows; marked(), which draws what
-// follows the note and is no row, as the control that pins the view; and leaves, true for a field that Enter and
+// follows the note and is no row, as the control that pins the view; view(), where the list pins views, the name
+// of the pinned view whose filters the list shows, or null; and leaves, true for a field that Enter and
 // Escape leave, as that of the inbox, rule 974. Of each field: refusal, of the text answered last where the server
 // refused it or could not be asked; shows, whether the note shows; invalid, whether the note that shows says a
 // refusal, and not that the server could not be asked; answered, whether the text of the field was taken; eager,
@@ -217,6 +239,9 @@ const noteOf = (x) => document.getElementById(noteId(x.id));
 // Whether the note of the field of a bar says that its text is no filter, so that its view draws what is off
 // meanwhile. A note that says that the server could not be asked says nothing of the text.
 const filterRefused = (id) => fields.has(id) && fields.get(id).invalid;
+// What the server answered last for the text of the list of a bar where it refused that text or could not be
+// asked about it, or null: under either the list shows no row.
+const ownRefusal = (id) => (fields.has(id) ? fields.get(id).o.held().refusal : null);
 
 // The text of the field changed: the timers start anew, and the text is asked, or taken at once where it is empty.
 function typed(x, el) {
@@ -241,20 +266,12 @@ function typed(x, el) {
   return answer(x, text);
 }
 
-// An ask that failed, held as a refusal is and shown by the same times: the words of the failure, and no place, so
-// no copy. again says whether a later ask can pass: one that the server did not answer, one that it answered with
-// a failure of its own, and one that it refused as it refuses every read while the state repository cannot be
-// read, can; any other the request itself causes, as a text too long for its line, and cannot.
-const unasked = (text, err) => ({ text, words: `CoDuck could not ask about this text: ${err.status === 414 ? TOO_LONG : err.message}.`, place: 0, failed: true, again: !err.status || err.status >= 500 || err.status === UNREADABLE });
-
+// The answer of the text that the field holds. An ask that failed takes the place of no answer here either: where
+// the list holds what the server answered for that very text, the text is taken, or refused, as the list holds it.
 async function answer(x, text) {
-  let got;
-  try {
-    got = await x.ask(text);
-  } catch (err) {
-    got = { refusal: unasked(text, err) };
-  }
-  if (!got) return;
+  const asked = await x.ask(text);
+  if (!asked) return;
+  const got = filterKept(x.o.held(), asked);
   clearTimeout(x.pulse);
   asking(x, false);
   if (!got.refusal) return taken(x, text, got.names);
@@ -351,18 +368,37 @@ function echoHtml(x, r) {
   return copy ? `<button type="button" class="filter-echo" data-cd="filter-echo" data-do="filter-echo" data-bar="${esc(x.id)}" title="Select this place in the field">${copy}</button>` : "";
 }
 
+// Whose rows the list shows, for the note: those of its text, or none while the server refuses its own text, as
+// at an address written by hand, or could not be asked about it. Of a text that could not be asked the sentence
+// says what the page does: the view asks the text of its list again with its rows at every read, but where the
+// page keeps the failure as an answer; where the note is about another text, typed since, it names the text of
+// the list. Of a refused text of a pinned view it names the view and how to mend it: unpin, mend, pin again.
+function whoseRows(x) {
+  const own = x.o.held().refusal;
+  const text = x.o.text();
+  if (!own) return text ? `The rows are still those of <code>${esc(text)}</code>.` : "The rows are still those without a text.";
+  if (own.failed) {
+    const it = x.refusal.text === own.text ? "it" : `<code>${esc(own.text)}</code>`;
+    return own.kept ? `No row shows, since CoDuck cannot ask about ${it}.` : `No row shows until CoDuck can ask about ${it}; it asks again by itself.`;
+  }
+  const view = x.o.view ? x.o.view() : null;
+  return view ? `No row shows: the view ${esc(view)} holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again.` : "No row shows: this address holds a text that is no filter.";
+}
+
 // The note: the words of the refusal as they came, the copy with its mark, whose rows the list shows, and the
-// actions, of which the first does what Escape does.
+// actions, of which the first does what Escape does. The sentence on quotes and How to filter are about writing a
+// filter, so the note of an ask that failed, which says nothing of the text, has neither.
 function noteHtml(x) {
   const r = x.refusal;
   const bar = `data-bar="${esc(x.id)}"`;
-  const text = x.o.held().refusal ? null : x.o.text();
-  const whose = text === null ? "No row shows: this address holds a text that is no filter." : text ? `The rows are still those of <code>${esc(text)}</code>.` : "The rows are still those without a text.";
+  const text = x.o.held().refusal ? "" : x.o.text();
   const undo = text ? `Put <code>${esc(text)}</code> back` : "Empty the field";
+  const quotes = r.failed ? "" : " To search for a text as it is written, put it in quotes.";
+  const how = r.failed ? "" : `<span aria-hidden="true">·</span><button type="button" class="link" data-cd="filter-how" data-do="filter-how" ${bar}>${HOW}</button>`;
   return (
     `<p class="ck-hint warn filter-words" data-cd="filter-words">${esc(r.words)}</p>${echoHtml(x, r)}` +
-    `<p class="ck-hint filter-shows" data-cd="filter-shows">${whose} To search for a text as it is written, put it in quotes.</p>` +
-    `<p class="filter-acts"><button type="button" class="link" data-cd="filter-back" data-do="filter-back" ${bar} title="Escape does the same">${undo}</button><span aria-hidden="true">·</span><button type="button" class="link" data-cd="filter-how" data-do="filter-how" ${bar}>${HOW}</button></p>`
+    `<p class="ck-hint filter-shows" data-cd="filter-shows">${whoseRows(x)}${quotes}</p>` +
+    `<p class="filter-acts"><button type="button" class="link" data-cd="filter-back" data-do="filter-back" ${bar} title="Escape does the same">${undo}</button>${how}</p>`
   );
 }
 
@@ -393,23 +429,34 @@ function back(x, el) {
 
 // A view that read its rows again asks again a text of the field that could not be asked, as every read that failed
 // is read again once the server answers, where a later ask can pass: a failure that the text itself causes is not
-// asked again, since it would fail at every read and each failure would make the page read again.
+// asked again, since it would fail at every read and each failure would make the page read again. The text of the
+// list is not asked here: the view asks it with its rows, at every read.
 function filterAgain(id) {
   const x = fields.get(id);
   const el = x && partOf(x, "list-search");
-  if (el && x.refusal && x.refusal.again && el.value === x.refusal.text) answer(x, el.value);
+  if (el && x.refusal && x.refusal.again && el.value === x.refusal.text && el.value !== x.o.text()) answer(x, el.value);
 }
 
-// A view that draws its field before it read the names of the text of its list, as the inbox does, says so once it
-// read them: where the server refuses that text, as at an address written by hand, and the field still holds it,
-// the note shows at once, as it does where the field is drawn after the read.
+// A view tells its field after each read of the names of the text of its list, so that the note comes and goes
+// with the draw of that read. While the field holds that text, the note says what the read answered for it: its
+// refusal, or that it could not be asked, as at an address written by hand, at once and with no wait, and nothing
+// once the server took the text. While the field holds another text, typed since, the note stays the field's own,
+// and is drawn again where it shows, since it says whose rows the list shows.
 function filterRead(id) {
   const x = fields.get(id);
   const el = x && partOf(x, "list-search");
-  const refusal = el && x.o.held().refusal;
-  if (!refusal || x.shows || el.value !== refusal.text) return;
-  x.refusal = refusal;
-  note(x, true);
+  if (!el) return;
+  const refusal = x.o.held().refusal;
+  if (el.value !== x.o.text()) {
+    if (x.shows) note(x, true);
+  } else if (refusal) {
+    x.refusal = refusal;
+    note(x, true);
+  } else if (x.refusal && x.refusal.text === el.value) {
+    x.refusal = null;
+    x.answered = true;
+    note(x, false);
+  }
 }
 
 // The field of a bar emptied by its view, as by the chip of its text: the empty text is taken at once, as where the
@@ -435,7 +482,7 @@ const LINES = [
   [[["project:3", false], ["parent:412", false]], "a thing by its name or by its id"],
   [[["(no:label OR no:assignee) is:open", true]], "side by side is \"and\"; <code>OR</code> and parentheses as written"],
   [[["created:>=DAY", true]], "made on that day or after; <code>updated:DAY..DAY21</code> is a range"],
-  [[['"list bar"', false]], "these words together; quotes also make words of what a filter would read"],
+  [[['"list bar"', false]], "these words together; quotes also make words of what a filter would read, and inside them a quote is written <code>\\\"</code>"],
 ];
 // What a condition of a list of issues names, as the server's table of an issue has them.
 const NAMED = ["assignee", "author", "blocked-by", "blocks", "child", "created", "is", "label", "milestone", "parent", "product", "project", "pull-request", "review", "state", "twin", "updated"];
@@ -955,29 +1002,43 @@ function pinnedOf(page, held, f, read) {
 }
 
 // The end of the bar of Issues and of the Reviews list. While the filters are those of a view of its own page the
-// control reads Pinned, and a click unpins it; with a pins file CoDuck cannot read, and while a read of the views
-// fails, rule 7.7, it is disabled, its title why, and so it is while the text of the search field is refused, rule
-// 973, since the rows are then not those of the text. hit is that view, as pinnedOf gives it.
-function viewPin(held, hit, refused) {
+// control reads Pinned, and a click unpins it. hit is that view, as pinnedOf gives it, query the query of the view
+// that a pin would make, as the dialog sends it, and id the bar's, for a list whose search field takes a filter.
+// The control is off, its title why, in this order: with a pins file CoDuck cannot read, and while a read of the
+// views fails, rule 7.7; where it reads Pin this view, while the text of the search field is refused, or the
+// list's own text is, rules 973 and 974, since the rows are then not those of the text; and where it reads Pin
+// this view and the query is longer than the pins hold, so that nobody fills in a dialog to be refused. Pinned is
+// never off for a text: it unpins the view whose filters the rows show, which a text in the field does not change.
+function viewPin(held, hit, query, id) {
   const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.viewPin}${words}</button>`;
-  const off = held.off ? " disabled" : "";
+  const named = hit ? ` data-name="${esc(hit.name)}"` : "";
+  const own = ownRefusal(id);
+  const refused = own && !own.failed;
   if (held.problem) return button(false, " disabled", held.problem.message, "Pin this view");
-  if (refused) return button(!!hit, " disabled", NO_VIEW, hit ? "Pinned" : "Pin this view");
-  if (hit) return button(true, ` data-name="${esc(hit.name)}"${off}`, held.off ? viewsOff(held) : `Pinned as ${hit.name}; a click unpins it`, "Pinned");
-  return button(false, off, held.off ? viewsOff(held) : "Pin the view as the address holds it: it gets a list of its own on Home", "Pin this view");
+  if (held.off) return button(!!hit, `${named} disabled`, viewsOff(held), hit ? "Pinned" : "Pin this view");
+  if (hit) return button(true, named, `Pinned as ${hit.name}${refused ? ", whose text is no filter" : ""}; a click unpins it`, "Pinned");
+  if (refused || filterRefused(id)) return button(false, " disabled", NO_VIEW, "Pin this view");
+  if (query.length > PIN_QUERY) return button(false, " disabled", `Too long to pin: a pinned view holds at most ${PIN_QUERY} characters after the ? of its address, and this one has ${query.length}, since an address writes a quote, a colon or a comma as three. Shorten the text to pin it.`, "Pin this view");
+  return button(false, "", "Pin the view as the address holds it: it gets a list of its own on Home", "Pin this view");
 }
 
 // A view is pinned under a name, as the address holds it now; a refusal keeps the dialog with what was typed. Gives
 // the promise of an unpin, which ends once the page shows it, so that a second click meanwhile unpins nothing; the
-// focus stays on the control, rule 8.9. held is the views as the page read them, and text the text of the list
-// where its search field takes a filter, rule 974, which the dialog shows as written under the address, since the
-// address holds it percent encoded.
+// focus stays on the control, rule 8.9, or goes to the search field, its caret at the end, where the control is
+// off by then, as over a text that is refused, and is on the control again after Undo. held is the views as the
+// page read them, and text the text of the list where its search field takes a filter, rule 974, which the dialog
+// shows as written under the address, since the address holds it percent encoded.
 function viewPinClicked(b, page, query, held, text) {
   if (b.getAttribute("aria-pressed") === "true") {
     const v = held.views.find((x) => x.name === b.dataset.name);
     const again = () => {
       const now = document.querySelector("[data-cd=view-pin]");
-      if (now) now.focus();
+      const field = document.querySelector("[data-cd=list-search]");
+      if (now && !now.disabled) now.focus();
+      else if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
     };
     return viewUnpin(v, again);
   }

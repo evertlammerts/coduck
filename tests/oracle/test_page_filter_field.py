@@ -4,16 +4,18 @@ route at every change of the text and for an empty text not at all, and draws on
 the server takes gives the list its rows, beside the state and the facets, and the address its `q`; one that the
 server refuses leaves the rows and the address as they were and shows the server's words in a note under the field,
 with the place of the mistake marked in a copy of the text, once the text stood still for a second or at Enter, and
-Pin this view is off meanwhile; a page opened at a refused address shows the note at once and no row; the words of
-an empty list say what the text keeps; and the keys, the panel behind the question mark and what a screen reader
-hears. The page holds no rule of the language: every word about a mistake is the server's. Driven through the
-data-cd hooks, with the page's own clock held where a test counts its times, or needs every read that a change
-starts to have begun."""
+Pin this view is off meanwhile; a page opened at a refused address shows the note at once and no row; an ask that
+fails takes the place of no answer, so the list keeps what it read before, and an address whose ask fails is drawn
+whole, with the note of the failure; the words of an empty list say what the text keeps; and the keys, the panel
+behind the question mark and what a screen reader hears. The page holds no rule of the language: every word about
+a mistake is the server's. Driven through the data-cd hooks, with the page's own clock held where a test counts
+its times or its reads, or needs every read that a change starts to have begun."""
 
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from playwright.sync_api import Page, expect
 
@@ -36,15 +38,25 @@ MISSING = 'a value is missing at 7, after "label:"'
 NO_TERM = "OR at 12 has no term after it"
 NOT_ASKED = "CoDuck could not ask about this text: "
 TOO_LONG = f"{NOT_ASKED}it is too long for a request."
+NO_NAMES = f"{NOT_ASKED}the server's answer could not be read."
 NO_STAR = "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here."
 NO_MATCH = "No other issue is kept by the filters."
 NOT_SHOWN = "Nothing shows while the text is refused."
-NO_MISTAKE = "A word, a label or a name that no issue holds is no mistake, so check how it is written."
+# What the note and the sections say at an address whose ask failed: where the page asks the text again with every
+# read, and where it does not, as for a text too long for a request.
+NO_ROW_UNTIL = "No row shows until CoDuck can ask about it; it asks again by itself."
+NO_ROW_SINCE = "No row shows, since CoDuck cannot ask about it."
+NOT_ASKED_YET = "Nothing shows until CoDuck can ask about the text."
+# How the sentence of a text that keeps nothing goes on after the text.
+KEEPS_NOTHING = "now. If you expected some, check how it is written: a word, a label or a name that no issue holds keeps nothing, with no warning."
+OLD_WORDS = "is no mistake"
 DROPPED = "the state or the filters at the left drop."
 # What the page reads when it reads again after a read that it missed, the ask of the route among it.
 READ_AGAIN = (ROUTE, "/api/issues", "/api/products", "/api/projects", "/api/feed")
 # The route of the listing of the reviews, which every page reads again after a change of `main`.
 REVIEWS = "/api/reviews"
+# The route of the rows of the issues, which a list of issues and Home read once at each of their reads.
+ROWS = "/api/issues"
 # The times of the field, in milliseconds: from an ask without an answer to its mark, and from the last key to the
 # note of a refusal and to the line of the count.
 ASKING_MS, STILL_MS = 300, 1000
@@ -54,6 +66,8 @@ OPEN = [name for name in fc.NAMES if fc.ISSUES[name]["state"] in ("proposed", "t
 CLOSED = [name for name in fc.NAMES if fc.ISSUES[name]["state"] in ("complete", "cancelled")]
 FOLD, PLAN, FIX = fc.named(410, 411, 412)
 CORE = [FOLD, PLAN, FIX]
+DRAW = fc.named(415)[0]
+LATER = fc.seconds("2026-12-22T12:00:00+00:00")
 # A handful of the cases of the file, among them words alone, a negation, no: and has:, a comma, quotes, an OR in
 # parentheses, a project, a parent and a day.
 HANDFUL = [
@@ -241,6 +255,23 @@ def unanswered(page, matches) -> pf.Failing:
     return told
 
 
+def answered_without_names(page, matches, kind: str, body: str) -> pf.Failing:
+    """Answers every request whose method and address match with the status 200 and a body of this kind that
+    holds no names, as what stands between the page and the server may, while the answer's on is true, and lets
+    them through while it is false."""
+    told = pf.Failing()
+
+    def handle(route) -> None:
+        if told.on and matches(route.request.method, route.request.url):
+            told.failed.append(route.request.url)
+            route.fulfill(status=200, content_type=kind, body=body)
+        else:
+            route.fallback()
+
+    page.route("**/*", handle)
+    return told
+
+
 @contextmanager
 def unreadable(isolated) -> Generator[str]:
     """While it holds, the state repository cannot be read, rule 90: it is set aside, and a folder that is no git
@@ -287,6 +318,14 @@ def opened(page, server, isolated, path: str = "/issues", rows=OPEN, held: bool 
     if held:
         lp.pause(page, found)
     return found
+
+
+def stopped(page) -> None:
+    """Installs the page's clock before the page loads and stops it a minute from now, so that from its first
+    draw the page's timers run only as the test moves the clock. The clock goes forward alone, so a day written
+    here would stop no clock once that day has passed."""
+    page.clock.install()
+    page.clock.pause_at(time.time() + 60)
 
 
 def typed(page, found: lp.Asked, text: str, holding: int = 0) -> None:
@@ -912,10 +951,11 @@ def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolat
     """Rule 973: an ask that fails shows in the note by the rule of a refusal, with the words of the failure and
     no copy of the text, and the rows stay: here the failure of a state repository that cannot be read, which the
     server answers to every read with 409, the route's among them. Such a note says nothing of the text, so it
-    marks nothing: the field is described by it and is not invalid, it keeps its magnifier, and Pin this view
-    stays on; a refusal that takes its place marks the field and turns Pin this view off, and a failure that
-    takes the place of a refusal takes the marks away. Once the state can be read again the page asks the text
-    again and draws its rows."""
+    marks nothing and says nothing of how a filter is written: the field is described by it and is not invalid,
+    it keeps its magnifier, Pin this view stays on, and the note has neither the sentence on quotes nor How to
+    filter; a refusal that takes its place marks the field, turns Pin this view off and has both, and a failure
+    that takes the place of a refusal takes them away again. Once the state can be read again the page asks the
+    text again and draws its rows."""
     found = opened(tab, server, isolated, held=True)
     sent = asked_texts(tab)
 
@@ -927,7 +967,9 @@ def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolat
 
         expect(words(tab)).to_have_text(f"{NOT_ASKED}{cannot}.")
         expect(echo(tab)).to_have_count(0)
-        expect(says(tab)).to_have_text(f"The rows are still those without a text. {QUOTES}")
+        expect(says(tab)).to_have_text("The rows are still those without a text.")
+        expect(back(tab)).to_have_text("Empty the field")
+        expect(how(tab)).to_have_count(0)
         expect(field(tab)).to_have_attribute("aria-describedby", note(tab).get_attribute("id") or "no id")
         expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
         expect(box(tab).locator(".filter-q svg")).to_be_visible()
@@ -938,6 +980,8 @@ def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolat
         typed(tab, found, "label:")
 
         expect(words(tab)).to_have_text(MISSING)
+        expect(says(tab)).to_have_text(f"The rows are still those without a text. {QUOTES}")
+        expect(how(tab)).to_have_text(HOW)
         expect(field(tab)).to_have_attribute("aria-invalid", "true")
         expect(box(tab).locator(".filter-bad svg")).to_be_visible()
         expect(pf.view_pin(tab)).to_be_disabled()
@@ -945,6 +989,8 @@ def test_an_ask_that_fails_says_so_in_the_note_and_is_asked_again(server, isolat
         typed(tab, found, "label:core")
 
         expect(words(tab)).to_have_text(f"{NOT_ASKED}{cannot}.")
+        expect(says(tab)).to_have_text("The rows are still those without a text.")
+        expect(how(tab)).to_have_count(0)
         expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
         expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
         expect(pf.view_pin(tab)).to_be_enabled()
@@ -969,20 +1015,25 @@ def test_an_ask_is_asked_again_after_each_failure_that_can_pass(server, isolated
     """Rule 973: beside the failure of a state repository that cannot be read, two more can pass, and the page
     asks the text again at its next read after each: an ask that the server did not answer, as while it is away,
     and one that it answered with a failure of its own, a status of 500 or more. Each is asked again while it
-    fails, and once the server answers the note goes and the rows and the address are those of the text."""
+    fails, and once the server answers the note goes and the rows and the address are those of the text. The
+    note of such a text says whose rows the list still shows and how to put that text back, and nothing of how a
+    filter is written: no sentence on quotes and no How to filter."""
     found = opened(tab, server, isolated, held=True)
     failures = [
-        ("label:core", CORE, unanswered(tab, is_ask("label:core")), NOT_ASKED),
-        ("label:p1", fc.named(411, 414), pf.failing(tab, is_ask("label:p1"), status=500, error="the server failed"), f"{NOT_ASKED}the server failed."),
+        ("label:core", CORE, unanswered(tab, is_ask("label:core")), NOT_ASKED, "The rows are still those without a text.", "Empty the field"),
+        ("label:p1", fc.named(411, 414), pf.failing(tab, is_ask("label:p1"), status=500, error="the server failed"), f"{NOT_ASKED}the server failed.", "The rows are still those of label:core.", "Put label:core back"),
     ]
 
-    for text, kept, down, said in failures:
+    for text, kept, down, said, whose, undo in failures:
         typed(tab, found, text)
         tab.clock.run_for(STILL_MS)
         lp.steps(tab, found, 4)
 
         expect(words(tab)).to_contain_text(said)
         expect(echo(tab)).to_have_count(0)
+        expect(says(tab)).to_have_text(whose)
+        expect(back(tab)).to_have_text(undo)
+        expect(how(tab)).to_have_count(0)
         assert (len(down.failed) > 1, query(tab).get("q") == [text]) == (True, False), f"{text} was not asked again while its ask failed"
 
         down.on = False
@@ -1123,19 +1174,27 @@ def test_a_refusal_is_said_only_of_the_text_that_the_field_holds(server, isolate
 
 
 def test_a_text_that_leaves_the_list_empty_says_which_of_two_things_happened(server, isolated, tab):
-    """Rule 973: where a text leaves both sections empty, Everything else says that the text keeps no issue here,
-    which is no mistake, or how many issues it keeps that the state or the facets drop, the count of the other
-    state; Starred keeps its words, no note shows, and the counts of the states are those through the text. A
-    section that is empty beside one that is not, Everything else under a Starred that holds the one issue of the
-    text among them, and a list that the clicks alone empty, keep their words."""
+    """Rule 973: where a text leaves both sections empty, Everything else says that the text keeps no issue here
+    now, in words that are true of a label written otherwise and of a filter that rightly keeps nothing, so that
+    nobody is told to check what they did not write, or how many issues it keeps that the state or the facets
+    drop, the count of the other state; Starred keeps its words, no note shows, and the counts of the states are
+    those through the text. A section that is empty beside one that is not, Everything else under a Starred that
+    holds the one issue of the text among them, and a list that the clicks alone empty, keep their words."""
     opened(tab, server, isolated)
 
     field(tab).fill("label:zzz")
 
-    expect(empty(tab, pf.REST)).to_have_text(f"No issue here is kept by label:zzz. {NO_MISTAKE}")
+    expect(empty(tab, pf.REST)).to_have_text(f"No issue here is kept by label:zzz {KEEPS_NOTHING}")
     expect(empty(tab, pf.STARRED)).to_have_text(NO_STAR)
     expect(note(tab)).to_have_count(0)
     assert counts(tab) == ["0", "0", "0"]
+    assert OLD_WORDS not in (tab.locator("#app").text_content() or "")
+
+    field(tab).fill("label:core no:label is:open")
+
+    expect(empty(tab, pf.REST)).to_have_text(f"No issue here is kept by label:core no:label is:open {KEEPS_NOTHING}")
+    expect(note(tab)).to_have_count(0)
+    assert OLD_WORDS not in (tab.locator("#app").text_content() or "")
 
     field(tab).fill("is:closed")
 
@@ -1149,11 +1208,11 @@ def test_a_text_that_leaves_the_list_empty_says_which_of_two_things_happened(ser
 
     field(tab).fill("state:inbox")
 
-    expect(empty(tab, pf.REST)).to_have_text(f"No issue here is kept by state:inbox. {NO_MISTAKE}")
+    expect(empty(tab, pf.REST)).to_have_text(f"No issue here is kept by state:inbox {KEEPS_NOTHING}")
 
     field(tab).fill("<i>zzz</i>")
 
-    expect(empty(tab, pf.REST)).to_have_text(f"No issue here is kept by <i>zzz</i>. {NO_MISTAKE}")
+    expect(empty(tab, pf.REST)).to_have_text(f"No issue here is kept by <i>zzz</i> {KEEPS_NOTHING}")
     expect(empty(tab, pf.REST).locator("i")).to_have_count(0)
 
     field(tab).fill("label:core")
@@ -1181,8 +1240,7 @@ def test_a_page_opened_at_a_refused_address_shows_the_note_at_once_and_no_row(se
     both sections say why, every count is 0, Pin this view is off, and the address stays as it is, also through
     a click on a state, until a text is taken, which brings its rows and its address."""
     fc.seed(isolated)
-    tab.clock.install()
-    tab.clock.pause_at(fc.seconds("2026-12-23T08:00:00+00:00"))
+    stopped(tab)
     found = lp.asked(tab)
 
     tab.goto(server.url("/issues?q=label%3A&state=all"))
@@ -1236,6 +1294,363 @@ def test_escape_at_a_refused_address_empties_the_field(server, isolated, tab):
     expect(note(tab)).to_have_count(0)
     expect_rows(tab, OPEN)
     expect_query(tab, {})
+
+
+# ==== an ask that fails at a read of the list
+
+
+def test_a_failed_ask_at_a_refresh_keeps_the_rows_the_counts_and_the_checks(server, isolated, tab):
+    """Rule 973: a failure never takes the place of an answer. Where the list holds what the server answered for
+    its text at an earlier read, an ask of that text that fails at a refresh keeps it: the rows, the counts and
+    a checked row stay, the address is as it was, the rows are drawn as the read found them, and the page says
+    nothing, no note and no toast, while it asks again with every read. The text of the list typed anew, and
+    Enter on it, show no note either, since the list holds its answer. Once the server answers, the list follows
+    what changed meanwhile. The bar shows the counts of the states while no row is checked, so the test unchecks
+    its row to read them."""
+    found = opened(tab, server, isolated, held=True)
+    typed(tab, found, "label:core")
+    expect_rows(tab, CORE)
+    pf.click_box(tab, FOLD)
+    pf.expect_checked(tab, [FOLD], [PLAN, FIX])
+    lp.watch_for(tab, f'{cd("filter-note")}, {cd("read-failed")}')
+    lp.watch_toasts(tab, cd("issue-row"), "")
+    down = pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
+
+    sf.hand_commit(
+        sf.state_path(isolated),
+        {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"title": "Plan the bar anew", "labels": ["p1"]}), f"issues/{DRAW}.md": fc.issue_file(fc.ISSUES[DRAW] | {"labels": ["c", "core"]})},
+        when=LATER,
+    )
+    stepped_until(tab, found, lambda: len(down.failed) > 2, "the text asked again at the reads that follow a failure")
+
+    expect(row(tab, PLAN).locator(cd("row-title"))).to_have_text("Plan the bar anew")
+    pf.expect_checked(tab, [FOLD], [PLAN, FIX])
+    expect(pf.selected(tab, "issues")).to_have_attribute("data-total", "3")
+    pf.click_box(tab, FOLD)
+    kept = (shown(tab), counts(tab), query(tab), note(tab).count())
+    pf.click_box(tab, FOLD)
+
+    pf.expect_checked(tab, [FOLD], [PLAN, FIX])
+    assert kept == (CORE, ["3", "0", "3"], {"q": ["label:core"]}, 0)
+
+    asks = len(down.failed)
+    field(tab).fill("label:core")
+    lp.settle(tab, found)
+    field(tab).press("Enter")
+    retyped = (len(down.failed) - asks, note(tab).count(), shown(tab))
+    tab.clock.run_for(STILL_MS)
+    lp.settle(tab, found)
+
+    assert retyped == (1, 0, CORE)
+    assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == [FOLD, FIX, DRAW], "the rows of the text once its ask was answered")
+
+    pf.expect_checked(tab, [FOLD], [FIX, DRAW])
+    pf.click_box(tab, FOLD)
+    assert (counts(tab), query(tab), lp.was_seen(tab), lp.told(tab)) == (["3", "0", "3"], {"q": ["label:core"]}, False, [])
+
+
+def test_an_address_whose_ask_fails_is_drawn_whole_with_the_note_of_the_failure(server, isolated, tab):
+    """Rule 973: Issues opened at an address whose ask fails is drawn whole, since that ask alone failed and no
+    read of the list did. The field holds the text of the address, and the note stands with the first draw: the
+    words of the failure, that no row shows until CoDuck can ask and that it asks again by itself, and how to
+    empty the field, with no copy, no sentence on quotes and no How to filter. No row shows, every count is 0,
+    both sections say why, and the address keeps its `q`. Nothing marks the field, which keeps its magnifier and
+    is not invalid, and Pin this view is on, since the failure says nothing of the text. The page asks again
+    with each read that the failure brings, once for a read of the rows and never more than once for a poll, and
+    once the server answers the list draws the rows of the text and the note goes, without a reload."""
+    fc.seed(isolated)
+    down = pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
+    tab.clock.install()
+    found = lp.asked(tab)
+
+    tab.goto(server.url("/issues?q=label%3Acore"))
+
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
+    lp.pause(tab, found)
+    expect(tab.locator(cd("read-failed"))).to_have_count(0)
+    expect(tab.locator(cd("page-title"))).to_have_text("Issues")
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+    expect(back(tab)).to_have_text("Empty the field")
+    expect(echo(tab)).to_have_count(0)
+    expect(how(tab)).to_have_count(0)
+    expect(field(tab)).to_have_value("label:core")
+    expect(field(tab)).to_have_attribute("aria-describedby", note(tab).get_attribute("id") or "no id")
+    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(box(tab).locator(".filter-q svg")).to_be_visible()
+    expect(box(tab).locator(".filter-bad svg")).to_be_hidden()
+    expect(empty(tab, pf.STARRED)).to_have_text(NOT_ASKED_YET)
+    expect(empty(tab, pf.REST)).to_have_text(NOT_ASKED_YET)
+    expect(pf.view_pin(tab)).to_have_text("Pin this view")
+    expect(pf.view_pin(tab)).to_be_enabled()
+    assert (shown(tab), counts(tab), address(tab)) == ([], ["0", "0", "0"], "/issues?q=label%3Acore")
+    assert ("filter-refused" in (box(tab).get_attribute("class") or ""), field(tab).evaluate(STYLE, "borderTopColor") == WARN) == (False, False)
+
+    asks, reads, polls = len(down.failed), found.count(ROWS), found.count(lp.WATCH)
+    lp.steps(tab, found, 6)
+    asks, reads, polls = len(down.failed) - asks, found.count(ROWS) - reads, found.count(lp.WATCH) - polls
+
+    assert asks == reads and 2 <= asks <= polls, f"the text was asked {asks} times in {reads} reads of the rows and {polls} polls"
+    assert (shown(tab), words(tab).text_content()) == ([], f"{NOT_ASKED}the server failed.")
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == CORE, "the rows of the text once its ask was answered")
+
+    expect(note(tab)).to_have_count(0)
+    expect(pf.view_pin(tab)).to_be_enabled()
+    assert (counts(tab), address(tab), field(tab).input_value(), field(tab).get_attribute("aria-describedby")) == (["3", "0", "3"], "/issues?q=label%3Acore", "label:core", None)
+
+
+def test_escape_at_an_address_whose_ask_fails_empties_the_field(server, isolated, tab):
+    """Rule 973: at an address whose ask fails the list has no text to put back, so Escape in the field empties
+    it, as the action of the note says, and the list shows every row, at an address without `q`. Until then a
+    text typed over it that the server refuses says its own refusal, and that no row shows until CoDuck can ask
+    about the text of the address, which the note then names."""
+    fc.seed(isolated)
+    pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
+    stopped(tab)
+    tab.goto(server.url("/issues?q=label%3Acore&state=all"))
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
+
+    field(tab).fill("label:")
+    field(tab).press("Enter")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(says(tab)).to_have_text(f"No row shows until CoDuck can ask about label:core; it asks again by itself. {QUOTES}")
+    expect(back(tab)).to_have_text("Empty the field")
+    expect(how(tab)).to_have_text(HOW)
+    assert (shown(tab), query(tab)) == ([], {"q": ["label:core"], "state": ["all"]})
+
+    field(tab).press("Escape")
+
+    expect(field(tab)).to_have_value("")
+    expect(note(tab)).to_have_count(0)
+    expect_rows(tab, OPEN + CLOSED)
+    expect_query(tab, {"state": ["all"]})
+
+
+def test_the_note_of_a_text_typed_over_a_failed_address_follows_the_rows_once_the_ask_is_answered(server, isolated, tab):
+    """Rule 973: the note of a text typed since says whose rows the list shows, so it is drawn again with the
+    read that changes them. At an address whose ask fails, the note of a refused text typed over it says that no
+    row shows until CoDuck can ask about the text of the address, and offers to empty the field; once that ask
+    is answered the rows of the address come, and the note, still that of the refused text, says that the rows
+    are those of the text of the address and offers to put it back, as Escape then does."""
+    fc.seed(isolated)
+    down = pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
+    stopped(tab)
+    found = lp.asked(tab)
+    tab.goto(server.url("/issues?q=label%3Acore&state=all"))
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
+
+    field(tab).fill("label:")
+    field(tab).press("Enter")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(says(tab)).to_have_text(f"No row shows until CoDuck can ask about label:core; it asks again by itself. {QUOTES}")
+    expect(back(tab)).to_have_text("Empty the field")
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == CORE, "the rows of the text of the address once its ask was answered")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(says(tab)).to_have_text(f"The rows are still those of label:core. {QUOTES}")
+    expect(back(tab)).to_have_text("Put label:core back")
+    expect(field(tab)).to_have_value("label:")
+    assert query(tab) == {"q": ["label:core"], "state": ["all"]}
+
+    field(tab).press("Escape")
+
+    expect(field(tab)).to_have_value("label:core")
+    expect(note(tab)).to_have_count(0)
+    assert (shown(tab), query(tab)) == (CORE, {"q": ["label:core"], "state": ["all"]})
+
+
+def test_an_address_whose_ask_is_turned_down_says_that_it_asks_again_and_does(server, isolated, tab):
+    """Rule 973: the note of an address whose ask failed says what the page does. An ask that the server turns
+    down otherwise than by refusing the text, as with a 403, is no answer that the page keeps, so the page asks
+    the text of its list again with every read, as after a failure of the server's own, and the note says that
+    it asks again by itself, of the address's own text and where it names that text beside the refusal of
+    another; only where the page keeps the failure as the route's answer, as for a text too long for a request,
+    does the note say that CoDuck cannot ask. Once the ask is answered the rows come and the note goes."""
+    fc.seed(isolated)
+    down = pf.failing(tab, is_ask("label:core"), status=403, error="this is not allowed")
+    tab.clock.install()
+    found = lp.asked(tab)
+
+    tab.goto(server.url("/issues?q=label%3Acore"))
+
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}this is not allowed.")
+    lp.pause(tab, found)
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+    expect(empty(tab, pf.REST)).to_have_text(NOT_ASKED_YET)
+    expect(pf.view_pin(tab)).to_be_enabled()
+
+    asks, reads, polls = len(down.failed), found.count(ROWS), found.count(lp.WATCH)
+    lp.steps(tab, found, 6)
+    asks, reads, polls = len(down.failed) - asks, found.count(ROWS) - reads, found.count(lp.WATCH) - polls
+
+    assert asks == reads and 2 <= asks <= polls, f"the text was asked {asks} times in {reads} reads of the rows and {polls} polls"
+
+    field(tab).fill("label:")
+    field(tab).press("Enter")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(says(tab)).to_have_text(f"No row shows until CoDuck can ask about label:core; it asks again by itself. {QUOTES}")
+
+    field(tab).fill("label:core")
+    lp.settle(tab, found)
+
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}this is not allowed.")
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == CORE, "the rows of the text once its ask was answered")
+
+    expect(note(tab)).to_have_count(0)
+    assert (counts(tab), address(tab)) == (["3", "0", "3"], "/issues?q=label%3Acore")
+
+
+def test_an_answer_that_holds_no_names_is_an_ask_that_failed_and_is_asked_again(server, isolated, tab):
+    """Rule 973: an answer with the status 200 that holds no names, as the page of what stands between the
+    browser and the server in the place of the server's JSON, is neither names nor a refusal of the text, so it
+    is an ask that failed, and a read that the page missed: the page keeps no such answer. At an address the
+    list is drawn whole, the note says in words of CoDuck's own that the answer could not be read and that it
+    asks again by itself, and the text is asked again with every read, once for a read; once the server
+    answers, the rows come. A text typed whose answer is JSON without names says the same over the rows of the
+    list and is asked again too, until the server answers it."""
+    fc.seed(isolated)
+    down = answered_without_names(tab, is_ask("label:core"), "text/html", "<!doctype html><title>Sign in</title>")
+    tab.clock.install()
+    found = lp.asked(tab)
+
+    tab.goto(server.url("/issues?q=label%3Acore"))
+
+    expect(words(tab)).to_have_text(NO_NAMES)
+    lp.pause(tab, found)
+    expect(tab.locator(cd("read-failed"))).to_have_count(0)
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+    expect(back(tab)).to_have_text("Empty the field")
+    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(empty(tab, pf.REST)).to_have_text(NOT_ASKED_YET)
+    assert (shown(tab), counts(tab), address(tab)) == ([], ["0", "0", "0"], "/issues?q=label%3Acore")
+
+    asks, reads, polls = len(down.failed), found.count(ROWS), found.count(lp.WATCH)
+    lp.steps(tab, found, 6)
+    asks, reads, polls = len(down.failed) - asks, found.count(ROWS) - reads, found.count(lp.WATCH) - polls
+
+    assert asks == reads and 2 <= asks <= polls, f"the text was asked {asks} times in {reads} reads of the rows and {polls} polls"
+
+    down.on = False
+    stepped_until(tab, found, lambda: shown(tab) == CORE, "the rows of the text once its ask was answered")
+
+    expect(note(tab)).to_have_count(0)
+
+    empty_answer = answered_without_names(tab, is_ask("label:p1"), "application/json", "{}")
+    typed(tab, found, "label:p1")
+    field(tab).press("Enter")
+
+    expect(words(tab)).to_have_text(NO_NAMES)
+    expect(says(tab)).to_have_text("The rows are still those of label:core.")
+    assert (shown(tab), query(tab)) == (CORE, {"q": ["label:core"]})
+
+    lp.steps(tab, found, 4)
+    assert len(empty_answer.failed) > 1, "a text typed whose answer held no names was not asked again"
+
+    empty_answer.on = False
+    stepped_until(tab, found, lambda: shown(tab) == fc.named(411, 414), "the rows of the text typed once its ask was answered")
+
+    expect(note(tab)).to_have_count(0)
+    expect_query(tab, {"q": ["label:p1"]})
+
+
+def test_an_address_whose_ask_failed_shows_the_refusal_once_the_server_answers_with_one(server, isolated, tab):
+    """Rule 973: the failure of an ask says nothing of the text, so an address whose ask failed may hold a text
+    that is no filter: once the server answers, the note says its refusal in the place of the failure, with the
+    copy, the sentence on quotes and How to filter, the field is marked, both sections say that the text is
+    refused, and Pin this view, which was on, is off."""
+    fc.seed(isolated)
+    down = pf.failing(tab, is_ask("label:"), status=500, error="the server failed")
+    stopped(tab)
+    found = lp.asked(tab)
+    tab.goto(server.url("/issues?q=label%3A"))
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+    expect(pf.view_pin(tab)).to_be_enabled()
+
+    down.on = False
+    stepped_until(tab, found, lambda: words(tab).text_content() == MISSING, "the refusal of the text once its ask was answered")
+
+    expect(words(tab)).to_have_text(MISSING)
+    expect(echo(tab)).to_have_text("label:")
+    expect(says(tab)).to_have_text(f"No row shows: this address holds a text that is no filter. {QUOTES}")
+    expect(how(tab)).to_have_text(HOW)
+    expect(field(tab)).to_have_attribute("aria-invalid", "true")
+    expect(empty(tab, pf.REST)).to_have_text(NOT_SHOWN)
+    expect(pf.view_pin(tab)).to_be_disabled()
+    expect(pf.view_pin(tab)).to_have_attribute("title", NO_VIEW)
+    assert (shown(tab), address(tab)) == ([], "/issues?q=label%3A")
+
+
+def test_an_address_whose_text_is_too_long_for_a_request_says_so_and_is_asked_once(server, isolated, tab):
+    """Rules 972 and 973: an address may hold a text that the page cannot ask about, since the request of the
+    ask writes a blank as three characters where the address writes one, and so is longer than a server reads.
+    The page is drawn whole, the note says that the text is too long for a request and that no row shows, since
+    CoDuck cannot ask about it, and the text is asked once: in the seconds after, the page sends its polls
+    alone."""
+    fc.seed(isolated)
+    long = " ".join(["a"] * 17000)
+    sent = asked_texts(tab)
+    tab.clock.install()
+    found = lp.asked(tab)
+
+    tab.goto(server.url(f"/issues?{urlencode({'q': long})}"))
+
+    expect(words(tab)).to_have_text(TOO_LONG)
+    lp.pause(tab, found)
+    expect(says(tab)).to_have_text(NO_ROW_SINCE)
+    expect(back(tab)).to_have_text("Empty the field")
+    expect(how(tab)).to_have_count(0)
+    expect(field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(empty(tab, pf.REST)).to_have_text(NOT_ASKED_YET)
+    assert (shown(tab), counts(tab)) == ([], ["0", "0", "0"])
+
+    asked = len(found.sent)
+    lp.steps(tab, found, 6)
+    later = found.sent[asked:]
+
+    assert [path for path in later if path in READ_AGAIN] == [], "the page read again for a text that it cannot ask"
+    assert later.count(lp.WATCH) >= 5 and sent == [long]
+
+
+def test_a_pinned_view_whose_ask_fails_is_unpinned_at_its_address(server, isolated, tab):
+    """Rules 973 and 974: Issues at the address of a pinned view whose ask fails is drawn whole too, and Pinned
+    is on there, with the title it has at every view, so that the view can be unpinned where it opened: a click
+    unpins it, and the control, which then reads Pin this view, stays on and keeps the focus."""
+    fc.seed(isolated)
+    pf.pin_view(server, "issues", "Core", "q=label%3Acore")
+    pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
+    pin = pf.view_pin(tab)
+    stopped(tab)
+    found = lp.asked(tab)
+
+    tab.goto(server.url("/issues?q=label%3Acore"))
+
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
+    expect(says(tab)).to_have_text(NO_ROW_UNTIL)
+    expect(tab.locator(cd("page-count"))).to_have_text("the pinned view Core")
+    expect(pin).to_have_text("Pinned")
+    expect(pin).to_be_enabled()
+    expect(pin).to_have_attribute("title", "Pinned as Core; a click unpins it")
+
+    pin.click()
+    stepped_until(tab, found, lambda: pin.text_content() == "Pin this view", "the view unpinned")
+
+    expect(pin).to_be_enabled()
+    expect(pin).to_be_focused()
+    expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
+    assert pf.views_of(server) == []
 
 
 # ==== the way back, the keys and the panel
@@ -1303,8 +1718,9 @@ def test_the_keys_of_the_field(server, isolated, tab):
 
 def test_the_question_mark_opens_the_panel_of_the_language(server, isolated, tab):
     """Rule 973: the question mark opens its panel at a click or at Enter and never on hover; the panel is a
-    dialog under the right end of the field that holds the lines of the language, the framed examples, each a
-    filter that the server takes, the names of the table of an issue and the command that prints the whole; a
+    dialog under the right end of the field that holds the lines of the language, how a quote is written inside
+    quotes among them, the framed examples, each a filter that the server takes, the names of the table of an
+    issue and the command that prints the whole; a
     click on an example gives the field that text, the focus and the rows and closes the panel, a second example
     is added after one blank, and Escape closes the panel, gives the question mark the focus and leaves the text
     of the field."""
@@ -1329,7 +1745,17 @@ def test_the_question_mark_opens_the_panel_of_the_language(server, isolated, tab
     assert pf.texts(panel(tab).locator(cd("filter-attribute"))) == sorted(one.name for one in issues.ISSUE_ATTRIBUTES.attributes)
     expect(panel(tab).locator(cd("filter-docs"))).to_have_attribute("data-text", "coduck docs filters")
     expect(panel(tab).locator(cd("filter-docs"))).to_have_text("coduck docs filters")
-    for said in ("Words keep the issues whose name or title holds each of them. A filter says more:", "carries one of the two; label:core label:p1 carries both", "does not carry it; NOT before a term says the same", 'side by side is "and"; OR and parentheses as written', f"made on that day or after; updated:{day}..{day[:8]}21 is a range", "A condition names one of:", "The whole language:", 'The filter joins the state and the filters at the left by "and". A click on a framed example adds it to the field.'):
+    for said in (
+        "Words keep the issues whose name or title holds each of them. A filter says more:",
+        "carries one of the two; label:core label:p1 carries both",
+        "does not carry it; NOT before a term says the same",
+        'side by side is "and"; OR and parentheses as written',
+        f"made on that day or after; updated:{day}..{day[:8]}21 is a range",
+        'these words together; quotes also make words of what a filter would read, and inside them a quote is written \\"',
+        "A condition names one of:",
+        "The whole language:",
+        'The filter joins the state and the filters at the left by "and". A click on a framed example adds it to the field.',
+    ):
         expect(panel(tab)).to_contain_text(said)
     at, under = panel(tab).bounding_box(), box(tab).bounding_box()
     assert at is not None and under is not None
@@ -1422,10 +1848,11 @@ def test_the_marks_of_a_refusal_rest_on_no_colour_alone_and_keep_their_contrast(
 def test_the_documents_say_that_the_search_field_of_issues_takes_a_filter():
     """Rule 973: the page of the language says in its first paragraph that the search field of the Issues list
     takes a filter beside the command, and, under a heading of its own in the part on the errors, what the field
-    shows for a mistake and for a text that could not be asked about, and which letters words now find; the
-    reference gives the placeholder, the words of the note, of Pin this view and of an empty list, the keys of
-    the field, the letters, what a failed ask marks and when it is asked again; and the page on finding things
-    names the filter."""
+    shows for a mistake and for a text that could not be asked about, that an ask that fails takes the place of
+    no answer, and which letters words now find; the reference gives the placeholder, the words of the note, of
+    Pin this view and of an empty list, the keys of the field, the letters, what a failed ask marks and when it
+    is asked again, what the list keeps when an ask fails and what an address whose ask fails shows; and the
+    page on finding things names the filter."""
     page = (ROOT / "docs" / "filters.md").read_text(encoding="utf-8")
     first = " ".join(page.split("\n\n")[1].split())
     shown = " ".join(page.split("\n### In the search field of Issues\n")[1].split("\n## ")[0].split())
@@ -1434,6 +1861,51 @@ def test_the_documents_say_that_the_search_field_of_issues_takes_a_filter():
 
     assert "`coduck issue list -q FILTER`" in first and "the search field of the Issues list" in first
     assert "(#in-the-search-field-of-issues)" in first and "The other lists of the page take none" in first
-    assert [said for said in ("stood unchanged for one second, or at Enter", "`OR at 12 has no term after it`", "a click on the copy selects that character in the field", "Pin this view is off", "shows the note at once", "opens How to filter", '`strasse` now finds a title with "Straße"', "the field gets no border and no sign of a warning") if said not in shown] == []
-    assert [said for said in (f'"{PLACEHOLDER}"', '"OR at 12 has no term after it"', '"The rows are still those of label:core."', '"The rows are still those without a text."', "Put label:core back", "Empty the field", f'"{NO_VIEW}"', '"No row shows: this address holds a text that is no filter."', f'"{NOT_SHOWN}"', f'"No issue here is kept by label:cor. {NO_MISTAKE}"', f'"is:closed keeps 2 issues here, all of which {DROPPED}"', "`Esc`, put the text of the list back while it is refused, and else empty the field", '`strasse` finds "Straße"', f'"{TOO_LONG}"', "Escape puts the text of the list back while the text is refused or could not be asked, whether the note shows yet or not", "Pin this view stays on", "The page asks the text again once the server can answer it, as after it was away, after it failed, and after it could not read the state repository") if said not in reference] == []
+    assert [
+        said
+        for said in (
+            "stood unchanged for one second, or at Enter",
+            "`OR at 12 has no term after it`",
+            "a click on the copy selects that character in the field",
+            "Pin this view is off",
+            "shows the note at once",
+            "opens How to filter",
+            '`strasse` now finds a title with "Straße"',
+            "the field gets no border and no sign of a warning",
+            "it has neither the sentence on quotes nor How to filter",
+            "An ask that fails never takes the place of an answer",
+            "as one opened at an address whose ask fails, is drawn whole all the same",
+        )
+        if said not in shown
+    ] == []
+    assert [
+        said
+        for said in (
+            f'"{PLACEHOLDER}"',
+            '"OR at 12 has no term after it"',
+            '"The rows are still those of label:core."',
+            '"The rows are still those without a text."',
+            "Put label:core back",
+            "Empty the field",
+            f'"{NO_VIEW}"',
+            '"No row shows: this address holds a text that is no filter."',
+            f'"{NOT_SHOWN}"',
+            f'"No issue here is kept by label:cor {KEEPS_NOTHING}"',
+            f'"is:closed keeps 2 issues here, all of which {DROPPED}"',
+            "`Esc`, put the text of the list back while it is refused, and else empty the field",
+            '`strasse` finds "Straße"',
+            f'"{TOO_LONG}"',
+            "Escape puts the text of the list back while the text is refused or could not be asked, whether the note shows yet or not",
+            "Pin this view stays on",
+            "has neither the sentence on quotes nor How to filter",
+            "The page asks the text again once the server can answer it, as after it was away, after it failed, and after it could not read the state repository",
+            "An ask that fails never takes the place of an answer",
+            "the rows, the counts and the rows checked stay",
+            f'"{NO_ROW_UNTIL}"',
+            f'"{NO_ROW_SINCE}"',
+            f'"{NOT_ASKED_YET}"',
+        )
+        if said not in reference
+    ] == []
+    assert OLD_WORDS not in reference
     assert "On Issues the field takes a [filter](filters.md) too" in finding

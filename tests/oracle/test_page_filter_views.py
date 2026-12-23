@@ -1,19 +1,21 @@
 """Rule 974: the filter of the search field in pinned views, on Home and in the inbox, over the world of the cases
 of the filter language. A view of Issues is pinned with the text of the field as the address holds it, the dialog
-of Pin this view shows that text as written, and no view is pinned while the text of the field is refused. On Home
-a view of Issues with a text shows the rows that the list at its address shows: Home asks the route for the names
-that the text keeps, once for each text and not once for each row, at its load and after every change that it
-reads again for, and draws from them by the list's own code; a view whose text the language refuses says so, with
-the server's words and the copy of the text, and holds no issue. The field of the inbox takes the language by the
-code of the field of Issues, with its own placeholder, its note under the row of the field and its chips, a chip
-that says the text of the list, Enter and Escape that leave the field, and its own words for an empty list. The
-page holds no rule of the language: every word about a mistake is the server's. Driven through the data-cd hooks,
-with the page's own clock held where a test counts its times or its reads, or needs every read that a change
-starts to have begun."""
+of Pin this view shows that text as written, and no view is pinned while the text of the field is refused, nor one
+whose query is longer than the pins hold; Pinned is never off for a text, so a view whose text is refused is
+unpinned where it opened and pinned again under its name. On Home a view of Issues with a text shows the rows
+that the list at its address shows: Home asks the route for the names that the text keeps, once for each text and
+not once for each row, at its load and after every change that it reads again for, and draws from them by the
+list's own code; a view whose text the language refuses says so, with the server's words and the copy of the
+text, and holds no issue; a view whose ask fails keeps the rows that Home read before, or says "not read" where it
+read none, and fails no read of Home. The field of the inbox takes the language by the code of the field of
+Issues, with its own placeholder, its note under the row of the field and its chips, a chip that says the text of
+the list, Enter and Escape that leave the field, and its own words for an empty list. The page holds no rule of
+the language: every word about a mistake is the server's. Driven through the data-cd hooks, with the page's own
+clock held where a test counts its times or its reads, or needs every read that a change starts to have begun."""
 
 from collections import Counter
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import test_page_filter_field as ff
 from playwright.sync_api import Error, Locator, Page, expect
@@ -22,16 +24,22 @@ import filtercases as fc
 import latencypage as lp
 import pagefixtures as pf
 import statefixtures as sf
-from coduck import issues
+from coduck import filters, issues, pins
 from pagefixtures import cd
 
 ROOT = Path(__file__).resolve().parents[2]
 FOLD, PLAN, FIX = ff.FOLD, ff.PLAN, ff.FIX
 SORT, DRAW, PAUSE, REPORT = fc.named(414, 415, 418, 420)
 LATER = fc.seconds("2026-12-22T12:00:00+00:00")
-MEND = "Open the view, mend the text and pin it again; then unpin this one."
+MEND = "Open the view, unpin it there with Pinned, then mend the text and pin it again."
 NO_FILTER = "The text of this view is no filter: "
 REFUSED = "filter refused"
+# What Home says of a view whose ask failed: in the place of its count, with its title, and in the place of its rows.
+NOT_READ = "not read"
+VIEW_NOT_ASKED = "CoDuck could not ask which issues this view keeps"
+ASKS_AGAIN = "Home asks again by itself; meanwhile its issues stand under Other open issues."
+# The colour of the count of a view in its head.
+COUNT = "rgb(70, 82, 95)"
 # The inbox of these tests: the open issues of the world, moved there by one commit, and the one it held.
 INBOX = sorted([*ff.OPEN, REPORT], key=issues.order)
 INBOX_PLACEHOLDER = "Filter by words, or as no:label"
@@ -50,7 +58,8 @@ VIEWS = [
     ("Not core", "-label:core", "all"),
 ]
 BY_STATE = {"open": ff.OPEN, "closed": ff.CLOSED, "all": ff.OPEN + ff.CLOSED}
-READ_FAILED = "CoDuck could not read the state repository: the server failed. "
+# What marks a view whose ask failed, and a read of Home that failed.
+FAILED = f'{cd("failed-count")}, {cd("view-failed")}, {cd("read-failed")}'
 # Whether the search field has the focus.
 FOCUSED = "() => document.activeElement !== null && document.activeElement.dataset.cd === 'list-search'"
 # The left and the right edge of an element, in whole pixels, and the heights of the bar of the inbox and of what
@@ -60,6 +69,21 @@ BAR = """() => {
   const high = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().height);
   return { bar: high(".inbox-bar"), field: high("[data-cd=filter-box]"), chips: high("[data-cd=active-filters]"), note: high("[data-f=filter-note]") };
 }"""
+
+
+def long_filter(length: int) -> str:
+    """A filter that the server takes and whose query, as the address of Issues writes it, has this many
+    characters: the label core or one of many labels that are a comma, each of four characters that an address
+    writes as twelve, and a last label that brings the query to its length. It keeps the issues that carry
+    core."""
+    text = "label:core" + ',","' * 165 + "," + "x" * (length - 1997)
+    assert (len(urlencode({"q": text})), len(text) <= filters.LENGTH, ff.taken(text)) == (length, True, True)
+    return text
+
+
+def too_long(length: int) -> str:
+    """The title of Pin this view where the query of the view has this many characters, more than the pins hold."""
+    return f"Too long to pin: a pinned view holds at most {pins.QUERY_LENGTH} characters after the ? of its address, and this one has {length}, since an address writes a quote, a colon or a comma as three. Shorten the text to pin it."
 
 
 def view_query(text: str, state: str = "open") -> str:
@@ -228,8 +252,11 @@ def test_the_pin_dialog_of_the_reviews_list_is_as_it_was(server, isolated, tab):
 
 def test_no_view_is_pinned_while_the_text_of_the_field_is_refused(server, isolated, tab):
     """Rules 973 and 974: while the note says that the text of the field is no filter, Pin this view is off and
-    a press on it opens no dialog and pins nothing, at a text typed and at an address written by hand, and a view
-    pinned at the address stays pinned; once the text of the list is put back, the dialog pins that text."""
+    a press on it opens no dialog and pins nothing, at a text typed and at an address written by hand; once the
+    text of the list is put back, the dialog pins that text. Pinned is never off for a text: it unpins the view
+    whose filters the rows show, which a text in the field does not change, so over a refused text it stays on,
+    a click unpins the view, and the control, which then reads Pin this view, is off and the focus is in the
+    field."""
     found = ff.opened(tab, server, isolated)
     pin, dialog = pf.view_pin(tab), pf.dialog(tab, "view-pin")
     ff.typed(tab, found, "label:core")
@@ -259,10 +286,19 @@ def test_no_view_is_pinned_while_the_text_of_the_field_is_refused(server, isolat
 
     expect(ff.words(tab)).to_have_text(ff.refusal("label:core (")[1])
     expect(pin).to_have_text("Pinned")
-    expect(pin).to_be_disabled()
-    pin.click(force=True)
-    lp.settle(tab, found)
+    expect(pin).to_be_enabled()
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    expect(pin).to_have_attribute("title", "Pinned as Core; a click unpins it")
     assert pf.views_of(server) == [{"name": "Core", "page": "issues", "query": "q=label%3Acore"}]
+
+    pin.click()
+
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    expect(ff.field(tab)).to_be_focused()
+    expect(ff.words(tab)).to_have_text(ff.refusal("label:core (")[1])
+    assert (pf.views_of(server), ff.shown(tab), ff.field(tab).evaluate(ff.SELECTED)) == ([], ff.CORE, [12, 12])
 
     tab.goto(server.url("/issues?q=label%3A"))
 
@@ -270,6 +306,54 @@ def test_no_view_is_pinned_while_the_text_of_the_field_is_refused(server, isolat
     expect(pin).to_be_disabled()
     pin.click(force=True)
     assert dialog.count() == 0
+
+
+def test_no_view_is_pinned_at_a_refused_address_while_the_note_speaks_of_another_text(server, isolated, tab):
+    """Rules 973 and 974: at an address whose own text is refused the rows are those of no text that the server
+    took, so Pin this view is off there also while the note speaks of another text, one typed since whose ask
+    failed, which says nothing of any text and marks nothing: a press opens no dialog and pins nothing, where it
+    would pin the refused text of the address. Where that address is a pinned view, Pinned is on under such a
+    note too, its title saying that the text of the view is no filter; a click unpins the view, and the control,
+    which then reads Pin this view, is off again and pins nothing."""
+    fc.seed(isolated)
+    pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+    pin, dialog = pf.view_pin(tab), pf.dialog(tab, "view-pin")
+    failure = f"{ff.NOT_ASKED}the server failed."
+    ff.stopped(tab)
+    found = lp.asked(tab)
+    tab.goto(server.url("/issues?q=label%3A"))
+    expect(ff.words(tab)).to_have_text(ff.MISSING)
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+
+    ff.typed(tab, found, "label:core")
+    ff.field(tab).press("Enter")
+
+    expect(ff.words(tab)).to_have_text(failure)
+    expect(ff.says(tab)).to_have_text("No row shows: this address holds a text that is no filter.")
+    expect(ff.field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    pin.click(force=True)
+    lp.settle(tab, found)
+    assert (dialog.count(), pf.views_of(server)) == (0, [])
+
+    pf.pin_view(server, "issues", "No value", "q=label%3A")
+    ff.stepped_until(tab, found, lambda: pin.text_content() == "Pinned", "the view of the address pinned")
+
+    expect(pin).to_be_enabled()
+    expect(pin).to_have_attribute("title", "Pinned as No value, whose text is no filter; a click unpins it")
+    expect(ff.words(tab)).to_have_text(failure)
+
+    pin.click()
+    ff.stepped_until(tab, found, lambda: pin.text_content() == "Pin this view", "the view unpinned")
+
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    expect(ff.words(tab)).to_have_text(failure)
+    pin.click(force=True)
+    lp.settle(tab, found)
+    assert (dialog.count(), pf.views_of(server), ff.shown(tab)) == (0, [], [])
 
 
 # ==== Home
@@ -395,46 +479,129 @@ def test_home_asks_the_route_once_for_each_text_of_a_view_and_not_for_each_row(s
     assert after_pin == {"label:core": 4, "fold": 4, "no:label": 1}
 
 
-def test_an_ask_of_a_view_that_fails_fails_the_read_of_home_and_is_read_again(server, isolated, tab):
-    """Rule 974: an ask of the text of a view that fails otherwise than by a refusal fails the read of Home, as
-    every read that fails does, and makes no view that keeps every issue or none. At its load Home says that it
-    could not read, draws no list, asks again at each poll, and draws itself once the route answers, with the
-    rows of every view. Where Home is drawn and an ask fails at a refresh, the lists stay as they were drawn, the
-    page says so once, and once the route answers again the lists follow what changed."""
+def test_a_view_whose_ask_fails_says_not_read_on_home_and_fails_no_read_of_home(server, isolated, tab):
+    """Rule 974: an ask of the text of a view that fails otherwise than by a refusal fails alone, and no read of
+    Home with it. At its load Home draws every section and every other view; the view whose ask failed says "not
+    read" in the place of its count, in the grey of a count and with no sign, since nothing is known to be wrong
+    with its text, its title saying what could not be asked, and in the place of its rows stand the words of the
+    failure, in the tone of a warning, and that Home asks again by itself. It holds no issue, so its issues stand
+    under Other open issues, and its pin, its pencil and Open the view act as ever. While the ask fails every
+    other list follows a change of `main`, and the ask goes once for a read of Home and never more than once for
+    a poll; once it is answered, the next draw shows the rows of the view."""
     fc.seed(isolated)
     path = sf.state_path(isolated)
     pf.pin_view(server, "issues", "Core", view_query("label:core"))
     pf.pin_view(server, "issues", "Urgent", view_query("label:p1"))
+    pf.pin_view(server, "issues", "Folds", view_query("fold"))
     down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+    pf.failing(tab, ff.is_ask("fold"), status=500, error="the server failed")
+    tab.clock.install()
+    found = lp.asked(tab)
 
     tab.goto(server.url("/"))
 
-    expect(tab.locator(cd("read-failed"))).to_have_text(f"{READ_FAILED}The page draws itself once it answers again.")
-    pf.until(lambda: tab.evaluate("true") and len(down.failed) > 2, what="the ask read again at the polls")
-    assert (tab.locator(cd("home-list")).count(), tab.locator(cd("read-failed")).count()) == (0, 1)
-
-    down.on = False
-
-    expect_kept(home_view(tab, "Core"), ff.CORE)
     expect_kept(home_view(tab, "Urgent"), [PLAN, SORT])
+    lp.pause(tab, found)
+    expect(tab.locator(cd("read-failed"))).to_have_count(0)
+    expect(tab.locator(cd("home-section"))).to_have_count(3)
+    for name, text in (("Core", "label:core"), ("Folds", "fold")):
+        failed = home_view(tab, name)
+        count = failed.locator(cd("list-head")).locator(cd("failed-count"))
+        expect(failed).to_have_attribute("data-n", "0")
+        expect(count).to_have_text(NOT_READ)
+        expect(count).to_have_attribute("title", VIEW_NOT_ASKED)
+        expect(count.locator("svg")).to_have_count(0)
+        expect(failed.locator(cd("view-failed")).locator(cd("view-words"))).to_have_text(f"{VIEW_NOT_ASKED}: the server failed.")
+        expect(failed.locator(cd("view-failed")).locator(cd("view-again"))).to_have_text(ASKS_AGAIN)
+        expect(failed.locator(cd("issue-row"))).to_have_count(0)
+        expect(failed.locator(cd("empty"))).to_have_count(0)
+        expect(failed.locator(f'{cd("view-refused")}, {cd("refused-count")}, {cd("view-echo")}, {cd("view-mend")}')).to_have_count(0)
+        expect(failed.locator(cd("view-unpin"))).to_be_enabled()
+        expect(failed.locator(cd("view-rename"))).to_be_enabled()
+        expect(failed.locator(cd("list-open"))).to_have_attribute("href", f"/issues?{view_query(text)}")
+        assert (count.evaluate(ff.STYLE, "color"), failed.locator(cd("view-words")).evaluate(ff.STYLE, "color")) == (COUNT, ff.WARN)
+    expect_kept(others(tab), [name for name in ff.OPEN if name not in (PLAN, SORT)])
+
+    home_view(tab, "Folds").locator(cd("view-rename")).click()
+    renaming = pf.dialog(tab, "view-rename")
+    renaming.locator(cd("field", field="name")).fill("Every fold")
+    renaming.locator(cd("dialog-ok")).click()
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Every fold").count() == 1, "the view whose ask failed renamed")
+
+    expect(home_view(tab, "Every fold").locator(cd("failed-count"))).to_have_text(NOT_READ)
+
+    home_view(tab, "Every fold").locator(cd("view-unpin")).click()
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Every fold").count() == 0, "the view whose ask failed unpinned")
+
+    expect(pf.toast(tab)).to_contain_text("Unpinned the view Every fold.")
+    assert [view["name"] for view in pf.views_of(server)] == ["Core", "Urgent"]
+
+    sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["fresh"]})}, when=LATER)
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Urgent").get_attribute("data-n") == "1", "the other lists following the change of main")
+
+    expect_kept(home_view(tab, "Urgent"), [SORT])
+    expect_kept(others(tab), [name for name in ff.OPEN if name != SORT])
+    expect(home_view(tab, "Core").locator(cd("failed-count"))).to_have_text(NOT_READ)
     expect(tab.locator(cd("read-failed"))).to_have_count(0)
 
-    lp.watch_toasts(tab, cd("home-list"), "")
-    down.on = True
-    failed = len(down.failed)
-    sf.hand_commit(path, {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["fresh"]})}, when=LATER)
+    asks, reads, polls = len(down.failed), found.count(ff.ROWS), found.count(lp.WATCH)
+    lp.steps(tab, found, 6)
+    asks, reads, polls = len(down.failed) - asks, found.count(ff.ROWS) - reads, found.count(lp.WATCH) - polls
 
-    expect(pf.toast(tab)).to_have_text(f"{READ_FAILED}The page shows what it read before, and reads again on the next poll.")
-    pf.until(lambda: tab.evaluate("true") and len(down.failed) > failed + 2, what="the ask read again at the polls")
-    assert [words for words, _ in lp.told(tab)] == [f"{READ_FAILED}The page shows what it read before, and reads again on the next poll."]
-    expect_kept(home_view(tab, "Core"), ff.CORE)
-    expect_kept(home_view(tab, "Urgent"), [PLAN, SORT])
-    expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("3 open issues")
+    assert asks == reads and 2 <= asks <= polls, f"the text of the view was asked {asks} times in {reads} reads of the rows and {polls} polls"
 
     down.on = False
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Core").get_attribute("data-n") == "2", "the rows of the view once its ask was answered")
 
     expect_kept(home_view(tab, "Core"), [FOLD, FIX])
+    expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("2 open issues")
+    expect(tab.locator(FAILED)).to_have_count(0)
+    expect_kept(others(tab), [name for name in ff.OPEN if name not in (FOLD, FIX, SORT)])
+
+
+def test_a_failed_ask_at_a_refresh_keeps_the_rows_that_home_drew_for_the_view(server, isolated, tab):
+    """Rule 974: a failure never takes the place of an answer. Where Home holds what the server answered for the
+    text of a view at an earlier read, an ask of that text that fails at a refresh keeps it: the view keeps its
+    rows and its count and never says "not read", the page says nothing, and every other list follows the
+    change, while Home asks the text again with every read. The answer is held for the text, so a second view
+    of that text, pinned while its ask fails, shows the rows that the answer keeps too, by its own state. Once
+    the route answers, both views follow what changed."""
+    fc.seed(isolated)
+    pf.pin_view(server, "issues", "Core", view_query("label:core"))
+    pf.pin_view(server, "issues", "Urgent", view_query("label:p1"))
+    tab.clock.install()
+    found = lp.asked(tab)
+    tab.goto(server.url("/"))
+    expect_kept(home_view(tab, "Core"), ff.CORE)
+    expect_kept(home_view(tab, "Urgent"), [PLAN, SORT])
+    lp.pause(tab, found)
+    lp.watch_for(tab, FAILED)
+    lp.watch_toasts(tab, cd("home-list"), "")
+    down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+
+    sf.hand_commit(sf.state_path(isolated), {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["fresh"]})}, when=LATER)
+    ff.stepped_until(tab, found, lambda: len(down.failed) > 2, "the text of the view asked again at the reads that follow a failure")
+
     expect_kept(home_view(tab, "Urgent"), [SORT])
+    expect_kept(home_view(tab, "Core"), ff.CORE)
+    expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("3 open issues")
+    assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
+
+    pf.pin_view(server, "issues", "Core of any state", view_query("label:core", "all"))
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Core of any state").count() == 1, "the view pinned while the ask of its text fails")
+
+    expect_kept(home_view(tab, "Core of any state"), ff.CORE)
+    expect(home_view(tab, "Core of any state").locator(cd("list-head"))).to_contain_text("3 issues")
+    expect_kept(home_view(tab, "Core"), ff.CORE)
+    assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
+
+    down.on = False
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Core").get_attribute("data-n") == "2", "the rows of the view once its ask was answered")
+
+    expect_kept(home_view(tab, "Core"), [FOLD, FIX])
+    expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("2 open issues")
+    expect_kept(home_view(tab, "Core of any state"), [FOLD, FIX])
+    assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
 
 
 def test_a_view_whose_text_is_refused_says_so_on_home_and_holds_no_issue(server, isolated, tab):
@@ -443,7 +610,8 @@ def test_a_view_whose_text_is_refused_says_so_on_home_and_holds_no_issue(server,
     server's words, in the tone of a warning, the copy of the text with the character at the place marked, an
     empty cell where the place is past the end, shown as written and never as markup, and how to mend the view.
     Its issues stand under Other open issues, its head keeps the pin and the pencil, and Open the view leads to
-    Issues at its address, where the note says the same words."""
+    Issues at its address, where the note says the same words and Pinned is on, so that the view can be unpinned
+    there."""
     fc.seed(isolated)
     refused = [("No term", "label:core OR", "O"), ("No value", "label:", ""), ("Markup", '"<i>fold', '"')]
     for name, text, _ in refused:
@@ -482,13 +650,191 @@ def test_a_view_whose_text_is_refused_says_so_on_home_and_holds_no_issue(server,
 
     expect(ff.words(tab)).to_have_text(ff.NO_TERM)
     expect(ff.field(tab)).to_have_value("label:core OR")
-    expect(pf.view_pin(tab)).to_be_disabled()
+    expect(pf.view_pin(tab)).to_have_text("Pinned")
+    expect(pf.view_pin(tab)).to_be_enabled()
     assert ff.shown(tab) == []
 
 
+def test_a_refused_view_is_unpinned_where_it_opened_and_pinned_again_under_its_name(server, isolated, tab):
+    """Rules 973 and 974: a refused view is mended in two steps, which Home and the note name in their order, so
+    that it keeps its name. Issues at its address shows Pinned, pressed and on, its title saying that the text of
+    the view is no filter, and the note names the view and the steps. A click unpins the view, with its Undo:
+    the head counts the issues again, the note says what it says at any refused address, the control reads Pin
+    this view and is off, and the focus is in the field, its caret at the end. Undo pins the view again and puts
+    the focus on the control. Unpinned once more, the mended text brings its rows, Pin this view is on, and the
+    view is pinned under the name it had, which is free by then; Home shows its rows."""
+    fc.seed(isolated)
+    text, mended = "fix: the bar", "fix the bar"
+    view = {"name": "Old fix view", "page": "issues", "query": "q=fix%3A+the+bar"}
+    pf.pin_view(server, "issues", view["name"], view["query"])
+    pin, count, undo = pf.view_pin(tab), tab.locator(cd("page-count")), pf.toast(tab).locator(cd("toast-undo"))
+    unpinned = "No row shows: this address holds a text that is no filter."
+
+    tab.goto(server.url(f"/issues?{view['query']}"))
+
+    expect(ff.words(tab)).to_have_text(ff.refusal(text)[1])
+    expect(ff.says(tab)).to_have_text(f"No row shows: the view Old fix view holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again. {ff.QUOTES}")
+    expect(count).to_have_text("the pinned view Old fix view")
+    expect(pin).to_have_text("Pinned")
+    expect(pin).to_be_enabled()
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    expect(pin).to_have_attribute("title", "Pinned as Old fix view, whose text is no filter; a click unpins it")
+    assert ff.shown(tab) == []
+
+    pin.click()
+
+    expect(pf.toast(tab)).to_contain_text("Unpinned the view Old fix view.")
+    expect(undo).to_be_visible()
+    expect(count).to_have_text("13 issues")
+    expect(ff.says(tab)).to_have_text(f"{unpinned} {ff.QUOTES}")
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    expect(ff.field(tab)).to_be_focused()
+    assert (pf.views_of(server), ff.field(tab).input_value(), ff.field(tab).evaluate(ff.SELECTED)) == ([], text, [len(text), len(text)])
+
+    undo.click()
+
+    expect(pin).to_have_text("Pinned")
+    expect(pin).to_be_focused()
+    expect(count).to_have_text("the pinned view Old fix view")
+    assert pf.views_of(server) == [view]
+
+    pin.click()
+    expect(pin).to_have_text("Pin this view")
+    ff.field(tab).fill(mended)
+
+    ff.expect_rows(tab, [FIX])
+    expect(ff.note(tab)).to_have_count(0)
+    expect(pin).to_be_enabled()
+
+    pin.click()
+    dialog = pf.dialog(tab, "view-pin")
+    dialog.locator(cd("field", field="name")).fill(view["name"])
+    dialog.locator(cd("dialog-ok")).click()
+
+    expect(pin).to_have_text("Pinned")
+    expect(pin).to_have_attribute("title", "Pinned as Old fix view; a click unpins it")
+    assert pf.views_of(server) == [view | {"query": "q=fix+the+bar"}]
+
+    tab.goto(server.url("/"))
+
+    expect_kept(home_view(tab, view["name"]), [FIX])
+    expect(home_view(tab, view["name"]).locator(cd("view-refused"))).to_have_count(0)
+
+
+def test_a_view_too_long_to_pin_turns_pin_this_view_off_before_any_dialog(server, isolated, tab):
+    """Rules 147 and 974: the pins hold a query of at most 2000 characters, and a filter that the list takes can
+    make a longer one, since an address writes a quote, a colon or a comma as three characters. Pin this view is
+    off from the draw whose query, as the dialog would send it, is longer, its title saying why and how long the
+    query is, so that nobody fills in a dialog to be refused: a text whose query has exactly the most that the
+    pins hold leaves it on, one character more turns it off, and a press then opens no dialog and pins nothing;
+    a text that is refused gives its own reason first; and the text shortened is pinned."""
+    found = ff.opened(tab, server, isolated)
+    pin, dialog = pf.view_pin(tab), pf.dialog(tab, "view-pin")
+    most = pins.QUERY_LENGTH
+    fits, over = long_filter(most), long_filter(most + 1)
+
+    ff.typed(tab, found, fits)
+
+    ff.expect_rows(tab, ff.CORE)
+    ff.expect_query(tab, {"q": [fits]})
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_enabled()
+    assert len(urlsplit(ff.address(tab)).query) == most
+
+    ff.typed(tab, found, over)
+
+    ff.expect_query(tab, {"q": [over]})
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", too_long(most + 1))
+    pin.click(force=True)
+    lp.settle(tab, found)
+    assert (ff.shown(tab), len(urlsplit(ff.address(tab)).query), dialog.count(), pf.views_of(server)) == (ff.CORE, most + 1, 0, [])
+
+    ff.typed(tab, found, f"{over} (")
+    ff.field(tab).press("Enter")
+
+    expect(ff.words(tab)).to_have_text(ff.refusal(f"{over} (")[1])
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+
+    ff.typed(tab, found, fits)
+
+    expect(ff.note(tab)).to_have_count(0)
+    expect(pin).to_be_enabled()
+    pin.click()
+    dialog.locator(cd("field", field="name")).fill("As long as a view can be")
+    dialog.locator(cd("dialog-ok")).click()
+
+    expect(pin).to_have_text("Pinned")
+    assert pf.views_of(server) == [{"name": "As long as a view can be", "page": "issues", "query": urlencode({"q": fits})}]
+
+
+def test_a_view_of_the_reviews_list_too_long_to_pin_turns_pin_this_view_off(server, isolated, tab):
+    """Rules 147 and 974: that a view too long to pin is off before the dialog is a rule of the control, so it
+    holds on the Reviews list too, whose field takes words alone: words that make a query of exactly the most
+    that the pins hold leave Pin this view on, one letter more turns it off, its title saying why and how long
+    the query is, a press then opens no dialog, and one letter less turns it on again."""
+    fc.seed(isolated)
+    most = pins.QUERY_LENGTH
+    pin, dialog = pf.view_pin(tab, "reviews"), pf.dialog(tab, "view-pin")
+    tab.goto(server.url("/reviews"))
+    expect(pin).to_have_text("Pin this view")
+
+    ff.field(tab).fill("x" * (most - 2))
+
+    ff.expect_query(tab, {"q": ["x" * (most - 2)]})
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_enabled()
+    assert len(urlsplit(ff.address(tab)).query) == most
+
+    ff.field(tab).fill("x" * (most - 1))
+
+    ff.expect_query(tab, {"q": ["x" * (most - 1)]})
+    expect(pin).to_be_disabled()
+    expect(pin).to_have_attribute("title", too_long(most + 1))
+    pin.click(force=True)
+    assert (len(urlsplit(ff.address(tab)).query), dialog.count()) == (most + 1, 0)
+
+    ff.field(tab).fill("x" * (most - 2))
+
+    expect(pin).to_be_enabled()
+
+
+def test_a_failed_read_of_the_views_gives_its_reason_before_a_refused_text(server, isolated, tab):
+    """Rules 7.7 and 974: Pin this view gives one reason for being off, the first that holds, and a failed read
+    of the views stands before a refused text: while the text of the field is refused and a read of the views
+    fails, the title says that CoDuck could not read the pinned views, since no pin can be made then whatever
+    the text is; once the views are read again, the title is that of the refused text."""
+    found = ff.opened(tab, server, isolated, held=True)
+    pin = pf.view_pin(tab)
+    off = "CoDuck could not read the pinned views: the pins are down for a moment"
+    ff.typed(tab, found, "label:core OR")
+    ff.field(tab).press("Enter")
+    expect(ff.words(tab)).to_have_text(ff.NO_TERM)
+    expect(pin).to_have_attribute("title", ff.NO_VIEW)
+    down = pf.failing(tab, lp.is_get("/api/pins/views"), status=503, error="the pins are down for a moment")
+
+    pf.pin_view(server, "reviews", "Folds", "q=fold")
+    ff.stepped_until(tab, found, lambda: pin.get_attribute("title") == off, "the title of a failed read of the views")
+
+    expect(pin).to_have_text("Pin this view")
+    expect(pin).to_be_disabled()
+    expect(ff.words(tab)).to_have_text(ff.NO_TERM)
+
+    down.on = False
+    ff.stepped_until(tab, found, lambda: pin.get_attribute("title") == ff.NO_VIEW, "the title of a refused text once the views are read")
+
+    expect(pin).to_be_disabled()
+    assert ff.shown(tab) == ff.OPEN
+
+
 def test_a_refused_view_is_mended_by_a_view_of_the_mended_text(server, isolated, tab):
-    """Rule 974: the way that Home names mends a refused view: Issues at its address takes a mended text, which
-    is pinned as a view of its own, and the refused view is unpinned on Home, where the new view shows its rows."""
+    """Rule 974: a refused view is mended in another way too, which leaves it pinned until its text is mended:
+    Issues at its address takes a mended text, which is pinned as a view of its own, under another name, and the
+    refused view is unpinned on Home, where the new view shows its rows."""
     fc.seed(isolated)
     pf.pin_view(server, "issues", "Core", view_query("label:core OR"))
     tab.goto(server.url("/"))
@@ -858,26 +1204,29 @@ def test_enter_before_the_answer_leaves_the_field_of_the_inbox_only_for_the_text
 
 def test_an_empty_list_of_the_inbox_says_what_the_text_keeps(server, isolated, tab):
     """Rule 974: where the text keeps no issue of the inbox, the empty list says so, in the words of Issues for
-    the inbox, the text shown as written, and that this is no mistake; where the text keeps issues that the
-    facets drop, and where the facets alone leave nothing, it keeps the words it had. Clear all filters stands
-    under either and empties the field with the facets."""
+    the inbox, the text shown as written: that it keeps none now, and what to check for whoever expected some,
+    which is true of a label written otherwise and of a filter that rightly keeps nothing; where the text keeps
+    issues that the facets drop, and where the facets alone leave nothing, it keeps the words it had. Clear all
+    filters stands under either and empties the field with the facets."""
     opened_inbox(tab, server, isolated)
 
     ff.field(tab).fill("label:zzz")
 
-    expect(list_empty(tab)).to_have_text(f"No issue in the inbox is kept by label:zzz. {ff.NO_MISTAKE}")
+    expect(list_empty(tab)).to_have_text(f"No issue in the inbox is kept by label:zzz {ff.KEEPS_NOTHING}")
     expect(tab.locator(cd("clear-filters"))).to_be_visible()
     expect(ff.note(tab)).to_have_count(0)
     expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "0")
+    assert ff.OLD_WORDS not in (tab.locator("#app").text_content() or "")
 
     ff.field(tab).fill("<i>zzz</i>")
 
-    expect(list_empty(tab)).to_have_text(f"No issue in the inbox is kept by <i>zzz</i>. {ff.NO_MISTAKE}")
+    expect(list_empty(tab)).to_have_text(f"No issue in the inbox is kept by <i>zzz</i> {ff.KEEPS_NOTHING}")
     expect(list_empty(tab).locator("i")).to_have_count(0)
 
     ff.field(tab).fill("is:closed")
 
-    expect(list_empty(tab)).to_have_text(f"No issue in the inbox is kept by is:closed. {ff.NO_MISTAKE}")
+    expect(list_empty(tab)).to_have_text(f"No issue in the inbox is kept by is:closed {ff.KEEPS_NOTHING}")
+    assert ff.OLD_WORDS not in (tab.locator("#app").text_content() or "")
 
     tab.goto(server.url("/inbox?group=off&product=2-beacon&q=label%3Acore"))
 
@@ -903,8 +1252,7 @@ def test_the_inbox_opened_at_a_refused_address_shows_the_note_at_once_and_no_row
     until a text is taken, also through a click on a facet, which then narrows the rows of the text that is
     taken. Escape there empties the field, since the list has no text to put back."""
     inboxed(isolated)
-    tab.clock.install()
-    tab.clock.pause_at(fc.seconds("2026-12-23T08:00:00+00:00"))
+    ff.stopped(tab)
     found = lp.asked(tab)
 
     tab.goto(server.url("/inbox?group=off&q=label%3A"))
@@ -951,6 +1299,94 @@ def test_the_inbox_opened_at_a_refused_address_shows_the_note_at_once_and_no_row
 
     tab.goto(server.url("/inbox?group=off&q=lable%3Abug"))
     expect(ff.words(tab)).to_have_text(ff.refusal("lable:bug")[1])
+    ff.field(tab).press("Escape")
+
+    expect(ff.field(tab)).to_have_value("")
+    expect(ff.note(tab)).to_have_count(0)
+    expect_inbox(tab, INBOX)
+    ff.expect_query(tab, {"group": ["off"]})
+
+
+def test_a_failed_ask_at_a_refresh_keeps_the_rows_of_the_inbox(server, isolated, tab):
+    """Rule 974: a failure never takes the place of an answer in the inbox either. Where the list holds what the
+    server answered for its text at an earlier read, an ask of that text that fails at a refresh keeps it: the
+    rows, the count of the head and the chip stay, the address is as it was, the rows are drawn as the read
+    found them, and the page says nothing, no note and no toast, while it asks again with every read. Once the
+    server answers, the list follows what changed meanwhile."""
+    found = opened_inbox(tab, server, isolated, held=True)
+    inbox = {"state": "inbox"}
+    ff.typed(tab, found, "label:core")
+    expect_inbox(tab, ff.CORE)
+    lp.watch_for(tab, f'{cd("filter-note")}, {cd("read-failed")}')
+    lp.watch_toasts(tab, cd("inbox-row"), "")
+    down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+
+    sf.hand_commit(
+        sf.state_path(isolated),
+        {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | inbox | {"title": "Plan the bar anew", "labels": ["p1"]}), f"issues/{DRAW}.md": fc.issue_file(fc.ISSUES[DRAW] | inbox | {"labels": ["c", "core"]})},
+        when=LATER + 60,
+    )
+    ff.stepped_until(tab, found, lambda: len(down.failed) > 2, "the text asked again at the reads that follow a failure")
+
+    expect(tab.locator(cd("inbox-row", name=PLAN))).to_contain_text("Plan the bar anew")
+    expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "3")
+    expect(chip(tab)).to_have_text("label:core")
+    expect(ff.note(tab)).to_have_count(0)
+    assert (inbox_rows(tab), ff.query(tab).get("q"), lp.was_seen(tab), lp.told(tab)) == (ff.CORE, ["label:core"], False, [])
+
+    down.on = False
+    ff.stepped_until(tab, found, lambda: inbox_rows(tab) == [FOLD, FIX, DRAW], "the rows of the text once its ask was answered")
+
+    expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "3")
+    assert (ff.query(tab).get("q"), lp.was_seen(tab), lp.told(tab)) == (["label:core"], False, [])
+
+
+def test_the_inbox_opened_at_an_address_whose_ask_fails_shows_the_note_of_the_failure_and_no_row(server, isolated, tab):
+    """Rule 974: the inbox opened at an address whose ask fails is drawn whole, as Issues is: the note stands
+    with the first rows read, with the words of the failure, that no row shows until CoDuck can ask and that it
+    asks again by itself, and how to empty the field, and with no copy, no sentence on quotes and no How to
+    filter; nothing marks the field; the list is empty and says why, under it Clear all filters, every count is
+    0, the chip says the text of the address, and the address keeps its `q`. Once the server answers, the list
+    shows the rows of the text and the note goes, without a reload. Escape at such an address empties the
+    field, since the list has no text to put back."""
+    inboxed(isolated)
+    down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
+    tab.clock.install()
+    found = lp.asked(tab)
+
+    tab.goto(server.url("/inbox?group=off&q=label%3Acore"))
+
+    expect(ff.words(tab)).to_have_text(f"{ff.NOT_ASKED}the server failed.")
+    lp.pause(tab, found)
+    expect(tab.locator(cd("read-failed"))).to_have_count(0)
+    expect(ff.says(tab)).to_have_text(ff.NO_ROW_UNTIL)
+    expect(ff.back(tab)).to_have_text("Empty the field")
+    expect(ff.echo(tab)).to_have_count(0)
+    expect(ff.how(tab)).to_have_count(0)
+    expect(ff.field(tab)).to_have_value("label:core")
+    expect(ff.field(tab)).not_to_have_attribute("aria-invalid", "true")
+    expect(ff.box(tab).locator(".filter-q svg")).to_be_visible()
+    expect(list_empty(tab)).to_have_text(ff.NOT_ASKED_YET)
+    expect(tab.locator(cd("clear-filters"))).to_be_visible()
+    expect(chip(tab)).to_have_text("label:core")
+    expect(tab.locator(cd("list-count"))).to_have_attribute("data-n", "0")
+    assert (inbox_rows(tab), ff.query(tab)) == ([], {"group": ["off"], "q": ["label:core"]})
+    assert tab.locator(cd("facet-value")).evaluate_all(pf.FACET_VALUES) == [["yes", 0], ["no", 0]]
+
+    lp.steps(tab, found, 4)
+
+    assert (len(down.failed) > 2, inbox_rows(tab), ff.words(tab).text_content()) == (True, [], f"{ff.NOT_ASKED}the server failed.")
+
+    down.on = False
+    ff.stepped_until(tab, found, lambda: inbox_rows(tab) == ff.CORE, "the rows of the text once its ask was answered")
+
+    expect(ff.note(tab)).to_have_count(0)
+    expect(chip(tab)).to_have_text("label:core")
+    assert (ff.query(tab), ff.field(tab).input_value(), ff.field(tab).get_attribute("aria-describedby")) == ({"group": ["off"], "q": ["label:core"]}, "label:core", None)
+
+    down.on = True
+    tab.goto(server.url("/inbox?group=off&q=label%3Acore"))
+    expect(ff.words(tab)).to_have_text(f"{ff.NOT_ASKED}the server failed.")
     ff.field(tab).press("Escape")
 
     expect(ff.field(tab)).to_have_value("")
@@ -1093,11 +1529,14 @@ def test_the_panel_stands_at_the_right_edge_of_its_field_or_else_at_its_left_edg
 
 def test_the_documents_say_where_else_a_filter_is_taken():
     """Rule 974: the page of the language names the field of the inbox beside the field of Issues in its first
-    paragraph and says, where it describes the field, what a pinned view holds, what Home shows of it and what
-    differs in the inbox; the reference gives the line of the dialog of Pin this view, what Home asks and what
-    it shows for a refused view, and the placeholder, the keys, Enter before the answer, the place of the
-    panel, the chip and the words of an empty list of the inbox; and the page on finding things names the inbox's
-    field."""
+    paragraph and says, where it describes the field, what a pinned view holds, what Home shows of it, also
+    where its ask fails, how a refused view is mended, that a view can be too long to pin, and what differs in
+    the inbox; the reference gives the line of the dialog of Pin this view, what Home asks and what it shows for
+    a refused view and for one whose ask failed, the titles of Pinned at a refused view and of Pin this view for
+    a view too long to pin, the note that names the view, and the placeholder, the keys, Enter before the
+    answer, the place of the panel, the chip and the words of an empty list of the inbox; and the page on
+    finding things names the inbox's field, where a refused view is unpinned and that a view can be too long to
+    pin."""
     page = (ROOT / "docs" / "filters.md").read_text(encoding="utf-8")
     first = " ".join(page.split("\n\n")[1].split())
     shown = " ".join(page.split("\n### In the search field of Issues\n")[1].split("\n## ")[0].split())
@@ -1105,7 +1544,23 @@ def test_the_documents_say_where_else_a_filter_is_taken():
     finding = " ".join((ROOT / "docs" / "finding-things.md").read_text(encoding="utf-8").split())
 
     assert "the field of the inbox" in first and "The other lists of the page take none" in first
-    assert [said for said in ("A pinned view of Issues holds the text", "Home asks the server", f'"{REFUSED}"', "The field of the inbox takes a filter by the same rules", "Enter leaves the field") if said not in shown] == []
+    assert [
+        said
+        for said in (
+            "A pinned view of Issues holds the text",
+            "Home asks the server",
+            f'"{REFUSED}"',
+            "open the view and unpin it there with Pinned, then mend the text and pin it again",
+            "Pinned stays on over a refused text",
+            "A view whose ask fails fails no read of Home",
+            f'"{NOT_READ}"',
+            f"longer than the {pins.QUERY_LENGTH} characters that a pinned view holds",
+            "The field of the inbox takes a filter by the same rules",
+            "Enter leaves the field",
+            "The inbox opened at an address whose ask fails is drawn whole",
+        )
+        if said not in shown
+    ] == []
     assert [
         said
         for said in (
@@ -1114,14 +1569,26 @@ def test_the_documents_say_where_else_a_filter_is_taken():
             f'"{REFUSED}"',
             f'"{NO_FILTER}OR at 12 has no term after it"',
             f'"{MEND}"',
+            "fails no read of Home",
+            f'"{NOT_READ}"',
+            f'"{VIEW_NOT_ASKED}"',
+            f'"{VIEW_NOT_ASKED}: ..."',
+            f'"{ASKS_AGAIN}"',
+            "Pinned is never off for a text",
+            '"Pinned as NAME, whose text is no filter; a click unpins it"',
+            '"No row shows: the view NAME holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it again."',
+            "Pin this view pins it under the name that the view had",
+            f'"{too_long(2487)}"',
+            "while the address of the view is longer than a pinned view holds, as on Issues",
             f'"{INBOX_PLACEHOLDER}"',
             "Enter on a text that is taken leaves the field",
             "on a text whose answer has not come it leaves the field when the answer takes that text",
             "How to filter opens with its left edge at the left edge of the field",
-            f'"No issue in the inbox is kept by label:cor. {ff.NO_MISTAKE}"',
+            f'"No issue in the inbox is kept by label:cor {ff.KEEPS_NOTHING}"',
             f'"{NONE_MATCHES}"',
+            f'"{ff.NOT_ASKED_YET}"',
             "the chip of the text says the text of the list as it is written",
         )
         if said not in reference
     ] == []
-    assert "The field of the inbox takes a filter too" in finding
+    assert [said for said in ("The field of the inbox takes a filter too", "also at a view whose text is no filter any more", "Pin this view is off then, and its tooltip says how long the address is") if said not in finding] == []

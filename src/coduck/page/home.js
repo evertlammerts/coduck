@@ -5,15 +5,16 @@
 // takes away its star, and a view's head unpins and renames the view; a row that opens a thing records where it was
 // opened from, and the way back lands on it again. Rule 974: the text of a view of Issues is the server's to read, so
 // Home asks which issues it keeps, once for each view with its other reads, and a view whose text the server refuses
-// says so in the place of its rows.
-// Takes esc, plural, I, reviewUrl and fmtDate from state.js, the requests from things.js, the
-// pieces from ui.js, step, the controls of a view and the copy of a refused text from listbar.js, the views' rows from
-// issues.js and list.js, the board's numbers from projects.js and the origin of the way back from way.js. Offers
-// mount, refresh, keys and key.
+// says so in the place of its rows. An ask that fails is no answer: the view keeps what Home read for its text
+// before, or says that it was not read, and every other list is drawn.
+// Takes esc, plural, I, reviewUrl and fmtDate from state.js, the requests from things.js, the pieces from ui.js,
+// step, the controls of a view, the copy of a refused text and what a view keeps of an ask that failed from
+// listbar.js, the views' rows from issues.js and list.js, the board's numbers from projects.js and the origin of
+// the way back from way.js. Offers mount, refresh, keys and key.
 import { esc, plural, I, reviewUrl, fmtDate } from "./state.js";
 import { rows, pins, stars, summary, viewHref, href, newest } from "./things.js";
 import { IC, pill, chip, num, help, keepPlace, issueLine, lineMain, star, starClicked, time, failedRead, readWorked, on } from "./ui.js";
-import { step, pinnedViews, viewsOff, viewUnpin, viewPencil, viewRenameClicked, filterCopy } from "./listbar.js";
+import { step, pinnedViews, viewsOff, viewUnpin, viewPencil, viewRenameClicked, filterCopy, filterKept } from "./listbar.js";
 import { viewAsked, keptBy as issuesKeptBy } from "./issues.js";
 import { keptBy as reviewsKeptBy, shortAge } from "./list.js";
 import { progressHtml, blockedHtml } from "./projects.js";
@@ -43,7 +44,9 @@ let lists = new Map();
 let ask = null;
 
 // Rule 974: what the server answers for the text of each view of Issues, by the query of the view: one ask for
-// each view that has a text, beside the other reads, so that a draw is of the rows and the names of one read.
+// each view that has a text, beside the other reads, so that a draw is of the rows and the names of one read. An
+// ask that fails fails no read: load keeps for its view what Home read for that text before, for whichever view,
+// or holds the failure where it read nothing for the text, and the failure brings the next read, which asks again.
 const asked = (viewed) => Promise.all(viewed.views.filter((v) => v.page === "issues").map((v) => viewAsked(v.query).then((answer) => [v.query, answer])));
 
 function reads() {
@@ -71,6 +74,7 @@ async function load() {
   const usable = projects.filter((p) => !p.unreadable);
   const byName = new Map(usable.map((p) => [p.name, p]));
   const order = new Map(pinned.names.map((n, i) => [n, i]));
+  const before = new Map(d ? [...d.answers.values()].map((answer) => [answer.text, answer]) : []);
   d = {
     reviews: reviews.filter((r) => !r.refused),
     issues,
@@ -83,7 +87,7 @@ async function load() {
       .filter(Boolean)
       .sort((a, b) => at(b.activity) - at(a.activity) || order.get(a.name) - order.get(b.name)),
     views: pinned.problem ? [] : viewed.views,
-    answers: new Map(answers),
+    answers: new Map(answers.map(([query, answer]) => [query, filterKept(before.get(answer.text), answer)])),
     // Rule 7.7: a read of the views that failed keeps those read before, their pin and pencil off.
     off: viewsOff(viewed),
     stars: { issue: new Set(pinned.problem ? [] : starred.issues), review: new Set(pinned.problem ? [] : starred.reviews) },
@@ -221,8 +225,8 @@ function reviewRow(list, r, card) {
 
 // A list: o.key names it; o.list (project, view or others), o.kind, o.name, o.label (what the way back says after
 // "Home: "), o.head (HTML of its heading), o.sorted (starFirst of its set), o.empty, o.card and o.refused, the HTML
-// that stands in the place of the rows of a view whose text is refused. It shows five, or as far as Show more opened
-// it, a thin line after its last starred row while rows of both parts show.
+// that stands in the place of the rows of a view whose text is refused or could not be asked about. It shows five,
+// or as far as Show more opened it, a thin line after its last starred row while rows of both parts show.
 function listHtml(o) {
   lists.set(o.key, { label: `Home: ${o.label}`, kind: o.kind, names: o.sorted.list.map((r) => r.name) });
   const n = Math.min(o.sorted.list.length, shown.get(o.key) || CAP);
@@ -257,11 +261,19 @@ function projectHtml(p) {
 const STATE_WORD = { open: "open", closed: "closed", done: "done", all: "" };
 
 // Rule 974: what a view whose text the server refuses shows in the place of its rows: the server's words, the copy
-// of the text with the place of the mistake marked, and how to mend the view. Such a view holds no issue.
+// of the text with the place of the mistake marked, and how to mend the view, in the two steps that keep its name.
+// Such a view holds no issue.
 function refusedHtml(r) {
   const copy = filterCopy(r);
-  return `<div class="home-refused" data-cd="view-refused"><p class="ck-hint warn" data-cd="view-words">The text of this view is no filter: ${esc(r.words)}</p>${copy ? `<p class="filter-echo" data-cd="view-echo">${copy}</p>` : ""}<p class="ck-hint" data-cd="view-mend">Open the view, mend the text and pin it again; then unpin this one.</p></div>`;
+  return `<div class="home-refused" data-cd="view-refused"><p class="ck-hint warn" data-cd="view-words">The text of this view is no filter: ${esc(r.words)}</p>${copy ? `<p class="filter-echo" data-cd="view-echo">${copy}</p>` : ""}<p class="ck-hint" data-cd="view-mend">Open the view, unpin it there with Pinned, then mend the text and pin it again.</p></div>`;
 }
+
+// Rule 974: what a view whose ask failed shows, where Home holds no answer for its text: in the place of its count
+// that it was not read, in the grey of a count and with no sign, since nothing is known to be wrong with its text,
+// and in the place of its rows the words of the failure and what happens next. Such a view holds no issue.
+const NOT_ASKED = "CoDuck could not ask which issues this view keeps";
+const failedCount = () => `<span class="home-seg-n" data-cd="failed-count" title="${NOT_ASKED}">not read</span>`;
+const failedHtml = (r) => `<div class="home-refused" data-cd="view-failed"><p class="ck-hint warn" data-cd="view-words">${NOT_ASKED}: ${esc(r.failure)}.</p><p class="ck-hint" data-cd="view-again">Home asks again by itself; meanwhile its issues stand under Other open issues.</p></div>`;
 
 // Rules 219 and 220: a segment for each pinned view of the list, in the order pinned, then the open items of the
 // kind that no card and no view of the list holds.
@@ -278,11 +290,12 @@ function segmentsHtml(kind) {
     const word = STATE_WORD[got.f.state] || "";
     // Rule 3.10: a view of New for you counts "18 reviews new for you".
     const n = got.f.state === "new" ? `${plural(sorted.list.length, noun)} new for you` : plural(sorted.list.length, `${word ? `${word} ` : ""}${noun}`);
-    const count = got.refusal ? `<span class="home-seg-n home-refused-n" data-cd="refused-count">${IC.alert}filter refused</span>` : `<span class="home-seg-n">${n}${starWords(sorted)}</span>`;
+    const failed = got.refusal && got.refusal.failed;
+    const count = failed ? failedCount() : got.refusal ? `<span class="home-seg-n home-refused-n" data-cd="refused-count">${IC.alert}filter refused</span>` : `<span class="home-seg-n">${n}${starWords(sorted)}</span>`;
     // Rule 7.1: the pin unpins at once, the pencil renames.
     const pin = `<button type="button" class="icon-btn home-view-pin" data-do="view-unpin" data-cd="view-unpin" data-name="${esc(v.name)}" aria-pressed="true" title="${esc(d.off || `Unpin the view ${v.name}`)}" aria-label="Unpin the view ${esc(v.name)}"${d.off ? " disabled" : ""}>${IC.viewPin}</button>`;
     const head = `<div class="home-seg-h" data-cd="list-head">${pin}<b>${esc(v.name)}</b>${viewPencil(v.name, d.off)}${count}<span class="grow"></span><a href="${esc(viewHref(v))}" data-cd="list-open" title="${kind === "issue" ? "Issues" : "The Reviews list"} at the view's address">Open the view</a></div>`;
-    return listHtml({ key: `view ${v.name}`, list: "view", kind, name: v.name, label: v.name, head, sorted, empty: `The view keeps no ${noun} now.`, refused: got.refusal ? refusedHtml(got.refusal) : "" });
+    return listHtml({ key: `view ${v.name}`, list: "view", kind, name: v.name, label: v.name, head, sorted, empty: `The view keeps no ${noun} now.`, refused: failed ? failedHtml(got.refusal) : got.refusal ? refusedHtml(got.refusal) : "" });
   });
   const open = kind === "issue" ? d.issues.filter(openIssue) : d.reviews.filter(openReview);
   const others = starFirst(kind, open.filter((r) => !held.has(r.name)));

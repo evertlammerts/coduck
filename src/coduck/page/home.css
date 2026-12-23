@@ -193,7 +193,9 @@ a.home-card-t:hover span {
 }
 
 /* Rule 974: a view whose text is no filter says so in the place of its count, with the sign and the tone of a
-   warning, and in the place of its rows stand the server's words, the copy of the text and how to mend the view. */
+   warning, and in the place of its rows stand the server's words, the copy of the text and how to mend the view.
+   A view whose ask failed says "not read" as a count is said, in its grey and with no sign, and its two lines
+   stand as those of a refused view do. */
 .home-seg-n.home-refused-n {
   display: inline-flex;
   align-items: center;

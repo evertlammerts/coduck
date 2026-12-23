@@ -206,8 +206,19 @@ const search = (q) => read(`/api/search?q=${encodeURIComponent(q)}`);
 // The names of the things of a kind that the filter of a text keeps, which the server alone reads. A text that it
 // refuses is the route's own answer, kept as an answer is: an error with the status 400, the server's words as its
 // message and the place of the mistake in its body. So is the 414 of a text too long for the line of a request:
-// the text itself causes it, so that no read after it can pass, and it is no read that the page missed.
-const matching = (kind, text) => read(`/api/matching/${FOLDER[kind]}?q=${encodeURIComponent(text)}`, [400, 404, 414]).then((a) => a.names);
+// the text itself causes it, so that no read after it can pass, and it is no read that the page missed. An answer
+// that holds no names, as the page of what stands before the server in the place of the server's JSON, is no
+// answer: a read that the page missed, kept for no later read, and an error in words of the page's own.
+function matching(kind, text) {
+  const path = `/api/matching/${FOLDER[kind]}?q=${encodeURIComponent(text)}`;
+  const answer = read(path, [400, 404, 414]);
+  return answer.then((a) => {
+    if (a && Array.isArray(a.names)) return a.names;
+    miss();
+    if (cache.get(path) === answer) cache.delete(path);
+    throw new Error("the server's answer could not be read");
+  });
+}
 const problems = () => read("/api/problems").then((a) => a.problems);
 const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
 // The version of the comments is the tip of their ref, and main the commit of main they were read at. A ref this

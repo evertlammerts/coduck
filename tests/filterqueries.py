@@ -6,11 +6,12 @@ SELECT and its parameters. `kept` runs it and `truth` says what its condition is
 `sqlite3` of the standard library, stands for the database.
 
 The translation keeps three rules of the walk that SQL does not keep by itself. A condition is 1 or 0 of an issue
-and never NULL, so that NOT of it is the other: a comparison of a column that can be NULL is guarded by IS NOT
-NULL, and several values are an EXISTS, which is never NULL. No value stands in the text of a query: each is a
-parameter, the kind of a relation and the open states among them. And the database folds nothing and reads no id
-out of a name: beside each value that is compared stands the value folded by `filters.folded`, and beside each
-name of a thing the id that it starts with, both written by the loader."""
+and never NULL, so that NOT of it is the other: a comparison of a column of the row of the issue that can be NULL
+is guarded by IS NOT NULL, and several values are an EXISTS over their rows, which is never NULL, so that a
+comparison inside it needs no guard: a row of which it is NULL is not taken. No value stands in the text of a
+query: each is a parameter, the kind of a relation and the open states among them. And the database folds nothing
+and reads no id out of a name: beside each value that is compared stands the value folded by `filters.folded`, and
+beside each name of a thing the id that it starts with, both written by the loader."""
 
 from __future__ import annotations
 
@@ -23,9 +24,10 @@ from coduck import filters, issues
 
 # The tables of an issue. A column named _f holds the value of the column before it as filters.folded gives it, and
 # a column named id or _id the id that the folded name beside it starts with, NULL where it starts with none.
-# created_at and updated_at are seconds since the epoch, NULL for an issue without them. A relation names its target
-# as the header of its issue does, whether an issue of that name is there or not; its kind is child, blocked-by,
-# review or pull-request, and only a child and a blocker, which name issues, have an id.
+# created_at and updated_at are seconds since the epoch, NULL for an issue without them, and BIGINT, since an
+# INTEGER, 64 bits in SQLite, is 32 in PostgreSQL and in DuckDB, too few for a day after 2038. A relation names its
+# target as the header of its issue does, whether an issue of that name is there or not; its kind is child,
+# blocked-by, review or pull-request, and only a child and a blocker, which name issues, have an id.
 SCHEMA = """
 CREATE TABLE issues (
     name TEXT PRIMARY KEY, name_f TEXT NOT NULL, id TEXT NOT NULL,
@@ -35,7 +37,7 @@ CREATE TABLE issues (
     milestone TEXT, milestone_f TEXT,
     twin TEXT, twin_f TEXT,
     author TEXT, author_f TEXT,
-    created_at INTEGER, updated_at INTEGER
+    created_at BIGINT, updated_at BIGINT
 );
 CREATE TABLE labels (issue TEXT NOT NULL, label TEXT NOT NULL, label_f TEXT NOT NULL);
 CREATE TABLE assignees (issue TEXT NOT NULL, assignee TEXT NOT NULL, assignee_f TEXT NOT NULL);

@@ -6,7 +6,8 @@ of the world, and the three agree; so do the negation of every case, every attri
 every operator that its type takes, a filter at the limits of the language, and what the world of the cases lacks,
 over a world of the test's own. A condition is 1 or 0 of every issue and never NULL, no value stands in the text
 of a query, and the database folds no letter. No backend that keeps issues in a database exists: the test proves
-that the language lets one be built, and whoever adds an attribute, a type or an operator adds its SQL here."""
+that the language lets one be built, and whoever adds an attribute of an issue or an operator adds its SQL here,
+and with a type that no attribute of an issue had, the conditions that the test tries of it."""
 
 import re
 import sqlite3
@@ -27,6 +28,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs" / "filters.md"
 PART = "A filter as a query"
 KNOWN = {one.name: one for one in issues.ISSUE_ATTRIBUTES.attributes}
+# The types whose operators and values `conditions_on` knows, which are those of the attributes of an issue. A type
+# of the language that no attribute of an issue has, as one of another kind of thing, needs no SQL here.
+TRIED = {filters.CHOICE, filters.ONE, filters.SET, THING, DAY, PROPERTIES}
 FOLD, PLAN, FIX, MEASURE, SORT, DRAW, UNFOLD, KEEP, PAUSE, COUNT, REPORT, SAY, DROP, CARRY = fc.NAMES
 # The tables of the schema, each with its columns in their order.
 TABLES = {
@@ -36,6 +40,10 @@ TABLES = {
     "relations": ["kind", "issue", "target", "target_f", "target_id"],
     "boards": ["project", "project_f", "project_id", "issue"],
 }
+# The columns that hold no text, each with the type that the schema gives it.
+NUMBERS = {("issues", "created_at"): "BIGINT", ("issues", "updated_at"): "BIGINT"}
+# A query that ends, after as many rows as it is given, each of which takes SQLite more than one step.
+COUNTED = "WITH RECURSIVE counted(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM counted WHERE n < ?) SELECT COUNT(*) FROM counted"
 # What the text of a query is made of: the words of SQL, the names of the schema, the marks of its parameters, and
 # of digits the 1 that a subquery selects and the 0 that the place of a word is compared with.
 TEXT_OF_A_QUERY = re.compile(r"[A-Za-z_.,()?<>= 01]+")
@@ -104,12 +112,14 @@ QUOTED = "label:\"core' OR '1' = '1\""
 # parents, on two boards through them, with two reviews and two pull requests; one on a board itself and under a
 # parent on another; two issues that name each other among their children; a label, a milestone, a twin and a pull
 # request that start as the name of a thing does, with an id and a hyphen; a milestone with letters; an issue of a
-# product that is none, whose name starts with no id; and a title with a letter that folds to two and with the
-# characters that a pattern of SQL reads as any text and any character.
+# product that is none, whose name starts with no id; a title with a letter that folds to two and with the
+# characters that a pattern of SQL reads as any text and any character; and an issue whose child and whose blocker
+# are names that start with no id, so that the id beside each is NULL.
 MADE = "2026-12-01T00:00:00+00:00"
 P1 = "1-lantern"
 FIRST, SECOND = "2-first", "3-second"
 TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND, LOST = "10-top", "11-other-top", "12-shared", "13-on-a-board-and-under-a-parent", "14-round", "15-and-round", "16-of-no-product"
+BARE, GONE, MISSING = "17-of-names-with-no-id", "gone", "missing"
 STAMPS = {"author": "scout", "created": MADE, "updated": MADE}
 OTHER_WORLD: dict[str, list[dict]] = {
     "products": [{"name": P1, "title": "Lantern"}],
@@ -136,17 +146,18 @@ OTHER_WORLD: dict[str, list[dict]] = {
         {"name": ROUND, "title": "Round", "product": P1, "state": "todo", "children": [AND_ROUND]} | STAMPS,
         {"name": AND_ROUND, "title": "And round", "product": P1, "state": "todo", "children": [ROUND]} | STAMPS,
         {"name": LOST, "title": "Die Straße ist 100% _neu_", "product": "nowhere", "state": "todo"} | STAMPS,
+        {"name": BARE, "title": "Of names with no id", "product": P1, "state": "todo", "children": [GONE], "blocked-by": [MISSING]} | STAMPS,
     ],
 }
-EVERY_OTHER = [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND, LOST]
+EVERY_OTHER = [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND, LOST, BARE]
 # Filters over that world and the issues of it that each keeps.
 BEYOND = [
     ("project:2", [TOP, SHARED, BOTH]),
     ("project:3-second", [OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND]),
     ("project:2 project:3", [SHARED, BOTH]),
-    ("-project:2", [OTHER_TOP, ROUND, AND_ROUND, LOST]),
+    ("-project:2", [OTHER_TOP, ROUND, AND_ROUND, LOST, BARE]),
     ("has:project", [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND]),
-    ("no:project", [LOST]),
+    ("no:project", [LOST, BARE]),
     ("parent:10", [SHARED, BOTH]),
     ("parent:11-other-top", [SHARED]),
     ("parent:10 parent:11", [SHARED]),
@@ -158,7 +169,7 @@ BEYOND = [
     ("label:12-core twin:12-ACME/work#3", [SHARED]),
     ("label:12 OR milestone:12 OR twin:12 OR pull-request:12 OR review:1", []),
     ("product:nowhere", [LOST]),
-    ("product:1", [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND]),
+    ("product:1", [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND, BARE]),
     ("-product:1", [LOST]),
     ("-product:1-lantern,2", [LOST]),
     ("STRASSE", [LOST]),
@@ -168,8 +179,15 @@ BEYOND = [
     ("_", [LOST]),
     ("0_", []),
     ("%top", []),
-    ("-%", [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND]),
+    ("-%", [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND, BARE]),
     ("author:SCOUT created:2026-12-01 updated:2026-12-01", EVERY_OTHER),
+    ("child:gone", [BARE]),
+    ("child:GONE blocked-by:missing", [BARE]),
+    ("-child:gone", [TOP, OTHER_TOP, SHARED, BOTH, ROUND, AND_ROUND, LOST]),
+    ("child:12", [TOP, OTHER_TOP]),
+    ("-child:12", [SHARED, BOTH, ROUND, AND_ROUND, LOST, BARE]),
+    ("-blocked-by:12", EVERY_OTHER),
+    ("is:blocked", []),
 ]
 
 
@@ -186,7 +204,7 @@ def sections(text: str) -> dict[str, str]:
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-def rows(db: sqlite3.Connection, text: str, *given: str) -> list[tuple]:
+def rows(db: sqlite3.Connection, text: str, *given: str | int) -> list[tuple]:
     return db.execute(text, given).fetchall()
 
 
@@ -281,8 +299,11 @@ def test_the_schema_holds_an_issue_in_five_tables_with_each_folded_value_beside_
     column named _f, by `filters.folded` and by nothing of the database; a state stands once, since each of the
     seven is its own fold. The id that the folded name of a thing starts with stands beside it, of an issue, of
     the product of an issue, of a project and of the target of a child and of a blocker, and of no review and no
-    pull request, which are no things."""
-    columns = {table: [row[1] for row in database.execute(f"PRAGMA table_info({table})")] for table in TABLES}
+    pull request, which are no things. Every column is a text but the two times, which are BIGINT, since an
+    INTEGER, 64 bits in SQLite, is 32 in PostgreSQL and in DuckDB and holds no day after 2038."""
+    described = {table: database.execute(f"PRAGMA table_info({table})").fetchall() for table in TABLES}
+    columns = {table: [row[1] for row in held] for table, held in described.items()}
+    numbers = {(table, row[1]): row[2] for table, held in described.items() for row in held if row[2] != "TEXT"}
     folded = [(table, column[:-2], column) for table, held in TABLES.items() for column in held if column.endswith("_f")]
     pairs = {(table, column): rows(database, f"SELECT {written}, {column} FROM {table}") for table, written, column in folded}
     ids = {
@@ -294,6 +315,7 @@ def test_the_schema_holds_an_issue_in_five_tables_with_each_folded_value_beside_
 
     assert [name for (name,) in database.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid")] == list(TABLES)
     assert columns == TABLES
+    assert numbers == NUMBERS
     assert [(table, written) for table, written, _ in folded if written not in TABLES[table]] == []
     assert {place: [pair for pair in held if pair[1] != (None if pair[0] is None else filters.folded(pair[0]))] for place, held in pairs.items()} == {place: [] for place in pairs}
     assert ("Core", "core") in pairs["labels", "label_f"] and ("Fold a group of the list", "fold a group of the list") in pairs["issues", "title_f"]
@@ -325,6 +347,27 @@ def test_the_loader_fills_the_tables_from_the_world_alone(database, isolated):
     assert rows(database, "SELECT project, project_f, project_id, issue FROM boards") == [("3-the-list-bar", "3-the-list-bar", "3", FOLD)]
 
 
+def test_the_loader_stops_a_query_that_runs_too_long():
+    """Rule 970: a database of `load` answers a query that is short and stops one after `STEPS` steps of SQLite,
+    which fails as interrupted: a count of as many rows as that, each of which takes more than a step, though it
+    would end. So the closure over the parents with UNION ALL in the place of UNION, which never ends where two
+    issues name each other among their children, fails too and does not run on; it is tried only after the count,
+    so that a loader that stops nothing fails this test and does not hang it. The closure as a query writes it,
+    with UNION, ends on the same database, which answers after it stopped a query."""
+    never_ending = fq.ABOVE.replace("UNION", "UNION ALL") + "SELECT COUNT(*) FROM above"
+    with closing(fq.load(OTHER_WORLD)) as db:
+        short = rows(db, COUNTED, 1000)
+        with pytest.raises(sqlite3.OperationalError, match="interrupted"):
+            rows(db, COUNTED, fq.STEPS)
+        with pytest.raises(sqlite3.OperationalError, match="interrupted"):
+            rows(db, never_ending, fq.CHILD)
+        after = rows(db, fq.ABOVE + "SELECT ancestor FROM above WHERE issue = ? ORDER BY ancestor", fq.CHILD, ROUND)
+
+    assert short == [(1000,)]
+    assert never_ending.count("UNION ALL") == 1
+    assert after == [(ROUND,), (AND_ROUND,)]
+
+
 # The translation.
 
 
@@ -338,7 +381,6 @@ def test_every_attribute_of_an_issue_has_its_place_in_the_schema():
     assert set(fq.TIMES) == {name for name, known in KNOWN.items() if known.type == DAY}
     assert {name for name, place in fq.PLACES.items() if place.id is not None} == {name for name, known in KNOWN.items() if known.type == THING}
     assert (KNOWN[fq.IS].type, tuple(fq.PROPERTIES)) == (PROPERTIES, KNOWN[fq.IS].values)
-    assert {known.type for known in KNOWN.values()} == set(filters.TYPES)
 
 
 @pytest.mark.parametrize(("text", "where", "given"), SHAPES, ids=[text or "the empty filter" for text, _, _ in SHAPES])
@@ -415,7 +457,9 @@ def test_every_attribute_is_answered_by_a_query_with_every_operator_that_its_typ
     takes and with each value that an issue of the world holds of it, in other case, in part, by its id and held by
     none, and a search of each word of the world, keeps by the query what it keeps by the walk, and so does its
     negation; its SQL is 1 or 0 of every issue and NULL of none. The conditions name every attribute of the table
-    and the text, and every operator of the language, so that one that is added without its SQL fails here."""
+    and the text, and every operator of the language, so that one that is added without its SQL fails here; and
+    every attribute has a type whose operators and values the test knows (`TRIED`), so that an attribute of an
+    issue with another type fails here until its conditions are tried, and a type that no issue has does not."""
     fc.seed(isolated)
     cat = issues.catalog(state.read())
     held = held_by(cat)
@@ -430,6 +474,7 @@ def test_every_attribute_is_answered_by_a_query_with_every_operator_that_its_typ
     assert differ == {}
     assert {one.attribute for one in tried} == {*KNOWN, filters.TEXT}
     assert {one.op for one in tried} == set(filters.OPERATORS)
+    assert [name for name, known in KNOWN.items() if known.type not in TRIED] == []
     assert [name for name, values in held.items() if not values] == []
 
 
@@ -470,9 +515,11 @@ def test_the_query_keeps_what_the_walk_keeps_of_a_world_that_the_cases_lack(isol
     the board that holds one of them; each of two reviews and of two pull requests names its issue; a milestone is
     compared with no regard to case; a label, a milestone, a twin, a pull request and a review that start with an
     id and a hyphen are compared whole and never by that id; an issue of a product that is none, whose name starts
-    with no id, is kept by the negation of another product; a letter that folds to two is found by both; and a
-    percent sign and an underscore in a word are those characters and stand for no other. No condition of them is
-    unknown of an issue."""
+    with no id, is kept by the negation of another product; a letter that folds to two is found by both; a
+    percent sign and an underscore in a word are those characters and stand for no other; and a child and a blocker
+    whose names start with no id are compared whole, while the comparison with their id, which is NULL and stands
+    in an EXISTS with no guard, takes no row and loses no issue under a negation. No condition of them is unknown
+    of an issue."""
     seed_other(isolated)
     cat = issues.catalog(state.read())
     with closing(fq.load(OTHER_WORLD)) as db:
@@ -480,11 +527,17 @@ def test_the_query_keeps_what_the_walk_keeps_of_a_world_that_the_cases_lack(isol
         differ = {text: found for text, kept in BEYOND if (found := differing(cat, db, trees[text], wanted=kept))}
         unsure = {filters.written(one): found for tree in trees.values() for one in filters.conditions(tree) if (found := unknown(db, one))}
         no_id = rows(db, "SELECT product_f, product_id FROM issues WHERE name = ?", LOST)
+        bare = rows(db, "SELECT kind, target_f, target_id FROM relations WHERE issue = ? ORDER BY kind", BARE)
 
     assert differ == {}
     assert unsure == {}
     assert no_id == [("nowhere", None)]
-    assert [(problem.name, problem.words) for problem in cat.problems] == [(LOST, "product names nowhere, which is no product")]
+    assert bare == [("blocked-by", MISSING, None), ("child", GONE, None)]
+    assert [(problem.name, problem.words) for problem in cat.problems] == [
+        (LOST, "product names nowhere, which is no product"),
+        (BARE, "children names gone, which is no issue"),
+        (BARE, "blocked-by names missing, which is no issue"),
+    ]
     assert issues.matching(cat, And(())) == EVERY_OTHER
 
 
@@ -495,7 +548,9 @@ def test_the_page_says_what_the_translation_proves_and_what_it_does_not():
     """Rule 970: the page has a part on a filter as a query, after the part on the cases: it names this test and
     the module of its translation, says that SQLite stands for a database and that CoDuck has no backend that keeps
     issues in one, names the five tables, and says what the query must keep of the walk, that a condition is never
-    unknown and that the database folds nothing; and it says what the test does not prove."""
+    unknown and that the database folds nothing; and it says what the test does not prove, with what another
+    database must do to answer alike: compare texts by their characters, hold a time in 64 bits, and have the
+    function that searches a word, which it names."""
     page = PAGE.read_text(encoding="utf-8")
     found = sections(page)
     part = " ".join(found.get(PART, "").split())
@@ -506,6 +561,7 @@ def test_the_page_says_what_the_translation_proves_and_what_it_does_not():
     assert [table for table in TABLES if f"`{table}`" not in part] == []
     assert "never unknown" in part and "`IS NOT NULL`" in part and "folds nothing" in part
     assert "What the test does not prove" in part
+    assert "by their characters" in part and "64 bits" in part and "`BIGINT`" in part and "`instr`" in part and "`strpos`" in part
 
 
 def test_the_shapes_of_the_test_name_every_attribute_and_operator():

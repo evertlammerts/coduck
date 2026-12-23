@@ -669,14 +669,15 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   over the parents (`ABOVE`); `query`, the text of one SELECT and its parameters for a checked tree, made of
   `condition` and `where`; `kept`, the names it answers in the order of names; and `truth`, what its condition is of
   each issue.
-- `tests/oracle/test_filter_queries.py` holds that translation to rule 970: the tables and what the loader writes
-  into them (`TABLES`); the place of every attribute of the table of an issue; the SQL of each kind of condition
+- `tests/oracle/test_filter_queries.py` holds that translation to rule 970: the tables, the types of their columns
+  and what the loader writes into them (`TABLES`, `NUMBERS`); that the loader stops a query that runs too long
+  (`COUNTED`); the place of every attribute of the table of an issue; the SQL of each kind of condition
   (`SHAPES`); that no value stands in the text of a query and that the database folds nothing; every case of the
   file that keeps issues by the case, by the query and by `issues.matching` over the state repository of the world,
   and the negation of each; a condition on every attribute with every operator that its type takes, with the values
-  of the world (`conditions_on`, `words_of`); a value that is not there; a filter at the limits (`AT_THE_LIMITS`);
-  what the cases lack, over a world of the test's own with its state repository (`OTHER_WORLD`, `BEYOND`,
-  `seed_other`); and the part of the page on a filter as a query.
+  of the world (`conditions_on`, `words_of`), each attribute of a type that the test knows (`TRIED`); a value that
+  is not there; a filter at the limits (`AT_THE_LIMITS`); what the cases lack, over a world of the test's own with
+  its state repository (`OTHER_WORLD`, `BEYOND`, `seed_other`); and the part of the page on a filter as a query.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the
   relations of two commits, the next step of the sync of one ref with its transitions, and reviews made write by
   write, each with the state the review machine must read after each of its commits.

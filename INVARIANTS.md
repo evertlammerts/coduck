@@ -1121,13 +1121,15 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   `issues`, `labels`, `assignees`, `relations` and `boards`), `load`, which fills them from a world in the form of
   the world of the file of cases and reads no state repository, and `query`, which makes of a checked tree the text
   of one SELECT and its parameters; SQLite, through `sqlite3` of the standard library, stands for the database.
-  Every attribute of `issues.ISSUE_ATTRIBUTES`, every type of `filters.TYPES` and every operator of
+  Every attribute of `issues.ISSUE_ATTRIBUTES`, every type that one of them has and every operator of
   `filters.OPERATORS` has its translation there, so whoever adds one adds its SQL: the place of the attribute in the
   schema (`PLACES`, `TIMES` or `PROPERTIES`), a column or a table where it needs one, with what the loader writes
   there, and its form in `SHAPES` of the test. The test fails until then: it holds the places to the table of an
   issue, answers a condition on every attribute with every operator that its type takes, and asks that the
-  conditions it tries name every attribute and every operator. An attribute that no query over tables can say does
-  not belong to the language (rule 966): the test is not bent to pass, and the case that shows it is marked as an
+  conditions it tries name every attribute and every operator, and that every attribute has a type whose operators
+  and values it knows (`TRIED`). A type of `filters.TYPES` that no attribute of an issue has, as one of another kind
+  of thing, needs no SQL of an issue and fails nothing. An attribute that no query over tables can say does not
+  belong to the language (rule 966): the test is not bent to pass, and the case that shows it is marked as an
   expected failure, with the reason, until the maintainer decides. The test answers every case of the file that
   keeps issues three times, by the issues that the case names, by the query and by `issues.matching` over the state
   repository of the world, and the three are one list. So are the negation of every case; a condition on each
@@ -1135,29 +1137,36 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   filter at the limits of rule 958, which is a query of up to a thousand parameters; and, over a world of the test's
   own, what the cases lack (rule 969): two parents, two boards, two reviews and two pull requests, children that
   name each other, values that start with an id and a hyphen, a milestone in other case, a product that is none and
-  starts with no id, a letter that folds to two, and a percent sign and an underscore in a word. What a query keeps
-  of the walk (rule 963), since SQL does not keep it by itself: a condition is 1 or 0 of every issue and never NULL,
-  so that `AND`, `OR` and `NOT` are right as they are. A comparison of a column that can be NULL is guarded by `IS
-  NOT NULL`, the id of a product among them, and several values are an `EXISTS` over their rows. No value stands in
-  the text of a query: each is a parameter, the kind of a relation and the open states among them, and the text
-  follows from the shape of the tree alone. The database folds nothing and reads no id out of a name: beside each
-  value that is compared stands the value folded by `filters.folded`, in a column named `_f`, and beside each name
-  of a thing the id that `filters.id_of` reads of the folded name; a state stands once, each of the seven being its
-  own fold. A `THING` is compared by its folded name and by its id, and no other type by an id, so a review and a
-  pull request have none in the table. `child` and `blocked-by` compare the target of a relation as the header holds
-  it, with no join to the issues, so that a name that leads nowhere counts; `parent` and `blocks` are the relations
-  that name the issue, joined to the issue that holds each; `is:blocked` joins the blockers of the issue to the
-  issues, for their state. `project` is one recursive query at the head of the query, of each issue with itself and
-  everything that it is a part of, joined to the boards; its `UNION` ends it where children name each other, and the
-  loader stops a query that runs too long (`STEPS`), so that a closure that never ends fails. A day is compared as
-  seconds since the epoch with the start of the day or of the day after, as the walk compares it. A word is `instr`
-  of the folded name or of the folded title, the characters as they are, and not `LIKE`, whose pattern would read a
-  percent sign and an underscore of the word as any text and any character, and which SQLite answers with no regard
-  to the case of a letter of ASCII. The empty filter is a query with no WHERE. A query says which issues and no
-  order: `kept` puts the names in the order of names. What the test does not hold: that a backend exists, which
-  would have to keep the folded values, the ids and `updated_at`, the latest activity, current while issues change;
-  that another database than SQLite takes the queries; how fast one is; and an issue that cannot be read, which has
-  no row.
+  starts with no id, a letter that folds to two, a percent sign and an underscore in a word, and a child and a
+  blocker whose names start with no id. What a query keeps of the walk (rule 963), since SQL does not keep it by
+  itself: a condition is 1 or 0 of every issue and never NULL, so that `AND`, `OR` and `NOT` are right as they are.
+  A comparison of a column of the row of the issue that can be NULL is guarded by `IS NOT NULL`, the id of a product
+  among them. Several values are an `EXISTS` over their rows, which is 1 or 0 whatever the rows hold, so a
+  comparison inside it has no guard: a row of which it is NULL is not taken, as a child or a blocker whose name
+  starts with no id, compared with an id. No value stands in the text of a query: each is a parameter, the kind of a
+  relation and the open states among them, and the text follows from the shape of the tree alone. The database folds
+  nothing and reads no id out of a name: beside each value that is compared stands the value folded by
+  `filters.folded`, in a column named `_f`, and beside each name of a thing the id that `filters.id_of` reads of the
+  folded name; a state stands once, each of the seven being its own fold. A `THING` is compared by its folded name
+  and by its id, and no other type by an id, so a review and a pull request have none in the table. `child` and
+  `blocked-by` compare the target of a relation as the header holds it, with no join to the issues, so that a name
+  that leads nowhere counts; `parent` and `blocks` are the relations that name the issue, joined to the issue that
+  holds each; `is:blocked` joins the blockers of the issue to the issues, for their state. `project` is one
+  recursive query at the head of the query, of each issue with itself and everything that it is a part of, joined to
+  the boards; its `UNION` ends it where children name each other, and the loader stops a query that runs too long
+  (`STEPS`), so that a closure that never ends fails, which the test holds by a count of that many rows and then by
+  the closure with `UNION ALL`. A day is compared as seconds since the epoch with the start of the day or of the day
+  after, as the walk compares it; the two times are `BIGINT`, since an `INTEGER`, 64 bits in SQLite, is 32 in
+  PostgreSQL and in DuckDB and holds no day after 2038. A word is `instr` of the folded name or of the folded title,
+  the characters as they are, and not `LIKE`, whose pattern would read a percent sign and an underscore of the word
+  as any text and any character, and which SQLite answers with no regard to the case of a letter of ASCII. The empty
+  filter is a query with no WHERE. A query says which issues and no order: `kept` puts the names in the order of
+  names. What the test does not hold: that a backend exists, which would have to keep the folded values, the ids and
+  `updated_at`, the latest activity, current while issues change; that another database than SQLite takes the
+  queries and answers them alike, which asks of it that it compares texts by their characters, with no collation
+  that disregards case or accents, that it holds a time in 64 bits, and that `instr` and the mark of a parameter are
+  written as it names them; how fast one is, and which condition an index answers; and an issue that cannot be read,
+  which has no row.
 
 ## The server, the network and runs
 

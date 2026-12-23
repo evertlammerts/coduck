@@ -2482,7 +2482,9 @@ shows the issues that the run would create from. A line below it counts issues t
 would not create only where a filter cannot leave them out, as an issue that is only a part of an issue on the
 board of a project, and only where there is one, and a line says how many issues of the inbox it does not show
 where a rule of line 3 takes the state `inbox` in CoDuck and the run would create a twin from one (see [A sync
-run](#a-sync-run)).
+run](#a-sync-run)). While the checks refuse the sync config, with a line `not taken: line N:` above the summary,
+`setup` has no plan to count and no address to show, and says so in their place: `The first sync run cannot be
+planned until the lines above are taken.`
 
 **A public repository starts as picked on GitHub alone.** What a sync creates where anyone can read it cannot be
 taken back, so for a repository that is public `setup` starts with `select = "github"`: its issues come in, none of

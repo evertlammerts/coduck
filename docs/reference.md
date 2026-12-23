@@ -3432,7 +3432,9 @@ what GitHub answered about the assignees and the milestones it can take, kept in
 That plan is made without the comments, so `setup` reads no comments before the yes and its summary counts no
 message and no comment: the first sync run reads them.
 A sync config that the checks refuse ends nothing: the refusal stands above the summary as `not taken: line N:
-WORDS`, N being the line that holds what was refused, and the summary says nothing of a first sync run. So does what
+WORDS`, N being the line that holds what was refused. There is no plan of a first sync run then, so where the
+summary says what the run would create, with its links, stands one line: `The first sync run cannot be planned
+until the lines above are taken.`, which the drawn form sets under the rule of the first sync run. So does what
 `new` checks for a sync config that creates the issue of its project, with line 1, as `not taken: line 1: OWNER/NAME#N
 holds 100 sub-issues, the most GitHub takes, so no issue can be linked under it`. A label that another sync config of
 the local issue store gives each new issue, or gives a counterpart, is refused with the line that holds what this

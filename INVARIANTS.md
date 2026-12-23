@@ -3289,7 +3289,14 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   words after what is one. The host is that of `links.default_forge`.
 - The summary of setup (rule 929). It has seven numbered lines in the order of the user's concern, `Setup.lines`:
   on GitHub, in CoDuck, which issues, new issues, kept equal, the name, and the other settings; below them what the
-  first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). The address
+  first sync run would create and leave to settle, with the links of a plan (`Setup.first_run_lines`). That part
+  is never left out without a word. While the checks refuse the sync config of the answers there is no plan, so
+  no number and no link, and one line stands in their place, `syncsetup.UNTIL_TAKEN`: `The first sync run cannot
+  be planned until the lines above are taken.`, in the plain form below line 7 and in the drawn form under the
+  rule of the first sync run, broken within the width of the form as every line is. Where the checks hold and the
+  plan cannot be made just then, a line says so and names the command that prints the plan. A plan that creates
+  nothing from a side has no link for that side (rule 733), and the line of what the run would create stands.
+  The address
   on GitHub among those links follows the rules of line 3 where GitHub's search can say them (`Setup.page`): for a
   repository the link of the plan is a search of its issues, and setup writes the words of that search anew: a
   label, every one of several in a word of its own and any one of several in one word with commas, one author,

@@ -555,9 +555,13 @@ How the page is put together, its views, its controls, its keys and the order it
     refusal under the field with the place marked in a copy of the text (`note`, `noteHtml`, `echoHtml`), the mark
     of an ask that waits, the line of the count, Enter and Escape in the field (`back`), the panel behind the
     question mark (`openPanel`, with its lines, `LINES`, and the names of the attributes, `NAMED`), `filterRefused`,
-    whether the note says a refusal, an ask that failed (`unasked`), `filterAgain`, which asks again a text
-    that could not be asked where a later ask can pass, and for the inbox and Home, rule 974, `filterRead`, by
-    which a view that drew its field before its first read shows the note of a refused address, `filterEmpty`, the
+    whether the note says a refusal, an ask that failed (`unasked`), which `filtered` gives as an answer of its
+    own and fails no read with, `filterKept`, by which such a failure takes the place of no answer that a view
+    holds for its text, on Issues, in the inbox and on Home, `whoseRows`, the sentence of the note on the rows
+    that the list shows, `filterAgain`, which asks again a text typed
+    that could not be asked where a later ask can pass, `filterRead`, by which a view tells its field after each
+    read, so that the note of a refused address, and of one whose ask failed, comes and goes with the draw of
+    that read, and for the inbox, rule 974, `filterEmpty`, the
     field emptied by its view, the keys of a field that Enter and Escape leave, Enter before the answer among them
     (`parting`), and `filterCopy`, the copy of a refused text, which Home draws too, all styled in `lists.css`; the
     bar with its
@@ -566,8 +570,11 @@ How the page is put together, its views, its controls, its keys and the order it
     filters read from the address or from a view's query and written to the address, `queryOf`, the query of the address
     that a pinned view keeps, the bar's `tail`, Pin this view at its end for Issues and the Reviews list (`pinnedViews`,
     which keeps the views read before while a read fails, `viewsOff`, why the controls of a view are off then,
-    `pinnedOf`, which finds the view whose filters are those shown, `viewPin` and `viewPinClicked`, whose dialog shows
-    the text of a list that takes a filter as written), the unpin of a view
+    `pinnedOf`, which finds the view whose filters are those shown, `viewPin`, which is off for a refused text and
+    for a query longer than the pins hold (`PIN_QUERY`) where it reads Pin this view and never off for a text
+    where it reads Pinned, and `viewPinClicked`, whose dialog shows
+    the text of a list that takes a filter as written, and which puts the focus in the search field where the
+    control is off after an unpin), the unpin of a view
     with its Undo (`viewUnpin`), the pencil of a view and the dialog that renames it (`viewPencil` and
     `viewRenameClicked`), which Home and the head of a list at a pinned view share, the counts, the cursor of `j` and
     `k`, the rows checked of each bar, Select all and the action menus, and `selectAll`, the one place that draws an
@@ -583,11 +590,14 @@ How the page is put together, its views, its controls, its keys and the order it
     other open items, each starred first and five at a time; a view's list is what `keptBy` of `issues.js` or of
     `list.js` keeps, the code by which each list keeps its own rows, so that the two cannot differ, for a view of
     Issues by the names that the server answers for its text, asked once for each view in the one read of Home
-    (`reads`, `asked`, rule 974), and a view whose text the server refuses says so in the place of its count and of
-    its rows (`refusedHtml`)), `issues.js` (every
+    (`reads`, `asked`, rule 974), a view whose text the server refuses says so in the place of its count and of
+    its rows (`refusedHtml`), and a view whose ask failed keeps what Home read for it before, or says that it was
+    not read (`failedCount`, `failedHtml`)), `issues.js` (every
     issue outside the inbox, on the list pattern as the Reviews list is, its search field a filter field, rule 973:
     the names that the text of the list keeps, read with the rows (`held`), what the field needs of the list
-    (`FIELD`), the words of a section that a text leaves empty (`noneOf`), and what Home reads a view of Issues by,
+    (`FIELD`), the pinned view that its address is among it, the words of a section that a text leaves empty, or
+    that shows no row since its text is refused or could not be asked about (`noneOf`), and what Home reads a
+    view of Issues by,
     rule 974: `viewAsked`, what the server answers for the text of a view, and `keptBy`, the rows that the tests of
     the list keep of it; each issue in a row of one line, which
     takes a second line when its parts do not fit beside its title, by `issueLine` of `ui.js` with
@@ -731,24 +741,34 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   repository that the test sets aside so that the server cannot read it (`unreadable`), each other failure that
   can pass, a server that is away (`unanswered`) and one that fails, which are asked again, a failure that the
   text causes, as a request line too long for the server, which is asked once, the words of an empty list, a page
-  opened at a refused address, the way back, the keys, the panel behind the question mark with its examples
+  opened at a refused address, an ask that fails at a read of the list, with the route answered 500 by the test:
+  at a refresh, which keeps the rows, the counts and a checked row, and at the address of the page, which is
+  drawn whole with the note of the failure, asked again once for a poll with the page's clock held, emptied by
+  Escape, answered later with rows or with a refusal, too long for a request, and that of a pinned view, the way
+  back, the keys, the panel behind the question mark with its examples
   (`EXAMPLES`) held to the server, the panel in a narrow window (`OUTSIDE`), and the contrast of the marks of a
   refusal.
 - `tests/oracle/test_page_filter_views.py` holds the filter in pinned views, on Home and in the inbox to rule 974,
   on the world of the cases and with the helpers of `tests/oracle/test_page_filter_field.py`, which it imports: the
   dialog of Pin this view with the text as written, and that of the Reviews list as it was; no view pinned while
-  the text is refused; views pinned with a handful of the cases, each with its state (`VIEWS`), whose lists on
+  the text is refused, and Pinned on over a refused text; views pinned with a handful of the cases, each with its
+  state (`VIEWS`), whose lists on
   Home hold the rows of Issues at their address (`expect_kept`, which presses Show more), also after an issue
   entered or left the filter; a view of words alone; the asks of Home counted at its load, at rest and after a
   change of `main`, a comment and a pin, with the page's clock held; an ask of a view that fails, at the load of
-  Home and at a refresh; a view whose text is refused, and the way that mends it; and the field of the inbox,
+  Home, where the view says "not read" and every other list is drawn, the asks counted against the polls, and at
+  a refresh, which keeps its rows; a view whose text is refused, the two steps that mend it under its name, unpin
+  and pin, with the focus after each, and the way that mends it under another name; a view too long to pin, on
+  Issues, by a filter whose query has a length to the character (`long_filter`), and on the Reviews list; and
+  the field of the inbox,
   over an inbox that holds the open issues of the world (`inboxed`): what tells that it takes a filter and that
   its bar is as high as its one row while no note shows (`expect_bar_of_one_row`), a handful of the cases that
   name no state (`INBOX_HANDFUL`), the facets and a change by anyone, the names read with the rows, for which
   the page's clock is held and moved on until every read that a change starts has begun before the field takes
   its text (`reads_begun` of that file), the line of the count over a folded group, the note with its times and its
   place under the row of the field and its chips, Enter and Escape, Enter before the answer, the words of an empty
-  list, an address whose text is refused with its counts and a facet, the chip of the text and Clear all, an ask
+  list, an address whose text is refused with its counts and a facet, an address whose ask fails, the chip of the
+  text and Clear all, an ask
   that fails, the panel, and the place of the panel on Issues and in the inbox; and what the documents say of
   the three.
 - `tests/machinecases.py` holds the tables of the model's machines, which its tests read with no repository: the

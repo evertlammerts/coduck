@@ -1241,12 +1241,25 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     counted once as the server counts it, whose rows the list shows (`filter-shows`), and the actions
     (`filter-back`, `filter-how`). While it shows, the field is described by it; while it says a refusal, the
     field is also `aria-invalid`, its box carries `filter-refused`, and Pin this view is off with its title why
-    (`viewPin`, `filterRefused`): the view draws its bar again and no row (`marked`). A refusal is said only of
+    (`viewPin`, `filterRefused`): the view draws its bar again and no row (`marked`). Only Pin this view is off
+    for a text: where the control reads Pinned it stays on (rule 974). A refusal is said only of
     the text that the field holds: neither the still second nor Enter shows that of an earlier text while a later
     one is being asked, and Enter shows no refusal of a text typed after it.
-  - An ask that fails otherwise shows by the same times, with the words of the failure and no copy (`unasked`).
-    Such a note says nothing of the text, so it marks nothing: the field is not invalid and keeps its magnifier
-    and its border, and Pin this view stays on, the rows and the address being those of the text of the list. The
+  - An ask fails when the server answers it with neither names nor a refusal of the text: with a status of 500
+    or more, with the 409 of a state repository that cannot be read, with a 414, or not at all. A failure is no
+    answer and never takes the place of one, and it fails no read: `filtered` gives it as a refusal is given,
+    with no name kept and a refusal that says `failed` (`unasked`), and `filterKept` decides what a view holds
+    for a text after a read. Where the view holds what the server answered for that very text at an earlier
+    read, its names or its refusal, it keeps that, with its rows, its counts and its checks, and says nothing;
+    the failure brings the next read within one poll, as every read that fails does (`matching` of
+    `things.js`), and that read asks again. So one failed ask moves no row. The field does the same for the text
+    of the list typed anew (`answer`). Where the view holds no answer, as at its load, the text of its list is
+    in the failed state that the item below on the names read with the rows describes.
+  - An ask of a text typed that fails shows by the same times as a refusal, with the words of the failure and no
+    copy (`unasked`).
+    Such a note says nothing of the text, so it marks nothing and says nothing of how a filter is written: the
+    field is not invalid and keeps its magnifier and its border, Pin this view stays on, the rows and the address
+    being those of the text of the list, and the note has neither the sentence on quotes nor `filter-how`. The
     view asks the text again at its next read (`filterAgain`) only where a later ask can pass: a failure without
     a status, as a server that is away or the limit of a request, a status of 500 or more, and the 409 with which
     the server refuses every read while the state repository cannot be read (rule 972). No text causes that 409,
@@ -1255,7 +1268,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     server (rule 972) is kept as an answer of the route (`matching` of `things.js`), so that it is no read that
     the page missed, and the note says of it `it is too long for a request`. Asked again, such a text would fail
     at every read and each failure would make the page read everything again, twice a second for as long as the
-    text stood.
+    text stood. `filterAgain` never asks the text of the list, which the view asks with its rows at every read,
+    so that a text is asked once for a read.
   - From `ASKING_MS`, 300 milliseconds, without an answer the box of the field carries `data-state="asking"` and
     the region of the rows `aria-busy`, both until the answer, and the magnifier pulses (the keyframes `ck-asking`),
     or stands at half strength under `prefers-reduced-motion: reduce`. Until the answer nothing else changes.
@@ -1263,7 +1277,17 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     the page and at every refresh, and takes them only while that text is still the list's, so that the rows and
     the names drawn are of one text. A list whose own text the server refuses, as an address written by hand,
     shows no row and every count 0, both sections saying why, and its note with the first draw; the address keeps
-    its `q` until a text is taken.
+    its `q` until a text is taken. A list whose own text could not be asked about, and that holds no answer for
+    it, is drawn whole in the same way, since that ask alone failed: no row, every count 0, both sections saying
+    "Nothing shows until CoDuck can ask about the text.", the address keeping its `q`, and the note with the
+    first draw, which says the words of the failure, then "No row shows until CoDuck can ask about it; it asks
+    again by itself.", or "No row shows, since CoDuck cannot ask about it." where no later ask can pass, and
+    offers to empty the field, as Escape does; where the note is about another text, typed since, the sentence
+    names the text of the list in the place of "it" (`whoseRows`). Nothing marks the field, and Pin this view
+    stays on. The view tells the field after each read (`filterRead`), so that the note comes and goes with the
+    draw of that read: while the field holds the text of the list, the note says what the read answered for it,
+    its refusal or its failure, and goes once the server took the text; while the field holds another text, the
+    note stays the field's own and is drawn again, since it says whose rows the list shows.
   - In the field, Enter shows the refusal of its text at once, also one that is answered after the key. Escape is
     the page's own there, in every browser: while the text of the field is refused or could not be asked, whether
     its note shows yet or not, and while a note shows, over a list that has a text, it puts that text back, with
@@ -1272,7 +1296,8 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     empties the field. The shell has closed a popover first where one was open. `/` and `?` are characters in the
     field.
   - The question mark (`filter-help`) opens its panel (`filter-panel`) at a click or at Enter and never on hover,
-    since the panel holds buttons: a popover of `menu` with the role of a dialog. Its lines, its framed examples
+    since the panel holds buttons: a popover of `menu` with the role of a dialog. Its lines, how a quote is
+    written inside quotes among them, its framed examples
     (`filter-example`) and the names it lists (`filter-attribute`) are words for a reader and no rule that the
     page applies; the test holds each example to the server and the names to the table of an issue, so a new
     attribute is named there with it. In a window narrower than 560 pixels what a line keeps stands under what to
@@ -1280,8 +1305,10 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
   - A line that no eye sees (`filter-count`, a status) says how many rows the list shows one second after the
     last change of the text. No mark of a refusal rests on colour alone: a sign, words and an underline; the
     warning tone `#8a4b08` is 6.8 to 1 on the page and 6.0 to 1 on the tint of the marked character.
-  - Where a text leaves both sections empty, Everything else says that the text keeps no issue here, which is no
-    mistake, or how many it keeps that the state or the facets drop (`noneOf` of `issues.js`); a section that is
+  - Where a text leaves both sections empty, Everything else says that the text keeps no issue here now, and
+    what to check for whoever expected some, in words that are as true of a filter that rightly keeps nothing as
+    of a name written otherwise, so that nobody is told to check what they did not write, or how many it keeps
+    that the state or the facets drop (`noneOf` of `issues.js`); a section that is
     empty beside one that is not, and a list without a text, keep the words they had.
   `tests/oracle/test_page_filter_field.py` holds the field to each of these on the world of the cases.
 - The text of the search field goes where a list of issues goes: into a pinned view, onto Home and into the inbox
@@ -1292,9 +1319,30 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     this view shows the address, which holds the text percent encoded, and under it the text as written
     (`view-text`), which the view gives `viewPinClicked` with its query: Issues gives it, and the Reviews list,
     whose field takes no filter, gives none and keeps the dialog it had. No view is pinned while the note says
-    that the text of the field is no filter: Pin this view is off then (rule 973), also where it reads Pinned.
+    that the text of the field is no filter, or while the list's own text is none: Pin this view is off then
+    (rule 973).
     Nothing but that control keeps a refused text out of the pins: the route pins any query, and a view pinned
     before the field took a filter may hold words that are no filter now.
+  - Pinned is never off for a text. It unpins the view whose filters the rows show (`pinnedOf`), which a text
+    in the field does not change, so it stays on while the text of the field is refused or could not be asked
+    about, and while the list's own text is: a view whose text is refused, or whose ask fails, is unpinned at
+    its address. Such a refused view is mended in two steps, unpin and then pin, so that it keeps its name and
+    nothing of it is written or remembered meanwhile; the pins have no entry that changes the query of a view.
+    At its address the title of Pinned says "Pinned as NAME, whose text is no filter; a click unpins it", and
+    the note names the view and the steps in their order (`view` of the field's `filter`, `whoseRows`): "No row
+    shows: the view NAME holds a text that is no filter. Unpin it with Pinned, then mend the text and pin it
+    again." After the unpin the note says what it says at any refused address, the control reads Pin this view
+    and is off, and the focus is in the field, its caret at the end, since an off control takes no focus; where
+    the control is on after an unpin the focus stays on it, and after Undo it is on the control again
+    (`viewPinClicked`).
+  - A view too long to pin is off before the dialog. The pins hold a query of at most 2000 characters (rule 147,
+    `pins.QUERY_LENGTH`), and a filter of up to 1000 characters can make a longer one, since an address writes a
+    quote, a colon or a comma as three. `viewPin` gets the query that the dialog would send, and where it reads
+    Pin this view it is off, its title saying why and how long the query is, from the draw whose query is longer
+    than `PIN_QUERY` of `listbar.js`, which repeats the limit of the pins. The control is off, in this order,
+    for a pins file that cannot be read, for a failed read of the views, for a refused text and for the length,
+    so a refused text gives its own reason first. It is one rule of the control, so it holds on the Reviews list
+    too, with its long words; the pins keep their formats, and the refusal of the server stays as the last guard.
   - Home shows for a view of Issues the rows that the list at the view's address shows, by the list's own code:
     `viewAsked` of `issues.js` asks for the text that Issues reads from the view's query (`readView`), through
     `filtered`, as the list asks for the text of its address at its load, and `keptBy` keeps the issue rows by the
@@ -1318,20 +1366,30 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     with the sign and in the tone of a warning, and in the place of its rows stands `view-refused`: "The text of
     this view is no filter: " and the server's words (`view-words`), the copy of the text with the character at
     the place marked (`view-echo`, by `filterCopy` of `listbar.js`, which the note of a field draws its copy
-    with), and how to mend the view (`view-mend`): open it, mend the text, pin it again and unpin this one. Its
+    with), and how to mend the view (`view-mend`), in the two steps of the item above: open it, unpin it there
+    with Pinned, then mend the text and pin it again. Its
     `home-list` has `data-n="0"`, its issues stand under Other open issues, and its pin, its pencil and Open the
-    view act as ever. An ask that fails otherwise fails the read of Home as every read that fails does, and is
-    read again at the next poll: no view shows every issue or none for it. At its load Home then says that it
-    could not read and draws no list, also of a view whose ask was answered, and draws itself once the route
-    answers; a Home that is drawn keeps every list as it was, says so once, and follows what changed once the
-    route answers again.
+    view act as ever.
+  - An ask of a view that fails fails that ask alone and no read of Home (rule 973): `viewAsked` never rejects,
+    and `load` of `home.js` holds for each view what `filterKept` gives. A view for which Home holds what the
+    server answered at an earlier read keeps it, with its rows and its count, and Home says nothing. A view for
+    which it holds none, as at its load or one pinned since, is a third state beside taken and refused: its head
+    keeps its pin, its name, its pencil and Open the view, which act as ever, and says "not read" in the place of
+    its count (`failed-count`), in the grey of a count and with no sign, since nothing is known to be wrong with
+    its text, its title saying what could not be asked; in the place of its rows stands `view-failed`, with the
+    words of the failure in the tone of a warning (`view-words`) and that Home asks again by itself
+    (`view-again`). Its `home-list` has `data-n="0"`, and it holds no issue, so its issues stand under Other open
+    issues. Every other list is drawn and follows every change, and no view shows every issue or none for a
+    failure. The failure brings the next read within one poll, which asks again, once for a poll, and the draw
+    after an ask that is answered shows the view taken or refused.
   - The field of the inbox is the field of Issues: `inbox.js` gives `listSearch` its `filter` (`FIELD`), reads the
     names of the text of its list with its rows and takes them only while that text is still the list's, and its
     test of `q` is "no text, or the row is among the names", so the facets and their counts go through the text.
     Every item of rule 973 holds there but what follows. The placeholder is shorter, for a field of 300 pixels,
     and the words for a screen reader name the inbox. The field is drawn before the first read, so the view
-    tells the field once it read the names (`filterRead`), and the note of an address whose text is refused shows
-    then, with the first rows; after every later read the view asks again a text that could not be asked
+    tells the field once it read the names, and after each later read (`filterRead`), and the note of an address
+    whose text is refused, or could not be asked about, shows then, with the first rows; after every later read
+    the view asks again a text typed that could not be asked
     (`filterAgain`). The field says `leaves`: Escape does what it does on Issues and then leaves the field, and
     Enter leaves the field on a text that was taken, so that the keys of triage act on its rows. On a text whose
     answer has not come Enter leaves nothing at the key, since a key of triage typed then would be meant for
@@ -1349,7 +1407,9 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     the empty text and with it the note, in one draw. The inbox pins no view, so nothing follows the note there.
     The line of the count says how many issues the head of the list counts, those of a folded group among them.
     An empty list (`noneHtml`) says "Nothing shows while the text is refused." at an address whose text is
-    refused, "No issue in the inbox is kept by TEXT." and that this is no mistake where the text keeps no issue
+    refused, "Nothing shows until CoDuck can ask about the text." at one whose ask failed, where the inbox is
+    drawn whole as Issues is, "No issue in the inbox is kept by TEXT now." and what to check for whoever expected
+    some, in the words of Issues, where the text keeps no issue
     of the inbox, and else the words it had, as where the facets drop what the text keeps; Clear all filters
     stands under each.
   `tests/oracle/test_page_filter_views.py` holds the three to each of these on the world of the cases, the asks of

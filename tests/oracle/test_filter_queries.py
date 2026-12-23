@@ -431,7 +431,7 @@ def test_the_query_keeps_the_issues_of_every_case(database, isolated):
             differ[case["name"]] = {"the filter": case["text"]} | found
 
     assert differ == {}
-    assert len(fc.KEPT) == 209
+    assert len(fc.KEPT) == 210
 
 
 def test_the_negation_of_every_case_keeps_the_other_issues(database, isolated):

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ROUTE = "/api/matching/issues"
 ONE_Q = "the issues that a filter keeps are asked for with one q, the filter, and nothing else"
 PARSE_REFUSED = [case for case in fc.CASES if "error" in case]
+AFTER_THE_COLON = "is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes"
 NO_STATE = "430-no-state"
 FOLD, PLAN = fc.named(410, 411)
 
@@ -44,16 +45,21 @@ def test_the_route_names_the_issues_that_each_case_keeps(server, isolated):
 def test_the_route_refuses_a_filter_with_the_words_and_the_place_of_the_mistake(server, isolated):
     """Rules 962 and 972: a text that the parse refuses and one that the table of an issue refuses are answered
     with 400, the words of the refusal as `error` and the place of the mistake as `place`, counted from 1, and
-    nothing else, for every such case of the file."""
+    nothing else, for every such case of the file. A word, a colon and a blank are refused with the place of the
+    colon, which the page marks, whatever stands before it."""
     fc.seed(isolated)
     refused = [(case["name"], case["text"], case["error"]) for case in PARSE_REFUSED] + [(case["name"], case["text"], case["refused"]) for case in fc.REFUSED]
+    at_the_colon = {"Fix: the bar": 4, "fix: the bar": 4, "label: core": 6, "  label: core": 8, "no: label": 3}
 
     answers = {name: (asked(server, text), told) for name, text, told in refused}
+    colons = {text: asked(server, text) for text in at_the_colon}
 
     assert {name: (answer.status, answer.json) for name, (answer, told) in answers.items() if (answer.status, answer.json) != (400, {"error": told["words"], "place": told["place"]})} == {}
-    assert (len(PARSE_REFUSED), len(fc.REFUSED)) == (82, 15)
+    assert (len(PARSE_REFUSED), len(fc.REFUSED)) == (90, 15)
     assert asked(server, "label:").json == {"error": 'a value is missing at 7, after "label:"', "place": 7}
     assert asked(server, "label:core OR").json == {"error": "OR at 12 has no term after it", "place": 12}
+    assert {text: (answer.status, answer.json) for text, answer in colons.items()} == {text: (400, {"error": f"the colon at {place} {AFTER_THE_COLON}", "place": place}) for text, place in at_the_colon.items()}
+    assert asked(server, 'Say "hello').json == {"error": 'the quote at 5 is never closed; a quote meant as a character stands inside quotes as \\"', "place": 5}
 
 
 def test_a_refusal_counts_its_place_in_the_text_as_it_was_sent(server, isolated):

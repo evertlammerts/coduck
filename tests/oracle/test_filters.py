@@ -54,16 +54,20 @@ GRAMMAR = [
     "plain     = a bare with no comma in it",
     """quoted    = '"' { any character but a quote or a backslash | '\\"' | '\\\\' } '"'""",
 ]
+# What ends the words of each refusal that a quote meant as a character causes, rule 962.
+AS_A_CHARACTER = '; a quote meant as a character stands inside quotes as \\"'
+# The words of the refusal of a word, a colon and a blank, rule 962, after the place of the colon.
+AFTER_THE_COLON = "is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes"
 # The words of each refusal, rule 962: N stands for the place and X for what the filter holds there.
 PARSE_REFUSALS = [
     "a filter is one line, and this one breaks at N",
     "the character at N is a control character, and a filter holds none but the tab",
     "the character at N is one too many: a filter has at most 1000",
-    "the quote at N is never closed",
+    f"the quote at N is never closed{AS_A_CHARACTER}",
     "the backslash at N is followed by neither a quote nor a backslash",
     "the quotes at N hold nothing",
-    "the quote at N opens in the middle of a word: text in quotes starts a term or a value",
-    "the character at N goes on right after text in quotes, which ends a term or a value",
+    f"the quote at N opens in the middle of a word: text in quotes starts a term or a value{AS_A_CHARACTER}",
+    f"the character at N goes on right after text in quotes, which ends a term or a value{AS_A_CHARACTER}",
     "a blank is missing before the character at N",
     "the parenthesis at N is never closed",
     "the parenthesis at N closes nothing",
@@ -74,6 +78,7 @@ PARSE_REFUSALS = [
     "the minus at N stands directly before no term",
     "the minus at N negates a negation: a negation that is negated stands in parentheses",
     "NOT at N negates a negation: a negation that is negated stands in parentheses",
+    f"the colon at N {AFTER_THE_COLON}",
     "a value is missing at N, after X",
     "the name of an attribute is missing at N, after X",
     'the quote at N stands after "X", which takes one name, without quotes',
@@ -265,7 +270,7 @@ def test_the_parse_refuses_what_a_read_from_the_left_meets_first():
     text."""
     assert refused('label:a OR OR "x') == (9, "OR at 9 has no term after it")
     assert refused('label:a ) "x') == (9, "the parenthesis at 9 closes nothing")
-    assert refused('(label:a "x') == (10, "the quote at 10 is never closed")
+    assert refused('(label:a "x') == (10, f"the quote at 10 is never closed{AS_A_CHARACTER}")
     assert refused("(label:a OR") == (10, "OR at 10 has no term after it")
     assert refused('OR "x') == (1, "OR at 1 has no term before it")
     assert refused('AND "x') == (1, "AND at 1 has no term before it")
@@ -274,7 +279,7 @@ def test_the_parse_refuses_what_a_read_from_the_left_meets_first():
     assert refused('label:a (AND "x') == (10, "AND at 10 has no term before it")
     assert refused("(" * 9 + '"x') == (9, "the parenthesis at 9 is more than 8 deep")
     assert refused('NOT NOT "x') == (5, "NOT at 5 negates a negation: a negation that is negated stands in parentheses")
-    assert refused('("x') == (2, "the quote at 2 is never closed")
+    assert refused('("x') == (2, f"the quote at 2 is never closed{AS_A_CHARACTER}")
     assert refused('has:twiN"x') == (5, '"twiN" at 5 is no name of an attribute, and "has:" takes one name')
     assert refused('no:has"x"') == (4, '"has" at 4 is no name of an attribute, and "no:" takes one name')
     assert refused('no:twin,label"x"') == (4, '"twin,label" at 4 is no name of an attribute, and "no:" takes one name')
@@ -288,6 +293,112 @@ def test_the_same_term_is_never_negated_twice():
     assert refused(DOUBLE + "label:core") == (2, "the minus at 2 negates a negation: a negation that is negated stands in parentheses")
     assert refused(f"label:a {DOUBLE}(label:b)") == (10, "the minus at 10 negates a negation: a negation that is negated stands in parentheses")
     assert filters.parsed("-(-label:core)") == filters.parsed("NOT (NOT label:core)") == Not(Not(Condition("label", "=", ("core",))))
+
+
+NO_NAME = "is no name of an attribute, which holds lowercase letters, digits, hyphens and dots alone; a word with a colon stands in quotes"
+# A quote meant as a character: each text with the place and the words of the refusal that the quote causes, and
+# the first of them as it is written with the quote inside quotes.
+BY_A_QUOTE = [
+    ('Say "hello', 5, f"the quote at 5 is never closed{AS_A_CHARACTER}"),
+    ('5" screen', 2, f"the quote at 2 opens in the middle of a word: text in quotes starts a term or a value{AS_A_CHARACTER}"),
+    ('"Say "hello" on start"', 7, f"the character at 7 goes on right after text in quotes, which ends a term or a value{AS_A_CHARACTER}"),
+]
+MENDED = '"Say \\"hello"'
+# A word, a colon and a blank, each with the place of its colon, and three texts without that blank, which keep
+# the refusal that they had.
+AT_THE_COLON = [("Fix: the bar", 4), ("fix: the bar", 4), ("label: core", 6), ("no: label", 3)]
+AS_IT_WAS = [("label:", 7, 'a value is missing at 7, after "label:"'), ("fix:", 5, 'a value is missing at 5, after "fix:"'), ("Fix:the bar", 1, f'"Fix" at 1 {NO_NAME}')]
+
+
+def test_a_quote_meant_as_a_character_is_refused_in_words_that_say_how_to_write_it():
+    """Rules 958 and 962: a quote is a character inside quotes alone, written there as a backslash and a quote. The
+    three refusals that a quote meant as a character causes, a quote that is never closed, one that opens in the
+    middle of a word, and text that goes on right after a closing quote, as in a title with quotes that was put in
+    quotes, each end with the clause that says so, in a word and in a value alike, and no other refusal does.
+    Written as the clause says, the text is taken: it searches for the characters with the quote among them, keeps
+    a thing whose title holds them, and is written back as it was typed."""
+    in_a_value = [
+        ('label:"needs review', 7, f"the quote at 7 is never closed{AS_A_CHARACTER}"),
+        ('label:co"re"', 9, f"the quote at 9 opens in the middle of a word: text in quotes starts a term or a value{AS_A_CHARACTER}"),
+        ('label:"core"x', 13, f"the character at 13 goes on right after text in quotes, which ends a term or a value{AS_A_CHARACTER}"),
+    ]
+    tree = filters.parsed(MENDED)
+
+    assert AS_A_CHARACTER == "; a quote meant as a character stands inside quotes as " + "\\" + '"'
+    assert {text: refused(text) for text, _, _ in (*BY_A_QUOTE, *in_a_value)} == {text: (place, words) for text, place, words in (*BY_A_QUOTE, *in_a_value)}
+    assert [words.removesuffix(AS_A_CHARACTER) for words in PARSE_REFUSALS if words.endswith(AS_A_CHARACTER)] == [
+        "the quote at N is never closed",
+        "the quote at N opens in the middle of a word: text in quotes starts a term or a value",
+        "the character at N goes on right after text in quotes, which ends a term or a value",
+    ]
+    assert [refused(text)[1].endswith(AS_A_CHARACTER) for text in ('""', '"a\\b"', 'has:"twin"', 'no:tw"in"')] == [False] * 4
+    assert tree == Condition("text", "holds", ('Say "hello',))
+    assert (filters.written(tree), filters.parsed(filters.written(tree))) == (MENDED, tree)
+    assert [filters.matches(filters.checked(tree, TABLE), TABLE, {"text": ["9-greeting", title]}.get) for title in ('Say "hello" on start', "Say hello on start", 'say "HELLO')] == [True, False, True]
+
+
+def test_a_word_a_colon_and_a_blank_are_one_refusal_at_the_colon():
+    """Rules 958 and 962: a bare word that starts with a letter, whose one colon is its last character and which a
+    blank follows, is refused at that colon before its name is looked at, in the same words whatever stands
+    before the colon: a title, the name of an attribute, has and no, a word that is no name, after a minus, in a
+    group and after another term alike, also where the blank is a tab, where quotes follow the blank and where
+    the blank ends the text. Without that blank the refusal is the one that it was: at the end of the text,
+    where a value is on its way, before a parenthesis, and for a word that goes on after its colon. Quotes right
+    after the colon hold a value. A word with a second colon and one that starts with no letter are read as they
+    were, and in quotes the text is searched for as it is written."""
+    at_the_colon = [*AT_THE_COLON, ("has: twin", 4), ("-fix: it", 5), ("NOT Fix: it", 8), ("(Fix: it)", 5), ("label:core fix: it", 15), ("fold,x: y", 7), ("état: x", 5), ("label:\tcore", 6), ('label: "core"', 6), ("label: ", 6)]
+    as_it_was = [*AS_IT_WAS, ("no:", 4, 'the name of an attribute is missing at 4, after "no:"'), ("Fix:", 1, f'"Fix" at 1 {NO_NAME}'), ("label:(core)", 7, 'a value is missing at 7, after "label:"'), ("label:)", 7, 'a value is missing at 7, after "label:"')]
+
+    assert {text: refused(text) for text, _ in at_the_colon} == {text: (place, f"the colon at {place} {AFTER_THE_COLON}") for text, place in at_the_colon}
+    assert [text for text, place in at_the_colon if text[place - 1] != ":"] == []
+    assert {text: refused(text) for text, _, _ in as_it_was} == {text: (place, words) for text, place, words in as_it_was}
+    assert filters.parsed('label:"a b"') == Condition("label", "=", ("a b",))
+    assert filters.parsed("a:b: c") == And((Condition("a", "=", ("b:",)), Condition("text", "holds", ("c",))))
+    assert filters.parsed("fix:: it") == And((Condition("fix", "=", (":",)), Condition("text", "holds", ("it",))))
+    assert filters.parsed("10: 30 : x") == And(tuple(Condition("text", "holds", (word,)) for word in ("10:", "30", ":", "x")))
+    assert filters.parsed('"Fix: the bar"') == Condition("text", "holds", ("Fix: the bar",))
+
+
+def test_the_refusal_at_the_colon_takes_the_place_of_a_refusal_and_of_nothing_else():
+    """Rule 962: the refusal at the colon stands only where a text was refused before that refusal had words of
+    its own. The parse read a blank after such a colon as it reads the end of the text there, so a text that is
+    refused at a colon was refused where the text that ends at that colon is: for the word before the colon,
+    which is no name, or for the value or the name that is missing after it. Of the texts above, the cases of
+    the file and 20000 texts made of the pieces of the language, each one that is refused at a colon holds a
+    blank right after it, and cut off after that colon it is refused in the words of one of those three. The
+    other way needs no test of its own: the refusal takes no text that was refused, and every case that the parse
+    refuses is held to its refusal one by one."""
+    pieces = ["label:", "created:", "has:", "no:", "is:", "Fix:", "a", "b", "core", " ", " ", " ", " OR ", "(", ")", '"', ",", "..", ">=", "-", "NOT", ":", "X", "é", "\t"]
+    chosen = random.Random(962)
+    texts = [text for text, _ in AT_THE_COLON] + [case["text"] for case in CASES] + ["".join(chosen.choice(pieces) for _ in range(chosen.randint(0, 10))) for _ in range(20000)]
+    as_before = [form(words) for words in ("a value is missing at N, after X", "the name of an attribute is missing at N, after X", f'"X" at N {NO_NAME}')]
+    at_a_colon = []
+    for text in texts:
+        try:
+            filters.parsed(text)
+        except filters.Invalid as invalid:
+            if invalid.words == f"the colon at {invalid.place} {AFTER_THE_COLON}":
+                at_a_colon.append((text, invalid.place))
+
+    cut = {text: refused(text[:place]) for text, place in at_a_colon}
+
+    seen = {one.pattern for one in as_before for _, words in cut.values() if one.fullmatch(words)}
+
+    assert [text for text, place in at_a_colon if text[place - 1] != ":" or not text[place].isspace()] == []
+    assert {text: found for text, found in cut.items() if not any(one.fullmatch(found[1]) for one in as_before)} == {}
+    assert len(at_a_colon) > 1000 and len(seen) == 3
+
+
+def test_the_cases_hold_a_quote_meant_as_a_character_and_a_word_a_colon_and_a_blank():
+    """Rule 964: the file of cases holds each text of the two tests above as a case, so that every reader of the
+    file is held to them: the three that a quote meant as a character makes, with the clause; the first of them
+    written with its quote inside quotes, which parses and is written back as it is; the four of a word, a colon
+    and a blank, refused at the colon; and the three without that blank, with the refusal that they had."""
+    errors = {case["text"]: (case["error"]["place"], case["error"]["words"]) for case in ERRORS}
+    wanted = {text: (place, words) for text, place, words in (*BY_A_QUOTE, *AS_IT_WAS)} | {text: (place, f"the colon at {place} {AFTER_THE_COLON}") for text, place in AT_THE_COLON}
+
+    assert {text: errors.get(text) for text in wanted} == wanted
+    assert [(case["tree"], case["canonical"]) for case in TREES if case["text"] == MENDED] == [({"attribute": "text", "op": "holds", "values": ['Say "hello']}, MENDED)]
 
 
 def test_a_name_holds_letters_digits_hyphens_and_dots():

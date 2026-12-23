@@ -458,6 +458,8 @@ CLAUSE_IN_1_12_1 = '; a quote meant as a character stands inside quotes as \\"'
 # Each text that it gives as refused at its colon, with the place of that colon and the text of the table below
 # as which the version before refused it, so at the place of that one; and what the words say after the place.
 AT_THE_COLON_IN_1_12_1 = (("fix: the bar", 4, "fix:"), ("Fix: the bar", 4, "Fix:the bar"), ("label: core", 6, "label:"), ("no: label", 3, "no:"))
+# The one of them that the opening names too: the case of the file of cases that changed its place.
+MOVED_IN_THE_CASES_IN_1_12_1 = "label: core"
 COLON_AT_IN_1_12_1 = "the colon at "
 AFTER_THE_COLON_IN_1_12_1 = "is followed by a blank: a condition goes on right after its colon, and a word with a colon stands in quotes"
 # The group of its points that gives the refusals, where a text stands before the place of its colon.
@@ -544,6 +546,12 @@ def in_quotes(text: str) -> list[str]:
     return re.findall(r'"([^"]+)"', re.sub(r"`[^`]+`", "", text))
 
 
+def alone(number: int) -> str:
+    """The pattern of a number that stands by itself: after a blank or at the start, and with no digit after it,
+    nor a point and a digit. So a digit set before or after it, which makes another number, is no match."""
+    return rf"(?<!\S){number}(?!\d|\.\d)"
+
+
 def test_the_changelog_of_1_12_1_gives_each_refusal_as_the_language_says_it_now(coduck, tmp_path):
     """The section of 1.12.1 shows each text of the tables above as a code span, and the filter of an issue does
     with each what the section says. A text whose refusal got the clause on a quote is refused at the place it
@@ -551,17 +559,21 @@ def test_the_changelog_of_1_12_1_gives_each_refusal_as_the_language_says_it_now(
     and a blank are refused at the colon, in the words that the section quotes, and the section gives each such
     text its own place twice: in the group on the refusals the first code span that names a colon after the one
     that first shows the text names its colon, and the sentence on the place that the route answers gives the
-    text that place and, as the place it had, the one of the text as which the version before refused it. A text
-    given as refused as before is refused in the words quoted, at their place; a text given as searched for as
-    it is written is one word of those characters; and `10: 30` is two words, the two that the section shows
-    right after it. The command refuses with those words after `-q:` in the last line of its error, exit 2. So
-    the notice of the release and the language cannot part."""
+    text that place and, as the place it had, the one of the text as which the version before refused it. The
+    opening gives the same two places to the one of them that is the case of the file of cases which changed its
+    place. In those two sentences a place is a number that stands by itself (`alone`), so that a number with a
+    digit more, before or after, is not taken for it. A text given as refused as before is refused in the words
+    quoted, at their place; a text given as searched for as it is written is one word of those characters; and
+    `10: 30` is two words, the two that the section shows right after it. The command refuses with those words
+    after `-q:` in the last line of its error, exit 2. So the notice of the release and the language cannot
+    part."""
     said, spans = said_by("1.12.1")
     shown = filters_shown(spans)
     of_refusals = re.findall(r"`([^`]+)`", groups_of("1.12.1")[REFUSALS_IN_1_12_1])
     given = [text for table in (WITH_THE_CLAUSE_IN_1_12_1, AT_THE_COLON_IN_1_12_1, AS_BEFORE_IN_1_12_1, AS_WRITTEN_IN_1_12_1) for text, *_ in table]
     colon = {text: next((span for span in following(of_refusals, text) if span.startswith(COLON_AT_IN_1_12_1)), None) for text, *_ in AT_THE_COLON_IN_1_12_1}
     had = {text: place for text, place, _ in AS_BEFORE_IN_1_12_1}
+    places = [(text, alone(place), alone(had[as_before])) for text, place, as_before in AT_THE_COLON_IN_1_12_1]
     word = {"attribute": filters.TEXT, "op": "holds"}
 
     at_the_command = {text: coduck(tmp_path, "issue", "list", "-q", text) for text in AT_THE_COMMAND_IN_1_12_1}
@@ -571,7 +583,8 @@ def test_the_changelog_of_1_12_1_gives_each_refusal_as_the_language_says_it_now(
     assert CLAUSE_IN_1_12_1 in spans and WITH_THE_CLAUSE_IN_1_12_1[0][2] + CLAUSE_IN_1_12_1 in spans
     assert [text for text, place, _ in AT_THE_COLON_IN_1_12_1 if refusal(text) != (place, f"{COLON_AT_IN_1_12_1}{place} {AFTER_THE_COLON_IN_1_12_1}")] == []
     assert [(text, colon[text]) for text, place, _ in AT_THE_COLON_IN_1_12_1 if colon[text] not in (f"{COLON_AT_IN_1_12_1}{place}", f"{COLON_AT_IN_1_12_1}{place} {AFTER_THE_COLON_IN_1_12_1}")] == []
-    assert [text for text, place, as_before in AT_THE_COLON_IN_1_12_1 if f"{place} for `{text}`, where it was {had[as_before]}" not in said] == []
+    assert [text for text, now, before in places if re.search(rf"{now} for `{re.escape(text)}`, where it was {before}", said) is None] == []
+    assert [text for text, now, before in places if re.search(rf"`{re.escape(text)}` is refused at {now}, its colon, where it was refused at {before}", said)] == [MOVED_IN_THE_CASES_IN_1_12_1]
     assert f"{COLON_AT_IN_1_12_1}4 {AFTER_THE_COLON_IN_1_12_1}" in spans
     assert [text for text, place, words in AS_BEFORE_IN_1_12_1 if words not in spans or (refusal(text) or (0, ""))[0] != place or not quoted_truly(read(text), words)] == []
     assert [text for text, characters in AS_WRITTEN_IN_1_12_1 if read(text) != word | {"values": [characters]}] == []

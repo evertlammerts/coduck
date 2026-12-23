@@ -8,9 +8,8 @@ Pin this view is off meanwhile; a page opened at a refused address shows the not
 fails takes the place of no answer, so the list keeps what it read before, and an address whose ask fails is drawn
 whole, with the note of the failure; the words of an empty list say what the text keeps; and the keys, the panel
 behind the question mark and what a screen reader hears. The page holds no rule of the language: every word about
-a mistake is the server's. Driven through the
-data-cd hooks, with the page's own clock held where a test counts its times, or needs every read that a change
-starts to have begun."""
+a mistake is the server's. Driven through the data-cd hooks, with the page's own clock held where a test counts
+its times or its reads, or needs every read that a change starts to have begun."""
 
 import time
 from collections.abc import Generator
@@ -55,6 +54,8 @@ DROPPED = "the state or the filters at the left drop."
 READ_AGAIN = (ROUTE, "/api/issues", "/api/products", "/api/projects", "/api/feed")
 # The route of the listing of the reviews, which every page reads again after a change of `main`.
 REVIEWS = "/api/reviews"
+# The route of the rows of the issues, which a list of issues and Home read once at each of their reads.
+ROWS = "/api/issues"
 # The times of the field, in milliseconds: from an ask without an answer to its mark, and from the last key to the
 # note of a refusal and to the line of the count.
 ASKING_MS, STILL_MS = 300, 1000
@@ -1340,8 +1341,8 @@ def test_an_address_whose_ask_fails_is_drawn_whole_with_the_note_of_the_failure(
     empty the field, with no copy, no sentence on quotes and no How to filter. No row shows, every count is 0,
     both sections say why, and the address keeps its `q`. Nothing marks the field, which keeps its magnifier and
     is not invalid, and Pin this view is on, since the failure says nothing of the text. The page asks again
-    with each read that the failure brings, once for a poll, and once the server answers the list draws the rows
-    of the text and the note goes, without a reload."""
+    with each read that the failure brings, once for a read of the rows and never more than once for a poll, and
+    once the server answers the list draws the rows of the text and the note goes, without a reload."""
     fc.seed(isolated)
     down = pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
     tab.clock.install()
@@ -1369,11 +1370,11 @@ def test_an_address_whose_ask_fails_is_drawn_whole_with_the_note_of_the_failure(
     assert (shown(tab), counts(tab), address(tab)) == ([], ["0", "0", "0"], "/issues?q=label%3Acore")
     assert ("filter-refused" in (box(tab).get_attribute("class") or ""), field(tab).evaluate(STYLE, "borderTopColor") == WARN) == (False, False)
 
-    asks, polls = len(down.failed), found.count(lp.WATCH)
+    asks, reads, polls = len(down.failed), found.count(ROWS), found.count(lp.WATCH)
     lp.steps(tab, found, 6)
-    asks, polls = len(down.failed) - asks, found.count(lp.WATCH) - polls
+    asks, reads, polls = len(down.failed) - asks, found.count(ROWS) - reads, found.count(lp.WATCH) - polls
 
-    assert 3 <= asks <= polls + 1, f"the text was asked {asks} times in {polls} polls"
+    assert asks == reads and 2 <= asks <= polls, f"the text was asked {asks} times in {reads} reads of the rows and {polls} polls"
     assert (shown(tab), words(tab).text_content()) == ([], f"{NOT_ASKED}the server failed.")
 
     down.on = False
@@ -1391,6 +1392,7 @@ def test_escape_at_an_address_whose_ask_fails_empties_the_field(server, isolated
     about the text of the address, which the note then names."""
     fc.seed(isolated)
     pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
+    stopped(tab)
     tab.goto(server.url("/issues?q=label%3Acore&state=all"))
     expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
 
@@ -1418,12 +1420,15 @@ def test_an_address_whose_ask_failed_shows_the_refusal_once_the_server_answers_w
     refused, and Pin this view, which was on, is off."""
     fc.seed(isolated)
     down = pf.failing(tab, is_ask("label:"), status=500, error="the server failed")
+    stopped(tab)
+    found = lp.asked(tab)
     tab.goto(server.url("/issues?q=label%3A"))
     expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")
     expect(says(tab)).to_have_text(NO_ROW_UNTIL)
     expect(pf.view_pin(tab)).to_be_enabled()
 
     down.on = False
+    stepped_until(tab, found, lambda: words(tab).text_content() == MISSING, "the refusal of the text once its ask was answered")
 
     expect(words(tab)).to_have_text(MISSING)
     expect(echo(tab)).to_have_text("label:")
@@ -1475,6 +1480,8 @@ def test_a_pinned_view_whose_ask_fails_is_unpinned_at_its_address(server, isolat
     pf.pin_view(server, "issues", "Core", "q=label%3Acore")
     pf.failing(tab, is_ask("label:core"), status=500, error="the server failed")
     pin = pf.view_pin(tab)
+    stopped(tab)
+    found = lp.asked(tab)
 
     tab.goto(server.url("/issues?q=label%3Acore"))
 
@@ -1486,8 +1493,8 @@ def test_a_pinned_view_whose_ask_fails_is_unpinned_at_its_address(server, isolat
     expect(pin).to_have_attribute("title", "Pinned as Core; a click unpins it")
 
     pin.click()
+    stepped_until(tab, found, lambda: pin.text_content() == "Pin this view", "the view unpinned")
 
-    expect(pin).to_have_text("Pin this view")
     expect(pin).to_be_enabled()
     expect(pin).to_be_focused()
     expect(words(tab)).to_have_text(f"{NOT_ASKED}the server failed.")

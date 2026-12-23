@@ -1251,7 +1251,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     with no name kept and a refusal that says `failed` (`unasked`), and `filterKept` decides what a view holds
     for a text after a read. Where the view holds what the server answered for that very text at an earlier
     read, its names or its refusal, it keeps that, with its rows, its counts and its checks, and says nothing;
-    the failure brings the next read within one poll, as every read that fails does (`matching` of
+    the failure brings the next read within one poll, as every read that fails does (`miss` of
     `things.js`), and that read asks again. So one failed ask moves no row. The field does the same for the text
     of the list typed anew (`answer`). Where the view holds no answer, as at its load, the text of its list is
     in the failed state that the item below on the names read with the rows describes.
@@ -1380,7 +1380,7 @@ the difference goes to the maintainer. Keep the part you touch true when you cha
     words of the failure in the tone of a warning (`view-words`) and that Home asks again by itself
     (`view-again`). Its `home-list` has `data-n="0"`, and it holds no issue, so its issues stand under Other open
     issues. Every other list is drawn and follows every change, and no view shows every issue or none for a
-    failure. The failure brings the next read within one poll, which asks again, once for a poll, and the draw
+    failure. The failure brings the next read within one poll, which asks again, once for a read, and the draw
     after an ask that is answered shows the view taken or refused.
   - The field of the inbox is the field of Issues: `inbox.js` gives `listSearch` its `filter` (`FIELD`), reads the
     names of the text of its list with its rows and takes them only while that text is still the list's, and its

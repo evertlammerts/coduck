@@ -743,7 +743,7 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   text causes, as a request line too long for the server, which is asked once, the words of an empty list, a page
   opened at a refused address, an ask that fails at a read of the list, with the route answered 500 by the test:
   at a refresh, which keeps the rows, the counts and a checked row, and at the address of the page, which is
-  drawn whole with the note of the failure, asked again once for a poll with the page's clock held, emptied by
+  drawn whole with the note of the failure, asked again once for a read with the page's clock held, emptied by
   Escape, answered later with rows or with a refusal, too long for a request, and that of a pinned view, the way
   back, the keys, the panel behind the question mark with its examples
   (`EXAMPLES`) held to the server, the panel in a narrow window (`OUTSIDE`), and the contrast of the marks of a
@@ -756,7 +756,8 @@ What each fixtures file holds, and what a test must do so that it does not fail 
   Home hold the rows of Issues at their address (`expect_kept`, which presses Show more), also after an issue
   entered or left the filter; a view of words alone; the asks of Home counted at its load, at rest and after a
   change of `main`, a comment and a pin, with the page's clock held; an ask of a view that fails, at the load of
-  Home, where the view says "not read" and every other list is drawn, the asks counted against the polls, and at
+  Home, where the view says "not read" and every other list is drawn, the asks counted against the reads of the
+  rows and the polls, and at
   a refresh, which keeps its rows; a view whose text is refused, the two steps that mend it under its name, unpin
   and pin, with the focus after each, and the way that mends it under another name; a view too long to pin, on
   Issues, by a filter whose query has a length to the character (`long_filter`), and on the Reviews list; and

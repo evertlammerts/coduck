@@ -2,17 +2,16 @@
 of the filter language. A view of Issues is pinned with the text of the field as the address holds it, the dialog
 of Pin this view shows that text as written, and no view is pinned while the text of the field is refused, nor one
 whose query is longer than the pins hold; Pinned is never off for a text, so a view whose text is refused is
-unpinned where it opened and pinned again under its name. On Home
-a view of Issues with a text shows the rows that the list at its address shows: Home asks the route for the names
-that the text keeps, once for each text and not once for each row, at its load and after every change that it
-reads again for, and draws from them by the list's own code; a view whose text the language refuses says so, with
-the server's words and the copy of the text, and holds no issue; a view whose ask fails keeps the rows that Home
-read before, or says "not read" where it read none, and fails no read of Home. The field of the inbox takes the language by the
-code of the field of Issues, with its own placeholder, its note under the row of the field and its chips, a chip
-that says the text of the list, Enter and Escape that leave the field, and its own words for an empty list. The
-page holds no rule of the language: every word about a mistake is the server's. Driven through the data-cd hooks,
-with the page's own clock held where a test counts its times or its reads, or needs every read that a change
-starts to have begun."""
+unpinned where it opened and pinned again under its name. On Home a view of Issues with a text shows the rows
+that the list at its address shows: Home asks the route for the names that the text keeps, once for each text and
+not once for each row, at its load and after every change that it reads again for, and draws from them by the
+list's own code; a view whose text the language refuses says so, with the server's words and the copy of the
+text, and holds no issue; a view whose ask fails keeps the rows that Home read before, or says "not read" where it
+read none, and fails no read of Home. The field of the inbox takes the language by the code of the field of
+Issues, with its own placeholder, its note under the row of the field and its chips, a chip that says the text of
+the list, Enter and Escape that leave the field, and its own words for an empty list. The page holds no rule of
+the language: every word about a mistake is the server's. Driven through the data-cd hooks, with the page's own
+clock held where a test counts its times or its reads, or needs every read that a change starts to have begun."""
 
 from collections import Counter
 from pathlib import Path
@@ -439,8 +438,8 @@ def test_a_view_whose_ask_fails_says_not_read_on_home_and_fails_no_read_of_home(
     with its text, its title saying what could not be asked, and in the place of its rows stand the words of the
     failure, in the tone of a warning, and that Home asks again by itself. It holds no issue, so its issues stand
     under Other open issues, and its pin, its pencil and Open the view act as ever. While the ask fails every
-    other list follows a change of `main`, and the ask goes once for a poll and not more; once it is answered,
-    the next draw shows the rows of the view."""
+    other list follows a change of `main`, and the ask goes once for a read of Home and never more than once for
+    a poll; once it is answered, the next draw shows the rows of the view."""
     fc.seed(isolated)
     path = sf.state_path(isolated)
     pf.pin_view(server, "issues", "Core", view_query("label:core"))
@@ -497,11 +496,11 @@ def test_a_view_whose_ask_fails_says_not_read_on_home_and_fails_no_read_of_home(
     expect(home_view(tab, "Core").locator(cd("failed-count"))).to_have_text(NOT_READ)
     expect(tab.locator(cd("read-failed"))).to_have_count(0)
 
-    asks, polls = len(down.failed), found.count(lp.WATCH)
+    asks, reads, polls = len(down.failed), found.count(ff.ROWS), found.count(lp.WATCH)
     lp.steps(tab, found, 6)
-    asks, polls = len(down.failed) - asks, found.count(lp.WATCH) - polls
+    asks, reads, polls = len(down.failed) - asks, found.count(ff.ROWS) - reads, found.count(lp.WATCH) - polls
 
-    assert 3 <= asks <= polls + 1, f"the text of the view was asked {asks} times in {polls} polls"
+    assert asks == reads and 2 <= asks <= polls, f"the text of the view was asked {asks} times in {reads} reads of the rows and {polls} polls"
 
     down.on = False
     ff.stepped_until(tab, found, lambda: home_view(tab, "Core").get_attribute("data-n") == "2", "the rows of the view once its ask was answered")
@@ -521,22 +520,26 @@ def test_a_failed_ask_at_a_refresh_keeps_the_rows_that_home_drew_for_the_view(se
     fc.seed(isolated)
     pf.pin_view(server, "issues", "Core", view_query("label:core"))
     pf.pin_view(server, "issues", "Urgent", view_query("label:p1"))
+    tab.clock.install()
+    found = lp.asked(tab)
     tab.goto(server.url("/"))
     expect_kept(home_view(tab, "Core"), ff.CORE)
     expect_kept(home_view(tab, "Urgent"), [PLAN, SORT])
+    lp.pause(tab, found)
     lp.watch_for(tab, FAILED)
     lp.watch_toasts(tab, cd("home-list"), "")
     down = pf.failing(tab, ff.is_ask("label:core"), status=500, error="the server failed")
 
     sf.hand_commit(sf.state_path(isolated), {f"issues/{PLAN}.md": fc.issue_file(fc.ISSUES[PLAN] | {"labels": ["fresh"]})}, when=LATER)
+    ff.stepped_until(tab, found, lambda: len(down.failed) > 2, "the text of the view asked again at the reads that follow a failure")
 
     expect_kept(home_view(tab, "Urgent"), [SORT])
-    pf.until(lambda: tab.evaluate("true") and len(down.failed) > 2, what="the text of the view asked again at the polls")
     expect_kept(home_view(tab, "Core"), ff.CORE)
     expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("3 open issues")
     assert (lp.was_seen(tab), lp.told(tab)) == (False, [])
 
     down.on = False
+    ff.stepped_until(tab, found, lambda: home_view(tab, "Core").get_attribute("data-n") == "2", "the rows of the view once its ask was answered")
 
     expect_kept(home_view(tab, "Core"), [FOLD, FIX])
     expect(home_view(tab, "Core").locator(cd("list-head"))).to_contain_text("2 open issues")

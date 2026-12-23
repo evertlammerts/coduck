@@ -72,10 +72,10 @@ the tree and not from the text.
 - **A colon.** A word that starts with a letter and holds a colon is a condition, and what stands before its
   first colon must be a name, whatever it holds: `fold,x:y` is refused, since `fold,x` is no name. Any other word
   may hold colons: `10:30`. After the first colon of a condition, a colon is a character of the value:
-  `review:1-lantern:fold-the-list`. A condition goes on right after its colon: a word that ends with its one
-  colon and has a blank after it is refused at that colon, whatever stands before it, the name of an attribute
-  as in `label: core` or a word of a title as in `Fix: the bar`, which is searched for in quotes: `"Fix: the
-  bar"`.
+  `review:1-lantern:fold-the-list`. A condition goes on right after its colon: a word that starts with a letter
+  and ends with its one colon, with a blank after it, is refused at that colon, whatever name or word stands
+  before it, the name of an attribute as in `label: core` or a word of a title as in `Fix: the bar`, which is
+  searched for in quotes: `"Fix: the bar"`.
 - **A comma** after the colon of a condition stands between two values, with a value on each side of it:
   `label:core,` is refused, since a comma promises a value. Anywhere else a comma is a character of a word, so
   that a title can be searched for as it is written: `fix, the bar` is the three words `fix,`, `the` and `bar`.
@@ -295,12 +295,14 @@ Two mistakes are refused in words that say what to type. A quote meant as a char
 refusals, and each ends with how it is written: `Say "hello` is refused with `the quote at 5 is never closed; a
 quote meant as a character stands inside quotes as \"`, `5" screen` for the quote at 2, which opens in the middle
 of a word, and `"Say "hello" on start"`, a title with quotes that was put in quotes as it is, for the character at
-7, which goes on right after text in quotes. `"Say \"hello"` is taken. And a word, a colon and a blank are one
-refusal, whatever stands before the colon, since a title and a condition typed with a blank look alike: `Fix: the
-bar` and `fix: the bar` are refused with `the colon at 4 is followed by a blank: a condition goes on right after
-its colon, and a word with a colon stands in quotes`, `label: core` at 6 and `no: label` at 3, each before the word
-is looked at as a name. Without that blank the refusals are those of the name and of what is missing: `label:` and
-`fix:` at the end of the text, where a value is on its way, and `Fix:the bar`, where `Fix` is no name.
+7, which goes on right after text in quotes. `"Say \"hello"` is taken. And a word that starts with a letter, its
+colon and a blank are one refusal, whatever stands before the colon, since a title and a condition typed with a
+blank look alike: `Fix: the bar` and `fix: the bar` are refused with `the colon at 4 is followed by a blank: a
+condition goes on right after its colon, and a word with a colon stands in quotes`, `label: core` at 6 and `no:
+label` at 3, each before the word is looked at as a name. Without that blank the refusals are those of the name
+and of what is missing: `label:` and `fix:` at the end of the text, where a value is on its way, and `Fix:the
+bar`, where `Fix` is no name. A word that starts with another character is no condition, so `10: 30` is taken, as
+the two words `10:` and `30`.
 
 A text that parses is then held to the table of attributes of its kind, and refused with one of these:
 

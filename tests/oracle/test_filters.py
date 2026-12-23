@@ -366,8 +366,8 @@ def test_the_refusal_at_the_colon_takes_the_place_of_a_refusal_and_of_nothing_el
     which is no name, or for the value or the name that is missing after it. Of the texts above, the cases of
     the file and 20000 texts made of the pieces of the language, each one that is refused at a colon holds a
     blank right after it, and cut off after that colon it is refused in the words of one of those three. The
-    other way needs no test of its own: the refusal takes no text that was refused, and every case that the parse
-    refuses is held to its refusal one by one."""
+    other way needs no test of its own: the check at the colon only refuses and reads nothing, so no text that
+    was refused is taken now, and every case that the parse refuses is held to its refusal one by one."""
     pieces = ["label:", "created:", "has:", "no:", "is:", "Fix:", "a", "b", "core", " ", " ", " ", " OR ", "(", ")", '"', ",", "..", ">=", "-", "NOT", ":", "X", "é", "\t"]
     chosen = random.Random(962)
     texts = [text for text, _ in AT_THE_COLON] + [case["text"] for case in CASES] + ["".join(chosen.choice(pieces) for _ in range(chosen.randint(0, 10))) for _ in range(20000)]

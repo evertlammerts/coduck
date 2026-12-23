@@ -25,6 +25,7 @@ from coduck import (
     assets,
     comments,
     common,
+    filters,
     git,
     issues,
     links,
@@ -381,6 +382,8 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(issues.search(issues.current(), query))
             case "GET", ["api", "names", folder, text] if folder in NAMED:
                 return reply(named(NAMED[folder], text))
+            case "GET", ["api", "matching", "issues"]:
+                return reply(matching_issues(filter_query(url.query)))
             case "GET", ["api", "loops"]:
                 cat = issues.current()
                 return reply({"version": cat.main_version} | issues.loops(cat))
@@ -659,6 +662,25 @@ def search_query(query: str) -> str:
     return given[0]
 
 
+def filter_query(query: str) -> str:
+    """Rule 970: the filter that a read of the issues it keeps asks for, q, given once and beside nothing else, as
+    it stands: the empty text is the empty filter, and what the language refuses the parse refuses, with its place."""
+    found = parse_qs(query, keep_blank_values=True)
+    if set(found) != {"q"} or len(found["q"]) != 1:
+        raise Failure(400, "the issues that a filter keeps are asked for with one q, the filter, and nothing else")
+    return found["q"][0]
+
+
+def matching_issues(text: str) -> dict:
+    """Rule 970: the names of the issues that the filter of the text keeps, in the order of names, with the commit
+    of main they were read at. The text is parsed and held to the table of an issue before anything is read, so a
+    filter that is refused costs no read; the names are then one walk over the issues of the catalog that the
+    server holds for the commit of main."""
+    tree = issues.issue_filter(text)
+    cat = issues.current()
+    return {"version": cat.main_version, "names": issues.matching(cat, tree)}
+
+
 def created(kind: str, fields: dict) -> dict:
     """Rule 96: a new product, project or issue from the fields of its shape, written as the reviewer, with every
     check of the command; a name in it is taken in full."""
@@ -852,11 +874,14 @@ def error(failure: Exception) -> bytes:
 
 def told(failure: Exception) -> dict[str, object]:
     """What a refusal holds besides its words: what a Failure holds, the names a short form fits when it fits
-    several, and the value a thing holds when a save was made over another, with the merged text and git's markers
-    where the merge of a text conflicts, rule 371."""
+    several, the value a thing holds when a save was made over another, with the merged text and git's markers
+    where the merge of a text conflicts, rule 371, and the place of the mistake in a filter that is refused, rule
+    970."""
     found: dict[str, object] = {}
     if isinstance(failure, Failure):
         found |= failure.fields
+    if isinstance(failure, filters.Invalid):
+        found["place"] = failure.place
     if isinstance(failure, issues.Ambiguous):
         found["names"] = failure.names
     if isinstance(failure, issues.Stale):
